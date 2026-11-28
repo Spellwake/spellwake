@@ -14,10 +14,11 @@ use spellwake_engine::{
     mana::{HybridAlternative, HybridSymbol, ManaCost, ManaType},
     program::{
         AffectedPlayers, BodyTarget, CardType, CardTypeMask as EngineCardTypeMask,
-        ColorMask as EngineColorMask, Comparison, ControllerFilter, EffectManaYield,
-        ImpulsePlayDuration, Instruction, ObjectFilter as EngineObjectFilter, ObjectStatKind,
-        ResolvingPlayer, SourceZoneFilter, SourceZoneKind, Supertype,
-        SupertypeMask as EngineSupertypeMask, TargetZone, ValueExpr as EngineValueExpr, ValueZone,
+        ColorMask as EngineColorMask, CombatFilter, Comparison, ControllerFilter, EffectManaYield,
+        ImpulsePlayDuration, Instruction, ObjectClause, ObjectFilter as EngineObjectFilter,
+        ObjectFilterFlags, ObjectStatKind, ResolvingPlayer, SourceZoneFilter, SourceZoneKind,
+        Supertype, SupertypeMask as EngineSupertypeMask, TargetZone, ValueExpr as EngineValueExpr,
+        ValueZone,
     },
     toolbox::{
         BindingId, GraveyardSemantics, LibraryOrderPos, ObjectQuery, PlayerSelector, QueryZone,
@@ -1034,6 +1035,34 @@ pub(crate) fn lower_keyword_kind_plain(kind: v2::KeywordKind) -> LowerResult<Key
     }
 }
 
+/// Map a non-static [`v2::KeywordKind`] to its printed-text [`ObjectFilterFlags`] bit,
+/// returning `None` when the engine has no matching printed-keyword filter flag.
+#[must_use]
+pub(crate) fn lower_non_static_keyword_flag(kind: v2::KeywordKind) -> Option<ObjectFilterFlags> {
+    match kind {
+        v2::KeywordKind::Toxic => Some(ObjectFilterFlags::HAS_TOXIC),
+        v2::KeywordKind::Flashback => Some(ObjectFilterFlags::HAS_FLASHBACK),
+        v2::KeywordKind::Cycling => Some(ObjectFilterFlags::HAS_CYCLING),
+        v2::KeywordKind::Mutate => Some(ObjectFilterFlags::HAS_MUTATE),
+        v2::KeywordKind::Foretell => Some(ObjectFilterFlags::HAS_FORETELL),
+        v2::KeywordKind::Suspend => Some(ObjectFilterFlags::HAS_SUSPEND),
+        v2::KeywordKind::Plot => Some(ObjectFilterFlags::HAS_PLOT),
+        v2::KeywordKind::Madness => Some(ObjectFilterFlags::HAS_MADNESS),
+        v2::KeywordKind::Miracle => Some(ObjectFilterFlags::HAS_MIRACLE),
+        v2::KeywordKind::Dash => Some(ObjectFilterFlags::HAS_DASH),
+        v2::KeywordKind::Blitz => Some(ObjectFilterFlags::HAS_BLITZ),
+        v2::KeywordKind::Warp => Some(ObjectFilterFlags::HAS_WARP),
+        v2::KeywordKind::Evoke => Some(ObjectFilterFlags::HAS_EVOKE),
+        v2::KeywordKind::Awaken => Some(ObjectFilterFlags::HAS_AWAKEN),
+        v2::KeywordKind::Freerunning => Some(ObjectFilterFlags::HAS_FREERUNNING),
+        v2::KeywordKind::Prowl => Some(ObjectFilterFlags::HAS_PROWL),
+        v2::KeywordKind::Bestow => Some(ObjectFilterFlags::HAS_BESTOW),
+        v2::KeywordKind::Harmonize => Some(ObjectFilterFlags::HAS_HARMONIZE),
+        v2::KeywordKind::Escape => Some(ObjectFilterFlags::HAS_ESCAPE),
+        _ => None,
+    }
+}
+
 fn single_color_from_mask(mask: ast::ColorMask) -> Option<Color> {
     let set = lower_color_set(mask);
     if set.len() == 1 {
@@ -1826,6 +1855,8 @@ pub(crate) fn lower_world_resolving_player(
                 } else {
                     ResolvingPlayer::TriggerSubjectController
                 })
+            } else if ctx.has_object_target {
+                Ok(ResolvingPlayer::TargetController)
             } else {
                 Ok(ResolvingPlayer::TargetPlayer)
             }
@@ -3056,8 +3087,22 @@ pub(crate) fn lower_subject_to_query(
                 return Ok(ObjectQuery::Targets);
             }
             let mut queries = Vec::with_capacity(parts.len());
-            for part in parts {
-                queries.push(lower_subject_to_query(part, acc, ctx)?);
+            if matches!(parts.first(), Some(v2::SubjectRef::SelfObject)) {
+                queries.push(lower_subject_to_query(&parts[0], acc, ctx)?);
+                let prev_self_ant = ctx.self_antecedent;
+                ctx.self_antecedent = true;
+                let rest_res: LowerResult<()> = (|| {
+                    for part in &parts[1..] {
+                        queries.push(lower_subject_to_query(part, acc, ctx)?);
+                    }
+                    Ok(())
+                })();
+                ctx.self_antecedent = prev_self_ant;
+                rest_res?;
+            } else {
+                for part in parts {
+                    queries.push(lower_subject_to_query(part, acc, ctx)?);
+                }
             }
             Ok(ObjectQuery::Union(queries))
         }
@@ -3095,6 +3140,20 @@ fn binding_origin_is_mill(instructions: &[Instruction], binding: BindingId) -> b
     })
 }
 
+fn immediately_preceded_by_create_tokens(instructions: &[Instruction]) -> bool {
+    for ins in instructions.iter().rev() {
+        match ins {
+            Instruction::CreateTokens { .. } => return true,
+            Instruction::ApplyContinuous(spec)
+                if matches!(spec.selector, Some(ObjectQuery::CreatedTokens)) => {}
+            Instruction::MutateObject(spec)
+                if matches!(spec.source, ObjectQuery::CreatedTokens) => {}
+            _ => return false,
+        }
+    }
+    false
+}
+
 pub(crate) fn lower_anaphora_to_query(
     anaph: v2::AnaphoraRef,
     acc: &BodyAcc,
@@ -3123,6 +3182,22 @@ pub(crate) fn lower_anaphora_to_query(
             // the chosen target.
             if has_obj_target && !acc.instructions.iter().any(Instruction::uses_mode_target) {
                 return Ok(ObjectQuery::Targets);
+            }
+            // An immediate follow-up to `CreateTokens` (e.g. "Deal 1 damage to any target.
+            // Create a token. It has ...") refers to the created token rather than an earlier target.
+            if matches!(
+                anaph,
+                v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::Them
+                    | v2::AnaphoraRef::ThatToken
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatObject
+                    | v2::AnaphoraRef::ThoseCreatures
+                    | v2::AnaphoraRef::ThosePermanents
+            ) && immediately_preceded_by_create_tokens(&acc.instructions)
+            {
+                return Ok(ObjectQuery::CreatedTokens);
             }
             if let Some(binding) = ctx.last_moved_binding {
                 if has_obj_target
@@ -3266,6 +3341,122 @@ pub(crate) fn lower_anaphora_to_query(
     }
 }
 
+/// Lower an object filter, resolving an embedded `AttachedTo(TargetObject { count: Exact(1) | UpTo(1) })`
+/// or combat `TargetsSubject(TargetObject { count: Exact(1) | UpTo(1) })` predicate by registering
+/// that single battlefield target on `acc` and rewriting the predicate to reference `SameTarget`.
+pub(crate) fn lower_object_filter_resolving_attached_target(
+    flt: &v2::ObjectFilter,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EngineObjectFilter> {
+    if !acc.target_set {
+        let mut attached_idx: Option<usize> = None;
+        for (idx, pred) in flt.predicates.iter().enumerate() {
+            if let v2::FilterPredicate::AttachedTo(inner) = pred
+                && matches!(
+                    inner.as_ref(),
+                    v2::SubjectRef::TargetObject {
+                        count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                        ..
+                    }
+                )
+            {
+                if attached_idx.is_some() {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
+                }
+                attached_idx = Some(idx);
+            }
+        }
+        if let Some(idx) = attached_idx
+            && let v2::FilterPredicate::AttachedTo(inner) = &flt.predicates[idx]
+        {
+            let (bt, tc) = lower_subject_to_target(inner, ctx)?;
+            if matches!(
+                bt,
+                BodyTarget::Object {
+                    zone: TargetZone::Battlefield,
+                    ..
+                }
+            ) {
+                acc.register_target(bt, tc)?;
+                ctx.has_object_target = true;
+                let mut cleaned = flt.clone();
+                cleaned.predicates[idx] = v2::FilterPredicate::AttachedTo(Box::new(
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget),
+                ));
+                return lower_object_filter(&cleaned, ctx);
+            }
+        }
+
+        if matches!(
+            flt.combat,
+            Some(ast::CombatState::Blocking | ast::CombatState::Blocked)
+        ) {
+            let mut combat_idx: Option<usize> = None;
+            for (idx, pred) in flt.predicates.iter().enumerate() {
+                if let v2::FilterPredicate::TargetsSubject(inner) = pred
+                    && matches!(
+                        inner.as_ref(),
+                        v2::SubjectRef::TargetObject {
+                            count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                            ..
+                        }
+                    )
+                {
+                    if combat_idx.is_some() {
+                        return Err(LoweringError::Unsupported("v2:filter:pred:targets-subject"));
+                    }
+                    combat_idx = Some(idx);
+                }
+            }
+            if let Some(idx) = combat_idx
+                && let v2::FilterPredicate::TargetsSubject(inner) = &flt.predicates[idx]
+                && let v2::SubjectRef::TargetObject {
+                    filter: inner_flt, ..
+                } = inner.as_ref()
+            {
+                let (bt, tc) = lower_subject_to_target(inner, ctx)?;
+                if matches!(
+                    bt,
+                    BodyTarget::Object {
+                        zone: TargetZone::Battlefield,
+                        ..
+                    }
+                ) {
+                    acc.register_target(bt, tc)?;
+                    ctx.has_object_target = true;
+                    let promote_blocking_or_blocked = flt.combat
+                        == Some(ast::CombatState::Blocking)
+                        && inner_flt.combat.is_none();
+                    let mut cleaned = flt.clone();
+                    cleaned.predicates[idx] = v2::FilterPredicate::TargetsSubject(Box::new(
+                        v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget),
+                    ));
+                    let mut lowered = lower_object_filter(&cleaned, ctx)?;
+                    if promote_blocking_or_blocked {
+                        let promote_clause = |mut c: ObjectClause| {
+                            if c.combat == CombatFilter::BlockingTarget {
+                                c.combat = CombatFilter::BlockingOrBlockedByTarget;
+                            }
+                            c
+                        };
+                        lowered = match lowered {
+                            EngineObjectFilter::Clause(c) => {
+                                EngineObjectFilter::Clause(promote_clause(c))
+                            }
+                            EngineObjectFilter::Either(a, b) => {
+                                EngineObjectFilter::Either(promote_clause(a), promote_clause(b))
+                            }
+                        };
+                    }
+                    return Ok(lowered);
+                }
+            }
+        }
+    }
+    lower_object_filter(flt, ctx)
+}
+
 fn lower_group_filter_to_query(
     filter: &v2::ObjectFilter,
     acc: &mut BodyAcc,
@@ -3339,7 +3530,7 @@ fn lower_group_filter_to_query(
         });
     }
 
-    let obj_filter = lower_object_filter(filter, ctx)?;
+    let obj_filter = lower_object_filter_resolving_attached_target(filter, acc, ctx)?;
     if filter.zones.is_empty() {
         if filter.any_spell {
             return Ok(ObjectQuery::zone(QueryZone::Stack, obj_filter));

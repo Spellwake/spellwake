@@ -28,8 +28,8 @@ use spellwake_engine::{
     land::EntryTap,
     mana::{ManaCost, ManaType},
     program::{
-        AdditionalCastCost, AffectedPlayers, AttackTriggerMode, BodyTarget, CardType,
-        CastCopyKeyword, CastEntryKind, CastReduction, CombatTriggerKeyword, Comparison,
+        AdditionalCastCost, AffectedPlayers, AttackTriggerMode, BlockTriggerKind, BodyTarget,
+        CardType, CastCopyKeyword, CastEntryKind, CastReduction, CombatTriggerKeyword, Comparison,
         ConditionalCastCost, ControllerFilter, CounterKeyword, DiesTriggerMode, EffectManaYield,
         EndStepCast, EntryCounterAbility, EventValueKind, ExecutableBody, ExileAction, GiftKind,
         GrowthKeyword, Instruction, LibrarySearch, LookTopKeepDest, LookTopRestDest, MiracleCost,
@@ -40,7 +40,10 @@ use spellwake_engine::{
         TriggerFromZone, TriggerGrouping, TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec,
         TriggerZone, TriggeredAbility, UpkeepKeyword, ValueExpr as EngineValueExpr, ValueObjectRef,
     },
-    token::{AttackingDefenderScope, TokenDefinition, TokenName, TokenRecipients, TokenSubtype},
+    token::{
+        AttackingDefenderScope, TokenCreation, TokenDefinition, TokenName, TokenRecipients,
+        TokenSubtype,
+    },
     toolbox::{
         ApplyContinuousSpec, ConditionExpr as EngineConditionExpr, CounterOp, DrawCardsSpec,
         GraveyardSemantics, MutateObjectSpec, MutatePlayerSpec, ObjectMutation, ObjectQuery,
@@ -64,6 +67,7 @@ use crate::v2_lowering::{
     error::{LowerResult, LoweringError},
     filter::{lower_object_filter, lower_permanent_selector},
     mutation::lower_player_mutation,
+    value::lower_value_expr,
 };
 
 /// Lowered layer-6 grants produced by granting one or more `v2::KeywordSpec` values
@@ -491,6 +495,34 @@ pub(crate) fn lower_granted_keywords(
                     .granted_combat_keywords
                     .push(CombatTriggerKeyword::Bushido(i64::from(*n).into()));
             }
+            (v2::KeywordKind::Bushido, Some(v2::KeywordParam::VariableXBound(expr))) => {
+                let prev_self = ctx.self_antecedent;
+                ctx.self_antecedent = true;
+                let x_res = lower_value_expr(expr, ctx);
+                ctx.self_antecedent = prev_self;
+                let x_expr = x_res?;
+                out.extra_triggers.push(TriggeredAbility {
+                    id: ctx.alloc_triggered_id(),
+                    condition: TriggerSpec::blocks_or_blocked(
+                        ObjectFilter::self_object(),
+                        BlockTriggerKind::BlocksOrBecomesBlocked,
+                    ),
+                    grouping: TriggerGrouping::EachOccurrence,
+                    body: ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::ApplyContinuous(Box::new(
+                            ApplyContinuousSpec::dynamic_boost(
+                                ObjectQuery::Source,
+                                x_expr.clone(),
+                                x_expr,
+                                BTreeSet::new(),
+                                BTreeSet::new(),
+                                ResolvedDuration::UntilEndOfTurn,
+                            ),
+                        ))],
+                    ),
+                });
+            }
             (v2::KeywordKind::Frenzy, Some(v2::KeywordParam::Number(n))) if *n > 0 => {
                 out.ability_change
                     .granted_combat_keywords
@@ -500,6 +532,61 @@ pub(crate) fn lower_granted_keywords(
                 out.ability_change
                     .granted_combat_keywords
                     .push(CombatTriggerKeyword::Mobilize(i64::from(*n).into()));
+            }
+            (v2::KeywordKind::Mobilize, Some(v2::KeywordParam::VariableXBound(expr))) => {
+                let prev_self = ctx.self_antecedent;
+                ctx.self_antecedent = true;
+                let x_res = lower_value_expr(expr, ctx);
+                ctx.self_antecedent = prev_self;
+                let x_expr = x_res?;
+                let warrior = ctx
+                    .lookup_creature_type("Warrior")
+                    .ok_or(LoweringError::Unsupported("v2:kw:mobilize-vocab"))?;
+                let mut tok_prog =
+                    Program::creature(None, 1.into(), 1.into(), BTreeSet::from([warrior]));
+                tok_prog.effect_defined_colors = Some(BTreeSet::from([Color::Red]));
+                let definition = TokenDefinition::new(
+                    tok_prog,
+                    TokenName::Default {
+                        ordered_subtypes: vec![TokenSubtype::Creature(warrior)],
+                    },
+                    ctx.vocab,
+                )
+                .map_err(|_| LoweringError::Unsupported("v2:kw:mobilize-token"))?;
+                let creation = TokenCreation {
+                    enters_tapped: true,
+                    definition,
+                    amount: x_expr,
+                    base_size: None,
+                    recipients: TokenRecipients::Controller,
+                    attacking_defender: Some(AttackingDefenderScope::AnyLegal),
+                };
+                out.extra_triggers.push(TriggeredAbility {
+                    id: ctx.alloc_triggered_id(),
+                    condition: TriggerSpec::self_attacks(),
+                    grouping: TriggerGrouping::EachOccurrence,
+                    body: ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![
+                            Instruction::CreateTokens {
+                                creations: vec![creation],
+                            },
+                            Instruction::ScheduleDelayedStepTrigger {
+                                step: Step::End,
+                                own_step_only: false,
+                                body: Box::new(ExecutableBody::new(
+                                    BodyTarget::None,
+                                    vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                                        ObjectQuery::CreatedTokens,
+                                        ZoneDest::Graveyard {
+                                            semantics: GraveyardSemantics::Sacrifice,
+                                        },
+                                    )))],
+                                )),
+                            },
+                        ],
+                    ),
+                });
             }
             (v2::KeywordKind::Poisonous, Some(v2::KeywordParam::Number(n))) if *n > 0 => {
                 out.ability_change
@@ -536,6 +623,42 @@ pub(crate) fn lower_granted_keywords(
                     ctx.alloc_triggered_id(),
                     i64::from(*n).into(),
                 ));
+            }
+            (v2::KeywordKind::Annihilator, Some(v2::KeywordParam::VariableXBound(expr))) => {
+                let prev_self = ctx.self_antecedent;
+                ctx.self_antecedent = true;
+                let x_res = lower_value_expr(expr, ctx);
+                ctx.self_antecedent = prev_self;
+                let x_expr = x_res?;
+                out.extra_triggers.push(TriggeredAbility {
+                    id: ctx.alloc_triggered_id(),
+                    condition: TriggerSpec::attacks(
+                        ObjectFilter::self_object(),
+                        AttackTriggerMode::Individual {
+                            capture_defender: true,
+                        },
+                    ),
+                    grouping: TriggerGrouping::EachOccurrence,
+                    body: ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::sacrifice(
+                            AffectedPlayers::One(ResolvingPlayer::UniqueRelatedPlayer),
+                            x_expr,
+                            PermanentTypeFilter {
+                                any_types: BTreeSet::new(),
+                                required_types: BTreeSet::new(),
+                                forbidden_types: BTreeSet::new(),
+                                object_filter: None,
+                            },
+                        )))],
+                    ),
+                });
+            }
+            (v2::KeywordKind::Vanishing, None) => {
+                out.extra_triggers
+                    .push(CounterKeyword::Vanishing(None).ability(ctx.alloc_triggered_id()));
+                out.extra_triggers
+                    .push(CounterKeyword::VanishingLastCounter.ability(ctx.alloc_triggered_id()));
             }
             (v2::KeywordKind::Extort, None) => {
                 out.extra_triggers

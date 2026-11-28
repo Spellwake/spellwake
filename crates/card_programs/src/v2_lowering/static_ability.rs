@@ -13,16 +13,16 @@ use spellwake_contracts::RulesInteger;
 use spellwake_engine::{
     activated::{ActivatedAbilityId, ExtraActivationCost},
     characteristics::{
-        AbilityChange, AbilityRemoval, ActivatedCostScope, BlockingRestriction, CastPermissionRule,
-        Color, ColorOperation, ControllerSelector, DefiningPart, DefiningParts,
-        InstructionSubtypeOperand, KeywordAbility, NumericExpression, NumericPair,
-        PermanentSelector, PowerToughness, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec,
-        SpellCostModifier, SpellDiscount, StaticColorOperand, StaticContinuousAbility,
-        StaticDamageKind, StaticDamageOp, StaticDamageRecipient, StaticDamageRule, StaticDrawRule,
-        StaticLandSubtypeOperand, StaticModifierRule, StaticPart, StaticParts, StaticRestriction,
-        StaticSourceCondition, StaticSubtypeOperand, StaticTypeChange, StaticUntapRule, StaticZone,
-        SubtypeOperation, TriggerMultiplierEvent, TriggerMultiplierRule, TypeChangeSpec,
-        TypeOperation,
+        AbilityChange, AbilityRemoval, ActivatedCostScope, BlockingRestriction,
+        CastKeywordCostKind, CastPermissionRule, Color, ColorOperation, ControllerSelector,
+        DefiningPart, DefiningParts, InstructionSubtypeOperand, KeywordAbility, NumericExpression,
+        NumericPair, PermanentSelector, PowerToughness, ResolvedDuration, ResolvedPartSpec,
+        ResolvedPartsSpec, SpellCostModifier, SpellDiscount, StaticColorOperand,
+        StaticContinuousAbility, StaticDamageKind, StaticDamageOp, StaticDamageRecipient,
+        StaticDamageRule, StaticDrawRule, StaticLandSubtypeOperand, StaticModifierRule, StaticPart,
+        StaticParts, StaticRestriction, StaticSourceCondition, StaticSubtypeOperand,
+        StaticTypeChange, StaticUntapRule, StaticZone, SubtypeOperation, TriggerMultiplierEvent,
+        TriggerMultiplierRule, TypeChangeSpec, TypeOperation,
     },
     land::EntryTap,
     mana::ManaCost,
@@ -30,9 +30,9 @@ use spellwake_engine::{
         AdditionalCastCost, AffectedPlayers, AttackCostSymbol, AttackRequirement,
         AttackTriggerMode, BodyTarget, CardType, CastReduction, ColorMask as EngineColorMask,
         ExecutableBody, GraveyardSelfCast, Instruction, NextSpellCastKeyword, ObjectFilter,
-        PlayerRelation, Program, ProgramKind, ResolvingPlayer, SelfFlashPermission, SpellFilter,
-        TemporaryRuleKind, TriggerGrouping, TriggerSpec, TriggeredAbility,
-        ValueExpr as EngineValueExpr,
+        PlayerRelation, PlayerStatExpr, Program, ProgramKind, ResolvingPlayer, SelfFlashPermission,
+        SpellFilter, TemporaryRuleKind, TriggerCondition, TriggerGrouping, TriggerSpec,
+        TriggeredAbility, ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::{ApplyContinuousSpec, MutateObjectSpec, ObjectMutation, ObjectQuery, TapStateOp},
 };
@@ -204,7 +204,6 @@ fn is_invertible_selector_branch(b: &v2::ObjectFilter) -> bool {
         && b.combat.is_none()
         && b.forbidden_keywords.is_empty()
         && b.stat_bounds.is_empty()
-        && b.predicates.is_empty()
         && !b.any_permanent
         && !b.any_card
         && !b.any_spell
@@ -219,13 +218,15 @@ fn is_invertible_selector_branch(b: &v2::ObjectFilter) -> bool {
     let has_token = b.token.is_some();
     let has_tapped = b.tapped.is_some();
     let has_flags = !b.flags.is_empty();
+    let has_preds = !b.predicates.is_empty();
     let axes = u8::from(has_types)
         + u8::from(has_supertypes)
         + u8::from(has_subs)
         + u8::from(has_kws)
         + u8::from(has_token)
         + u8::from(has_tapped)
-        + u8::from(has_flags);
+        + u8::from(has_flags)
+        + u8::from(has_preds);
     if axes != 1 {
         return false;
     }
@@ -251,6 +252,14 @@ fn is_invertible_selector_branch(b: &v2::ObjectFilter) -> bool {
             || b.flags == v2::FilterFlags::WITHOUT_COUNTERS
             || b.flags == v2::FilterFlags::ENCHANTED
             || b.flags == v2::FilterFlags::EQUIPPED;
+    }
+    if has_preds {
+        return matches!(
+            b.predicates.as_slice(),
+            [v2::FilterPredicate::HasCounterKind(_)]
+                | [v2::FilterPredicate::HasNamedAbility(_)]
+                | [v2::FilterPredicate::NamedSelf]
+        );
     }
     true
 }
@@ -562,6 +571,31 @@ pub(crate) fn lower_static_into_program(
                             subject: rebuild_group_subject(subj, part),
                             power: *power,
                             toughness: *toughness,
+                        },
+                        program,
+                        ctx,
+                    )?;
+                }
+                return Ok(());
+            }
+        }
+        v2::StaticAbility::RuleRestriction {
+            subject:
+                Some(
+                    subj @ (v2::SubjectRef::All(f)
+                    | v2::SubjectRef::Each(f)
+                    | v2::SubjectRef::Group(f)),
+                ),
+            rule,
+            condition,
+        } if !f.any_spell => {
+            if let Some(parts) = try_split_any_of_filter_idempotent(f) {
+                for part in parts {
+                    lower_static_into_program(
+                        &v2::StaticAbility::RuleRestriction {
+                            subject: Some(rebuild_group_subject(subj, part)),
+                            rule: rule.clone(),
+                            condition: condition.clone(),
                         },
                         program,
                         ctx,
@@ -2011,6 +2045,40 @@ fn lower_static_pt_pair(
     }
 }
 
+fn lower_spell_affinity_discount(
+    matching: SpellFilter,
+    aff_flt: &v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<StaticContinuousAbility> {
+    if aff_flt.any_card
+        || aff_flt.any_spell
+        || aff_flt.is_ability
+        || !aff_flt.zones.is_empty()
+        || !matches!(aff_flt.controller, None | Some(ControllerRelation::You))
+    {
+        return Err(LoweringError::Unsupported(
+            "v2:static-grant-spell-affinity-filter",
+        ));
+    }
+    let mut stripped = aff_flt.clone();
+    stripped.controller = None;
+    let aff_ef = lower_object_filter(&stripped, ctx)?;
+    let count_expr = EngineValueExpr::count_battlefield(aff_ef.controlled());
+    if !count_expr.is_world_evaluable() {
+        return Err(LoweringError::Unsupported(
+            "v2:static-grant-spell-affinity-nonworld",
+        ));
+    }
+    Ok(StaticContinuousAbility::CostModifier {
+        id: ctx.alloc_static_id(),
+        modifier: SpellCostModifier::Discount {
+            any_player: false,
+            matching,
+            amount: SpellDiscount::Dynamic(Box::new(count_expr)),
+        },
+    })
+}
+
 fn lower_grant_keywords_into_program(
     subject: &v2::SubjectRef,
     keywords: &[v2::KeywordSpec],
@@ -2054,7 +2122,27 @@ fn lower_grant_keywords_into_program(
         return Ok(());
     }
 
-    // Spell-scoped static keywords (e.g. "Creature spells you cast have convoke/flash/cascade").
+    // Self-scoped conditional cascade (e.g. "This spell has cascade as long as ...").
+    if matches!(subject, v2::SubjectRef::SelfObject)
+        && let [kw] = keywords
+        && kw.kind == v2::KeywordKind::Cascade
+        && kw.param.is_none()
+    {
+        let mut trig = TriggeredAbility::cascade(ctx.alloc_triggered_id());
+        if let Some(cond) = condition {
+            let rc = lower_resolution_condition(cond, ctx)?;
+            if !rc.is_world_evaluable() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-grant-self-cascade-nonworld",
+                ));
+            }
+            trig.condition = trig.condition.only_if(TriggerCondition::Eval(Box::new(rc)));
+        }
+        program.triggered.push(trig);
+        return Ok(());
+    }
+
+    // Spell-scoped static keywords (e.g. "Creature spells you cast have convoke/flash/cascade/affinity").
     if let v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) = subject
         && f.any_spell
     {
@@ -2096,6 +2184,12 @@ fn lower_grant_keywords_into_program(
                     },
                     cond.clone(),
                 )?;
+            } else if kw.kind == v2::KeywordKind::Affinity
+                && !any_player
+                && let Some(v2::KeywordParam::Filter(aff_flt)) = &kw.param
+            {
+                let ab = lower_spell_affinity_discount(matching, aff_flt, ctx)?;
+                push_static_ability(program, ab, cond.clone())?;
             } else {
                 for engine_kw in lower_keyword_abilities(kw, ctx)? {
                     push_static_ability(
@@ -2142,6 +2236,7 @@ fn lower_grant_keywords_into_program(
 
     let selector = lower_subject_to_permanent_selector(subject, ctx)?;
     let mut parts = Vec::new();
+    let mut extra_damage_rules = Vec::new();
     let mut remaining_kws = Vec::with_capacity(keywords.len());
     for kw in keywords {
         match (kw.kind, &kw.param) {
@@ -2151,6 +2246,21 @@ fn lower_grant_keywords_into_program(
             (v2::KeywordKind::Protection, Some(v2::KeywordParam::ChosenPlayer)) => {
                 parts.push(StaticPart::GrantProtectionChosenPlayer);
             }
+            (v2::KeywordKind::Absorb, Some(v2::KeywordParam::Number(n))) if *n > 0 => {
+                let n_u8 = u8::try_from(*n)
+                    .map_err(|_| LoweringError::Unsupported("v2:static-grant-absorb-overflow"))?;
+                let recipient = lower_damage_recipient(subject, ctx)?;
+                extra_damage_rules.push(StaticContinuousAbility::DamageRule {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticDamageRule::ModifyDamage {
+                        source: None,
+                        source_controller: PlayerRelation::AnyParticipant,
+                        recipient,
+                        kind: StaticDamageKind::Any,
+                        op: StaticDamageOp::PreventUpTo(n_u8),
+                    },
+                });
+            }
             _ => remaining_kws.push(kw.clone()),
         }
     }
@@ -2159,15 +2269,21 @@ fn lower_grant_keywords_into_program(
         append_granted_keywords_static(&mut parts, granted);
     }
     let cond = lower_opt_static_cond(condition, ctx)?;
-    push_static_ability(
-        program,
-        StaticContinuousAbility::Battlefield {
-            id: ctx.alloc_static_id(),
-            selector,
-            parts: StaticParts(parts),
-        },
-        cond,
-    )
+    if !parts.is_empty() {
+        push_static_ability(
+            program,
+            StaticContinuousAbility::Battlefield {
+                id: ctx.alloc_static_id(),
+                selector,
+                parts: StaticParts(parts),
+            },
+            cond.clone(),
+        )?;
+    }
+    for rule in extra_damage_rules {
+        push_static_ability(program, rule, cond.clone())?;
+    }
+    Ok(())
 }
 
 fn append_granted_keywords_static(parts: &mut Vec<StaticPart>, granted: GrantedKeywordParts) {
@@ -3148,6 +3264,125 @@ fn is_bare_named_self_filter(filter: &v2::ObjectFilter) -> bool {
     filter == &expected
 }
 
+fn lower_cast_keyword_cost_kind(kw: v2::KeywordKind) -> Option<CastKeywordCostKind> {
+    match kw {
+        v2::KeywordKind::Dash => Some(CastKeywordCostKind::Dash),
+        v2::KeywordKind::Blitz => Some(CastKeywordCostKind::Blitz),
+        v2::KeywordKind::Warp => Some(CastKeywordCostKind::Warp),
+        v2::KeywordKind::Flashback => Some(CastKeywordCostKind::Flashback),
+        v2::KeywordKind::Buyback => Some(CastKeywordCostKind::Buyback),
+        v2::KeywordKind::Bestow => Some(CastKeywordCostKind::Bestow),
+        v2::KeywordKind::Evoke => Some(CastKeywordCostKind::Evoke),
+        v2::KeywordKind::Mutate => Some(CastKeywordCostKind::Mutate),
+        v2::KeywordKind::Escape => Some(CastKeywordCostKind::Escape),
+        v2::KeywordKind::Foretell => Some(CastKeywordCostKind::Foretell),
+        v2::KeywordKind::Madness => Some(CastKeywordCostKind::Madness),
+        v2::KeywordKind::Kicker => Some(CastKeywordCostKind::Kicker),
+        v2::KeywordKind::Spectacle => Some(CastKeywordCostKind::Spectacle),
+        v2::KeywordKind::Prowl => Some(CastKeywordCostKind::Prowl),
+        v2::KeywordKind::Surge => Some(CastKeywordCostKind::Surge),
+        _ => None,
+    }
+}
+
+fn is_pure_keyword_cast_cost_filter(flt: &v2::ObjectFilter) -> Option<CastKeywordCostKind> {
+    if !flt.any_spell
+        || flt.required_keywords.len() != 1
+        || flt.keywords_match_any
+        || !flt.all_types.is_empty()
+        || !flt.any_types.is_empty()
+        || !flt.forbidden_types.is_empty()
+        || !flt.required_supertypes.is_empty()
+        || !flt.forbidden_supertypes.is_empty()
+        || !flt.subtypes.is_empty()
+        || !flt.forbidden_subtypes.is_empty()
+        || !flt.any_colors.is_empty()
+        || !flt.forbidden_colors.is_empty()
+        || flt.color_arity.is_some()
+        || flt.owner.is_some()
+        || !flt.zones.is_empty()
+        || flt.combat.is_some()
+        || flt.tapped.is_some()
+        || flt.token.is_some()
+        || !flt.forbidden_keywords.is_empty()
+        || !flt.stat_bounds.is_empty()
+        || !flt.flags.is_empty()
+        || !flt.predicates.is_empty()
+        || flt.any_permanent
+        || flt.any_card
+        || flt.is_ability
+    {
+        return None;
+    }
+    lower_cast_keyword_cost_kind(flt.required_keywords[0])
+}
+
+fn lower_cost_scale_value_expr(
+    scale_expr: &v2::ValueExpr,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EngineValueExpr> {
+    if let v2::ValueExpr::Count(flt) = scale_expr
+        && let Some(pos) = flt.predicates.iter().position(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::SharesPropertyWith {
+                    property: v2::SharedProperty::ManaValue,
+                    reference,
+                    negated: true,
+                } if matches!(reference.as_ref(), v2::SubjectRef::Each(inner) if inner.is_empty())
+            )
+        })
+    {
+        let mut cleaned = flt.as_ref().clone();
+        cleaned.predicates.remove(pos);
+        let zone = match cleaned.zones.as_slice() {
+            [] => ValueZone::Battlefield,
+            [zr] => match (zr.zone, zr.owner) {
+                (v2::ZoneKind::Graveyard, v2::ZoneOwner::You | v2::ZoneOwner::Default) => {
+                    ValueZone::Graveyard(ResolvingPlayer::Controller)
+                }
+                (
+                    v2::ZoneKind::Graveyard,
+                    v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
+                ) => ValueZone::AllGraveyards,
+                (v2::ZoneKind::Exile, v2::ZoneOwner::You) => {
+                    ValueZone::Exile(Some(ResolvingPlayer::Controller))
+                }
+                (
+                    v2::ZoneKind::Exile,
+                    v2::ZoneOwner::Default
+                    | v2::ZoneOwner::Any
+                    | v2::ZoneOwner::All
+                    | v2::ZoneOwner::EachPlayer,
+                ) => ValueZone::Exile(None),
+                (v2::ZoneKind::Hand, v2::ZoneOwner::You | v2::ZoneOwner::Default) => {
+                    ValueZone::Hand(ResolvingPlayer::Controller)
+                }
+                (v2::ZoneKind::Battlefield, _) => ValueZone::Battlefield,
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-cost-distinct-mv-zone",
+                    ));
+                }
+            },
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-cost-distinct-mv-zone",
+                ));
+            }
+        };
+        cleaned.zones.clear();
+        let ef = lower_object_filter(&cleaned, ctx)?;
+        return Ok(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::DistinctManaValuesMatching {
+                zone,
+                filter: Box::new(ef),
+            },
+        ));
+    }
+    lower_value_expr(scale_expr, ctx)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn lower_cost_modifier_into_program(
     subject: &v2::ObjectFilter,
@@ -3208,7 +3443,7 @@ fn lower_cost_modifier_into_program(
                 return Ok(());
             }
             (Some(scale_expr), None) => {
-                let mut ve = lower_value_expr(scale_expr, ctx)?;
+                let mut ve = lower_cost_scale_value_expr(scale_expr, ctx)?;
                 if !ve.is_world_evaluable() {
                     return Err(LoweringError::Unsupported(
                         "v2:static-self-cost-scale-nonworld",
@@ -3233,7 +3468,63 @@ fn lower_cost_modifier_into_program(
         }
     }
 
-    let (any_player, opponents_only) = match subject.controller {
+    // Keyword casting-cost modifier (e.g. "Dash costs you pay cost {2} less").
+    if scale.is_none()
+        && let Some(kw_kind) = is_pure_keyword_cast_cost_filter(subject)
+        && let Ok(generic_u8) = lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")
+        && generic_u8 > 0
+    {
+        let controller = match subject.controller {
+            None => PlayerRelation::AnyParticipant,
+            Some(ControllerRelation::You) => PlayerRelation::Controller,
+            Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => {
+                PlayerRelation::Opponent
+            }
+            Some(_) => {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-cost-modifier-controller",
+                ));
+            }
+        };
+        let cond = lower_opt_static_cond(condition, ctx)?;
+        return push_static_ability(
+            program,
+            StaticContinuousAbility::CostModifier {
+                id: ctx.alloc_static_id(),
+                modifier: SpellCostModifier::KeywordCastCost {
+                    keyword: kw_kind,
+                    controller,
+                    delta: generic_u8,
+                    less,
+                },
+            },
+            cond,
+        );
+    }
+
+    // Fold spell-relative keyword conditions ("Each creature spell you cast costs {1} less if it has mutate")
+    // into the spell filter's required keywords.
+    let mut folded_subject: Option<v2::ObjectFilter> = None;
+    let effective_cond = if let Some(v2::ConditionExpr::HasKeyword {
+        subject: cond_subj,
+        keyword,
+    }) = condition
+        && matches!(
+            cond_subj.as_ref(),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSpell)
+        ) {
+        let mut cloned = subject.clone();
+        if !cloned.required_keywords.contains(keyword) {
+            cloned.required_keywords.push(*keyword);
+        }
+        folded_subject = Some(cloned);
+        None
+    } else {
+        condition
+    };
+    let effective_subject = folded_subject.as_ref().unwrap_or(subject);
+
+    let (any_player, opponents_only) = match effective_subject.controller {
         None => (true, false),
         Some(ControllerRelation::You) => (false, false),
         Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => (false, true),
@@ -3243,8 +3534,8 @@ fn lower_cost_modifier_into_program(
             ));
         }
     };
-    let matching = lower_spell_filter(subject, ctx)?;
-    let cond = lower_opt_static_cond(condition, ctx)?;
+    let matching = lower_spell_filter(effective_subject, ctx)?;
+    let cond = lower_opt_static_cond(effective_cond, ctx)?;
 
     let modifier = if less {
         let generic_u8 = lower_pure_generic_mana_u8(delta, "v2:static-cost-modifier-colored")?;
@@ -3260,7 +3551,7 @@ fn lower_cost_modifier_into_program(
                 SpellDiscount::Fixed(nz)
             }
             Some(scale_expr) => {
-                let mut ve = lower_value_expr(scale_expr, ctx)?;
+                let mut ve = lower_cost_scale_value_expr(scale_expr, ctx)?;
                 if !ve.is_world_evaluable() {
                     return Err(LoweringError::Unsupported(
                         "v2:static-cost-discount-scale-nonworld",
@@ -6973,6 +7264,12 @@ fn lower_permanent_next_spell_modifier(
                         },
                         Some(first_spell_cond.clone()),
                     )?;
+                } else if kw.kind == v2::KeywordKind::Affinity
+                    && !any_player
+                    && let Some(v2::KeywordParam::Filter(aff_flt)) = &kw.param
+                {
+                    let ab = lower_spell_affinity_discount(matching, aff_flt, ctx)?;
+                    push_static_ability(program, ab, Some(first_spell_cond.clone()))?;
                 } else {
                     for engine_kw in lower_keyword_abilities(kw, ctx)? {
                         push_static_ability(

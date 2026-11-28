@@ -734,6 +734,28 @@ pub enum DynamicStatAnchor {
     AttachedEquipmentGreatestManaValue,
     /// Total number of counters among permanents controlled by the resolving controller.
     ControllerTotalCounters,
+    /// Number of lands with `LandType` controlled by the resolving controller (e.g. Lay Down Arms).
+    ControllerLandSubtypeCount(LandType),
+    /// Number of distinct colors of mana spent to cast the resolving spell or permanent (Converge).
+    ColorsSpentToCast,
+    /// Amount of life gained by the resolving controller this turn.
+    ControllerLifeGainedThisTurn,
+    /// Amount of life lost by the resolving controller this turn.
+    ControllerLifeLostThisTurn,
+    /// Number of player counters of `CounterKind` on the resolving controller (e.g. experience).
+    ControllerPlayerCounters(crate::effects::CounterKind),
+    /// Total counters on the triggering object (at LKI or current battlefield state).
+    TriggerSubjectTotalCounters,
+    /// Mana value of the card revealed as an additional cost to cast the resolving spell.
+    RevealedCostCardManaValue,
+    /// Mana value of the most recently moved/discarded/exiled object in this resolution (`last_action_lki`).
+    LastMovedManaValue,
+    /// One plus the greatest mana value among other permanents controlled by the resolving controller.
+    ControllerGreatestOtherManaValuePlusOne,
+    /// Number of permanents of `CardType` controlled by the candidate object's controller (or owner).
+    ObjectControllerControlledCount(CardType),
+    /// Announced X plus one (e.g. Sidisi, Regent of the Mire).
+    ChosenXPlusOne,
 }
 
 impl DynamicStatAnchor {
@@ -886,6 +908,20 @@ pub enum CombatFilter {
     AttackingPlayer,
     /// Currently blocking the permanent to which the ability source is attached.
     BlockingAttachedHost,
+    /// Currently blocking the triggering creature.
+    BlockingTrigger,
+    /// Currently blocked by the triggering creature.
+    BlockedByTrigger,
+    /// Currently blocking or blocked by the triggering creature.
+    BlockingOrBlockedByTrigger,
+    /// Currently blocking the resolving target creature.
+    BlockingTarget,
+    /// Currently blocked by the resolving target creature.
+    BlockedByTarget,
+    /// Currently blocking or blocked by the resolving target creature.
+    BlockingOrBlockedByTarget,
+    /// Currently attacking the trigger's related player.
+    AttackingRelatedPlayer,
 }
 
 /// Compact bitflags for less-frequent object predicates.
@@ -1054,6 +1090,66 @@ impl ObjectFilterFlags {
     pub const NOT_MATCHES_SOURCE_ENTRY_TYPE: Self = Self(1 << 84);
     /// Aura or Equipment currently attached to the evaluating player.
     pub const ATTACHED_TO_CONTROLLER: Self = Self(1 << 85);
+    /// Shares a name with a card in the evaluating controller's graveyard.
+    pub const SAME_NAME_AS_OWN_GRAVEYARD_CARD: Self = Self(1 << 86);
+    /// Shares a name with a card in the candidate object's controller's (or owner's) graveyard.
+    pub const SAME_NAME_AS_OBJECT_CONTROLLER_GRAVEYARD_CARD: Self = Self(1 << 87);
+    /// Shares a name with a permanent controlled by the evaluating controller.
+    pub const SAME_NAME_AS_CONTROLLED_PERMANENT: Self = Self(1 << 88);
+    /// Shares a name with a legendary permanent controlled by the evaluating controller.
+    pub const SAME_NAME_AS_CONTROLLED_LEGENDARY_PERMANENT: Self = Self(1 << 89);
+    /// Shares a name with any nontoken permanent on the battlefield.
+    pub const SAME_NAME_AS_ANY_NONTOKEN_PERMANENT: Self = Self(1 << 90);
+    /// Shares a name with a card exiled with (linked to) the ability source.
+    pub const SAME_NAME_AS_LINKED_EXILE: Self = Self(1 << 91);
+    /// Shares at least one creature type with a creature controlled by the evaluating controller.
+    pub const SHARES_CREATURE_TYPE_WITH_CONTROLLED_CREATURE: Self = Self(1 << 92);
+    /// Shares at least one creature type with the permanent the ability source is attached to.
+    pub const SHARES_CREATURE_TYPE_WITH_HOST: Self = Self(1 << 93);
+    /// Shares at least one color with a legendary creature controlled by the evaluating controller.
+    pub const SHARES_COLOR_WITH_CONTROLLED_LEGENDARY_CREATURE: Self = Self(1 << 94);
+    /// Does not share any land type with a land controlled by the evaluating controller.
+    pub const NO_SHARED_LAND_TYPE_WITH_CONTROLLED_LAND: Self = Self(1 << 95);
+    /// Shares a name with another card in the same zone.
+    pub const SAME_NAME_AS_OTHER_CARD_IN_SAME_ZONE: Self = Self(1 << 96);
+    /// Card or spell has printed flashback.
+    pub const HAS_FLASHBACK: Self = Self(1 << 97);
+    /// Card or spell has a printed cycling ability.
+    pub const HAS_CYCLING: Self = Self(1 << 98);
+    /// Card or spell has printed mutate.
+    pub const HAS_MUTATE: Self = Self(1 << 99);
+    /// Card or spell has printed foretell.
+    pub const HAS_FORETELL: Self = Self(1 << 100);
+    /// Card or spell has printed suspend.
+    pub const HAS_SUSPEND: Self = Self(1 << 101);
+    /// Card or spell has printed plot.
+    pub const HAS_PLOT: Self = Self(1 << 102);
+    /// Card or spell has printed madness.
+    pub const HAS_MADNESS: Self = Self(1 << 103);
+    /// Card or spell has printed miracle.
+    pub const HAS_MIRACLE: Self = Self(1 << 104);
+    /// Card or spell has printed dash.
+    pub const HAS_DASH: Self = Self(1 << 105);
+    /// Card or spell has printed blitz.
+    pub const HAS_BLITZ: Self = Self(1 << 106);
+    /// Card or spell has printed warp.
+    pub const HAS_WARP: Self = Self(1 << 107);
+    /// Card or spell has printed evoke.
+    pub const HAS_EVOKE: Self = Self(1 << 108);
+    /// Card or spell has printed awaken.
+    pub const HAS_AWAKEN: Self = Self(1 << 109);
+    /// Card or spell has printed freerunning.
+    pub const HAS_FREERUNNING: Self = Self(1 << 110);
+    /// Card or spell has printed prowl.
+    pub const HAS_PROWL: Self = Self(1 << 111);
+    /// Card or spell has printed bestow.
+    pub const HAS_BESTOW: Self = Self(1 << 112);
+    /// Card or spell has printed harmonize.
+    pub const HAS_HARMONIZE: Self = Self(1 << 113);
+    /// Card or spell has printed escape.
+    pub const HAS_ESCAPE: Self = Self(1 << 114);
+    /// Aura card or permanent with an "enchant creature" restriction.
+    pub const HAS_ENCHANT_CREATURE: Self = Self(1 << 115);
 
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
@@ -1530,6 +1626,13 @@ impl ObjectClause {
                     | CombatFilter::AttackingOpponentOrPlaneswalker
                     | CombatFilter::AttackingPlayer
                     | CombatFilter::BlockingAttachedHost
+                    | CombatFilter::BlockingTrigger
+                    | CombatFilter::BlockedByTrigger
+                    | CombatFilter::BlockingOrBlockedByTrigger
+                    | CombatFilter::BlockingTarget
+                    | CombatFilter::BlockedByTarget
+                    | CombatFilter::BlockingOrBlockedByTarget
+                    | CombatFilter::AttackingRelatedPlayer
             )
     }
 
@@ -1690,6 +1793,22 @@ impl ObjectClause {
             return false;
         }
         if self.flags.contains(ObjectFilterFlags::HAS_ADVENTURE) && !p.defined.has_adventure {
+            return false;
+        }
+        if !p.printed_text.matches_non_static_keyword_flags(self.flags) {
+            return false;
+        }
+        if self.flags.contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE)
+            && !matches!(
+                p.attachment_kind,
+                Some(crate::attachment::AttachmentKind::Aura(
+                    crate::attachment::EnchantRestriction::Creature
+                        | crate::attachment::EnchantRestriction::NonblackCreature
+                        | crate::attachment::EnchantRestriction::CreatureYouControl
+                        | crate::attachment::EnchantRestriction::CreatureAnOpponentControls
+                ))
+            )
+        {
             return false;
         }
         if self.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !p.defined.has_x_in_cost {
@@ -2696,6 +2815,12 @@ impl ObjectFilter {
                 || c.flags.contains(ObjectFilterFlags::SAME_NAME_AS_TARGET)
                 || c.flags.contains(ObjectFilterFlags::ATTACHED_TO_TARGET)
                 || matches!(
+                    c.combat,
+                    CombatFilter::BlockingTarget
+                        | CombatFilter::BlockedByTarget
+                        | CombatFilter::BlockingOrBlockedByTarget
+                )
+                || matches!(
                     c.power,
                     PowerFilter::CompareAnchor {
                         anchor: DynamicStatAnchor::TargetPower
@@ -2726,6 +2851,48 @@ impl ObjectFilter {
         match self {
             Self::Clause(a) => clause_uses(a),
             Self::Either(a, b) => clause_uses(a) || clause_uses(b),
+        }
+    }
+
+    /// True if every target reference in this filter can resolve against a spell on the stack
+    /// (color, card type, creature type, name, or mana value; no battlefield-only combat/attachment/P/T).
+    #[must_use]
+    pub const fn target_compatible_with_spell(self) -> bool {
+        const fn clause_ok(c: ObjectClause) -> bool {
+            !matches!(c.controller, ControllerFilter::FirstTargetController)
+                && !matches!(c.owner, ControllerFilter::FirstTargetController)
+                && !c.flags.contains(ObjectFilterFlags::ATTACHED_TO_TARGET)
+                && !matches!(
+                    c.combat,
+                    CombatFilter::BlockingTarget
+                        | CombatFilter::BlockedByTarget
+                        | CombatFilter::BlockingOrBlockedByTarget
+                )
+                && !matches!(
+                    c.power,
+                    PowerFilter::CompareAnchor {
+                        anchor: DynamicStatAnchor::TargetPower | DynamicStatAnchor::TargetToughness,
+                        ..
+                    }
+                )
+                && !matches!(
+                    c.toughness,
+                    ToughnessFilter::CompareAnchor {
+                        anchor: DynamicStatAnchor::TargetPower | DynamicStatAnchor::TargetToughness,
+                        ..
+                    }
+                )
+                && !matches!(
+                    c.mana_value,
+                    ManaValueFilter::CompareAnchor {
+                        anchor: DynamicStatAnchor::TargetPower | DynamicStatAnchor::TargetToughness,
+                        ..
+                    }
+                )
+        }
+        match self {
+            Self::Clause(a) => clause_ok(a),
+            Self::Either(a, b) => clause_ok(a) && clause_ok(b),
         }
     }
 
@@ -3157,6 +3324,9 @@ impl ObjectFilter {
             if c.flags.contains(ObjectFilterFlags::HAS_ADVENTURE) && !spell.has_adventure {
                 return false;
             }
+            if !spell.printed_text.matches_non_static_keyword_flags(c.flags) {
+                return false;
+            }
             if c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !spell.has_x_in_cost {
                 return false;
             }
@@ -3397,6 +3567,12 @@ impl ObjectFilter {
                 return false;
             }
             if c.flags.contains(ObjectFilterFlags::HAS_ADVENTURE) && !object.has_adventure {
+                return false;
+            }
+            if !object
+                .printed_text
+                .matches_non_static_keyword_flags(c.flags)
+            {
                 return false;
             }
             if c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !object.has_x_in_cost {

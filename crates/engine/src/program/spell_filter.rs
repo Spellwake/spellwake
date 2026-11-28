@@ -496,6 +496,22 @@ impl SpellFilter {
             if c.flags.contains(ObjectFilterFlags::HAS_ADVENTURE) && !spell.defined.has_adventure {
                 return false;
             }
+            if !spell.printed_text.matches_non_static_keyword_flags(c.flags) {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE)
+                && !matches!(
+                    spell.attachment_kind,
+                    Some(crate::attachment::AttachmentKind::Aura(
+                        crate::attachment::EnchantRestriction::Creature
+                            | crate::attachment::EnchantRestriction::NonblackCreature
+                            | crate::attachment::EnchantRestriction::CreatureYouControl
+                            | crate::attachment::EnchantRestriction::CreatureAnOpponentControls
+                    ))
+                )
+            {
+                return false;
+            }
             if c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !spell.defined.has_x_in_cost {
                 return false;
             }

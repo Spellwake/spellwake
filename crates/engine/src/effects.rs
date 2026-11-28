@@ -4421,6 +4421,9 @@ impl EffectWindow {
             .clear();
         next.characteristics.players_dealt_damage_this_turn.clear();
         next.characteristics
+            .players_dealt_combat_damage_this_turn
+            .clear();
+        next.characteristics
             .players_dealt_noncombat_damage_this_turn
             .clear();
         next.characteristics.object_damage_taken_this_turn.clear();
@@ -8930,6 +8933,124 @@ impl EffectWindow {
                             .is_some_and(|b| b.attackers().contains(&host))
                     })
                 }),
+            CombatFilter::BlockingTrigger => self
+                .window
+                .resolving()
+                .and_then(|e| self.execution_bindings(e.id()))
+                .and_then(|b| b.trigger.as_ref())
+                .and_then(|t| {
+                    t.causes
+                        .members()
+                        .iter()
+                        .find_map(crate::occurrence::TriggerCauseMember::subject_object_id)
+                })
+                .is_some_and(|trig| {
+                    self.combat.as_ref().is_some_and(|combat| {
+                        combat
+                            .blocker(id)
+                            .is_some_and(|b| b.attackers().contains(&trig))
+                    })
+                }),
+            CombatFilter::BlockedByTrigger => self
+                .window
+                .resolving()
+                .and_then(|e| self.execution_bindings(e.id()))
+                .and_then(|b| b.trigger.as_ref())
+                .and_then(|t| {
+                    t.causes
+                        .members()
+                        .iter()
+                        .find_map(crate::occurrence::TriggerCauseMember::subject_object_id)
+                })
+                .is_some_and(|trig| {
+                    self.combat.as_ref().is_some_and(|combat| {
+                        combat
+                            .blocker(trig)
+                            .is_some_and(|b| b.attackers().contains(&id))
+                    })
+                }),
+            CombatFilter::BlockingOrBlockedByTrigger => self
+                .window
+                .resolving()
+                .and_then(|e| self.execution_bindings(e.id()))
+                .and_then(|b| b.trigger.as_ref())
+                .and_then(|t| {
+                    t.causes
+                        .members()
+                        .iter()
+                        .find_map(crate::occurrence::TriggerCauseMember::subject_object_id)
+                })
+                .is_some_and(|trig| {
+                    self.combat.as_ref().is_some_and(|combat| {
+                        combat
+                            .blocker(id)
+                            .is_some_and(|b| b.attackers().contains(&trig))
+                            || combat
+                                .blocker(trig)
+                                .is_some_and(|b| b.attackers().contains(&id))
+                    })
+                }),
+            CombatFilter::BlockingTarget => self
+                .window
+                .resolving()
+                .and_then(|e| self.instruction_target(e).ok())
+                .and_then(|t| match t.choice().target {
+                    TargetRef::Object(tid) => Some(tid),
+                    _ => None,
+                })
+                .is_some_and(|tid| {
+                    self.combat.as_ref().is_some_and(|combat| {
+                        combat
+                            .blocker(id)
+                            .is_some_and(|b| b.attackers().contains(&tid))
+                    })
+                }),
+            CombatFilter::BlockedByTarget => self
+                .window
+                .resolving()
+                .and_then(|e| self.instruction_target(e).ok())
+                .and_then(|t| match t.choice().target {
+                    TargetRef::Object(tid) => Some(tid),
+                    _ => None,
+                })
+                .is_some_and(|tid| {
+                    self.combat.as_ref().is_some_and(|combat| {
+                        combat
+                            .blocker(tid)
+                            .is_some_and(|b| b.attackers().contains(&id))
+                    })
+                }),
+            CombatFilter::BlockingOrBlockedByTarget => self
+                .window
+                .resolving()
+                .and_then(|e| self.instruction_target(e).ok())
+                .and_then(|t| match t.choice().target {
+                    TargetRef::Object(tid) => Some(tid),
+                    _ => None,
+                })
+                .is_some_and(|tid| {
+                    self.combat.as_ref().is_some_and(|combat| {
+                        combat
+                            .blocker(id)
+                            .is_some_and(|b| b.attackers().contains(&tid))
+                            || combat
+                                .blocker(tid)
+                                .is_some_and(|b| b.attackers().contains(&id))
+                    })
+                }),
+            CombatFilter::AttackingRelatedPlayer => self
+                .window
+                .resolving()
+                .and_then(|e| self.execution_bindings(e.id()))
+                .and_then(|b| b.trigger.as_ref())
+                .and_then(|t| t.causes.members().iter().find_map(|m| m.related_player))
+                .is_some_and(|seat| {
+                    self.combat.as_ref().is_some_and(|combat| {
+                        combat.attacker(id).is_some_and(|a| {
+                            a.defender() == seat && a.defending_planeswalker().is_none()
+                        })
+                    })
+                }),
         };
         if !combat_ok {
             return false;
@@ -9258,6 +9379,27 @@ impl EffectWindow {
         {
             return false;
         }
+        if !p
+            .printed_text
+            .matches_non_static_keyword_flags(clause.flags)
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE)
+            && !matches!(
+                p.attachment_kind,
+                Some(crate::attachment::AttachmentKind::Aura(
+                    crate::attachment::EnchantRestriction::Creature
+                        | crate::attachment::EnchantRestriction::NonblackCreature
+                        | crate::attachment::EnchantRestriction::CreatureYouControl
+                        | crate::attachment::EnchantRestriction::CreatureAnOpponentControls
+                ))
+            )
+        {
+            return false;
+        }
         if clause.flags.contains(ObjectFilterFlags::HAS_X_IN_COST)
             && !(p.defined.has_x_in_cost
                 || self
@@ -9365,7 +9507,16 @@ impl EffectWindow {
                 .and_then(|e| self.instruction_target(e).ok())
                 .and_then(|t| match t.choice().target {
                     TargetRef::Object(tid) => Some(tid),
-                    _ => None,
+                    TargetRef::Stack(entry_id) => self
+                        .window
+                        .entries()
+                        .iter()
+                        .find(|se| se.id() == entry_id)
+                        .and_then(|se| match se.kind() {
+                            StackKind::CardSpell(obj_id) => Some(*obj_id),
+                            _ => None,
+                        }),
+                    TargetRef::Player(_) => None,
                 })
         };
         if clause
@@ -9840,6 +9991,166 @@ impl EffectWindow {
         }
         if clause
             .flags
+            .contains(ObjectFilterFlags::SAME_NAME_AS_OWN_GRAVEYARD_CARD)
+            && !evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Graveyard(controller)
+                    && self
+                        .name_rules
+                        .shares_name(&p.current_names, &other.current_names)
+            })
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SAME_NAME_AS_OBJECT_CONTROLLER_GRAVEYARD_CARD)
+        {
+            let seat = p.controller.unwrap_or(p.owner);
+            if !evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Graveyard(seat)
+                    && self
+                        .name_rules
+                        .shares_name(&p.current_names, &other.current_names)
+            }) {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SAME_NAME_AS_CONTROLLED_PERMANENT)
+            && !evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Battlefield
+                    && other.controller == Some(controller)
+                    && self
+                        .name_rules
+                        .shares_name(&p.current_names, &other.current_names)
+            })
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SAME_NAME_AS_CONTROLLED_LEGENDARY_PERMANENT)
+            && !evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Battlefield
+                    && other.controller == Some(controller)
+                    && other
+                        .current_supertypes
+                        .contains(&crate::program::Supertype::Legendary)
+                    && self
+                        .name_rules
+                        .shares_name(&p.current_names, &other.current_names)
+            })
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SAME_NAME_AS_ANY_NONTOKEN_PERMANENT)
+            && !evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Battlefield
+                    && !other.is_token
+                    && self
+                        .name_rules
+                        .shares_name(&p.current_names, &other.current_names)
+            })
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SAME_NAME_AS_LINKED_EXILE)
+            && !ability_source.is_some_and(|src| {
+                self.characteristics
+                    .linked_exiles
+                    .get(&src)
+                    .is_some_and(|ids| {
+                        ids.iter().filter_map(|oid| evaluated.get(*oid)).any(|ex| {
+                            self.name_rules
+                                .shares_name(&p.current_names, &ex.current_names)
+                        })
+                    })
+            })
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_CONTROLLED_CREATURE)
+            && !evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Battlefield
+                    && other.controller == Some(controller)
+                    && other.is_creature()
+                    && p.current_creature_subtypes
+                        .iter()
+                        .any(|st| other.current_creature_subtypes.contains(st))
+            })
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_HOST)
+            && !ability_source
+                .and_then(|src| evaluated.get(src))
+                .and_then(|src| match src.attached_to {
+                    Some(TargetRef::Object(host)) => evaluated.get(host),
+                    _ => None,
+                })
+                .is_some_and(|host| {
+                    p.current_creature_subtypes
+                        .iter()
+                        .any(|st| host.current_creature_subtypes.contains(st))
+                })
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SHARES_COLOR_WITH_CONTROLLED_LEGENDARY_CREATURE)
+            && !evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Battlefield
+                    && other.controller == Some(controller)
+                    && other.is_creature()
+                    && other
+                        .current_supertypes
+                        .contains(&crate::program::Supertype::Legendary)
+                    && p.current_colors
+                        .iter()
+                        .any(|c| other.current_colors.contains(c))
+            })
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::NO_SHARED_LAND_TYPE_WITH_CONTROLLED_LAND)
+            && evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Battlefield
+                    && other.controller == Some(controller)
+                    && other.has_type(CardType::Land)
+                    && p.current_land_subtypes
+                        .iter()
+                        .any(|lt| other.current_land_subtypes.contains(lt))
+            })
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SAME_NAME_AS_OTHER_CARD_IN_SAME_ZONE)
+            && !evaluated.objects.values().any(|other| {
+                other.object != id
+                    && other.zone == p.zone
+                    && self
+                        .name_rules
+                        .shares_name(&p.current_names, &other.current_names)
+            })
+        {
+            return false;
+        }
+        if clause
+            .flags
             .contains(ObjectFilterFlags::MATCHES_CHOSEN_CARD_TYPE)
             && !self
                 .resolution_cursor()
@@ -10129,6 +10440,133 @@ impl EffectWindow {
                     }
                     Some(total)
                 }
+                A::ControllerLandSubtypeCount(lt) => Some(RulesInteger::from_usize(
+                    evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(controller)
+                                && o.current_land_subtypes.contains(&lt)
+                        })
+                        .count(),
+                )),
+                A::ColorsSpentToCast => {
+                    let summary = self
+                        .window
+                        .resolving()
+                        .and_then(|entry| match entry.kind() {
+                            StackKind::CardSpell(_) | StackKind::SpellCopy { .. } => {
+                                Some(entry.cast_summary())
+                            }
+                            StackKind::ActivatedAbility { source }
+                            | StackKind::TriggeredAbility { source } => {
+                                self.characteristics.cast_summaries.get(&source.id())
+                            }
+                            _ => None,
+                        });
+                    Some(summary.map_or_else(
+                        || 0.into(),
+                        |s| RulesInteger::from_usize(s.colors_spent.len()),
+                    ))
+                }
+                A::ControllerLifeGainedThisTurn => Some(
+                    self.characteristics
+                        .life_gained_this_turn
+                        .get(&controller)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into()),
+                ),
+                A::ControllerLifeLostThisTurn => Some(
+                    self.characteristics
+                        .life_lost_this_turn
+                        .get(&controller)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into()),
+                ),
+                A::ControllerPlayerCounters(kind) => Some(match kind {
+                    CounterKind::Experience => self
+                        .characteristics
+                        .experience
+                        .get(&controller)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into()),
+                    _ => self
+                        .characteristics
+                        .player_counters
+                        .get(&kind)
+                        .and_then(|m| m.get(&controller))
+                        .cloned()
+                        .unwrap_or_else(|| 0.into()),
+                }),
+                A::TriggerSubjectTotalCounters => self
+                    .window
+                    .resolving()
+                    .and_then(|e| self.execution_bindings(e.id()))
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| t.causes.members().first())
+                    .and_then(|c| match &c.related {
+                        crate::occurrence::TriggerRelated::ZoneChange { before, .. } => {
+                            before.battlefield_total_counters.clone()
+                        }
+                        _ => c
+                            .subject_object_id()
+                            .map(|tid| self.characteristics.total_permanent_counters(tid)),
+                    }),
+                A::RevealedCostCardManaValue => self
+                    .window
+                    .resolving()
+                    .and_then(|entry| self.payloads.get(&entry.id()))
+                    .and_then(|payload| match payload {
+                        StackPayload::Instructions(p) => {
+                            p.revealed_cost_card.as_ref().map(|c| c.mana_value.clone())
+                        }
+                        _ => None,
+                    }),
+                A::LastMovedManaValue => self.resolution_cursor().and_then(|c| {
+                    c.results
+                        .last_action_lki
+                        .last()
+                        .map(|lki| lki.defined.mana_value.clone())
+                        .or_else(|| {
+                            c.results.last_moved_objects.last().and_then(|oid| {
+                                self.copiable_program(*oid).map(Program::mana_value)
+                            })
+                        })
+                }),
+                A::ControllerGreatestOtherManaValuePlusOne => {
+                    let max_mv = evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(controller)
+                                && Some(o.object) != ability_source
+                        })
+                        .filter_map(|o| self.permanent_mana_value(o.object))
+                        .max()
+                        .unwrap_or_else(|| 0.into());
+                    Some(max_mv.plus(&1.into()))
+                }
+                A::ObjectControllerControlledCount(ct) => {
+                    let seat = p.controller.unwrap_or(p.owner);
+                    Some(RulesInteger::from_usize(
+                        evaluated
+                            .objects
+                            .values()
+                            .filter(|o| {
+                                o.zone == ObjectZone::Battlefield
+                                    && o.controller == Some(seat)
+                                    && o.has_type(ct)
+                            })
+                            .count(),
+                    ))
+                }
+                A::ChosenXPlusOne => self
+                    .window
+                    .resolving()
+                    .and_then(|e| e.chosen_x().cloned())
+                    .map(|x| x.plus(&1.into())),
             }
         };
         if let PowerFilter::CompareAnchor { op, anchor } = clause.power

@@ -410,27 +410,32 @@ pub(crate) fn lower_value_expr(
             EventValueKind::SnowManaSpentToCast,
         )),
         v2::ValueExpr::DistinctManaValues(zone) => {
-            if zone.zone != v2::ZoneKind::Graveyard {
-                return Err(LoweringError::Unsupported(
-                    "v2:value:distinct-mv-non-graveyard",
-                ));
+            if zone.zone == v2::ZoneKind::Graveyard {
+                let single_player = match zone.owner {
+                    v2::ZoneOwner::Default | v2::ZoneOwner::You => {
+                        Some(ResolvingPlayer::Controller)
+                    }
+                    v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent => {
+                        Some(ResolvingPlayer::TargetPlayer)
+                    }
+                    v2::ZoneOwner::DefendingPlayer => Some(ResolvingPlayer::DefendingPlayer),
+                    v2::ZoneOwner::ThatPlayer => Some(lower_world_resolving_player(
+                        v2::PlayerRef::ThatPlayer,
+                        ctx,
+                    )?),
+                    _ => None,
+                };
+                if let Some(player) = single_player {
+                    return Ok(EngineValueExpr::DistinctManaValuesInGraveyard(player));
+                }
             }
-            let player = match zone.owner {
-                v2::ZoneOwner::Default | v2::ZoneOwner::You => ResolvingPlayer::Controller,
-                v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent => {
-                    ResolvingPlayer::TargetPlayer
-                }
-                v2::ZoneOwner::DefendingPlayer => ResolvingPlayer::DefendingPlayer,
-                v2::ZoneOwner::ThatPlayer => {
-                    lower_world_resolving_player(v2::PlayerRef::ThatPlayer, ctx)?
-                }
-                _ => {
-                    return Err(LoweringError::Unsupported(
-                        "v2:value:distinct-mv-graveyard-owner",
-                    ));
-                }
-            };
-            Ok(EngineValueExpr::DistinctManaValuesInGraveyard(player))
+            let vz = lower_value_zone(*zone, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::DistinctManaValuesMatching {
+                    zone: vz,
+                    filter: Box::new(EngineObjectFilter::any()),
+                },
+            ))
         }
         v2::ValueExpr::ManaPaidThisWay => {
             Ok(EngineValueExpr::EventValue(EventValueKind::ManaSpentToCast))
@@ -480,12 +485,9 @@ pub(crate) fn lower_value_expr(
             Err(LoweringError::Unsupported("v2:value:difference-between"))
         }
         v2::ValueExpr::CountPlayersWithCondition {
-            opponents_only: true,
+            opponents_only,
             condition,
-        } => lower_count_opponents_with_condition(condition),
-        v2::ValueExpr::CountPlayersWithCondition { .. } => Err(LoweringError::Unsupported(
-            "v2:value:count-players-with-condition",
-        )),
+        } => lower_count_players_with_condition(*opponents_only, condition),
         v2::ValueExpr::Add(a, b) => Ok(EngineValueExpr::Add(
             Box::new(lower_value_expr(a, ctx)?),
             Box::new(lower_value_expr(b, ctx)?),
@@ -727,40 +729,181 @@ fn is_plain_creature_filter_ignoring_flags(f: &v2::ObjectFilter) -> bool {
         && !f.is_ability
 }
 
-fn lower_count_opponents_with_condition(
+fn is_plain_creature_filter(f: &v2::ObjectFilter) -> bool {
+    let zone_ok =
+        f.zones.is_empty() || (f.zones.len() == 1 && f.zones[0].zone == v2::ZoneKind::Battlefield);
+    let ctrl_ok =
+        f.controller.is_none() || f.controller == Some(ast::ControllerRelation::ThatPlayer);
+    is_plain_creature_filter_ignoring_flags(f) && f.flags.is_empty() && zone_ok && ctrl_ok
+}
+
+fn is_plain_attacking_creature_filter(f: &v2::ObjectFilter) -> bool {
+    let is_creature = (f.all_types == ast::CardTypeMask::CREATURE && f.any_types.is_empty())
+        || (f.any_types == ast::CardTypeMask::CREATURE && f.all_types.is_empty());
+    let zone_ok =
+        f.zones.is_empty() || (f.zones.len() == 1 && f.zones[0].zone == v2::ZoneKind::Battlefield);
+    is_creature
+        && zone_ok
+        && f.combat == Some(ast::CombatState::Attacking)
+        && f.controller.is_none()
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.owner.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+        && !f.any_permanent
+        && !f.any_card
+        && !f.any_spell
+        && !f.is_ability
+}
+
+fn lower_count_players_with_condition(
+    opponents_only: bool,
     condition: &v2::ConditionExpr,
 ) -> LowerResult<EngineValueExpr> {
-    match condition {
-        v2::ConditionExpr::ControlsMoreThan {
-            player: v2::PlayerRef::ThatPlayer,
-            other: v2::PlayerRef::You,
-            filter,
-        } if is_plain_land_filter(filter) => Ok(EngineValueExpr::PlayerStat(
+    match (opponents_only, condition) {
+        (
+            true,
+            v2::ConditionExpr::ControlsMoreThan {
+                player: v2::PlayerRef::ThatPlayer,
+                other: v2::PlayerRef::You,
+                filter,
+            },
+        ) if is_plain_land_filter(filter) => Ok(EngineValueExpr::PlayerStat(
             PlayerStatExpr::OpponentsWithMoreLandsThanController,
         )),
-        v2::ConditionExpr::PlayerCheck {
-            player: v2::PlayerRef::ThatPlayer,
-            kind: v2::PlayerConditionKind::DealtDamageThisTurn { combat_only: false },
-        } => Ok(EngineValueExpr::PlayerStat(
+        (
+            false,
+            v2::ConditionExpr::ControlsMoreThan {
+                player: v2::PlayerRef::ThatPlayer,
+                other: v2::PlayerRef::You,
+                filter,
+            },
+        ) if is_plain_land_filter(filter) => Ok(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::PlayersWithMoreLandsThanController,
+        )),
+        (
+            true,
+            v2::ConditionExpr::ControlsMoreThan {
+                player: v2::PlayerRef::You,
+                other: v2::PlayerRef::ThatPlayer,
+                filter,
+            },
+        ) if is_plain_creature_filter(filter) => Ok(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::OpponentsWithFewerCreaturesThanController,
+        )),
+        (
+            true,
+            v2::ConditionExpr::Compare {
+                lhs,
+                op: ast::CompareOp::Gt,
+                rhs,
+            },
+        ) if matches!(
+            (lhs.as_ref(), rhs.as_ref()),
+            (
+                v2::ValueExpr::PlayerStat {
+                    player: v2::PlayerRef::ThatPlayer,
+                    stat: ast::PlayerStatKind::CardsInHand,
+                },
+                v2::ValueExpr::PlayerStat {
+                    player: v2::PlayerRef::You,
+                    stat: ast::PlayerStatKind::CardsInHand,
+                }
+            )
+        ) =>
+        {
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::OpponentsWithMoreCardsInHandThanController,
+            ))
+        }
+        (
+            true,
+            v2::ConditionExpr::Compare {
+                lhs,
+                op: ast::CompareOp::Lt,
+                rhs,
+            },
+        ) if matches!(
+            (lhs.as_ref(), rhs.as_ref()),
+            (
+                v2::ValueExpr::PlayerStat {
+                    player: v2::PlayerRef::You,
+                    stat: ast::PlayerStatKind::CardsInHand,
+                },
+                v2::ValueExpr::PlayerStat {
+                    player: v2::PlayerRef::ThatPlayer,
+                    stat: ast::PlayerStatKind::CardsInHand,
+                }
+            )
+        ) =>
+        {
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::OpponentsWithMoreCardsInHandThanController,
+            ))
+        }
+        (
+            true,
+            v2::ConditionExpr::PlayerCheck {
+                player: v2::PlayerRef::ThatPlayer,
+                kind: v2::PlayerConditionKind::DealtDamageThisTurn { combat_only: false },
+            },
+        ) => Ok(EngineValueExpr::PlayerStat(
             PlayerStatExpr::OpponentsDealtDamageThisTurn,
         )),
-        v2::ConditionExpr::PlayerTurnEvent {
-            player: v2::PlayerRef::ThatPlayer,
-            event: v2::TurnEventKind::CardDrawn,
-            filter: None,
-            min_count,
-        } => {
+        (
+            true,
+            v2::ConditionExpr::PlayerCheck {
+                player: v2::PlayerRef::ThatPlayer,
+                kind: v2::PlayerConditionKind::DealtDamageThisTurn { combat_only: true },
+            },
+        ) => Ok(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::OpponentsDealtCombatDamageThisTurn,
+        )),
+        (
+            _,
+            v2::ConditionExpr::Controls {
+                player: v2::PlayerRef::You,
+                filter,
+                min_count: 1,
+            },
+        ) if is_plain_attacking_creature_filter(filter) => Ok(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::PlayersBeingAttacked,
+        )),
+        (
+            true,
+            v2::ConditionExpr::PlayerTurnEvent {
+                player: v2::PlayerRef::ThatPlayer,
+                event: v2::TurnEventKind::CardDrawn,
+                filter: None,
+                min_count,
+            },
+        ) => {
             let n = u8::try_from(*min_count)
                 .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
             Ok(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::OpponentsDrewAtLeastThisTurn(n),
             ))
         }
-        v2::ConditionExpr::PermanentEnteredThisTurn {
-            filter,
-            controller: v2::PlayerRef::ThatPlayer,
-            min_count,
-        } if is_plain_land_filter(filter) => {
+        (
+            true,
+            v2::ConditionExpr::PermanentEnteredThisTurn {
+                filter,
+                controller: v2::PlayerRef::ThatPlayer,
+                min_count,
+            },
+        ) if is_plain_land_filter(filter) => {
             let n = u8::try_from(*min_count)
                 .map_err(|_| LoweringError::Unsupported("v2:value:count-players-with-condition"))?;
             Ok(EngineValueExpr::PlayerStat(
@@ -790,12 +933,155 @@ fn strip_of_chosen_player_for_count(f: &v2::ObjectFilter) -> v2::ObjectFilter {
     cleaned
 }
 
+fn is_distinct_mana_value_predicate(pred: &v2::FilterPredicate) -> bool {
+    matches!(
+        pred,
+        v2::FilterPredicate::SharesPropertyWith {
+            property: v2::SharedProperty::ManaValue,
+            reference,
+            negated: true,
+        } if matches!(reference.as_ref(), v2::SubjectRef::Each(inner) if inner.is_empty())
+    )
+}
+
+fn is_bare_any_spell_filter(f: &v2::ObjectFilter) -> bool {
+    f.any_spell
+        && !f.any_permanent
+        && !f.any_card
+        && !f.is_ability
+        && f.all_types.is_empty()
+        && f.any_types.is_empty()
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.controller.is_none()
+        && f.owner.is_none()
+        && f.zones.is_empty()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+}
+
+fn normalize_trigger_spell_shares_ref(flt: &mut v2::ObjectFilter) {
+    for pred in &mut flt.predicates {
+        match pred {
+            v2::FilterPredicate::SharesPropertyWith { reference, .. } if matches!(reference.as_ref(), v2::SubjectRef::Group(inner) if is_bare_any_spell_filter(inner)) =>
+            {
+                **reference = v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell);
+            }
+            v2::FilterPredicate::AnyOf(subs) => {
+                for sub in subs {
+                    normalize_trigger_spell_shares_ref(sub);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn lower_distinct_mana_values_count(
+    filter: &v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EngineValueExpr> {
+    let mut cleaned = filter.clone();
+    cleaned
+        .predicates
+        .retain(|p| !is_distinct_mana_value_predicate(p));
+
+    let vz = if cleaned.zones.is_empty() {
+        ValueZone::Battlefield
+    } else if cleaned.zones.len() == 1 {
+        let zone = cleaned.zones.remove(0);
+        if zone.zone == v2::ZoneKind::Exile
+            && cleaned.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+        {
+            cleaned.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+            ValueZone::LinkedExile
+        } else if zone.zone == v2::ZoneKind::Battlefield {
+            let zone_ctrl = match zone.owner {
+                v2::ZoneOwner::Default
+                | v2::ZoneOwner::Any
+                | v2::ZoneOwner::All
+                | v2::ZoneOwner::EachPlayer => None,
+                v2::ZoneOwner::You => Some(ast::ControllerRelation::You),
+                v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+                    Some(ast::ControllerRelation::Opponent)
+                }
+                v2::ZoneOwner::TargetPlayer => Some(ast::ControllerRelation::TargetPlayer),
+                v2::ZoneOwner::TargetOpponent => Some(ast::ControllerRelation::TargetOpponent),
+                v2::ZoneOwner::DefendingPlayer => Some(ast::ControllerRelation::DefendingPlayer),
+                v2::ZoneOwner::ThatPlayer => Some(ast::ControllerRelation::ThatPlayer),
+                v2::ZoneOwner::ItsOwner
+                | v2::ZoneOwner::TheirOwners
+                | v2::ZoneOwner::ThatCreatureOwner => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:value:distinct-mv-zone-owner",
+                    ));
+                }
+            };
+            if let Some(req_ctrl) = zone_ctrl {
+                if let Some(existing) = cleaned.controller {
+                    let compatible = existing == req_ctrl
+                        || (req_ctrl == ast::ControllerRelation::Opponent
+                            && existing == ast::ControllerRelation::Opponents);
+                    if !compatible {
+                        return Err(LoweringError::Unsupported(
+                            "v2:value:conflicting-count-controller",
+                        ));
+                    }
+                } else {
+                    cleaned.controller = Some(req_ctrl);
+                }
+            }
+            ValueZone::Battlefield
+        } else {
+            lower_value_zone(zone, ctx)?
+        }
+    } else {
+        return Err(LoweringError::Unsupported(
+            "v2:value:distinct-mv-multi-zone",
+        ));
+    };
+
+    let obj = lower_object_filter(&cleaned, ctx)?;
+    Ok(EngineValueExpr::PlayerStat(
+        PlayerStatExpr::DistinctManaValuesMatching {
+            zone: vz,
+            filter: Box::new(obj),
+        },
+    ))
+}
+
 fn lower_count_expr(
     raw_filter: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
-    let stripped_chooser = strip_of_chosen_player_for_count(raw_filter);
+    let mut stripped_chooser = strip_of_chosen_player_for_count(raw_filter);
+    if !ctx.has_object_target
+        && ctx.in_trigger
+        && ctx.trigger_is_spell_cast
+        && ctx.last_moved_binding.is_none()
+    {
+        normalize_trigger_spell_shares_ref(&mut stripped_chooser);
+    }
     let filter = &stripped_chooser;
+    if filter
+        .predicates
+        .iter()
+        .any(is_distinct_mana_value_predicate)
+    {
+        return lower_distinct_mana_values_count(filter, ctx);
+    }
     let (stripped_prior, had_among_prior) = split_among_prior_cards(filter);
     if had_among_prior && stripped_prior.zones.is_empty() {
         let Some(binding) = ctx.last_moved_binding else {
@@ -950,7 +1236,7 @@ fn lower_count_expr(
 fn lower_counter_count_expr(
     subject: &v2::SubjectRef,
     kind: &v2::CounterKind,
-    ctx: &LowerCtx<'_>,
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
     let engine_kind = match kind {
         v2::CounterKind::Any => None,
@@ -997,6 +1283,22 @@ fn lower_counter_count_expr(
                 subject: CounterSubjectRef::PlayerCounter(ResolvingPlayer::TargetPlayer, concrete),
                 kind: Some(concrete),
             });
+        }
+        v2::SubjectRef::Group(flt) | v2::SubjectRef::All(flt) | v2::SubjectRef::Each(flt) => {
+            if flt
+                .zones
+                .iter()
+                .any(|z| z.zone != v2::ZoneKind::Battlefield)
+            {
+                return Err(LoweringError::Unsupported("v2:value:counter-count-subject"));
+            }
+            let ef = lower_object_filter(flt, ctx)?;
+            return Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::FilteredCounterTotal {
+                    filter: Box::new(ef),
+                    kind: engine_kind,
+                },
+            ));
         }
         _ => {
             return Err(LoweringError::Unsupported("v2:value:counter-count-subject"));

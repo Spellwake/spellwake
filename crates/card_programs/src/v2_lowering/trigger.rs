@@ -13,11 +13,11 @@ use spellwake_engine::{
         AttackTriggerMode, BlockTriggerKind, BodyTarget, CastEntryKind, Comparison,
         CounterSubjectRef, CounterTriggerKind as EngineCounterTriggerKind, DamageTriggerRecipient,
         DiesTriggerMode, EventValueKind, ExecutableBody, Instruction, ModalUniqueness,
-        ObjectFilter, ObjectFilterFlags, PlayerRelation, PlayerTriggerAction, ResolutionCondition,
-        SpellFilter, StateThresholdKind, StatusTriggerKind, TriggerCondition,
-        TriggerEvent as EngineTriggerEvent, TriggerGrouping, TriggerPlayerScope,
-        TriggerSpec as EngineTriggerSpec, TriggerZone, TriggeredAbility, TriggeredModes,
-        ValueExpr as EngineValueExpr, ValueZone,
+        ObjectClause, ObjectFilter, ObjectFilterFlags, PlayerRelation, PlayerTriggerAction,
+        ResolutionCondition, SpellFilter, SpellSpecialFilter, StateThresholdKind,
+        StatusTriggerKind, TriggerCondition, TriggerEvent as EngineTriggerEvent, TriggerGrouping,
+        TriggerPlayerScope, TriggerSpec as EngineTriggerSpec, TriggerZone, TriggeredAbility,
+        TriggeredModes, ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::ConditionExpr as EngineConditionExpr,
 };
@@ -27,11 +27,13 @@ use spellwake_oracle_compiler::{
 };
 
 use crate::v2_lowering::{
-    atoms::{lower_counter_kind, lower_step},
-    condition::{lower_condition_expr, lower_resolution_condition},
+    atoms::{lower_counter_kind, lower_keyword_kind_plain, lower_step},
+    condition::{
+        lower_condition_expr, lower_keyword_kind_to_filter_flag, lower_resolution_condition,
+    },
     cost::{ModalChoiceSpec, extract_modal_choice, lower_choice_count, lower_modal_choice_spec},
     ctx::LowerCtx,
-    effect::lower_effect_body,
+    effect::{derive_difference_expr, lower_effect_body, rewrite_difference_in_effects},
     error::{LowerResult, LoweringError},
     filter::{lower_object_filter, lower_spell_filter},
 };
@@ -248,8 +250,23 @@ fn lower_triggered_body_inner(
         (None, None) => None,
     };
 
+    let rewritten_effects_storage;
+    let effective_effects = if let Some(cond) = remaining_cond
+        && let Some(diff_expr) = derive_difference_expr(cond)
+    {
+        let (rewritten, changed) = rewrite_difference_in_effects(exec_effects, &diff_expr);
+        if changed {
+            rewritten_effects_storage = rewritten;
+            rewritten_effects_storage.as_slice()
+        } else {
+            exec_effects
+        }
+    } else {
+        exec_effects
+    };
+
     if let Some((prefix_effs, choice_count, modes, suffix_effs)) =
-        extract_modal_choice(exec_effects)
+        extract_modal_choice(effective_effects)
     {
         if modes.len() < 2 {
             return Err(LoweringError::Unsupported("v2:trigger:modal-too-few"));
@@ -337,7 +354,7 @@ fn lower_triggered_body_inner(
         }));
     }
 
-    let mut exec_body = lower_effect_body(exec_effects, ctx)?;
+    let mut exec_body = lower_effect_body(effective_effects, ctx)?;
     if let Some(gc) = guard_cond {
         prepend_intervening_if_guard(&mut exec_body.instructions, gc);
     }
@@ -391,7 +408,13 @@ fn lower_trigger_events_inner(
         None => (None, None),
         Some(cond) => {
             let prev = ctx.in_trigger;
+            let prev_is_spell_cast = ctx.trigger_is_spell_cast;
             ctx.in_trigger = true;
+            ctx.trigger_is_spell_cast = !spec.events.is_empty()
+                && spec
+                    .events
+                    .iter()
+                    .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { .. }));
             let res = lower_resolution_condition(cond, ctx);
             let expr_check = if res.is_err() {
                 lower_condition_expr(cond, ctx).map(|_| ())
@@ -399,6 +422,7 @@ fn lower_trigger_events_inner(
                 Ok(())
             };
             ctx.in_trigger = prev;
+            ctx.trigger_is_spell_cast = prev_is_spell_cast;
 
             match res {
                 Ok(rc) if rc.is_trigger_world_evaluable() => {
@@ -438,8 +462,14 @@ fn lower_trigger_events_inner(
             && caster == copy_caster
             && (copy_spell.is_none() || copy_spell == spell)
         {
-            let built =
-                lower_spell_cast_event(*caster, spell.as_ref(), *from_outside_hand, true, ctx)?;
+            let built = lower_spell_cast_event(
+                *caster,
+                spell.as_ref(),
+                *from_outside_hand,
+                true,
+                &extracted.spell_cast_keywords,
+                ctx,
+            )?;
             lowered_specs.push(built);
             idx += 2;
             continue;
@@ -701,6 +731,7 @@ struct ExtractedTriggerHeaderConds {
     damaged_by_attached_host: bool,
     self_dies_had_counters: bool,
     dealt_damage_by_source_filter: Option<v2::ObjectFilter>,
+    spell_cast_keywords: Vec<v2::KeywordKind>,
     remaining: Option<v2::ConditionExpr>,
 }
 
@@ -932,6 +963,37 @@ fn extract_trigger_header_conds(
         None
     };
 
+    let all_filtered_spell_cast = !events.is_empty()
+        && events
+            .iter()
+            .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { spell: Some(_), .. }));
+    let mut spell_cast_keywords = Vec::new();
+    if all_filtered_spell_cast {
+        loop {
+            let (hit, next_rem) = extract_conjunct(rem, &|c| {
+                matches!(
+                    c,
+                    v2::ConditionExpr::HasKeyword { subject, keyword }
+                        if matches!(
+                            subject.as_ref(),
+                            v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSpell
+                            )
+                        ) && (lower_keyword_kind_plain(*keyword).is_ok()
+                            || lower_keyword_kind_to_filter_flag(*keyword).is_some())
+                )
+            });
+            rem = next_rem;
+            if let Some(v2::ConditionExpr::HasKeyword { keyword, .. }) = hit {
+                if !spell_cast_keywords.contains(&keyword) {
+                    spell_cast_keywords.push(keyword);
+                }
+            } else {
+                break;
+            }
+        }
+    }
+
     ExtractedTriggerHeaderConds {
         once_each_turn,
         attacking_alone,
@@ -942,6 +1004,7 @@ fn extract_trigger_header_conds(
         damaged_by_attached_host,
         self_dies_had_counters,
         dealt_damage_by_source_filter,
+        spell_cast_keywords,
         remaining: rem,
     }
 }
@@ -968,8 +1031,14 @@ fn lower_single_trigger_event(
             spell,
             from_outside_hand,
         } => {
-            let spec =
-                lower_spell_cast_event(*caster, spell.as_ref(), *from_outside_hand, false, ctx)?;
+            let spec = lower_spell_cast_event(
+                *caster,
+                spell.as_ref(),
+                *from_outside_hand,
+                false,
+                &extracted.spell_cast_keywords,
+                ctx,
+            )?;
             Ok((vec![spec], TriggerGrouping::EachOccurrence))
         }
         v2::TriggerEvent::SpellCopied { caster, spell } => {
@@ -1812,11 +1881,51 @@ fn lower_dealt_damage_trigger(
     Ok((specs, grouping))
 }
 
+fn apply_spell_cast_keywords(
+    mut sf: SpellFilter,
+    keywords: &[v2::KeywordKind],
+) -> LowerResult<SpellFilter> {
+    if keywords.is_empty() {
+        return Ok(sf);
+    }
+    if sf.special != SpellSpecialFilter::None {
+        return Err(LoweringError::Unsupported(
+            "v2:spell-filter:special-with-keyword",
+        ));
+    }
+    for &kw in keywords {
+        if let Some(flag) = lower_keyword_kind_to_filter_flag(kw) {
+            sf.object = sf.object.with_flags(flag);
+        } else {
+            let ab = lower_keyword_kind_plain(kw)?;
+            let apply_clause = |mut clause: ObjectClause| -> LowerResult<ObjectClause> {
+                if let Some(existing) = clause.keyword
+                    && existing != ab
+                {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:multiple-required-keywords",
+                    ));
+                }
+                clause.keyword = Some(ab);
+                Ok(clause)
+            };
+            sf.object = match sf.object {
+                ObjectFilter::Clause(c) => ObjectFilter::Clause(apply_clause(c)?),
+                ObjectFilter::Either(a, b) => {
+                    ObjectFilter::Either(apply_clause(a)?, apply_clause(b)?)
+                }
+            };
+        }
+    }
+    Ok(sf)
+}
+
 fn lower_spell_cast_event(
     caster: v2::PlayerRef,
     spell: Option<&v2::ObjectFilter>,
     from_outside_hand: bool,
     include_copy: bool,
+    extra_keywords: &[v2::KeywordKind],
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<EngineTriggerSpec> {
     let scope = lower_trigger_player_scope(caster)?;
@@ -1825,6 +1934,7 @@ fn lower_spell_cast_event(
         if from_outside_hand {
             sf = sf.not_from_owners_hand();
         }
+        sf = apply_spell_cast_keywords(sf, extra_keywords)?;
         return Ok(EngineTriggerSpec::new(EngineTriggerEvent::SpellCast {
             caster: TriggerPlayerScope::Relation(PlayerRelation::Controller),
             filter: sf,
@@ -1841,6 +1951,7 @@ fn lower_spell_cast_event(
     if from_outside_hand {
         sf = sf.not_from_owners_hand();
     }
+    sf = apply_spell_cast_keywords(sf, extra_keywords)?;
     Ok(EngineTriggerSpec::new(EngineTriggerEvent::SpellCast {
         caster: scope,
         filter: sf,

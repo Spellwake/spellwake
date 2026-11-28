@@ -5087,15 +5087,102 @@ fn matches_cast_spell_filter(
         return false;
     }
     let clause_matches_spell = |c: crate::program::ObjectClause| {
-        !c.flags.contains(ObjectFilterFlags::PUT_INTO_GY_THIS_TURN)
-            && !c
-                .flags
+        if c.flags.contains(ObjectFilterFlags::PUT_INTO_GY_THIS_TURN)
+            || c.flags
                 .contains(ObjectFilterFlags::PUT_INTO_GY_FROM_LIBRARY_THIS_TURN)
-            && SpellFilter {
-                object: ObjectFilter::Clause(c),
-                ..filter
+        {
+            return false;
+        }
+        if c.flags
+            .contains(ObjectFilterFlags::SAME_NAME_AS_OWN_GRAVEYARD_CARD)
+            && !after.evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Graveyard(controller)
+                    && after
+                        .name_rules
+                        .shares_name(&cast.spell().current_names, &other.current_names)
+            })
+        {
+            return false;
+        }
+        if c.flags
+            .contains(ObjectFilterFlags::SAME_NAME_AS_OBJECT_CONTROLLER_GRAVEYARD_CARD)
+        {
+            let spell_controller = cast
+                .spell()
+                .cast_origin
+                .map(|(p, _)| p)
+                .unwrap_or_else(|| cast.spell().object.owner());
+            if !after.evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Graveyard(spell_controller)
+                    && after
+                        .name_rules
+                        .shares_name(&cast.spell().current_names, &other.current_names)
+            }) {
+                return false;
             }
-            .matches_spell_appearance(cast.spell())
+        }
+        if c.flags
+            .contains(ObjectFilterFlags::SAME_NAME_AS_LINKED_EXILE)
+            && !after
+                .characteristics
+                .linked_exiles
+                .get(&source.object.id())
+                .is_some_and(|ids| {
+                    ids.iter()
+                        .filter_map(|oid| after.evaluated.get(*oid))
+                        .any(|ex| {
+                            after
+                                .name_rules
+                                .shares_name(&cast.spell().current_names, &ex.current_names)
+                        })
+                })
+        {
+            return false;
+        }
+        if c.flags
+            .contains(ObjectFilterFlags::SAME_NAME_AS_ANY_NONTOKEN_PERMANENT)
+            && !after.evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Battlefield
+                    && !other.is_token
+                    && after
+                        .name_rules
+                        .shares_name(&cast.spell().current_names, &other.current_names)
+            })
+        {
+            return false;
+        }
+        if c.flags
+            .contains(ObjectFilterFlags::SAME_NAME_AS_CONTROLLED_PERMANENT)
+            && !after.evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Battlefield
+                    && other.controller == Some(controller)
+                    && after
+                        .name_rules
+                        .shares_name(&cast.spell().current_names, &other.current_names)
+            })
+        {
+            return false;
+        }
+        if c.flags
+            .contains(ObjectFilterFlags::SAME_NAME_AS_CONTROLLED_LEGENDARY_PERMANENT)
+            && !after.evaluated.objects.values().any(|other| {
+                other.zone == ObjectZone::Battlefield
+                    && other.controller == Some(controller)
+                    && other
+                        .current_supertypes
+                        .contains(&crate::program::Supertype::Legendary)
+                    && after
+                        .name_rules
+                        .shares_name(&cast.spell().current_names, &other.current_names)
+            })
+        {
+            return false;
+        }
+        SpellFilter {
+            object: ObjectFilter::Clause(c),
+            ..filter
+        }
+        .matches_spell_appearance(cast.spell())
     };
     let spell_ok = match filter.object {
         ObjectFilter::Clause(c) => clause_matches_spell(c),

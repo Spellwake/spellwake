@@ -11,11 +11,13 @@ use std::num::NonZeroU16;
 
 use spellwake_contracts::creature_types::CreatureTypeId;
 use spellwake_engine::{
+    activated::ActivatedAbilityId,
     characteristics::{
         AbilityChange, AbilityRemoval, ActivationSuppression, BlockingRestriction, ColorOperation,
-        InstructionSubtypeOperand, KeywordAbility, PowerToughness, ResolvedDuration,
-        ResolvedPartSpec, ResolvedPartsSpec, StaticContinuousAbility, StaticDrawRule,
-        SubtypeOperation, TypeChangeSpec, TypeOperation,
+        ControllerSelector, InstructionSubtypeOperand, KeywordAbility, NumericExpression,
+        NumericPair, PermanentSelector, PowerToughness, ResolvedDuration, ResolvedPartSpec,
+        ResolvedPartsSpec, StaticContinuousAbility, StaticDrawRule, StaticPart, StaticParts,
+        StaticUntapRule, SubtypeOperation, TypeChangeSpec, TypeOperation,
     },
     effects::CounterKind as EngineCounterKind,
     emblem::EmblemDefinition,
@@ -30,7 +32,7 @@ use spellwake_engine::{
     token::{TokenCreation, TokenRecipients},
     toolbox::{
         AdjustLifeSpec, ApplyContinuousSpec, AttachOp, ChoiceCategory,
-        ConditionExpr as EngineConditionExpr, ControlOp, CounterOp, DealDamageSpec,
+        ConditionExpr as EngineConditionExpr, ControlOp, CounterOp, DealDamageSpec, ExecValue,
         GraveyardSemantics, LibraryTopAction, MutateObjectSpec, MutatePlayerSpec, ObjectCombatOp,
         ObjectMutation as EngineObjectMutation, ObjectQuery, ObjectStateMarkerOp, OrientationOp,
         PlayerDesignationOp, PlayerKeywordAction, PlayerMutation as EnginePlayerMutation,
@@ -108,7 +110,11 @@ pub(crate) fn lower_object_mutation(
                 },
             };
             acc.push(Instruction::ApplyContinuous(Box::new(
-                ApplyContinuousSpec::resolved_parts(query, ResolvedPartsSpec(vec![part]), dur),
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(vec![part]),
+                    dur,
+                ),
             )));
             Ok(())
         }
@@ -153,7 +159,11 @@ pub(crate) fn lower_object_mutation(
             };
             parts.push(pt_part);
             acc.push(Instruction::ApplyContinuous(Box::new(
-                ApplyContinuousSpec::resolved_parts(query, ResolvedPartsSpec(parts), dur),
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(parts),
+                    dur,
+                ),
             )));
             Ok(())
         }
@@ -201,7 +211,11 @@ pub(crate) fn lower_object_mutation(
                 return Err(LoweringError::Unsupported("v2:grant-keywords-empty"));
             }
             acc.push(Instruction::ApplyContinuous(Box::new(
-                ApplyContinuousSpec::resolved_parts(query, ResolvedPartsSpec(parts), dur),
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(parts),
+                    dur,
+                ),
             )));
             Ok(())
         }
@@ -217,7 +231,7 @@ pub(crate) fn lower_object_mutation(
             }
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(
-                    query,
+                    resolved_parts_query(query, acc),
                     ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(AbilityChange {
                         suppressed_keywords: suppressed,
                         ..AbilityChange::default()
@@ -232,7 +246,7 @@ pub(crate) fn lower_object_mutation(
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(
-                    query,
+                    resolved_parts_query(query, acc),
                     ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(AbilityChange::remove(
                         AbilityRemoval::All,
                     ))]),
@@ -244,20 +258,25 @@ pub(crate) fn lower_object_mutation(
         v2::ObjectMutation::GrantAbility(face) => {
             let dur = atoms::lower_duration(duration)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
-            let granted = card::lower_granted_face(face, ctx)?;
-            if !granted.statics.is_empty() {
-                return Err(LoweringError::Unsupported(
-                    "v2:grant-ability-static-unsupported",
-                ));
-            }
+            let (granted, activated_restricted) =
+                card::lower_granted_face_with_restrictions(face, ctx)?;
             let mut parts = Vec::new();
-            if !granted.keywords.is_empty() {
-                parts.push(ResolvedPartSpec::Abilities(AbilityChange::grant_keywords(
-                    granted.keywords,
-                )));
-            }
-            for act in granted.activated {
+            let mut used_buckets = BTreeSet::new();
+            let mut ability_change = if granted.keywords.is_empty() {
+                None
+            } else {
+                Some(AbilityChange::grant_keywords(granted.keywords))
+            };
+            for mut act in granted.activated {
+                act.id = ActivatedAbilityId(0);
                 parts.push(ResolvedPartSpec::GrantActivated(Box::new(act)));
+            }
+            for (mut act, restriction) in activated_restricted {
+                act.id = ActivatedAbilityId(0);
+                parts.push(ResolvedPartSpec::GrantActivatedRestricted {
+                    ability: Box::new(act),
+                    restriction: Box::new(restriction),
+                });
             }
             for trig in granted.triggered {
                 parts.push(ResolvedPartSpec::GrantTrigger(Box::new(trig)));
@@ -265,11 +284,26 @@ pub(crate) fn lower_object_mutation(
             for mana in granted.mana {
                 parts.push(ResolvedPartSpec::GrantMana(Box::new(mana.output)));
             }
+            for st in granted.statics {
+                lower_granted_static_into_parts(
+                    st,
+                    &mut parts,
+                    &mut ability_change,
+                    &mut used_buckets,
+                )?;
+            }
+            if let Some(change) = ability_change {
+                parts.push(ResolvedPartSpec::Abilities(change));
+            }
             if parts.is_empty() {
                 return Err(LoweringError::Unsupported("v2:grant-ability-empty"));
             }
             acc.push(Instruction::ApplyContinuous(Box::new(
-                ApplyContinuousSpec::resolved_parts(query, ResolvedPartsSpec(parts), dur),
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(parts),
+                    dur,
+                ),
             )));
             Ok(())
         }
@@ -1821,7 +1855,11 @@ fn lower_apply_rule_mutation(
     };
 
     acc.push(Instruction::ApplyContinuous(Box::new(
-        ApplyContinuousSpec::resolved_parts(query, ResolvedPartsSpec(parts), dur),
+        ApplyContinuousSpec::resolved_parts(
+            resolved_parts_query(query, acc),
+            ResolvedPartsSpec(parts),
+            dur,
+        ),
     )));
     Ok(())
 }
@@ -2552,6 +2590,98 @@ fn lower_inline_pay_cost(
             )));
             Ok(())
         }
+        v2::Cost::Mana(_) | v2::Cost::ScaledMana { .. } => {
+            let (fixed, extra_generic) =
+                crate::v2_lowering::zone_op::lower_unless_mana_cost(cost, ctx)?;
+            let payer_rp = atoms::lower_resolving_player(player, acc, ctx)?;
+            let ok = ctx.alloc_binding()?;
+            let bind_false_idx = acc.instructions.len();
+            acc.push(Instruction::BindEnv {
+                binding: ok,
+                value: Box::new(ExecValue::Bool(false)),
+            });
+            let prompt_idx = bind_false_idx + 1;
+            acc.push(Instruction::PromptChoice(Box::new(
+                PromptChoiceSpec::offer_dynamic_mana_payment(
+                    payer_rp,
+                    fixed,
+                    extra_generic,
+                    prompt_idx + 1,
+                    prompt_idx + 2,
+                ),
+            )));
+            acc.push(Instruction::BindEnv {
+                binding: ok,
+                value: Box::new(ExecValue::Bool(true)),
+            });
+            ctx.last_succeeded_binding = Some(ok);
+            Ok(())
+        }
+        v2::Cost::Or(first, second) => {
+            fn collect_or_costs<'a>(c: &'a v2::Cost, out: &mut Vec<&'a v2::Cost>) {
+                if let v2::Cost::Or(a, b) = c {
+                    collect_or_costs(a, out);
+                    collect_or_costs(b, out);
+                } else {
+                    out.push(c);
+                }
+            }
+            let mut options_ir = Vec::new();
+            collect_or_costs(first, &mut options_ir);
+            collect_or_costs(second, &mut options_ir);
+            if options_ir.len() < 2 || options_ir.len() > usize::from(u8::MAX) {
+                return Err(LoweringError::Unsupported("v2:player-pay-cost-unsupported"));
+            }
+            let chooser_rp = atoms::lower_resolving_player(player, acc, ctx)?;
+            let ok = ctx.alloc_binding()?;
+            acc.push(Instruction::BindEnv {
+                binding: ok,
+                value: Box::new(ExecValue::Bool(false)),
+            });
+            let mut options: Vec<(String, ExecutableBody)> = Vec::with_capacity(options_ir.len());
+            for (idx, opt_cost) in options_ir.iter().enumerate() {
+                let prev_ok = ctx.last_succeeded_binding;
+                let prev_moved = ctx.last_moved_binding;
+                let prev_unchosen = ctx.last_unchosen_binding;
+                let mut branch_acc = BodyAcc::new();
+                branch_acc.target = acc.target;
+                branch_acc.target_set = acc.target_set;
+                let res = lower_inline_pay_cost(player, opt_cost, &mut branch_acc, ctx);
+                let sub_ok = ctx.last_succeeded_binding;
+                ctx.last_succeeded_binding = prev_ok;
+                ctx.last_moved_binding = prev_moved;
+                ctx.last_unchosen_binding = prev_unchosen;
+                res?;
+                if branch_acc.target != acc.target || branch_acc.target_set != acc.target_set {
+                    return Err(LoweringError::Unsupported("v2:player-pay-cost-unsupported"));
+                }
+                if sub_ok != prev_ok
+                    && let Some(sub_slot) = sub_ok
+                {
+                    let after_bind = branch_acc.instructions.len() + 2;
+                    branch_acc.push(Instruction::BranchCondition {
+                        condition: Box::new(EngineConditionExpr::BoundBool(sub_slot)),
+                        destination: after_bind,
+                    });
+                    branch_acc.push(Instruction::BindEnv {
+                        binding: ok,
+                        value: Box::new(ExecValue::Bool(true)),
+                    });
+                } else {
+                    branch_acc.push(Instruction::BindEnv {
+                        binding: ok,
+                        value: Box::new(ExecValue::Bool(true)),
+                    });
+                }
+                let body = ExecutableBody::new(BodyTarget::None, branch_acc.instructions);
+                options.push((format!("Option {}", idx + 1), body));
+            }
+            acc.push(Instruction::PromptChoice(Box::new(
+                PromptChoiceSpec::choose_option(chooser_rp, options),
+            )));
+            ctx.last_succeeded_binding = Some(ok);
+            Ok(())
+        }
         v2::Cost::DiscardHand => {
             let ps = atoms::lower_player_ref(player, acc, ctx)?;
             let mut spec = ZoneOpSpec::move_all(
@@ -3084,6 +3214,191 @@ fn emit_cost_zone_op(
     Ok(())
 }
 
+fn resolved_parts_query(query: ObjectQuery, acc: &BodyAcc) -> ObjectQuery {
+    if matches!(query, ObjectQuery::Targets) && matches!(acc.target, BodyTarget::AnyTarget(_)) {
+        ObjectQuery::Filtered {
+            source: Box::new(ObjectQuery::Targets),
+            filter: Box::new(EngineObjectFilter::any()),
+        }
+    } else {
+        query
+    }
+}
+
+fn is_plain_source_self_selector(sel: &PermanentSelector) -> bool {
+    *sel == PermanentSelector {
+        controller: ControllerSelector::SourceItself,
+        ..PermanentSelector::default()
+    }
+}
+
+fn is_source_relative_blocking_restriction(br: &BlockingRestriction) -> bool {
+    matches!(
+        br,
+        BlockingRestriction::BlockerPowerAtLeastSource
+            | BlockingRestriction::BlockerPowerAtLeastPowerOf(_)
+            | BlockingRestriction::CannotBlockSource
+            | BlockingRestriction::CannotBlockObject(_)
+            | BlockingRestriction::MustBlockSource
+            | BlockingRestriction::MustBlockObject(_)
+            | BlockingRestriction::CannotBeBlockedBySource
+            | BlockingRestriction::CannotBeBlockedByObject(_)
+            | BlockingRestriction::CannotAttackSourceController
+            | BlockingRestriction::CannotAttackPlayer(_)
+    )
+}
+
+fn merge_granted_ability_change(dst: &mut Option<AbilityChange>, src: AbilityChange) -> bool {
+    let Some(existing) = dst.as_mut() else {
+        *dst = Some(src);
+        return true;
+    };
+    if existing.removal.is_some()
+        || src.removal.is_some()
+        || existing.suppressed_activations.is_some()
+        || src.suppressed_activations.is_some()
+        || (existing.granted_toxic.is_some() && src.granted_toxic.is_some())
+    {
+        return false;
+    }
+    existing.granted_keywords.extend(src.granted_keywords);
+    existing.suppressed_keywords.extend(src.suppressed_keywords);
+    existing.doesnt_untap |= src.doesnt_untap;
+    existing.granted_exalted = existing.granted_exalted.saturating_add(src.granted_exalted);
+    existing.grants_unblockable |= src.grants_unblockable;
+    existing.granted_triggers.extend(src.granted_triggers);
+    if existing.granted_toxic.is_none() {
+        existing.granted_toxic = src.granted_toxic;
+    }
+    existing
+        .granted_combat_keywords
+        .extend(src.granted_combat_keywords);
+    true
+}
+
+fn lower_granted_static_into_parts(
+    st: StaticContinuousAbility,
+    parts: &mut Vec<ResolvedPartSpec>,
+    ability_change: &mut Option<AbilityChange>,
+    used_buckets: &mut BTreeSet<u8>,
+) -> LowerResult<()> {
+    match st {
+        StaticContinuousAbility::UntapRule {
+            rule: StaticUntapRule::SourceSkipsUntap,
+            ..
+        } => {
+            let change = ability_change.get_or_insert_with(AbilityChange::default);
+            change.doesnt_untap = true;
+            Ok(())
+        }
+        StaticContinuousAbility::Battlefield {
+            selector: inner_sel,
+            parts: StaticParts(inner_parts),
+            ..
+        } if is_plain_source_self_selector(&inner_sel) => {
+            for inner_part in inner_parts {
+                match inner_part {
+                    StaticPart::BlockingRestriction(br)
+                        if !is_source_relative_blocking_restriction(&br) =>
+                    {
+                        parts.push(ResolvedPartSpec::BlockingRestriction(br));
+                    }
+                    StaticPart::GrantTrigger(trig) => {
+                        parts.push(ResolvedPartSpec::GrantTrigger(trig));
+                    }
+                    StaticPart::GrantActivated(mut act) => {
+                        act.id = ActivatedAbilityId(0);
+                        parts.push(ResolvedPartSpec::GrantActivated(act));
+                    }
+                    StaticPart::GrantActivatedRestricted {
+                        mut ability,
+                        restriction,
+                    } => {
+                        ability.id = ActivatedAbilityId(0);
+                        parts.push(ResolvedPartSpec::GrantActivatedRestricted {
+                            ability,
+                            restriction,
+                        });
+                    }
+                    StaticPart::GrantLoyalty {
+                        mut ability,
+                        loyalty,
+                        variable_loyalty,
+                    } => {
+                        ability.id = ActivatedAbilityId(0);
+                        parts.push(ResolvedPartSpec::GrantLoyalty {
+                            ability,
+                            loyalty,
+                            variable_loyalty,
+                        });
+                    }
+                    StaticPart::GrantAnyColorMana => {
+                        parts.push(ResolvedPartSpec::GrantAnyColorMana);
+                    }
+                    StaticPart::GrantFixedColorMana(mt) => {
+                        parts.push(ResolvedPartSpec::GrantFixedColorMana(mt));
+                    }
+                    StaticPart::GrantMana(out) => {
+                        parts.push(ResolvedPartSpec::GrantMana(out));
+                    }
+                    StaticPart::Abilities(change) => {
+                        if !merge_granted_ability_change(ability_change, change) {
+                            return Err(LoweringError::Unsupported(
+                                "v2:grant-ability-static-unsupported",
+                            ));
+                        }
+                    }
+                    StaticPart::SetPT(NumericPair {
+                        power: NumericExpression::Literal(p),
+                        toughness: NumericExpression::Literal(t),
+                    }) => {
+                        if !used_buckets.insert(4u8) {
+                            return Err(LoweringError::Unsupported(
+                                "v2:grant-ability-static-unsupported",
+                            ));
+                        }
+                        parts.push(ResolvedPartSpec::SetPT(PowerToughness {
+                            power: p,
+                            toughness: t,
+                        }));
+                    }
+                    StaticPart::ModifyPT(NumericPair {
+                        power: NumericExpression::Literal(p),
+                        toughness: NumericExpression::Literal(t),
+                    }) => {
+                        if !used_buckets.insert(5u8) {
+                            return Err(LoweringError::Unsupported(
+                                "v2:grant-ability-static-unsupported",
+                            ));
+                        }
+                        parts.push(ResolvedPartSpec::ModifyPT(PowerToughness {
+                            power: p,
+                            toughness: t,
+                        }));
+                    }
+                    StaticPart::SwitchPT => {
+                        if !used_buckets.insert(6u8) {
+                            return Err(LoweringError::Unsupported(
+                                "v2:grant-ability-static-unsupported",
+                            ));
+                        }
+                        parts.push(ResolvedPartSpec::SwitchPT);
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:grant-ability-static-unsupported",
+                        ));
+                    }
+                }
+            }
+            Ok(())
+        }
+        _ => Err(LoweringError::Unsupported(
+            "v2:grant-ability-static-unsupported",
+        )),
+    }
+}
+
 fn lower_mutation_subject_query(
     subject: &v2::SubjectRef,
     acc: &mut BodyAcc,
@@ -3125,7 +3440,7 @@ fn lower_mutation_source_and_selection(
         let (f1, chosen_player) = strip_of_chosen_player_local(f);
         let (f_clean, is_random) = strip_at_random_local(&f1);
         effect::register_filter_player_targets(&f_clean, acc, ctx)?;
-        let ef = filter::lower_object_filter(&f_clean, ctx)?;
+        let ef = atoms::lower_object_filter_resolving_attached_target(&f_clean, acc, ctx)?;
         let source = if f_clean.zones.is_empty() {
             if f_clean.any_spell {
                 ObjectQuery::zone(QueryZone::Stack, ef)

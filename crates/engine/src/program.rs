@@ -3546,7 +3546,14 @@ fn validate_toolbox_filter(
 ) -> Result<Option<OperandFamily>, DefinitionError> {
     let mut family = None;
     if filter.uses_target_permanent() {
-        family = toolbox_merge_family(family, Some(OperandFamily::Permanent))?;
+        let f = if matches!(target, BodyTarget::Spell { .. })
+            && filter.target_compatible_with_spell()
+        {
+            OperandFamily::Spell
+        } else {
+            OperandFamily::Permanent
+        };
+        family = toolbox_merge_family(family, Some(f))?;
     }
     if filter.has_target_player() {
         let f = match target {
@@ -6698,9 +6705,13 @@ impl ExecutableBody {
                                     }
                                     match self.target {
                                         BodyTarget::Object {
-                                            zone: TargetZone::Battlefield,
+                                            zone:
+                                                TargetZone::Battlefield
+                                                | TargetZone::OwnGraveyard
+                                                | TargetZone::AnyGraveyard { .. }
+                                                | TargetZone::Exile { .. },
                                             ..
-                                        } => Some(OperandFamily::Permanent),
+                                        } => Some(toolbox_object_target_family(self.target)?),
                                         _ => return Err(DefinitionError::OperandFamily),
                                     }
                                 }

@@ -2548,6 +2548,136 @@ impl PrintedText {
             static_conditions: program.static_conditions.clone(),
         }
     }
+
+    /// Evaluate printed non-static keyword flags (flashback, cycling, mutate, dash, etc.).
+    #[must_use]
+    pub(crate) fn matches_non_static_keyword_flags(
+        &self,
+        flags: crate::program::ObjectFilterFlags,
+    ) -> bool {
+        use crate::{
+            activated::{HandDiscardKeyword, SourceCost},
+            program::{ConditionalCastCost, EndStepCast, ExileAction, ObjectFilterFlags},
+        };
+        if flags.contains(ObjectFilterFlags::HAS_FLASHBACK) && self.flashback.is_none() {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_CYCLING)
+            && !self.activated.iter().any(|a| {
+                matches!(
+                    a.source_cost,
+                    SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
+                )
+            })
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MUTATE)
+            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Mutate(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_FORETELL)
+            && !matches!(self.exile_action, Some(ExileAction::Foretell(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_SUSPEND)
+            && !matches!(self.exile_action, Some(ExileAction::Suspend { .. }))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_PLOT) && self.plot.is_none() {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MADNESS) && self.madness.is_none() {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MIRACLE) && self.miracle.is_none() {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_DASH)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::EndStep {
+                    kind: EndStepCast::Dash,
+                    ..
+                })
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_BLITZ)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::EndStep {
+                    kind: EndStepCast::Blitz,
+                    ..
+                })
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_WARP)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::EndStep {
+                    kind: EndStepCast::Warp,
+                    ..
+                })
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_EVOKE)
+            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Evoke(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_AWAKEN)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Awaken { .. })
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_FREERUNNING)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Freerunning(_))
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_PROWL)
+            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Prowl(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_BESTOW)
+            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Bestow(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_HARMONIZE)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Harmonize(_))
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_ESCAPE)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Escape { .. })
+            )
+        {
+            return false;
+        }
+        true
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectCharacteristics {

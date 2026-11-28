@@ -3134,6 +3134,10 @@ impl EffectWindow {
                                 self.characteristics
                                     .players_dealt_noncombat_damage_this_turn
                                     .insert(player);
+                            } else {
+                                self.characteristics
+                                    .players_dealt_combat_damage_this_turn
+                                    .insert(player);
                             }
                         }
                         crate::damage::DamageRecipient::Creature(id) => {

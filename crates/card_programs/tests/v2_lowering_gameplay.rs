@@ -38,11 +38,16 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Assassin".to_string(),
         "Bear".to_string(),
         "Beast".to_string(),
+        "Berserker".to_string(),
         "Bird".to_string(),
+        "Cat".to_string(),
+        "Centaur".to_string(),
+        "Cleric".to_string(),
         "Construct".to_string(),
         "Druid".to_string(),
         "Elemental".to_string(),
         "Elf".to_string(),
+        "Frog".to_string(),
         "Giant".to_string(),
         "Goblin".to_string(),
         "Human".to_string(),
@@ -50,6 +55,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Kobold".to_string(),
         "Kor".to_string(),
         "Mercenary".to_string(),
+        "Orc".to_string(),
         "Peasant".to_string(),
         "Pirate".to_string(),
         "Rogue".to_string(),
@@ -57,6 +63,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Shapeshifter".to_string(),
         "Soldier".to_string(),
         "Spirit".to_string(),
+        "Turtle".to_string(),
         "Warlock".to_string(),
         "Warrior".to_string(),
         "Weird".to_string(),
@@ -8076,5 +8083,392 @@ fn stage4a_mega_wave_a4_7_leveler_damage_dealt_flip_commander_gy_cast_and_not_en
         object(&game, 6).zone(),
         ObjectZone::Graveyard(BOB),
         "Winds of Rath must destroy Bob's unenchanted Hill Giant"
+    );
+}
+
+#[test]
+fn stage4a_mega_wave_a4_8_dynamic_mv_distinct_mv_flashback_filter_and_self_damage() {
+    let vocab = test_vocab();
+
+    // Verify compilation and validation of headline Mega-Wave A4-8 cards across categories.
+    for (name, type_line, mana, pt, oracle) in [
+        (
+            "Torment of Scarabs",
+            "Enchantment \u{2014} Aura Curse",
+            Some("{3}{B}"),
+            None,
+            "Enchant player\nAt the beginning of enchanted player's upkeep, that player loses 3 life unless they sacrifice a nonland permanent of their choice or discard a card.",
+        ),
+        (
+            "Erosion",
+            "Enchantment \u{2014} Aura",
+            Some("{U}{U}{U}"),
+            None,
+            "Enchant land\nAt the beginning of the upkeep of enchanted land's controller, destroy that land unless that player pays {1} or 1 life.",
+        ),
+        (
+            "Pyromancer Ascension",
+            "Enchantment",
+            Some("{1}{R}"),
+            None,
+            "Whenever you cast an instant or sorcery spell that has the same name as a card in your graveyard, you may put a quest counter on this enchantment.\nWhenever you cast an instant or sorcery spell while this enchantment has two or more quest counters on it, you may copy that spell. You may choose new targets for the copy.",
+        ),
+        (
+            "Containment Priest",
+            "Creature \u{2014} Human Cleric",
+            Some("{1}{W}"),
+            Some(("2", "2")),
+            "Flash\nIf a nontoken creature would enter and it wasn't cast, exile it instead.",
+        ),
+        (
+            "Frostpyre Arcanist",
+            "Creature \u{2014} Giant Wizard",
+            Some("{4}{U}"),
+            Some(("2", "5")),
+            "This spell costs {1} less to cast if you control a Giant or a Wizard.\nWhen this creature enters, search your library for an instant or sorcery card with the same name as a card in your graveyard, reveal it, put it into your hand, then shuffle.",
+        ),
+        (
+            "Warbringer",
+            "Creature \u{2014} Orc Berserker",
+            Some("{3}{R}"),
+            Some(("3", "3")),
+            "Dash costs you pay cost {2} less (as long as this creature is on the battlefield).\nDash {2}{R}",
+        ),
+        (
+            "Pollywog Symbiote",
+            "Creature \u{2014} Frog",
+            Some("{1}{U}"),
+            Some(("1", "3")),
+            "Each creature spell you cast costs {1} less to cast if it has mutate.\nWhenever you cast a creature spell, if it has mutate, draw a card, then discard a card.",
+        ),
+        (
+            "Berserk Murlodont",
+            "Creature \u{2014} Beast",
+            Some("{4}{G}"),
+            Some(("3", "3")),
+            "Whenever a Beast becomes blocked, it gets +1/+1 until end of turn for each creature blocking it.",
+        ),
+        (
+            "Shifting Woodland",
+            "Land",
+            None,
+            None,
+            "This land enters tapped unless you control a Forest.\n{T}: Add {G}.\nDelirium \u{2014} {2}{G}{G}: This land becomes a copy of target permanent card in your graveyard until end of turn. Activate only if there are four or more card types among cards in your graveyard.",
+        ),
+        (
+            "Mizzix of the Izmagnus",
+            "Legendary Creature \u{2014} Goblin Wizard",
+            Some("{2}{U}{R}"),
+            Some(("2", "2")),
+            "Whenever you cast an instant or sorcery spell with mana value greater than the number of experience counters you have, you get an experience counter.\nInstant and sorcery spells you cast cost {1} less to cast for each experience counter you have.",
+        ),
+    ] {
+        let prog = compile_card(&vocab, name, type_line, mana, pt, oracle);
+        assert!(
+            prog.validate(&vocab).is_ok(),
+            "{name} must validate cleanly in Mega-Wave A4-8"
+        );
+    }
+
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "",
+    );
+    let lay_down_arms = compile_card(
+        &vocab,
+        "Lay Down Arms",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "Exile target creature with mana value less than or equal to the number of Plains you control. Its controller gains 3 life.",
+    );
+    let lunar_insight = compile_card(
+        &vocab,
+        "Lunar Insight",
+        "Sorcery",
+        Some("{2}{U}"),
+        None,
+        "Draw a card for each different mana value among nonland permanents you control.",
+    );
+    let tombfire = compile_card(
+        &vocab,
+        "Tombfire",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "Target player exiles all cards with flashback from their graveyard.",
+    );
+    let wave_of_reckoning = compile_card(
+        &vocab,
+        "Wave of Reckoning",
+        "Sorcery",
+        Some("{4}{W}"),
+        None,
+        "Each creature deals damage to itself equal to its power.",
+    );
+    let lions = compile_card(
+        &vocab,
+        "Savannah Lions",
+        "Creature \u{2014} Cat",
+        Some("{W}"),
+        Some(("2", "1")),
+        "",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let centaur = compile_card(
+        &vocab,
+        "Centaur Courser",
+        "Creature \u{2014} Centaur Warrior",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "",
+    );
+    let turtle = compile_card(
+        &vocab,
+        "Horned Turtle",
+        "Creature \u{2014} Turtle",
+        Some("{2}{U}"),
+        Some(("1", "4")),
+        "",
+    );
+    let think_twice = compile_card(
+        &vocab,
+        "Think Twice",
+        "Instant",
+        Some("{1}{U}"),
+        None,
+        "Draw a card.\nFlashback {2}{U}",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: plains,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: lions.clone(), // MV 1
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: centaur, // MV 3, 3/3
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: turtle, // MV 3 (duplicate MV!), 1/4
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: lions, // MV 1 (legal target for Lay Down Arms with 1 Plains)
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(), // MV 2 (illegal target for Lay Down Arms with 1 Plains)
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: think_twice, // has Flashback
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: bear, // no Flashback
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lay_down_arms,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lunar_insight,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: tombfire,
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: wave_of_reckoning,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 3),
+            (ALICE, ManaType::Blue, 2),
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 10),
+        ],
+        6,
+    );
+
+    // 1. Lay Down Arms (DynamicStatAnchor::ControllerLandSubtypeCount(Plains)):
+    // With 1 Plains, targeting Bob's MV-2 Bear (#6) must fail; targeting Bob's MV-1 Lions (#5) exiles it and gains Bob 3 life.
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&game, 9).id(),
+                target: Some(TargetRef::Object(object(&game, 6).id())),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::White, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Lay Down Arms with 1 Plains must reject MV-2 Grizzly Bears"
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 9).id(),
+            target: Some(TargetRef::Object(object(&game, 5).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 5).zone(),
+        ObjectZone::Exile,
+        "Lay Down Arms must exile MV-1 Savannah Lions"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        23.into(),
+        "Lay Down Arms must gain exiled creature's controller 3 life (20 -> 23)"
+    );
+
+    // 2. Lunar Insight (PlayerStatExpr::DistinctManaValuesMatching):
+    // Alice controls nonland permanents with MVs {1, 3, 3} -> exactly 2 distinct mana values -> draws 2 cards.
+    let hand_before = hand_count(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 10).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let hand_after = hand_count(&game, ALICE);
+    assert_eq!(
+        hand_after,
+        hand_before - 1 + 2,
+        "Lunar Insight must draw exactly 2 cards for distinct MVs {{1, 3}}"
+    );
+
+    // 3. Tombfire (ObjectFilterFlags::HAS_FLASHBACK):
+    // Bob's Think Twice (#7, flashback) is exiled; Bob's Grizzly Bears (#8, no flashback) stays in graveyard.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 11).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 7).zone(),
+        ObjectZone::Exile,
+        "Tombfire must exile Think Twice (has flashback) from Bob's graveyard"
+    );
+    assert_eq!(
+        object(&game, 8).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Tombfire must leave Grizzly Bears (no flashback) in Bob's graveyard"
+    );
+
+    // 4. Wave of Reckoning (EachSourceToItself + SourcePower):
+    // Alice's 3/3 Centaur (#3) deals 3 to itself and dies; Alice's 1/4 Turtle (#4) deals 1 to itself and survives.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 12).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    // Both Alice's 2/1 Lions (#2) and 3/3 Centaur (#3) take lethal self-damage simultaneously (CR 404.3).
+    game = reply(
+        &game,
+        DecisionReply::OrderGraveyard(vec![object(&game, 2).id(), object(&game, 3).id()]),
+    );
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Wave of Reckoning must make 2/1 Savannah Lions deal 2 damage to itself and die"
+    );
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Wave of Reckoning must make 3/3 Centaur deal 3 damage to itself and die"
+    );
+    assert_eq!(
+        object(&game, 6).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Wave of Reckoning must make Bob's 2/2 Grizzly Bears deal 2 damage to itself and die"
+    );
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Battlefield,
+        "Wave of Reckoning must leave 1/4 Horned Turtle alive after 1 self-damage"
     );
 }

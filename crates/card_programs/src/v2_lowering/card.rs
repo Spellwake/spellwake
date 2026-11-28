@@ -252,10 +252,13 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
                     }),
                 ..
             } => true,
-            v2::Effect::ZoneOp { subject, .. } => matches!(
-                subject,
-                v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheExiledCard)
-            ),
+            v2::Effect::ZoneOp { subject, .. } => match subject {
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheExiledCard) => true,
+                v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
+                    f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+                }
+                _ => false,
+            },
             _ => false,
         })
     };
@@ -1689,6 +1692,41 @@ fn lower_loyalty_ability(
     Ok(())
 }
 
+fn is_declare_attackers_step_restriction(r: &v2::ActivationRestriction) -> bool {
+    matches!(
+        r,
+        v2::ActivationRestriction::DuringCombatStep(v2::CombatStepKind::DeclareAttackers)
+    ) || matches!(
+        r,
+        v2::ActivationRestriction::OnlyIf(cond)
+            if matches!(
+                cond.as_ref(),
+                v2::ConditionExpr::EventCheck(v2::EventCheckKind::DuringStep(
+                    spellwake_oracle_compiler::ast::TurnStepAst::DeclareAttackers
+                ))
+            )
+    )
+}
+
+fn is_you_attacked_this_step_cond(cond: &v2::ConditionExpr) -> bool {
+    matches!(
+        cond,
+        v2::ConditionExpr::PlayerCheck {
+            player: v2::PlayerRef::You,
+            kind: v2::PlayerConditionKind::AttackedThisStep,
+        }
+    )
+}
+
+fn is_declare_attackers_cond(cond: &v2::ConditionExpr) -> bool {
+    matches!(
+        cond,
+        v2::ConditionExpr::EventCheck(v2::EventCheckKind::DuringStep(
+            spellwake_oracle_compiler::ast::TurnStepAst::DeclareAttackers
+        ))
+    )
+}
+
 fn lower_cast_timing_restrictions(
     restrictions: &[v2::ActivationRestriction],
     ctx: &mut LowerCtx<'_>,
@@ -1696,8 +1734,32 @@ fn lower_cast_timing_restrictions(
     if restrictions.is_empty() {
         return Ok(None);
     }
+    let has_declare_attackers = restrictions
+        .iter()
+        .any(is_declare_attackers_step_restriction);
+    let has_attacked_this_step = restrictions.iter().any(|r| {
+        matches!(
+            r,
+            v2::ActivationRestriction::OnlyIf(cond) if is_you_attacked_this_step_cond(cond)
+        )
+    });
+    let combine_attacked_step = has_declare_attackers && has_attacked_this_step;
+    let mut emitted_attacked_step = false;
     let mut items = Vec::with_capacity(restrictions.len());
     for r in restrictions {
+        if combine_attacked_step
+            && (is_declare_attackers_step_restriction(r)
+                || matches!(
+                    r,
+                    v2::ActivationRestriction::OnlyIf(cond) if is_you_attacked_this_step_cond(cond)
+                ))
+        {
+            if !emitted_attacked_step {
+                items.push(CastTimingRestriction::DuringDeclareAttackersIfAttacked);
+                emitted_attacked_step = true;
+            }
+            continue;
+        }
         let lowered = match r {
             v2::ActivationRestriction::AsSorcery => CastTimingRestriction::Sorcery,
             v2::ActivationRestriction::DuringYourTurn => CastTimingRestriction::DuringYourTurn,
@@ -1734,6 +1796,12 @@ fn lower_cast_timing_restrictions(
                 }
                 v2::ConditionExpr::EventCheck(v2::EventCheckKind::DuringStep(step)) => {
                     CastTimingRestriction::DuringStep(lower_step(*step)?)
+                }
+                v2::ConditionExpr::And(a, b)
+                    if (is_declare_attackers_cond(a) && is_you_attacked_this_step_cond(b))
+                        || (is_declare_attackers_cond(b) && is_you_attacked_this_step_cond(a)) =>
+                {
+                    CastTimingRestriction::DuringDeclareAttackersIfAttacked
                 }
                 other => {
                     let rc = lower_resolution_condition(other, ctx)?;

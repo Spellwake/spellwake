@@ -79,12 +79,12 @@ pub(crate) fn lower_zone_op(
         v2::PlayerRef::ItsController
         | v2::PlayerRef::ItsOwner
         | v2::PlayerRef::ThatObjectController
-        | v2::PlayerRef::ThatSpellController
-            if matches!(subject, v2::SubjectRef::TargetObject { .. }) =>
-        {
-            let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
-            acc.register_target(target, t_count)?;
-            ctx.has_object_target = true;
+        | v2::PlayerRef::ThatSpellController => {
+            if matches!(subject, v2::SubjectRef::TargetObject { .. }) {
+                let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
+                acc.register_target(target, t_count)?;
+                ctx.has_object_target = true;
+            }
             if let Ok(rp) = atoms::lower_resolving_player(actor, acc, ctx) {
                 ctx.last_player_target = Some(rp);
             }
@@ -1402,6 +1402,11 @@ fn lower_counter_spell(
             ..
         } => {
             let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
+            if matches!(target, BodyTarget::Spell { .. })
+                && matches!(t_count, v2::TargetCount::UpTo(1))
+            {
+                return Err(LoweringError::Unsupported("v2:counter-spell-up-to-one"));
+            }
             let is_non_ability_spell = matches!(
                 target,
                 BodyTarget::Spell {
@@ -1748,7 +1753,7 @@ fn build_source_and_selection(
                 }
             }
             effect::register_filter_player_targets(&f_clean, acc, ctx)?;
-            let ef = filter::lower_object_filter(&f_clean, ctx)?;
+            let ef = atoms::lower_object_filter_resolving_attached_target(&f_clean, acc, ctx)?;
             let prior_source_binding = if from_prior {
                 Some(ctx.last_moved_binding.ok_or(LoweringError::Unsupported(
                     "v2:filter:pred:among-prior-cards",
@@ -2193,7 +2198,7 @@ fn build_source_query(
             | v2::SubjectRef::All(f)
             | v2::SubjectRef::Group(f)
             | v2::SubjectRef::Counted { filter: f, .. } => {
-                let ef = filter::lower_object_filter(f, ctx)?;
+                let ef = atoms::lower_object_filter_resolving_attached_target(f, acc, ctx)?;
                 scan_zones_with_filter(from, ef, acc, ctx)?
             }
             v2::SubjectRef::HandOf(p) => {

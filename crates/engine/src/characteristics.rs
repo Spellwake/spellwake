@@ -196,6 +196,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) activated_sources_this_turn: BTreeMap<ObjectId, u16>,
     pub(crate) ability_resolutions_by_source_this_turn: BTreeMap<ObjectId, u16>,
     pub(crate) players_dealt_damage_this_turn: BTreeSet<SeatId>,
+    pub(crate) players_dealt_combat_damage_this_turn: BTreeSet<SeatId>,
     pub(crate) players_dealt_noncombat_damage_this_turn: BTreeSet<SeatId>,
     pub(crate) object_damage_taken_this_turn: BTreeMap<ObjectId, RulesInteger>,
     /// Filtered spell-cast history per seat this turn (cleared at turn start).
@@ -376,6 +377,7 @@ impl Default for CharacteristicState {
             activated_sources_this_turn: BTreeMap::new(),
             ability_resolutions_by_source_this_turn: BTreeMap::new(),
             players_dealt_damage_this_turn: BTreeSet::new(),
+            players_dealt_combat_damage_this_turn: BTreeSet::new(),
             cast_spells_this_turn: BTreeMap::new(),
             activated_graveyard_ability_this_turn: BTreeSet::new(),
             life_lost_last_turn: BTreeMap::new(),

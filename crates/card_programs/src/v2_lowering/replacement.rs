@@ -233,6 +233,24 @@ pub(crate) fn lower_temporary_replacement(
             ))
         }
         v2::Replacement::ConditionalEnters { condition, inner } => {
+            if is_not_cast_subject_condition(condition)
+                && let v2::Replacement::EventInstead { event, instead } = inner.as_ref()
+                && let Some((ability, extra)) =
+                    try_lower_not_cast_enters_zone_replacement(event, instead, true, ctx)?
+            {
+                if extra.is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:temp-zone-replacement-with-extra",
+                    ));
+                }
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::TemporaryZoneReplacement(Box::new(ability)),
+                        duration,
+                    ),
+                )));
+                return Ok(());
+            }
             let static_cond = lower_static_source_condition(condition, ctx)?;
             let static_ability = lower_replacement_to_static_ability(inner, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
@@ -1736,35 +1754,149 @@ fn lower_damage_replacement_rule(
             rider,
         } => {
             let recipient = lower_damage_recipient(target, ctx)?;
-            let body = lower_effect_body(rider, ctx)?;
-            if body.target != BodyTarget::None {
-                return Err(LoweringError::Unsupported(
-                    "v2:replacement-prevent-rider-targeted",
-                ));
+            let prev_self = ctx.self_antecedent;
+            if matches!(target, v2::SubjectRef::SelfObject) {
+                ctx.self_antecedent = true;
             }
-            let op = StaticDamageOp::PreventAndFollowup {
-                mode: DamagePreventMode::All,
-                followup: DamagePreventFollowup::InlineBody(Box::new(body)),
-            };
-            if let Some(cond) = condition {
-                let sc = lower_static_source_condition(cond, ctx)?;
-                Ok(StaticDamageRule::ConditionalModifyDamage {
-                    condition: Box::new(sc),
-                    source: None,
-                    source_controller: PlayerRelation::AnyParticipant,
-                    recipient,
-                    kind: StaticDamageKind::Any,
-                    op,
-                })
-            } else {
-                Ok(StaticDamageRule::ModifyDamage {
-                    source: None,
-                    source_controller: PlayerRelation::AnyParticipant,
-                    recipient,
-                    kind: StaticDamageKind::Any,
-                    op,
-                })
-            }
+            let res = (|| -> LowerResult<StaticDamageRule> {
+                // Dedicated self-incoming +1/+1 counter removal prevention rules
+                // (e.g. Phantom Nishoba, Oathsworn Knight, Protean Hydra).
+                if matches!(target, v2::SubjectRef::SelfObject)
+                    && let [
+                        v2::Effect::MutateObject {
+                            subject: rider_subj,
+                            mutation:
+                                v2::ObjectMutation::RemoveCounters {
+                                    kind: v2::CounterKind::PlusOnePlusOne,
+                                    count: Some(count_expr),
+                                    all: false,
+                                },
+                            duration: v2::Duration::Instant | v2::Duration::Permanent,
+                        },
+                    ] = rider.as_slice()
+                    && is_recipient_counter_subject(rider_subj, target)
+                {
+                    let is_remove_one = lower_value_const(count_expr) == Some(1);
+                    let is_remove_n = matches!(
+                        count_expr,
+                        v2::ValueExpr::PriorActionCount(
+                            v2::PriorActionKind::ThatMany
+                                | v2::PriorActionKind::DamagePreventedThisWay
+                        )
+                    );
+                    let is_has_plus_one_cond = matches!(
+                        condition.as_ref(),
+                        Some(v2::ConditionExpr::Compare {
+                            lhs,
+                            op: spellwake_oracle_compiler::ast::CompareOp::Ge,
+                            rhs,
+                        }) if matches!(
+                            lhs.as_ref(),
+                            v2::ValueExpr::CounterCount {
+                                subject: cond_subj,
+                                kind: v2::CounterKind::PlusOnePlusOne,
+                            } if is_recipient_counter_subject(cond_subj.as_ref(), target)
+                        ) && lower_value_const(rhs.as_ref()) == Some(1)
+                    );
+                    if is_remove_one && condition.is_none() {
+                        return Ok(StaticDamageRule::PreventIncomingRemovePlusOne);
+                    }
+                    if is_remove_one && is_has_plus_one_cond {
+                        return Ok(StaticDamageRule::PreventIncomingRemovePlusOneIfCounter);
+                    }
+                    if is_remove_n && condition.is_none() {
+                        return Ok(StaticDamageRule::PreventIncomingRemoveNPlusOne);
+                    }
+                }
+
+                // Counter-addition prevention followup on a permanent recipient
+                // (e.g. "If damage would be dealt to ~, prevent that damage and put that many +1/+1 counters on it").
+                if !matches!(target, v2::SubjectRef::Player(_))
+                    && let [
+                        v2::Effect::MutateObject {
+                            subject: rider_subj,
+                            mutation:
+                                v2::ObjectMutation::PutCounters {
+                                    kind: ck,
+                                    count:
+                                        v2::ValueExpr::PriorActionCount(
+                                            v2::PriorActionKind::ThatMany
+                                            | v2::PriorActionKind::DamagePreventedThisWay,
+                                        ),
+                                },
+                            duration: v2::Duration::Instant | v2::Duration::Permanent,
+                        },
+                    ] = rider.as_slice()
+                    && is_recipient_counter_subject(rider_subj, target)
+                {
+                    let ek = lower_counter_kind(ck)?;
+                    if ek.is_permanent() {
+                        let op = StaticDamageOp::PreventAndFollowup {
+                            mode: DamagePreventMode::All,
+                            followup: DamagePreventFollowup::PutCountersOnRecipient {
+                                kind: ek,
+                                per_prevented: true,
+                            },
+                        };
+                        return if let Some(cond) = condition {
+                            let sc = lower_static_source_condition(cond, ctx)?;
+                            Ok(StaticDamageRule::ConditionalModifyDamage {
+                                condition: Box::new(sc),
+                                source: None,
+                                source_controller: PlayerRelation::AnyParticipant,
+                                recipient,
+                                kind: StaticDamageKind::Any,
+                                op,
+                            })
+                        } else {
+                            Ok(StaticDamageRule::ModifyDamage {
+                                source: None,
+                                source_controller: PlayerRelation::AnyParticipant,
+                                recipient,
+                                kind: StaticDamageKind::Any,
+                                op,
+                            })
+                        };
+                    }
+                }
+
+                let body = lower_effect_body(rider, ctx)?;
+                if body.target != BodyTarget::None {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-prevent-rider-targeted",
+                    ));
+                }
+                if !is_supported_inline_replacement_body(&body) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-prevent-rider-body",
+                    ));
+                }
+                let op = StaticDamageOp::PreventAndFollowup {
+                    mode: DamagePreventMode::All,
+                    followup: DamagePreventFollowup::InlineBody(Box::new(body)),
+                };
+                if let Some(cond) = condition {
+                    let sc = lower_static_source_condition(cond, ctx)?;
+                    Ok(StaticDamageRule::ConditionalModifyDamage {
+                        condition: Box::new(sc),
+                        source: None,
+                        source_controller: PlayerRelation::AnyParticipant,
+                        recipient,
+                        kind: StaticDamageKind::Any,
+                        op,
+                    })
+                } else {
+                    Ok(StaticDamageRule::ModifyDamage {
+                        source: None,
+                        source_controller: PlayerRelation::AnyParticipant,
+                        recipient,
+                        kind: StaticDamageKind::Any,
+                        op,
+                    })
+                }
+            })();
+            ctx.self_antecedent = prev_self;
+            res
         }
         v2::DamageReplacement::PreventAllBut {
             source,
@@ -1887,6 +2019,13 @@ fn lower_damage_replacement_rule(
             combat_only,
             rider,
         } => {
+            if *combat_only
+                && source.is_empty()
+                && matches!(target, Some(v2::SubjectRef::SelfObject))
+                && is_exile_that_many_top_library_rider(rider)
+            {
+                return Ok(StaticDamageRule::PreventIncomingCombatAndExile);
+            }
             let (src_flt, src_ctrl) = if is_bare_named_self_damage_source(source) {
                 (
                     Some(ObjectFilter::self_object()),
@@ -1917,6 +2056,11 @@ fn lower_damage_replacement_rule(
             if body.target != BodyTarget::None {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-prevent-rider-targeted",
+                ));
+            }
+            if !is_supported_inline_replacement_body(&body) {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-prevent-rider-body",
                 ));
             }
             let kind = if *combat_only {
@@ -2327,6 +2471,162 @@ fn lower_replacement_rule_kind(
     }
 }
 
+fn is_not_cast_subject_condition(cond: &v2::ConditionExpr) -> bool {
+    matches!(
+        cond,
+        v2::ConditionExpr::Not(inner)
+            if matches!(
+                inner.as_ref(),
+                v2::ConditionExpr::SubjectCheck {
+                    subject,
+                    kind: v2::SubjectConditionKind::WasCast,
+                } if is_replaced_event_anaphora(subject)
+            )
+    )
+}
+
+fn try_lower_not_cast_enters_zone_replacement(
+    event: &v2::TriggerEvent,
+    instead: &[v2::Effect],
+    is_permanent: bool,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<(ZoneReplacementAbility, Option<ZoneReplacementExtra>)>> {
+    if !is_permanent || instead.is_empty() {
+        return Ok(None);
+    }
+    let v2::TriggerEvent::ZoneChange {
+        from: None,
+        exclude_from: None,
+        to: Some(v2::ZoneKind::Battlefield),
+        subject: v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
+    } = event
+    else {
+        return Ok(None);
+    };
+
+    let (choice, inner_effects): (ZoneReplacementChoice, &[v2::Effect]) = match instead {
+        [v2::Effect::Optional { body, .. }] if !body.is_empty() => (
+            ZoneReplacementChoice::OptionalAffectedPlayer,
+            body.as_slice(),
+        ),
+        slice => (ZoneReplacementChoice::Mandatory, slice),
+    };
+    let first = &inner_effects[0];
+    let (replace_with, exile_counters) = match first {
+        v2::Effect::ZoneOp {
+            op:
+                v2::ZoneOpKind::Exile {
+                    face_down: false,
+                    counters,
+                },
+            subject: dest_subj,
+            from,
+            to,
+            modifiers,
+            except,
+            count,
+            ..
+        } if is_replaced_event_anaphora(dest_subj)
+            && from.is_empty()
+            && to.is_none()
+            && except.is_none()
+            && count.is_none()
+            && crate::v2_lowering::effect::is_empty_entry_modifiers(modifiers) =>
+        {
+            let ctr = match counters {
+                None => None,
+                Some((k, v)) => {
+                    let ek = lower_counter_kind(k)?;
+                    if !ek.is_permanent() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:zone-replacement-nonpermanent-counter",
+                        ));
+                    }
+                    let n = lower_value_const(v)
+                        .and_then(|c| u8::try_from(c).ok())
+                        .filter(|&c| c > 0)
+                        .ok_or(LoweringError::Unsupported(
+                            "v2:zone-replacement-counter-count",
+                        ))?;
+                    Some((ek, n))
+                }
+            };
+            (PublicZoneDestination::Exile, ctr)
+        }
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Move,
+            subject: dest_subj,
+            from,
+            to: Some(dest),
+            modifiers,
+            except,
+            count,
+            ..
+        } if is_replaced_event_anaphora(dest_subj)
+            && from.is_empty()
+            && except.is_none()
+            && count.is_none()
+            && crate::v2_lowering::effect::is_empty_entry_modifiers(modifiers) =>
+        {
+            let zone = match dest.zone {
+                v2::ZoneKind::Exile => PublicZoneDestination::Exile,
+                v2::ZoneKind::Graveyard => PublicZoneDestination::Graveyard,
+                v2::ZoneKind::Hand => PublicZoneDestination::Hand,
+                _ => return Ok(None),
+            };
+            (zone, None)
+        }
+        _ => return Ok(None),
+    };
+
+    let objects = match f.token {
+        Some(false) => ZoneObjectKind::Card,
+        Some(true) => ZoneObjectKind::Token,
+        None => ZoneObjectKind::Either,
+    };
+    let ef = lower_object_filter(f, ctx)?;
+
+    let followup_body = if inner_effects.len() > 1 {
+        let body = lower_effect_body(&inner_effects[1..], ctx)?;
+        if body.target != BodyTarget::None {
+            return Err(LoweringError::Unsupported(
+                "v2:zone-replacement-targeted-followup",
+            ));
+        }
+        Some(Box::new(body))
+    } else {
+        None
+    };
+
+    let extra = if exile_counters.is_some() || followup_body.is_some() {
+        Some(ZoneReplacementExtra {
+            exile_counters,
+            library_placement: None,
+            followup_body,
+        })
+    } else {
+        None
+    };
+
+    Ok(Some((
+        ZoneReplacementAbility {
+            id: ctx.alloc_replacement_id(),
+            actions: ZoneActionPredicate::OneOf(BTreeSet::from([
+                ZoneActionKind::EffectEnterBattlefield,
+            ])),
+            objects,
+            subject: ZoneReplacementSubject::MatchingNotCast {
+                filter: Box::new(ef),
+                owner_relation: None,
+            },
+            destination: PublicZoneDestination::Battlefield,
+            replace_with,
+            choice,
+        },
+        extra,
+    )))
+}
+
 fn lower_event_instead_into_program(
     event: &v2::TriggerEvent,
     instead: &[v2::Effect],
@@ -2335,6 +2635,17 @@ fn lower_event_instead_into_program(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let is_permanent = matches!(program.kind, ProgramKind::Permanent(_));
+    if condition.is_some_and(is_not_cast_subject_condition)
+        && let Some((ability, extra)) =
+            try_lower_not_cast_enters_zone_replacement(event, instead, is_permanent, ctx)?
+    {
+        let id = ability.id;
+        program.zone_replacements.push(ability);
+        if let Some(ex) = extra {
+            program.zone_replacement_extras.insert(id, ex);
+        }
+        return Ok(());
+    }
     if condition.is_none()
         && let Some((ability, extra)) =
             try_lower_zone_replacement(event, instead, is_permanent, ctx)?
@@ -2576,6 +2887,89 @@ fn is_supported_inline_replacement_body(body: &spellwake_engine::program::Execut
         }),
         _ => false,
     })
+}
+
+fn is_exile_that_many_top_library_rider(rider: &[v2::Effect]) -> bool {
+    let [
+        v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::You,
+            op:
+                v2::ZoneOpKind::Exile {
+                    face_down: false,
+                    counters: None,
+                },
+            subject,
+            from,
+            to,
+            modifiers,
+            except: None,
+            count:
+                Some(v2::CountSpec {
+                    count:
+                        v2::ValueExpr::PriorActionCount(
+                            v2::PriorActionKind::ThatMany
+                            | v2::PriorActionKind::DamagePreventedThisWay,
+                        ),
+                    up_to: false,
+                    any_number: false,
+                }),
+        },
+    ] = rider
+    else {
+        return false;
+    };
+    if modifiers.tapped
+        || modifiers.attacking
+        || modifiers.face_down
+        || modifiers.transformed
+        || modifiers.with_counter.is_some()
+        || modifiers.attached_to.is_some()
+    {
+        return false;
+    }
+    if let Some(dest) = to
+        && dest.zone != v2::ZoneKind::Exile
+    {
+        return false;
+    }
+    let is_own_library = |z: &v2::ZoneRef| {
+        z.zone == v2::ZoneKind::Library
+            && matches!(z.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+    };
+    let from_own_lib = matches!(from.as_slice(), [z] if is_own_library(z));
+    let v2::SubjectRef::Group(f) = subject else {
+        return false;
+    };
+    let subj_own_lib = matches!(f.zones.as_slice(), [z] if is_own_library(z));
+    if !from_own_lib && !subj_own_lib {
+        return false;
+    }
+    if (!from.is_empty() && !from_own_lib) || (!f.zones.is_empty() && !subj_own_lib) {
+        return false;
+    }
+    f.all_types.is_empty()
+        && f.any_types.is_empty()
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.controller.is_none()
+        && f.owner.is_none()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+        && !f.any_permanent
+        && !f.any_spell
+        && !f.is_ability
 }
 
 fn build_modify_damage_ability(
@@ -3326,6 +3720,11 @@ fn try_lower_event_replacement_static(
     if exec_body.target != BodyTarget::None {
         return Err(LoweringError::Unsupported(
             "v2:replacement-targeted-instead-body",
+        ));
+    }
+    if !is_supported_inline_replacement_body(&exec_body) {
+        return Err(LoweringError::Unsupported(
+            "v2:replacement-instead-body-unsupported",
         ));
     }
 

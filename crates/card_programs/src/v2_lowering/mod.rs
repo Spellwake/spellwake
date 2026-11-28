@@ -666,7 +666,8 @@ mod tests {
             "v2:filter:pred:attached-to"
         );
 
-        // B3b: SharesPropertyWith(EquippedCreature) in trigger must fail closed (never TriggerSubject).
+        // B3b: SharesPropertyWith(CreatureType, EquippedCreature) in trigger must bind to HOST
+        // (never TriggerSubject), while unsupported SharesPropertyWith(Color, EquippedCreature) fails closed.
         let mut ctx_b3b = LowerCtx::new(&vocab, "Share Guard", "Share Guard");
         ctx_b3b.in_trigger = true;
         let shares_equipped = v2::ObjectFilter {
@@ -678,9 +679,32 @@ mod tests {
             }],
             ..v2::ObjectFilter::default()
         };
+        let lowered_equipped =
+            crate::v2_lowering::filter::lower_object_filter(&shares_equipped, &mut ctx_b3b).expect(
+                "B3b: SharesPropertyWith(CreatureType, EquippedCreature) should lower to HOST flag",
+            );
+        let eq_flags = match lowered_equipped {
+            spellwake_engine::program::ObjectFilter::Clause(c) => c.flags,
+            _ => panic!("expected single clause"),
+        };
+        assert!(eq_flags.contains(
+            spellwake_engine::program::ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_HOST
+        ));
+        assert!(!eq_flags.contains(
+            spellwake_engine::program::ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_TRIGGER
+        ));
+        let shares_equipped_color = v2::ObjectFilter {
+            any_types: ast::CardTypeMask::CREATURE,
+            predicates: vec![v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::Color,
+                reference: Box::new(v2::SubjectRef::Anaphora(v2::AnaphoraRef::EquippedCreature)),
+                negated: false,
+            }],
+            ..v2::ObjectFilter::default()
+        };
         assert_eq!(
-            crate::v2_lowering::filter::lower_object_filter(&shares_equipped, &mut ctx_b3b)
-                .expect_err("B3b: SharesPropertyWith(EquippedCreature) must fail closed")
+            crate::v2_lowering::filter::lower_object_filter(&shares_equipped_color, &mut ctx_b3b)
+                .expect_err("B3b: SharesPropertyWith(Color, EquippedCreature) must fail closed")
                 .reason_code(),
             "v2:filter:pred:shares-property-ref"
         );

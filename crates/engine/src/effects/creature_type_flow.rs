@@ -3579,6 +3579,243 @@ impl EffectWindow {
                         .count();
                     Ok(RulesInteger::from_usize(count))
                 }
+                PlayerStatExpr::FilteredCounterTotal { filter, kind } => {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    let ability_source = self.window.resolving().and_then(|e| match e.kind() {
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => Some(source.id()),
+                        StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    });
+                    let mut total = RulesInteger::from(0);
+                    for (&id, obj) in &evaluated.objects {
+                        if obj.zone == ObjectZone::Battlefield
+                            && self.matches_object_filter(
+                                **filter,
+                                obj,
+                                controller,
+                                ability_source,
+                                &excluded,
+                                &evaluated,
+                            )
+                        {
+                            let c = match kind {
+                                Some(k) => self.characteristics.permanent_counter_count(id, *k),
+                                None => self.characteristics.total_permanent_counters(id),
+                            };
+                            total = total.plus(&c);
+                        }
+                    }
+                    Ok(total)
+                }
+                PlayerStatExpr::OpponentsWithFewerCreaturesThanController => {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let my_creatures = evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(controller)
+                                && o.is_creature()
+                        })
+                        .count();
+                    let opponents = self
+                        .combat_rules
+                        .opponents(self.window.participants(), controller)?;
+                    let count = opponents
+                        .into_iter()
+                        .filter(|&opp| {
+                            let opp_creatures = evaluated
+                                .objects
+                                .values()
+                                .filter(|o| {
+                                    o.zone == ObjectZone::Battlefield
+                                        && o.controller == Some(opp)
+                                        && o.is_creature()
+                                })
+                                .count();
+                            opp_creatures < my_creatures
+                        })
+                        .count();
+                    Ok(RulesInteger::from_usize(count))
+                }
+                PlayerStatExpr::OpponentsWithMoreCardsInHandThanController => {
+                    let my_hand = self
+                        .window
+                        .cards()
+                        .iter()
+                        .filter(|c| c.zone() == ObjectZone::Hand(controller))
+                        .count();
+                    let opponents = self
+                        .combat_rules
+                        .opponents(self.window.participants(), controller)?;
+                    let count = opponents
+                        .into_iter()
+                        .filter(|&opp| {
+                            self.window
+                                .cards()
+                                .iter()
+                                .filter(|c| c.zone() == ObjectZone::Hand(opp))
+                                .count()
+                                > my_hand
+                        })
+                        .count();
+                    Ok(RulesInteger::from_usize(count))
+                }
+                PlayerStatExpr::OpponentsDealtCombatDamageThisTurn => {
+                    let opponents = self
+                        .combat_rules
+                        .opponents(self.window.participants(), controller)?;
+                    let count = opponents
+                        .into_iter()
+                        .filter(|opp| {
+                            self.characteristics
+                                .players_dealt_combat_damage_this_turn
+                                .contains(opp)
+                        })
+                        .count();
+                    Ok(RulesInteger::from_usize(count))
+                }
+                PlayerStatExpr::PlayersBeingAttacked => {
+                    let defenders: BTreeSet<SeatId> = self
+                        .combat()
+                        .map(|c| {
+                            c.attackers()
+                                .filter(|a| a.defending_planeswalker().is_none())
+                                .map(crate::combat::AttackingCreature::defender)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    Ok(RulesInteger::from_usize(defenders.len()))
+                }
+                PlayerStatExpr::PlayersWithMoreLandsThanController => {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let my_lands = evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(controller)
+                                && o.has_type(CardType::Land)
+                        })
+                        .count();
+                    let count = self
+                        .window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .filter(|&seat| {
+                            let seat_lands = evaluated
+                                .objects
+                                .values()
+                                .filter(|o| {
+                                    o.zone == ObjectZone::Battlefield
+                                        && o.controller == Some(seat)
+                                        && o.has_type(CardType::Land)
+                                })
+                                .count();
+                            seat_lands > my_lands
+                        })
+                        .count();
+                    Ok(RulesInteger::from_usize(count))
+                }
+                PlayerStatExpr::DistinctManaValuesMatching { zone, filter } => {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    let ability_source = self.window.resolving().and_then(|e| match e.kind() {
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => Some(source.id()),
+                        StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    });
+                    let resolve_rp =
+                        |rp: crate::program::ResolvingPlayer| -> Result<SeatId, EffectError> {
+                            if rp == crate::program::ResolvingPlayer::Controller {
+                                Ok(controller)
+                            } else {
+                                self.resolving_player_at(rp, cursor)
+                            }
+                        };
+                    let target_zones: Vec<ObjectZone> = match zone {
+                        ValueZone::Battlefield => vec![ObjectZone::Battlefield],
+                        ValueZone::Graveyard(rp) => {
+                            vec![ObjectZone::Graveyard(resolve_rp(*rp)?)]
+                        }
+                        ValueZone::Hand(rp) => {
+                            vec![ObjectZone::Hand(resolve_rp(*rp)?)]
+                        }
+                        ValueZone::Library(rp) => {
+                            vec![ObjectZone::Library(resolve_rp(*rp)?)]
+                        }
+                        ValueZone::AllGraveyards => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .map(ObjectZone::Graveyard)
+                            .collect(),
+                        ValueZone::AllHands => self
+                            .window
+                            .participants()
+                            .iter()
+                            .copied()
+                            .map(ObjectZone::Hand)
+                            .collect(),
+                        ValueZone::OpponentsHands => self
+                            .combat_rules
+                            .opponents(self.window.participants(), controller)?
+                            .into_iter()
+                            .map(ObjectZone::Hand)
+                            .collect(),
+                        ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                    };
+                    let owner_filter = match zone {
+                        ValueZone::Exile(Some(rp)) => Some(resolve_rp(*rp)?),
+                        _ => None,
+                    };
+                    let linked_only = matches!(zone, ValueZone::LinkedExile);
+                    let mut distinct: BTreeSet<RulesInteger> = BTreeSet::new();
+                    for o in evaluated.objects.values() {
+                        if !target_zones.contains(&o.zone) {
+                            continue;
+                        }
+                        if let Some(req_owner) = owner_filter
+                            && o.owner != req_owner
+                        {
+                            continue;
+                        }
+                        if linked_only
+                            && !ability_source.is_some_and(|src| {
+                                self.characteristics
+                                    .linked_exiles
+                                    .get(&src)
+                                    .is_some_and(|ids| ids.contains(&o.object))
+                            })
+                        {
+                            continue;
+                        }
+                        if !self.matches_object_filter(
+                            **filter,
+                            o,
+                            controller,
+                            ability_source,
+                            &excluded,
+                            &evaluated,
+                        ) {
+                            continue;
+                        }
+                        let mv = if o.zone == ObjectZone::Battlefield {
+                            self.permanent_mana_value(o.object)
+                        } else {
+                            self.copiable_program(o.object).map(Program::mana_value)
+                        };
+                        if let Some(mv) = mv {
+                            distinct.insert(mv);
+                        }
+                    }
+                    Ok(RulesInteger::from_usize(distinct.len()))
+                }
             },
             ValueExpr::ObjectMatches { subject, filter } => {
                 let (clause_a, _) = filter.clauses();
