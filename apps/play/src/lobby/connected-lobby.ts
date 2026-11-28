@@ -48,6 +48,7 @@ import {
   type PlayMode,
 } from "../decks/deck-sources";
 import { useInventoryGap } from "../collection/connected-inventory";
+import { inviteCandidates, inviteRefusal } from "./invite-players";
 import {
   MATCH_LABEL,
   RANDOM_DECK,
@@ -104,10 +105,10 @@ function refusal(errors: Errors): string {
  * The account's friend-game lobby. The room is read every two seconds; each
  * action is one journaled command against the revision the screen last read,
  * so a stale action is refused rather than applied to a changed room. The
- * server cannot set AI difficulty, give an AI a chosen deck, change a room's
- * format or invite a named person, so those controls are left out. A friend
- * joins through the host's invitation link: opening it takes a seat with the
- * invitation it carries before the room is read.
+ * server cannot set AI difficulty, give an AI a chosen deck or change a room's
+ * format, so those controls are left out. A friend joins by name, from the
+ * update the invitation sends them, or through the host's invitation link:
+ * opening it takes a seat with the invitation it carries before the room is read.
  */
 export function useConnectedLobby(
   mode: PlayMode,
@@ -139,6 +140,8 @@ export function useConnectedLobby(
     "pending" | "admitted" | "full" | "unavailable"
   >(invitation ? "pending" : "admitted");
   const inviteLinks = useRef(new Map<string, string>());
+  /** The names the Invite players search last showed, by account. */
+  const invitable = useRef(new Map<string, string>());
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = library;
   useEffect(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
@@ -312,6 +315,58 @@ export function useConnectedLobby(
     combine: (results) =>
       new Map(results.flatMap((result) => (result.data ? [result.data] : []))),
   });
+
+  // The search runs as its dialog's query changes, so it must not change
+  // each time the room is read; who is seated is read as the search answers.
+  const seated = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    seated.current = new Set(
+      (detail.data?.slots.items ?? []).flatMap((slot) =>
+        slot.accountId ? [slot.accountId] : [],
+      ),
+    );
+  }, [detail.data]);
+  /** With nothing typed, the people the host has talked with; otherwise a search by name. */
+  const findPlayers = useCallback(
+    async (query: string) => {
+      if (!owner || !services) return null;
+      const typed = query.trim();
+      const token = await ownerBearer(services, owner).catch(() => null);
+      if (!token) return null;
+      const result = await (
+        typed
+          ? services.api.socialDirectory(token, owner.accountId, typed)
+          : services.api.socialThreads(token, owner.accountId)
+      ).catch(() => null);
+      if (result?.status !== "success") return null;
+      const found = inviteCandidates(result.data.items, seated.current);
+      for (const person of found) invitable.current.set(person.id, person.name);
+      return found;
+    },
+    [owner, services],
+  );
+  const invite = useCallback(
+    async (playerId: string): Promise<Outcome> => {
+      const name = invitable.current.get(playerId);
+      if (!owner || !services || !roomId || !name)
+        return failed(inviteRefusal({}));
+      const result = await services.api
+        .inviteRoomByUsername(
+          await ownerBearer(services, owner),
+          roomId,
+          name,
+          crypto.randomUUID(),
+        )
+        .catch(() => null);
+      if (result?.status !== "success")
+        return failed(
+          inviteRefusal(result?.status === "fail" ? result.data : {}),
+        );
+      setNotice(`Invitation sent to ${name}`);
+      return succeeded(undefined);
+    },
+    [owner, services, roomId],
+  );
 
   /** One journaled action, settled against the room's current revision. */
   const act = useCallback(
@@ -975,8 +1030,8 @@ export function useConnectedLobby(
             return settle(outcome);
           }
         : null,
-    findPlayers: null,
-    invite: null,
+    findPlayers: isHost ? findPlayers : null,
+    invite: isHost ? invite : null,
     // A copied address must open in a browser, which an installed app's own address cannot.
     inviteLink:
       isHost && !isTauri()

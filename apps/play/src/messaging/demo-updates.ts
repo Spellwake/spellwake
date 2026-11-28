@@ -6,10 +6,19 @@ import { targetOf, type Update } from "./updates";
 
 const PREVIEW: readonly Update[] = [
   {
+    id: "preview-update-4",
+    kind: "game-invite",
+    text: "Mira invited you to a game",
+    sourceRef: "preview-room-1",
+    fromId: "mira",
+    isNew: true,
+  },
+  {
     id: "preview-update-1",
     kind: "trade-offer",
     text: "Trade offer received",
     sourceRef: "preview-trade-1",
+    fromId: null,
     isNew: true,
   },
   {
@@ -17,6 +26,7 @@ const PREVIEW: readonly Update[] = [
     kind: "sold",
     text: "Marketplace listing sold",
     sourceRef: "preview-listing-1",
+    fromId: null,
     isNew: true,
   },
   {
@@ -24,6 +34,7 @@ const PREVIEW: readonly Update[] = [
     kind: "trade-accepted",
     text: "Trade accepted",
     sourceRef: "preview-trade-2",
+    fromId: null,
     isNew: false,
   },
 ];
@@ -31,7 +42,7 @@ const PREVIEW: readonly Update[] = [
 /** Which preview updates have been seen, shared by the header and Messages. */
 const seenAtom = atom<readonly string[]>([]);
 
-/** The preview's updates: two unread and one read. `none` has none. */
+/** The preview's updates: three unread and one read. `none` has none. */
 export function useDemoUpdates(state: "some" | "none" = "some"): UpdatesSource {
   const navigate = useNavigate();
   const [seen, setSeen] = useAtom(seenAtom);
@@ -65,6 +76,8 @@ export function useDemoUpdates(state: "some" | "none" = "some"): UpdatesSource {
         // The preview's trade is with Mira, its first friend.
         else if (target?.to === "trade")
           void navigate("/collection/trade/mira");
+        // The preview has one lobby, which opens with a deck in it.
+        else if (target?.to === "game") void navigate("/open-play/lobby");
       },
       notice: null,
     };

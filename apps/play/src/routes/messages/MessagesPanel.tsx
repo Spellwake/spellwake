@@ -9,6 +9,7 @@ import {
   Plus,
   Repeat2,
   SendHorizontal,
+  Swords,
   Tag,
   UserPlus,
   UsersRound,
@@ -248,12 +249,14 @@ const UPDATE_ICON: Record<UpdateKind, ReactElement> = {
   "trade-offer": <ArrowLeftRight aria-hidden="true" />,
   "trade-accepted": <CircleCheck aria-hidden="true" />,
   sold: <Tag aria-hidden="true" />,
+  "game-invite": <Swords aria-hidden="true" />,
   other: <Bell aria-hidden="true" />,
 };
 const UPDATE_HINT: Partial<Record<UpdateKind, string>> = {
   "trade-offer": "Open the trade",
   "trade-accepted": "Open the trade",
   sold: "Open your listings",
+  "game-invite": "Join the game",
 };
 
 function UpdateRow({
@@ -289,7 +292,7 @@ function UpdateRow({
 }
 
 /**
- * Updates: trade offers, accepted trades and sold listings, newest unread
+ * Updates: game invitations, trade offers, accepted trades and sold listings, unread
  * first. Opening the thread marks what it shows as read; each stays marked
  * new for this visit.
  */

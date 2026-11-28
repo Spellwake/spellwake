@@ -169,7 +169,7 @@ export function LobbyProbe(): ReactElement {
                   }
                 : state === "invited"
                   ? { ...host, notice: "Invitation sent to Sol" }
-                  : state === "invite-link"
+                  : state === "invite-link" || state === "invite-both"
                     ? {
                         ...host,
                         seats: host.seats.map((s) =>
@@ -181,8 +181,10 @@ export function LobbyProbe(): ReactElement {
                               })
                             : s,
                         ),
-                        findPlayers: null,
-                        invite: null,
+                        // An account's lobby offers both; `invite-link` is the link alone.
+                        ...(state === "invite-link"
+                          ? { findPlayers: null, invite: null }
+                          : {}),
                         inviteLink: () =>
                           Promise.resolve(
                             succeeded(

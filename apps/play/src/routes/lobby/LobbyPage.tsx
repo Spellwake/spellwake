@@ -159,28 +159,30 @@ export function LobbyPage({
                 {filled}/{lobby.seats.length}
               </span>
             </h2>
-            {lobby.findPlayers && lobby.invite && (
-              <ActionButton
-                treatment="compact-form"
-                icon={<UsersRound />}
-                disabled={isLocked || !hasOpenSeat}
-                onClick={() => setIsInviting(true)}
-              >
-                Invite players
-              </ActionButton>
-            )}
-            {/* Where people cannot be invited by name, the host hands out a link. */}
-            {!(lobby.findPlayers && lobby.invite) && lobby.inviteLink && (
-              <ActionButton
-                treatment="compact-form"
-                icon={<Link2 />}
-                pending={linkCommand.isBusy}
-                disabled={isLocked || !hasOpenSeat}
-                onClick={copyInviteLink}
-              >
-                Copy invite link
-              </ActionButton>
-            )}
+            <div className={s.playersActions}>
+              {lobby.findPlayers && lobby.invite && (
+                <ActionButton
+                  treatment="compact-form"
+                  icon={<UsersRound />}
+                  disabled={isLocked || !hasOpenSeat}
+                  onClick={() => setIsInviting(true)}
+                >
+                  Invite players
+                </ActionButton>
+              )}
+              {/* A link reaches someone the host cannot find by name. */}
+              {lobby.inviteLink && (
+                <ActionButton
+                  treatment="compact-form"
+                  icon={<Link2 />}
+                  pending={linkCommand.isBusy}
+                  disabled={isLocked || !hasOpenSeat}
+                  onClick={copyInviteLink}
+                >
+                  Copy invite link
+                </ActionButton>
+              )}
+            </div>
           </div>
           {lobby.aiQuota &&
             lobby.seats.some((seat) => seat.kind === "ai") &&
