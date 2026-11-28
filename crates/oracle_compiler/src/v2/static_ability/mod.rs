@@ -1059,15 +1059,26 @@ fn find_otherwise_split(
 
 fn parse_retain_attachment_sentence(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
     let rcp = ts.checkpoint();
-    if ts.eat_phrase(&["this", "effect", "doesn't", "remove"])
-        && (ts.eat_tilde()
-            || (try_parse(ts, parse_object_filter).is_ok()
-                && ts.eat_phrase(&["that", "are", "already", "attached", "to", "it"]))
-            || (ts.eat_phrase(&["auras", "already", "attached", "to"])
-                && opt(ts, parse_subject_ref).is_some())
-            || ts.eat_word("auras"))
-    {
-        return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+    if ts.eat_phrase(&["this", "effect", "doesn't", "remove"]) {
+        if ts.eat_tilde() {
+            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+        }
+        let acp = ts.checkpoint();
+        if try_parse(ts, parse_object_filter).is_ok()
+            && ts.eat_phrase(&["that", "are", "already", "attached", "to", "it"])
+        {
+            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+        }
+        ts.restore(acp);
+        if ts.eat_phrase(&["auras", "already", "attached", "to"])
+            && opt(ts, parse_subject_ref).is_some()
+        {
+            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+        }
+        ts.restore(acp);
+        if ts.eat_word("auras") {
+            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+        }
     }
     ts.restore(rcp);
     None
@@ -2023,6 +2034,7 @@ fn parse_static_core_inner(
             }
             if (ts.eat_word("cast") || ts.eat_word("play"))
                 && let Ok(mut filter) = try_parse(ts, parse_object_filter)
+                && filter.zones.len() <= 1
             {
                 let mut zone = filter.zones.pop();
                 if (ts.eat_phrase(&["or", "cast"]) || ts.eat_phrase(&["and", "cast"]))
@@ -2036,7 +2048,6 @@ fn parse_static_core_inner(
                         ..Default::default()
                     };
                 }
-                let mut extra_zones: Vec<crate::v2::ir::ZoneRef> = Vec::new();
                 if zone.is_none() && ts.eat_word("from") {
                     if ts.eat_word("among") {
                         let _ = ts.eat_word("the");
@@ -2049,19 +2060,6 @@ fn parse_static_core_inner(
                     } else {
                         let _ = ts.eat_phrase(&["the", "top", "of"]);
                         zone = opt(ts, parse_zone_ref);
-                        while zone.is_some() {
-                            let zcp = ts.checkpoint();
-                            if ts.eat_word("or") {
-                                let _ = ts.eat_word("from");
-                                let _ = ts.eat_phrase(&["the", "top", "of"]);
-                                if let Ok(z2) = try_parse(ts, parse_zone_ref) {
-                                    extra_zones.push(z2);
-                                    continue;
-                                }
-                            }
-                            ts.restore(zcp);
-                            break;
-                        }
                     }
                 }
                 let _ = ts.eat_phrase(&["this", "turn"]);
@@ -2086,35 +2084,14 @@ fn parse_static_core_inner(
                 };
                 let merged = merge_cond(condition, extra_cond);
                 let mode = CastPermissionMode::OncePerTurn { free, alt_cost };
-                if extra_zones.is_empty() {
-                    return Ok(StaticAbility::ZoneCastPermission {
-                        player: PlayerRef::You,
-                        filter: Some(filter),
-                        subject: None,
-                        zone,
-                        mode,
-                        condition: merged,
-                    });
-                }
-                let mut perms = vec![StaticAbility::ZoneCastPermission {
+                return Ok(StaticAbility::ZoneCastPermission {
                     player: PlayerRef::You,
-                    filter: Some(filter.clone()),
+                    filter: Some(filter),
                     subject: None,
                     zone,
-                    mode: mode.clone(),
-                    condition: merged.clone(),
-                }];
-                for z in extra_zones {
-                    perms.push(StaticAbility::ZoneCastPermission {
-                        player: PlayerRef::You,
-                        filter: Some(filter.clone()),
-                        subject: None,
-                        zone: Some(z),
-                        mode: mode.clone(),
-                        condition: merged.clone(),
-                    });
-                }
-                return Ok(StaticAbility::Compound(perms));
+                    mode,
+                    condition: merged,
+                });
             }
         }
         ts.restore(cp);

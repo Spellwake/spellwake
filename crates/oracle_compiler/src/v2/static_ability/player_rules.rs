@@ -86,6 +86,109 @@ fn parse_optional_by_alt_cost(
     }
 }
 
+fn parse_opening_hand_sentences(ts: &mut TokenStream<'_>) -> Option<Vec<crate::v2::ir::Effect>> {
+    use crate::v2::ir::{
+        AnaphoraRef, CountSpec, Effect, EntryModifiers, LibraryPosition, SubjectRef, ValueExpr,
+        ZoneDest, ZoneKind, ZoneOpKind, ZoneOwner,
+    };
+    let cp = ts.checkpoint();
+    let mut out = Vec::new();
+    while !ts.is_eof() {
+        let start = ts.pos;
+        let mut end = start;
+        while end < ts.tokens.len()
+            && !matches!(ts.tokens[end].kind, crate::v2::lexer::TokenKind::Period)
+        {
+            end += 1;
+        }
+        if end == start {
+            let _ = ts.eat_period();
+            continue;
+        }
+        let sl = &ts.tokens[start..end];
+        let mut sub = ts.sub_stream(sl, crate::v2::ir::ParseStage::Effect);
+        if let Ok(effs) = crate::v2::clause::parse_effect_sentence(&mut sub)
+            && !effs.is_empty()
+            && sub.is_eof()
+        {
+            out.extend(effs);
+            ts.commit_substream_eof(end, &sub);
+            let _ = ts.eat_period();
+            continue;
+        }
+        // `<player> may put <subj> back on top of <library>`
+        let mut sub2 = ts.sub_stream(sl, crate::v2::ir::ParseStage::Effect);
+        if let Ok(actor) = try_parse(&mut sub2, parse_player_ref)
+            && sub2.eat_phrase(&["may", "put"])
+            && let Ok(subj) = try_parse(&mut sub2, crate::v2::filter::parse_subject_ref)
+            && sub2.eat_phrase(&["back", "on", "top", "of"])
+            && let Ok(z) = try_parse(&mut sub2, parse_zone_ref)
+            && z.zone == ZoneKind::Library
+            && sub2.is_eof()
+        {
+            out.push(Effect::Optional {
+                actor,
+                body: vec![Effect::ZoneOp {
+                    actor,
+                    op: ZoneOpKind::Move,
+                    subject: subj,
+                    from: Vec::new(),
+                    to: Some(ZoneDest {
+                        zone: ZoneKind::Library,
+                        owner: z.owner,
+                        library_position: Some(LibraryPosition::Top),
+                        library_order: None,
+                        under_control: None,
+                    }),
+                    modifiers: EntryModifiers::default(),
+                    except: None,
+                    count: Some(CountSpec {
+                        count: ValueExpr::Const(1),
+                        up_to: false,
+                        any_number: false,
+                    }),
+                }],
+            });
+            ts.commit_substream_eof(end, &sub2);
+            let _ = ts.eat_period();
+            continue;
+        }
+        // `Exile the rest`
+        let mut sub3 = ts.sub_stream(sl, crate::v2::ir::ParseStage::Effect);
+        if sub3.eat_phrase(&["exile", "the", "rest"]) && sub3.is_eof() {
+            out.push(Effect::ZoneOp {
+                actor: PlayerRef::You,
+                op: ZoneOpKind::Exile {
+                    face_down: false,
+                    counters: None,
+                },
+                subject: SubjectRef::Anaphora(AnaphoraRef::TheRest),
+                from: Vec::new(),
+                to: Some(ZoneDest {
+                    zone: ZoneKind::Exile,
+                    owner: ZoneOwner::Default,
+                    library_position: None,
+                    library_order: None,
+                    under_control: None,
+                }),
+                modifiers: EntryModifiers::default(),
+                except: None,
+                count: None,
+            });
+            ts.commit_substream_eof(end, &sub3);
+            let _ = ts.eat_period();
+            continue;
+        }
+        ts.restore(cp);
+        return None;
+    }
+    if out.is_empty() {
+        ts.restore(cp);
+        return None;
+    }
+    Some(out)
+}
+
 pub(super) fn parse_player_static_ability(
     ts: &mut TokenStream<'_>,
     condition: Option<ConditionExpr>,
@@ -398,14 +501,59 @@ pub(super) fn parse_player_static_ability(
             {
                 let _ = ts.eat_period();
                 if ts.eat_phrase(&["if", "you", "do"]) && ts.eat_comma() {
-                    let rem = &ts.tokens[ts.pos..];
-                    let mut sub = ts.sub_stream(rem, crate::v2::ir::ParseStage::Effect);
-                    if let Ok(effs) = crate::v2::clause::parse_effect_sentence(&mut sub) {
-                        let _ = sub.eat_period();
-                        if sub.is_eof() {
-                            ts.commit_substream_eof(ts.tokens.len(), &sub);
-                            return Ok(StaticAbility::RevealOpeningHand { effect: effs });
+                    let oh_cp = ts.checkpoint();
+                    // `at the beginning of [your] first upkeep, <sentences>` (`Devourer of Destiny`)
+                    if ts.eat_phrase(&["at", "the", "beginning", "of"]) {
+                        let owner = if ts.eat_phrase(&["your", "first", "upkeep"]) {
+                            Some(crate::v2::ir::StepOwner::YourNext)
+                        } else if ts.eat_phrase(&["the", "first", "upkeep"]) {
+                            Some(crate::v2::ir::StepOwner::Next)
+                        } else {
+                            None
+                        };
+                        if let Some(owner) = owner
+                            && ts.eat_comma()
+                            && let Some(body) = parse_opening_hand_sentences(ts)
+                        {
+                            return Ok(StaticAbility::RevealOpeningHand {
+                                effect: vec![crate::v2::ir::Effect::DelayedTrigger {
+                                    trigger: crate::v2::ir::DelayedTriggerKind::Step {
+                                        step: crate::ast::TurnStepAst::Upkeep,
+                                        owner,
+                                    },
+                                    body,
+                                }],
+                            });
                         }
+                    }
+                    ts.restore(oh_cp);
+                    // `when <caster> casts their first spell of the game, <sentences>`
+                    if ts.eat_word("when")
+                        && let Ok(caster) = try_parse(ts, parse_player_ref)
+                        && ts.eat_any_word(&["casts", "cast"])
+                        && ts.eat_phrase(&["their", "first", "spell", "of", "the", "game"])
+                        && ts.eat_comma()
+                        && let Some(body) = parse_opening_hand_sentences(ts)
+                    {
+                        return Ok(StaticAbility::RevealOpeningHand {
+                            effect: vec![crate::v2::ir::Effect::DelayedTrigger {
+                                trigger: crate::v2::ir::DelayedTriggerKind::Event(
+                                    crate::v2::ir::TriggerSpec {
+                                        events: vec![crate::v2::ir::TriggerEvent::SpellCast {
+                                            caster,
+                                            spell: None,
+                                            from_outside_hand: false,
+                                        }],
+                                        intervening_if: None,
+                                    },
+                                ),
+                                body,
+                            }],
+                        });
+                    }
+                    ts.restore(oh_cp);
+                    if let Some(effs) = parse_opening_hand_sentences(ts) {
+                        return Ok(StaticAbility::RevealOpeningHand { effect: effs });
                     }
                 }
             }
@@ -946,21 +1094,64 @@ pub(super) fn parse_player_static_ability(
                     &["may", "play", "a", "land", "and", "cast"],
                     &["may", "play", "a", "land", "or", "cast"],
                 ]) {
-                    let spell_flt =
-                        if ts.eat_any_phrase(&[&["spells", "from"], &["a", "spell", "from"]]) {
-                            Some(None)
-                        } else {
-                            let s_cp = ts.checkpoint();
-                            if let Ok(sf) = try_parse(ts, parse_object_filter)
-                                && ts.eat_word("from")
+                    let mut absorbed_from_zone = false;
+                    let spell_flt = if ts
+                        .eat_any_phrase(&[&["spells", "from"], &["a", "spell", "from"]])
+                    {
+                        Some(None)
+                    } else {
+                        let s_cp = ts.checkpoint();
+                        if let Ok(mut sf) = try_parse(ts, parse_object_filter) {
+                            if ts.eat_word("from") {
+                                Some(Some(sf))
+                            } else if sf
+                                .flags
+                                .contains(crate::v2::ir::FilterFlags::EXILED_WITH_SELF)
+                                || !sf.zones.is_empty()
+                                || sf.predicates.iter().any(|p| {
+                                    matches!(
+                                        p,
+                                        crate::v2::ir::FilterPredicate::AmongPriorCards
+                                            | crate::v2::ir::FilterPredicate::AffectedByPriorAction(
+                                                crate::v2::ir::PriorActionKind::ExiledThisWay
+                                            )
+                                    )
+                                })
+                                || ts.peek_phrase(&["that", "have"])
                             {
+                                let hcp = ts.checkpoint();
+                                if ts.eat_phrase(&["that", "have"])
+                                    && let Ok(kind) =
+                                        try_parse(ts, crate::v2::filter::parse_counter_kind)
+                                    && ts.eat_any_word(&["counter", "counters"])
+                                    && ts.eat_phrase(&["on", "them"])
+                                {
+                                    sf.predicates
+                                        .push(crate::v2::ir::FilterPredicate::HasCounterKind(kind));
+                                } else {
+                                    ts.restore(hcp);
+                                }
+                                absorbed_from_zone = true;
                                 Some(Some(sf))
                             } else {
                                 ts.restore(s_cp);
                                 None
                             }
-                        };
-                    if let Some(spell_flt) = spell_flt {
+                        } else {
+                            ts.restore(s_cp);
+                            None
+                        }
+                    };
+                    if let Some(mut spell_flt) = spell_flt {
+                        if absorbed_from_zone {
+                            let zone = spell_flt
+                                .as_mut()
+                                .and_then(|f| f.zones.pop())
+                                .unwrap_or_else(exile_zone);
+                            return Ok(play_from_zone(
+                                player, spell_flt, zone, false, true, true, condition,
+                            ));
+                        }
                         if ts.eat_any_phrase(&[
                             &["among", "cards", "exiled", "with"],
                             &["among", "cards", "you", "own", "exiled", "with"],
@@ -1416,6 +1607,60 @@ pub(super) fn parse_player_static_ability(
                                 },
                                 condition,
                             ));
+                        }
+                        // `if you behold <flt> as an additional cost to cast it` (`Molten Exhale`)
+                        {
+                            let bh_cp = ts.checkpoint();
+                            if ts.eat_phrase(&["if", "you", "behold"])
+                                && let Ok(flt) = try_parse(ts, parse_object_filter)
+                                && ts.eat_phrase(&["as", "an", "additional", "cost", "to", "cast"])
+                                && (ts.eat_word("it") || ts.eat_tilde())
+                            {
+                                return Ok(zone_cast_perm(
+                                    player,
+                                    any_spell_flt,
+                                    None,
+                                    CastPermissionMode::AsThoughFlash {
+                                        extra_cost: Some(Box::new(crate::v2::ir::Cost::Behold(
+                                            flt,
+                                        ))),
+                                    },
+                                    condition,
+                                ));
+                            }
+                            ts.restore(bh_cp);
+                        }
+                        // `by <cost> in addition to paying its other costs` (`Tegwyll's Scouring`)
+                        {
+                            let by_cp = ts.checkpoint();
+                            if ts.eat_word("by") {
+                                let cost_opt = if ts.eat_word("tapping") {
+                                    let count = if let Some(n) = ts.next_number(true) {
+                                        crate::v2::ir::ValueExpr::Const(n)
+                                    } else {
+                                        crate::v2::ir::ValueExpr::Const(1)
+                                    };
+                                    try_parse(ts, parse_object_filter).ok().map(|filter| {
+                                        crate::v2::ir::Cost::TapUntapped { count, filter }
+                                    })
+                                } else {
+                                    try_parse(ts, crate::v2::cost::parse_cost_atom).ok()
+                                };
+                                if let Some(extra_cost) = cost_opt
+                                    && ts.eat_in_addition_to_other_costs()
+                                {
+                                    return Ok(zone_cast_perm(
+                                        player,
+                                        any_spell_flt,
+                                        None,
+                                        CastPermissionMode::AsThoughFlash {
+                                            extra_cost: Some(Box::new(extra_cost)),
+                                        },
+                                        condition,
+                                    ));
+                                }
+                            }
+                            ts.restore(by_cp);
                         }
                         let cond = if ts.eat_phrase(&["as", "long", "as"]) || ts.eat_word("if") {
                             Some(parse_static_condition(ts)?)

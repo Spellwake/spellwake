@@ -547,6 +547,14 @@ pub(super) fn try_parse_extended_post_modifier(
         flt.predicates.push(FilterPredicate::InChosenPile);
         return Ok(true);
     }
+    if ts.eat_phrase(&["put", "onto", "the", "battlefield", "with"])
+        && (ts.eat_tilde() || ts.eat_word("it"))
+    {
+        flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+            PriorActionKind::ReturnedThisWay,
+        ));
+        return Ok(true);
+    }
     if ts.eat_phrase(&["created", "with"]) && (ts.eat_tilde() || ts.eat_word("it")) {
         flt.predicates.push(FilterPredicate::AffectedByPriorAction(
             PriorActionKind::CreatedThisWay,
@@ -765,6 +773,52 @@ pub(super) fn try_parse_extended_post_modifier(
         }
         ts.restore(ucp);
     }
+    // 10. 3+-item strictly-disjunctive Oxford list `, a/an <flt2>, [...,] or a/an <fltN>`
+    // (`a Doctor card, a card with doctor's companion, or a Vehicle card`).
+    // STRICTLY requires `or` (NEVER `and` or `and/or`, preserving `Kaalia`/`Harper Recruiter` in `subject.rs`).
+    {
+        let ocp = ts.checkpoint();
+        let mut extras: Vec<ObjectFilter> = Vec::new();
+        let mut saw_or = false;
+        loop {
+            let icp = ts.checkpoint();
+            if !ts.eat_comma() {
+                ts.restore(icp);
+                break;
+            }
+            let had_or = ts.eat_word("or");
+            if ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("an"))
+                && let Ok(mut next_flt) = try_parse(ts, parse_object_filter)
+            {
+                if had_or {
+                    saw_or = true;
+                    extras.push(next_flt);
+                    break;
+                }
+                if matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Comma)) {
+                    extras.push(next_flt);
+                    continue;
+                }
+                if matches!(next_flt.predicates.last(), Some(FilterPredicate::AnyOf(_)))
+                    && let Some(FilterPredicate::AnyOf(tail)) = next_flt.predicates.pop()
+                {
+                    extras.push(next_flt);
+                    extras.extend(tail);
+                    saw_or = true;
+                    break;
+                }
+            }
+            ts.restore(icp);
+            break;
+        }
+        if saw_or && extras.len() >= 2 {
+            flt.predicates.push(FilterPredicate::AnyOf(extras));
+            return Ok(true);
+        }
+        ts.restore(ocp);
+    }
 
     Ok(false)
 }
@@ -850,6 +904,19 @@ fn try_parse_extended_with_body(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter
         if let Some(stat) = parse_single_stat_kind(ts)
             && let Some(op) = eat_phrase_table(ts, COMP_OPS)
         {
+            if ts.eat_any_phrase(&[
+                &["the", "chosen", "number"],
+                &["that", "number"],
+                &["the", "number"],
+            ]) {
+                push_stat_bound(
+                    flt,
+                    stat,
+                    op,
+                    ValueExpr::PriorActionCount(PriorActionKind::ChosenThisWay),
+                );
+                return Ok(true);
+            }
             let subj_opt = if let Some(anaph) = eat_phrase_groups(ts, POSS_ANAPH) {
                 Some(SubjectRef::Anaphora(anaph))
             } else if ts.eat_tilde() && ts.eat_word("'s") {
@@ -1185,13 +1252,14 @@ fn try_parse_extended_with_body(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter
         }
         ts.restore(mcp);
     }
-    // `with <N> or more card types among them` (`Nethergoyf` escape cost)
+    // `with <N> or more card types [among them]` (`Nethergoyf`, `Rendmaw, Creaking Nest`)
     {
         let ctcp = ts.checkpoint();
         if let Some(n) = ts.next_number(false)
             && ts.eat_phrase(&["or", "more"])
-            && ts.eat_phrase(&["card", "types", "among", "them"])
+            && ts.eat_phrase(&["card", "types"])
         {
+            let _ = ts.eat_phrase(&["among", "them"]);
             push_stat_bound(
                 flt,
                 StatKind::ManaValue,
@@ -1446,6 +1514,19 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         }
         if ts.eat_any_phrase(&[&["a", "token"], &["tokens"]]) {
             flt.token = Some(false);
+            return Ok(true);
+        }
+        if ts.eat_word("exactly")
+            && let Some(n) = ts.next_number(false)
+            && ts.eat_any_word(&["colors", "color"])
+        {
+            push_exclude_filter(
+                flt,
+                ObjectFilter {
+                    color_arity: Some(color_arity_from_count(n)),
+                    ..Default::default()
+                },
+            );
             return Ok(true);
         }
         return Ok(false);
@@ -1792,7 +1873,10 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
                 PriorActionKind::DestroyedThisWay,
             ),
             (
-                &[&["sacrificed", "this", "way"]],
+                &[
+                    &["sacrificed", "this", "way"],
+                    &["sacrificed", "this", "turn"],
+                ],
                 PriorActionKind::SacrificedThisWay,
             ),
             (
@@ -1919,6 +2003,20 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
             flt.flags = flt.flags.union(FilterFlags::ENTERED_THIS_TURN);
             return Ok(true);
         }
+    }
+    // `that <subject> blocked (this turn | this combat)` (`Glyph of Delusion`)
+    {
+        let bcp = ts.checkpoint();
+        if let Ok(blocker) = try_parse(ts, parse_subject_ref)
+            && ts.eat_word("blocked")
+            && ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]])
+        {
+            flt.combat = Some(CombatState::Blocked);
+            flt.predicates
+                .push(FilterPredicate::TargetsSubject(Box::new(blocker)));
+            return Ok(true);
+        }
+        ts.restore(bcp);
     }
 
     Ok(false)

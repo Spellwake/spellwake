@@ -11,16 +11,16 @@ use crate::preprocess::{
     strip_reminder, strip_reminder_multiline,
 };
 use crate::v2::clause::{parse_effect_body_str, parse_effect_sentence};
-use crate::v2::cost::parse_cost_list;
+use crate::v2::cost::{parse_cost_atom, parse_cost_list};
 use crate::v2::filter::{parse_keyword_list, parse_subject_ref};
 use crate::v2::ir::{
-    Ability, ActivationRestriction, ChoiceCount, ChoiceKind, CompiledCardV2, CompiledFaceV2,
-    ConditionExpr, ConditionFlag, Cost, DelayedTriggerKind, Duration, Effect, EntryModifiers,
-    FilterFlags, FilterPredicate, KeywordKind, LoyaltyDelta, ManaCost, ManaSymbol, ModalMode,
-    ObjectFilter, ObjectMutation, ObjectStateKind, ParseError, ParseStage, PlayerRef, Replacement,
-    Span, SpreeMode, StaticAbility, StaticFlagKind, StickerPayload, SubjectRef, SubjectTriggerKind,
-    TableRowPayload, TokenSpec, TriggerEvent, TriggerSpec, ValueExpr, VarName, ZoneKind, ZoneOwner,
-    ZoneRef,
+    Ability, ActivationRestriction, CastPermissionMode, ChoiceCount, ChoiceKind, CompiledCardV2,
+    CompiledFaceV2, ConditionExpr, ConditionFlag, Cost, DelayedTriggerKind, Duration, Effect,
+    EntryModifiers, FilterFlags, FilterPredicate, KeywordKind, LoyaltyDelta, ManaCost, ManaSymbol,
+    ModalMode, ObjectFilter, ObjectMutation, ObjectStateKind, ParseError, ParseStage,
+    PlayerObjectTriggerKind, PlayerRef, Replacement, Span, SpreeMode, StaticAbility,
+    StaticFlagKind, StickerPayload, SubjectRef, SubjectTriggerKind, TableRowPayload, TokenSpec,
+    TriggerEvent, TriggerSpec, ValueExpr, VarName, ZoneKind, ZoneOwner, ZoneRef,
 };
 use crate::v2::lexer::{TokenKind, tokenize};
 use crate::v2::parser::{TokenStream, try_parse};
@@ -170,6 +170,30 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
             continue;
         }
 
+        // 0b1b. Infinity-threshold harnessed ability row (`∞ — At the beginning of your upkeep, ...`)
+        if let Some(rhs) = line.strip_prefix("\u{221e} \u{2014} ") {
+            let compiled = compile_face_v2(
+                FaceInput {
+                    name: face.name,
+                    type_line: face.type_line,
+                    oracle_text: rhs.trim(),
+                },
+                vocab,
+            );
+            if compiled.is_ok() {
+                out.abilities.push(Ability::TableRow {
+                    min: u16::MAX,
+                    max: None,
+                    open_ended: true,
+                    payload: TableRowPayload::Face(Box::new(compiled)),
+                });
+            } else {
+                out.errors.extend(compiled.errors);
+            }
+            i += 1;
+            continue;
+        }
+
         // 0b2. Leveler band section (`LEVEL N-M` or `LEVEL N+` followed by band P/T, keywords, and abilities)
         if !is_spell && let Some((min, max, open_ended)) = parse_leveler_band_header(line) {
             i += 1;
@@ -252,14 +276,17 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
             };
             if let Some(hdr) = parse_modal_header(rhs, next_is_bullet, vocab) {
                 i += 1;
+                let start_i = i;
                 let modes = collect_modal_modes(&lines, &mut i, vocab, &mut out.errors);
                 if modes.is_empty() {
-                    out.errors.push(make_parse_error(
-                        line.len(),
-                        ParseStage::Effect,
-                        "modal visit ability with zero modes",
-                        line,
-                    ));
+                    if i == start_i {
+                        out.errors.push(make_parse_error(
+                            line.len(),
+                            ParseStage::Effect,
+                            "modal visit ability with zero modes",
+                            line,
+                        ));
+                    }
                 } else {
                     let body = build_modal_effects(hdr, modes, vocab, &mut out.errors);
                     out.abilities.push(Ability::Triggered {
@@ -297,6 +324,13 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
         {
             let mut st_ts = TokenStream::new(line, &toks, vocab, ParseStage::Static);
             if let Ok(st) = parse_static_ability(&mut st_ts) {
+                out.statics.push(st);
+                i += 1;
+                continue;
+            }
+            if low_line.contains("as though it had flash")
+                && let Some(st) = try_parse_self_flash_extra_cost_static(line, &toks, vocab)
+            {
                 out.statics.push(st);
                 i += 1;
                 continue;
@@ -362,14 +396,17 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
         let next_is_bullet = lines.get(i + 1).is_some_and(|l| l.starts_with(BULLET));
         if let Some(hdr) = parse_modal_header(line, next_is_bullet, vocab) {
             i += 1;
+            let start_i = i;
             let modes = collect_modal_modes(&lines, &mut i, vocab, &mut out.errors);
             if modes.is_empty() {
-                out.errors.push(make_parse_error(
-                    line.len(),
-                    ParseStage::Effect,
-                    "modal header with zero modes",
-                    line,
-                ));
+                if i == start_i {
+                    out.errors.push(make_parse_error(
+                        line.len(),
+                        ParseStage::Effect,
+                        "modal header with zero modes",
+                        line,
+                    ));
+                }
             } else {
                 out.spell_effects
                     .extend(build_modal_effects(hdr, modes, vocab, &mut out.errors));
@@ -444,18 +481,20 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
             let next_is_bullet = lines.get(i + 1).is_some_and(|l| l.starts_with(BULLET));
             if let Some(hdr) = parse_modal_header(body_str, next_is_bullet, vocab) {
                 i += 1;
+                let start_i = i;
                 let modes = collect_modal_modes(&lines, &mut i, vocab, &mut out.errors);
                 match delta {
                     Some(d) if !modes.is_empty() => {
                         let body = build_modal_effects(hdr, modes, vocab, &mut out.errors);
                         out.abilities.push(Ability::Loyalty { delta: d, body });
                     }
-                    Some(_) => out.errors.push(make_parse_error(
+                    Some(_) if i == start_i => out.errors.push(make_parse_error(
                         line.len(),
                         ParseStage::Effect,
                         "modal loyalty ability with zero modes",
                         line,
                     )),
+                    Some(_) => {}
                     None => out.errors.push(make_parse_error(
                         delta_str.len(),
                         ParseStage::Cost,
@@ -486,6 +525,7 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                 let next_is_bullet = lines.get(i + 1).is_some_and(|l| l.starts_with(BULLET));
                 if let Some(hdr) = parse_modal_header(body_str, next_is_bullet, vocab) {
                     i += 1;
+                    let start_i = i;
                     let modes = collect_modal_modes(&lines, &mut i, vocab, &mut out.errors);
                     match cost_res {
                         Ok(cost) if !modes.is_empty() => {
@@ -504,12 +544,13 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                                 restrictions,
                             });
                         }
-                        Ok(_) => out.errors.push(make_parse_error(
+                        Ok(_) if i == start_i => out.errors.push(make_parse_error(
                             line.len(),
                             ParseStage::Effect,
                             "modal activated ability with zero modes",
                             line,
                         )),
+                        Ok(_) => {}
                         Err(e) => out.errors.push(e),
                     }
                     continue;
@@ -558,6 +599,9 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                     Err(errs) => out.errors.extend(errs),
                 }
                 i += 1;
+                if next_is_bullet && line.trim_end().ends_with(EM_DASH) {
+                    let _ = collect_modal_modes(&lines, &mut i, vocab, &mut out.errors);
+                }
                 continue;
             }
         }
@@ -697,6 +741,11 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                     i += 1;
                     continue;
                 }
+                if let Some(st) = try_parse_reveal_opening_hand_static(line, &toks, vocab) {
+                    out.statics.push(st);
+                    i += 1;
+                    continue;
+                }
                 // Multi-sentence permanent paragraph fallback: split on top-level `.` (outside quotes)
                 // when sentence 1 is a valid Replacement or Static. Follow-up effect sentences are
                 // ONLY attached to `EventInstead` / `AsEnters` replacements (never detached into
@@ -736,11 +785,22 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                             ),
                             _ => false,
                         };
+                        let zone_cast_triggers =
+                            head_st.as_ref().and_then(zone_cast_trigger_events);
                         let mut tail_effects = Vec::new();
                         let mut tail_statics = Vec::new();
                         let mut tail_reps = Vec::new();
                         let mut tail_triggers = Vec::new();
                         let mut parse_tail_slice = |sl: &[crate::v2::lexer::Token<'_>]| -> bool {
+                            if let (Some(first), Some(last)) = (sl.first(), sl.last())
+                                && let Some(sl_str) = line.get(first.span.start..last.span.end)
+                                && is_trigger_line(sl_str)
+                                && !is_when_you_do_prefix(sl)
+                                && let Ok(ab) = parse_triggered_line(sl_str, vocab)
+                            {
+                                tail_triggers.push(ab);
+                                return true;
+                            }
                             let mut sts = TokenStream::new(line, sl, vocab, ParseStage::Static);
                             if let Ok(st) = parse_static_ability(&mut sts) {
                                 tail_statics.push(st);
@@ -801,7 +861,9 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                         let mut tail_ok = true;
                         let mut cur_start = 0usize;
                         while cur_start < tail_toks.len() {
-                            if (is_exert_static || can_attach_effects)
+                            if (is_exert_static
+                                || zone_cast_triggers.is_some()
+                                || can_attach_effects)
                                 && is_when_you_do_prefix(&tail_toks[cur_start..])
                                 && cur_start + 4 < tail_toks.len()
                             {
@@ -816,6 +878,14 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                                                         subject: SubjectRef::SelfObject,
                                                         event: SubjectTriggerKind::Exerted,
                                                     }],
+                                                    intervening_if: None,
+                                                },
+                                                body,
+                                            });
+                                        } else if let Some(ref events) = zone_cast_triggers {
+                                            tail_triggers.push(Ability::Triggered {
+                                                trigger: TriggerSpec {
+                                                    events: events.clone(),
                                                     intervening_if: None,
                                                 },
                                                 body,
@@ -1440,14 +1510,17 @@ fn try_compile_triggered_modal(
 
     if let Some(hdr) = parse_modal_header(rest, true, vocab) {
         *i += 1;
+        let start_i = *i;
         let modes = collect_modal_modes(lines, i, vocab, &mut out.errors);
         if modes.is_empty() {
-            out.errors.push(make_parse_error(
-                line.len(),
-                ParseStage::Effect,
-                "modal trigger with zero modes",
-                line,
-            ));
+            if *i == start_i {
+                out.errors.push(make_parse_error(
+                    line.len(),
+                    ParseStage::Effect,
+                    "modal trigger with zero modes",
+                    line,
+                ));
+            }
         } else {
             let body = build_modal_effects(hdr, modes, vocab, &mut out.errors);
             out.abilities.push(Ability::Triggered { trigger, body });
@@ -1470,14 +1543,17 @@ fn try_compile_triggered_modal(
                     && cts.is_eof()
                 {
                     *i += 1;
+                    let start_i = *i;
                     let modes = collect_modal_modes(lines, i, vocab, &mut out.errors);
                     if modes.is_empty() {
-                        out.errors.push(make_parse_error(
-                            line.len(),
-                            ParseStage::Effect,
-                            "modal trigger with zero modes",
-                            line,
-                        ));
+                        if *i == start_i {
+                            out.errors.push(make_parse_error(
+                                line.len(),
+                                ParseStage::Effect,
+                                "modal trigger with zero modes",
+                                line,
+                            ));
+                        }
                     } else {
                         let modal_body = build_modal_effects(hdr, modes, vocab, &mut out.errors);
                         out.abilities.push(Ability::Triggered {
@@ -1497,6 +1573,7 @@ fn try_compile_triggered_modal(
 
     if let Some((pre_str, reflex_hdr, hdr)) = split_reflexive_modal(rest, vocab) {
         *i += 1;
+        let start_i = *i;
         let modes = collect_modal_modes(lines, i, vocab, &mut out.errors);
         match parse_effect_body_str(pre_str, vocab) {
             Ok(mut body) if !modes.is_empty() => {
@@ -1514,12 +1591,13 @@ fn try_compile_triggered_modal(
                 }
                 out.abilities.push(Ability::Triggered { trigger, body });
             }
-            Ok(_) => out.errors.push(make_parse_error(
+            Ok(_) if *i == start_i => out.errors.push(make_parse_error(
                 line.len(),
                 ParseStage::Effect,
                 "modal trigger with zero modes",
                 line,
             )),
+            Ok(_) => {}
             Err(errs) => out.errors.extend(errs),
         }
         return true;
@@ -1534,14 +1612,17 @@ fn try_compile_triggered_modal(
             && let Ok(mut body) = parse_effect_body_str(pre_str, vocab)
         {
             *i += 1;
+            let start_i = *i;
             let modes = collect_modal_modes(lines, i, vocab, &mut out.errors);
             if modes.is_empty() {
-                out.errors.push(make_parse_error(
-                    line.len(),
-                    ParseStage::Effect,
-                    "modal trigger with zero modes",
-                    line,
-                ));
+                if *i == start_i {
+                    out.errors.push(make_parse_error(
+                        line.len(),
+                        ParseStage::Effect,
+                        "modal trigger with zero modes",
+                        line,
+                    ));
+                }
             } else {
                 body.extend(build_modal_effects(hdr, modes, vocab, &mut out.errors));
                 out.abilities.push(Ability::Triggered { trigger, body });
@@ -1622,6 +1703,148 @@ fn try_parse_flashback_cost_reduction(
         min_mana: None,
         condition: None,
     })
+}
+
+fn try_parse_self_flash_extra_cost_static(
+    line: &str,
+    toks: &[crate::v2::lexer::Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<StaticAbility> {
+    let mut ts = TokenStream::new(line, toks, vocab, ParseStage::Static);
+    if !ts.eat_phrase(&["you", "may", "cast"]) {
+        return None;
+    }
+    if !(ts.eat_tilde() || ts.eat_phrase(&["this", "spell"])) {
+        return None;
+    }
+    if !ts.eat_phrase(&["as", "though", "it", "had", "flash"]) {
+        return None;
+    }
+    let extra_cost = if ts.eat_word("by") {
+        let cost = parse_cost_atom(&mut ts).ok()?;
+        if !ts.eat_phrase(&["in", "addition", "to", "paying", "its", "other", "costs"]) {
+            return None;
+        }
+        cost
+    } else if ts.eat_phrase(&["if", "you"]) {
+        let cost = parse_cost_atom(&mut ts).ok()?;
+        if !ts.eat_phrase(&["as", "an", "additional", "cost", "to", "cast"])
+            || !(ts.eat_word("it") || ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]))
+        {
+            return None;
+        }
+        cost
+    } else {
+        return None;
+    };
+    let _ = ts.eat_period();
+    if !ts.is_eof() {
+        return None;
+    }
+    Some(StaticAbility::ZoneCastPermission {
+        player: PlayerRef::You,
+        filter: Some(ObjectFilter {
+            any_spell: true,
+            ..Default::default()
+        }),
+        subject: Some(SubjectRef::SelfObject),
+        zone: None,
+        mode: CastPermissionMode::AsThoughFlash {
+            extra_cost: Some(Box::new(extra_cost)),
+        },
+        condition: None,
+    })
+}
+
+fn try_parse_reveal_opening_hand_static(
+    line: &str,
+    toks: &[crate::v2::lexer::Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<StaticAbility> {
+    let mut ts = TokenStream::new(line, toks, vocab, ParseStage::Static);
+    if !ts.eat_phrase(&["you", "may", "reveal"])
+        || !ts.eat_tilde()
+        || !ts.eat_phrase(&["from", "your", "opening", "hand"])
+    {
+        return None;
+    }
+    let _ = ts.eat_period();
+    if !ts.eat_phrase(&["if", "you", "do"]) || !ts.eat_comma() {
+        return None;
+    }
+    let start_byte = ts.peek()?.span.start;
+    let rest_str = line.get(start_byte..)?.trim();
+    if is_trigger_line(rest_str)
+        && let Ok(Ability::Triggered { trigger, body }) = parse_triggered_line(rest_str, vocab)
+    {
+        let delayed = match trigger.events.as_slice() {
+            [TriggerEvent::StepBegins { step, owner }] if trigger.intervening_if.is_none() => {
+                DelayedTriggerKind::Step {
+                    step: *step,
+                    owner: *owner,
+                }
+            }
+            _ => DelayedTriggerKind::Event(trigger),
+        };
+        return Some(StaticAbility::RevealOpeningHand {
+            effect: vec![Effect::DelayedTrigger {
+                trigger: delayed,
+                body,
+            }],
+        });
+    }
+    let effs = parse_effect_body_str(rest_str, vocab).ok()?;
+    (!effs.is_empty()).then_some(StaticAbility::RevealOpeningHand { effect: effs })
+}
+
+fn zone_cast_trigger_events(st: &StaticAbility) -> Option<Vec<TriggerEvent>> {
+    match st {
+        StaticAbility::ZoneCastPermission {
+            player,
+            filter,
+            zone,
+            mode,
+            ..
+        } => {
+            let from_outside_hand = zone.is_some_and(|z| z.zone != ZoneKind::Hand);
+            let mut evs = Vec::new();
+            let allows_lands = matches!(mode, CastPermissionMode::PlayFromZone { lands: true, .. })
+                || filter.as_ref().is_some_and(|f| {
+                    (f.any_types.0 & CardTypeMask::LAND.0) != 0
+                        || (f.all_types.0 & CardTypeMask::LAND.0) != 0
+                });
+            let allows_spells = matches!(
+                mode,
+                CastPermissionMode::PlayFromZone { spells: true, .. }
+                    | CastPermissionMode::CastFromZone
+                    | CastPermissionMode::OncePerTurn { .. }
+            ) || filter.as_ref().is_some_and(|f| f.any_spell);
+            if allows_lands {
+                evs.push(TriggerEvent::PlayerObjectEvent {
+                    player: *player,
+                    kind: PlayerObjectTriggerKind::CardPlayed,
+                    filter: filter.clone(),
+                });
+            }
+            if allows_spells || evs.is_empty() {
+                evs.push(TriggerEvent::SpellCast {
+                    caster: *player,
+                    spell: filter.clone(),
+                    from_outside_hand,
+                });
+            }
+            Some(evs)
+        }
+        StaticAbility::Compound(parts) => {
+            let mut evs = Vec::new();
+            for p in parts {
+                evs.extend(zone_cast_trigger_events(p)?);
+            }
+            (!evs.is_empty()).then_some(evs)
+        }
+        StaticAbility::Conditional { inner, .. } => zone_cast_trigger_events(inner),
+        _ => None,
+    }
 }
 
 fn try_parse_conditional_exert_static(
@@ -2028,6 +2251,15 @@ fn split_pipe_table_row(line: &str) -> Option<(u16, Option<u16>, bool, &str)> {
     let (lhs, rhs) = line.split_once(" | ")?;
     let h = lhs.trim();
     if let Some(num) = h.strip_suffix('+') {
+        let min = num.trim().parse::<u16>().ok()?;
+        return Some((min, None, true, rhs.trim()));
+    }
+    let h_low = h.to_ascii_lowercase();
+    if let Some(num) = h_low.strip_suffix(" or less") {
+        let max = num.trim().parse::<u16>().ok()?;
+        return Some((0, Some(max), false, rhs.trim()));
+    }
+    if let Some(num) = h_low.strip_suffix(" or more") {
         let min = num.trim().parse::<u16>().ok()?;
         return Some((min, None, true, rhs.trim()));
     }

@@ -129,7 +129,7 @@ pub(super) fn try_parse_choose_ext(
         ts.restore(cp);
     }
 
-    // 3. `choose(s) one of (the|those) (exiled|revealed) cards` / `choose(s) one [of them]`
+    // 3. `choose(s) one of (the|those) (exiled|revealed) cards [at random]` / `choose(s) one [of them] [at random]`
     if ts.eat_any_phrase(&[
         &["one", "of", "the", "exiled", "cards"],
         &["one", "of", "those", "exiled", "cards"],
@@ -137,6 +137,7 @@ pub(super) fn try_parse_choose_ext(
         &["one", "of", "those", "revealed", "cards"],
         &["one", "of", "them"],
     ]) {
+        let _ = ts.eat_phrase(&["at", "random"]);
         return choose(ChoiceKind::ChooseObject(SubjectRef::OneOfThem(
             ValueExpr::Const(1),
         )));
@@ -894,6 +895,28 @@ pub(super) fn try_parse_have_ext(
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
+    if ts.eat_phrase(&["any", "number", "of", "them", "phase", "out"]) {
+        return Some(Ok((
+            vec![mutate_obj(
+                SubjectRef::Counted {
+                    filter: Box::new(ObjectFilter {
+                        any_permanent: true,
+                        predicates: vec![crate::v2::ir::FilterPredicate::AmongPriorCards],
+                        ..Default::default()
+                    }),
+                    count: CountSpec {
+                        count: ValueExpr::Const(0),
+                        up_to: false,
+                        any_number: true,
+                    },
+                },
+                ObjectMutation::StateAction(ObjectStateAction::PhaseOut),
+                Duration::Instant,
+            )],
+            (),
+        )));
+    }
+    ts.restore(cp);
     if let Ok(subject) = try_parse(ts, parse_subject_ref) {
         if ts.eat_word("assign")
             && ts.eat_any_word(&["its", "their"])

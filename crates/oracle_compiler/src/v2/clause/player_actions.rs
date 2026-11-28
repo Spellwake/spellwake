@@ -152,15 +152,20 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
             domain: ManaColorDomain::ExiledWithSelf,
         });
     }
-    if ts.eat_phrase(&["one", "mana", "of", "any", "type", "that"]) {
-        let subj = parse_subject_ref(ts)?;
-        if ts.eat_word("produced") || ts.eat_phrase(&["could", "produce"]) {
-            return Ok(ManaSpec::ColorFromDomain {
-                amount: ValueExpr::Const(1),
-                domain: ManaColorDomain::ProducedBySubject(Box::new(subj)),
-            });
+    {
+        let prod_cp = ts.checkpoint();
+        if ts.eat_phrase(&["one", "mana", "of", "any", "type"]) {
+            let _ = ts.eat_word("that");
+            if let Ok(subj) = try_parse(ts, parse_subject_ref)
+                && (ts.eat_word("produced") || ts.eat_phrase(&["could", "produce"]))
+            {
+                return Ok(ManaSpec::ColorFromDomain {
+                    amount: ValueExpr::Const(1),
+                    domain: ManaColorDomain::ProducedBySubject(Box::new(subj)),
+                });
+            }
         }
-        return Err(ts.err("expected `produced` or `could produce` after mana type subject"));
+        ts.restore(prod_cp);
     }
     if ts.eat_phrase(&["one", "mana", "of", "any", "color"]) {
         if let Some(domain) = try_parse_mana_color_domain(ts) {
@@ -1331,49 +1336,61 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
     // 6. `The next <flt> you (play|cast) this turn [of the chosen type] can be (played as though it had flash | cast without paying its mana cost)`
     {
         let ncp = ts.checkpoint();
-        if ts.eat_phrase(&["the", "next"])
-            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
-            && ts.eat_word("you")
-            && ts.eat_any_word(&["play", "cast"])
-            && ts.eat_phrase(&["this", "turn"])
-        {
-            if ts.eat_phrase(&["of", "the", "chosen", "type"]) {
-                flt.predicates
-                    .push(crate::v2::ir::FilterPredicate::OfChosenCreatureType);
-            }
-            let mode = if ts.eat_any_phrase(&[
-                &["can", "be", "played", "as", "though", "it", "had", "flash"],
-                &["can", "be", "cast", "as", "though", "it", "had", "flash"],
-            ]) {
-                Some(crate::v2::ir::CastPermissionMode::AsThoughFlash { extra_cost: None })
-            } else if ts.eat_any_phrase(&[
-                &[
-                    "can", "be", "cast", "without", "paying", "its", "mana", "cost",
-                ],
-                &[
-                    "can", "be", "played", "without", "paying", "its", "mana", "cost",
-                ],
-            ]) {
-                Some(crate::v2::ir::CastPermissionMode::WithoutPaying)
+        if ts.eat_phrase(&["the", "next"]) {
+            let flt_opt = if ts.peek_phrase(&["spell", "you", "cast"])
+                || ts.peek_phrase(&["spell", "you", "play"])
+            {
+                ts.eat_word("spell");
+                Some(crate::v2::ir::ObjectFilter {
+                    any_spell: true,
+                    ..Default::default()
+                })
             } else {
-                None
+                try_parse(ts, parse_object_filter).ok()
             };
-            if let Some(mode) = mode {
-                let inner = crate::v2::ir::StaticAbility::ZoneCastPermission {
-                    player: PlayerRef::You,
-                    filter: Some(flt.clone()),
-                    subject: None,
-                    zone: None,
-                    mode,
-                    condition: None,
+            if let Some(mut flt) = flt_opt
+                && ts.eat_word("you")
+                && ts.eat_any_word(&["play", "cast"])
+                && ts.eat_phrase(&["this", "turn"])
+            {
+                if ts.eat_phrase(&["of", "the", "chosen", "type"]) {
+                    flt.predicates
+                        .push(crate::v2::ir::FilterPredicate::OfChosenCreatureType);
+                }
+                let mode = if ts.eat_any_phrase(&[
+                    &["can", "be", "played", "as", "though", "it", "had", "flash"],
+                    &["can", "be", "cast", "as", "though", "it", "had", "flash"],
+                ]) {
+                    Some(crate::v2::ir::CastPermissionMode::AsThoughFlash { extra_cost: None })
+                } else if ts.eat_any_phrase(&[
+                    &[
+                        "can", "be", "cast", "without", "paying", "its", "mana", "cost",
+                    ],
+                    &[
+                        "can", "be", "played", "without", "paying", "its", "mana", "cost",
+                    ],
+                ]) {
+                    Some(crate::v2::ir::CastPermissionMode::WithoutPaying)
+                } else {
+                    None
                 };
-                return Ok(vec![super::apply_continuous(
-                    crate::v2::ir::StaticAbility::NextSpellModifier {
-                        filter: flt,
-                        effect: Box::new(inner),
-                    },
-                    Duration::UntilEndOfTurn,
-                )]);
+                if let Some(mode) = mode {
+                    let inner = crate::v2::ir::StaticAbility::ZoneCastPermission {
+                        player: PlayerRef::You,
+                        filter: Some(flt.clone()),
+                        subject: None,
+                        zone: None,
+                        mode,
+                        condition: None,
+                    };
+                    return Ok(vec![super::apply_continuous(
+                        crate::v2::ir::StaticAbility::NextSpellModifier {
+                            filter: flt,
+                            effect: Box::new(inner),
+                        },
+                        Duration::UntilEndOfTurn,
+                    )]);
+                }
             }
         }
         ts.restore(ncp);

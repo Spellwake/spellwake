@@ -683,7 +683,12 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
         {
             let or_cp = ts.checkpoint();
             if ts.eat_word("or") {
-                if let Ok(tgt2) = try_parse(ts, parse_subject_ref) {
+                if let Ok(mut tgt2) = try_parse(ts, parse_subject_ref) {
+                    if let SubjectRef::Group(ref mut flt) = tgt2
+                        && ts.eat_phrase(&["its", "owner", "controls"])
+                    {
+                        flt.controller = Some(crate::ast::ControllerRelation::OwnerThatPlayer);
+                    }
                     tgt = SubjectRef::Compound(vec![tgt, tgt2]);
                 } else {
                     ts.restore(or_cp);

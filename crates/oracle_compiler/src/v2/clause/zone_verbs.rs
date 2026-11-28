@@ -414,7 +414,6 @@ fn parse_zone_verb_frame_inner(
 
     // 11. `destroy(s) <subj> [or <subj2>]`
     if ts.eat_any_word(&["destroy", "destroys"]) {
-        let subject = parse_subject_ref(ts)?;
         let mk_destroy = |subj| {
             simple_zone_op(
                 actor,
@@ -426,6 +425,18 @@ fn parse_zone_verb_frame_inner(
                 None,
             )
         };
+        {
+            let acp = ts.checkpoint();
+            if ts.eat_phrase(&["any", "of", "them", "that", "are"])
+                && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+            {
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::AmongPriorCards);
+                return Ok((vec![mk_destroy(SubjectRef::All(Box::new(flt)))], ()));
+            }
+            ts.restore(acp);
+        }
+        let subject = parse_subject_ref(ts)?;
         let ocp = ts.checkpoint();
         if ts.eat_word("or")
             && let Ok(subject2) = try_parse(ts, parse_subject_ref)
@@ -681,15 +692,26 @@ fn parse_zone_verb_frame_inner(
             if ts.eat_word("and")
                 && !ts.peek_phrase(&["that", "player"])
                 && !ts.peek_phrase(&["that", "opponent"])
-                && ts.peek_word().is_some_and(|w| {
+            {
+                if ts.peek_word().is_some_and(|w| {
                     w.eq_ignore_ascii_case("those")
                         || w.eq_ignore_ascii_case("that")
                         || w.eq_ignore_ascii_case("all")
-                })
-                && let Ok(next_s) = try_parse(ts, parse_subject_ref)
-            {
-                subjects.push(next_s);
-                continue;
+                }) && let Ok(next_s) = try_parse(ts, parse_subject_ref)
+                {
+                    subjects.push(next_s);
+                    continue;
+                }
+                let cnt_cp = ts.checkpoint();
+                if let Ok(next_s @ SubjectRef::Counted { .. }) = try_parse(ts, parse_subject_ref)
+                    && ts
+                        .peek_word()
+                        .is_some_and(|w| w.eq_ignore_ascii_case("from"))
+                {
+                    subjects.push(next_s);
+                    continue;
+                }
+                ts.restore(cnt_cp);
             }
             ts.restore(cp);
             break;
@@ -933,6 +955,35 @@ fn parse_zone_verb_frame_inner(
             count: return_count,
         }];
         out.extend(extra_counters);
+        // Optional chained `and [up to <val>] <subj2> <dest2>` (`Avatar Destiny`)
+        {
+            let r2_cp = ts.checkpoint();
+            if ts.eat_word("and") {
+                let c2 = {
+                    let ccp = ts.checkpoint();
+                    if ts.eat_phrase(&["up", "to"])
+                        && let Ok(val) = try_parse(ts, parse_value_expr)
+                    {
+                        Some(CountSpec {
+                            count: val,
+                            up_to: true,
+                            any_number: false,
+                        })
+                    } else {
+                        ts.restore(ccp);
+                        None
+                    }
+                };
+                if let Ok(s2) = try_parse(ts, parse_subject_ref)
+                    && let Ok((mut d2, m2)) = try_parse(ts, parse_zone_dest)
+                {
+                    super::zone_ext::parse_trailing_under_control(ts, &mut d2);
+                    out.push(move_zone_op(actor, s2, Vec::new(), d2, m2, c2));
+                } else {
+                    ts.restore(r2_cp);
+                }
+            }
+        }
         return Ok((out, ()));
     }
 
@@ -1509,8 +1560,9 @@ fn parse_zone_verb_frame_inner(
         ));
     }
 
-    // 17. `scry(ies) <N>` / `surveil(s) <N>` / `shuffle`
+    // 17. `scry(ies) [a number of cards equal to] <N>` / `surveil(s) [a number of cards equal to] <N>` / `shuffle`
     if ts.eat_any_word(&["scry", "scries"]) {
+        let _ = ts.eat_phrase(&["a", "number", "of", "cards", "equal", "to"]);
         let amount = parse_value_expr(ts)?;
         return Ok((
             vec![mutate_player(
@@ -1525,6 +1577,7 @@ fn parse_zone_verb_frame_inner(
         ));
     }
     if ts.eat_any_word(&["surveil", "surveils"]) {
+        let _ = ts.eat_phrase(&["a", "number", "of", "cards", "equal", "to"]);
         let amount = parse_value_expr(ts)?;
         return Ok((
             vec![mutate_player(

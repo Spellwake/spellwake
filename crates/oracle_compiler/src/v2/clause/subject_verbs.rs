@@ -295,7 +295,14 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
         let mut out = Vec::new();
         loop {
             let _ = ts.eat_phrase(&["an", "additional"]);
-            let amount = if ts.eat_phrase(&["that", "much"]) {
+            let amount = if ts.eat_phrase(&["double", "that"]) {
+                ValueExpr::Mul(
+                    Box::new(ValueExpr::Const(2)),
+                    Box::new(ValueExpr::PriorActionCount(
+                        crate::v2::ir::PriorActionKind::DealtDamageThisWay,
+                    )),
+                )
+            } else if ts.eat_phrase(&["that", "much"]) {
                 ValueExpr::PriorActionCount(crate::v2::ir::PriorActionKind::DealtDamageThisWay)
             } else {
                 parse_value_expr(ts)?
@@ -520,6 +527,11 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
         }
         let scale = opt(ts, parse_for_each_expr)
             .map(|fe| {
+                let fe = if ts.eat_phrase(&["beyond", "the", "first"]) {
+                    ValueExpr::Sub(Box::new(fe), Box::new(ValueExpr::Const(1)))
+                } else {
+                    fe
+                };
                 if is_twice {
                     ValueExpr::Mul(Box::new(ValueExpr::Const(2)), Box::new(fe))
                 } else {
@@ -824,7 +836,10 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
 
     // 4b. `<subj> has/have base power and toughness <P>/<T> [dur]` OR `<subj> has/have base power/toughness <N> [dur]` OR `<subj> has/have "<quoted ability>" [dur]` OR `<subj> has/have <kws> [dur]`
     if ts.eat_any_word(&["has", "have"]) {
-        if ts.eat_phrase(&["base", "power", "and", "toughness"]) {
+        if ts.eat_phrase(&["base", "power", "and"]) && {
+            let _ = ts.eat_word("base");
+            ts.eat_word("toughness")
+        } {
             let pt_pair = if let Some((power, toughness)) = ts.next_base_pt() {
                 Some((ValueExpr::Const(power), ValueExpr::Const(toughness)))
             } else if ts.eat_word("x")
@@ -839,6 +854,10 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                 } else {
                     None
                 }
+            } else if (ts.eat_phrase(&["each", "equal", "to"]) || ts.eat_phrase(&["equal", "to"]))
+                && let Ok(val) = try_parse(ts, parse_value_expr)
+            {
+                Some((val.clone(), val))
             } else {
                 None
             };
@@ -902,6 +921,30 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                         continue;
                     }
                     ts.restore(tcp);
+                    let _ = ts.eat_comma();
+                    if ts.eat_any_phrase(&[&["and", "isn't"], &["and", "aren't"]]) {
+                        let _ = ts.eat_any_word(&["a", "an"]);
+                        if let Some(w) = ts.peek_word()
+                            && (lookup_card_type(&w.to_ascii_lowercase()).is_some()
+                                || ts.vocab.lookup_subtype(&w.to_ascii_lowercase()).is_some())
+                        {
+                            let ct = lookup_card_type(&w.to_ascii_lowercase())
+                                .unwrap_or(CardTypeMask::EMPTY);
+                            ts.next_word();
+                            let ndur =
+                                parse_trailing_duration(ts).unwrap_or_else(|| duration.clone());
+                            out.push(apply_continuous(
+                                StaticAbility::SubjectRule {
+                                    subject: subject.clone(),
+                                    rule: SubjectStaticRule::RemoveTypes(ct),
+                                    condition: None,
+                                },
+                                ndur,
+                            ));
+                            continue;
+                        }
+                    }
+                    ts.restore(tcp);
                     break;
                 }
                 if let Some(fdur) = parse_trailing_duration(ts) {
@@ -919,9 +962,20 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             if ts.eat_phrase(&["base", "power"])
                 && let Some(p) = ts.next_number(false)
             {
+                let alt_t = {
+                    let ocp = ts.checkpoint();
+                    if ts.eat_phrase(&["or", "base", "toughness"])
+                        && let Some(t) = ts.next_number(false)
+                    {
+                        Some(t)
+                    } else {
+                        ts.restore(ocp);
+                        None
+                    }
+                };
                 let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
-                return Ok(vec![mutate_obj(
-                    subject,
+                let eff_p = mutate_obj(
+                    subject.clone(),
                     ObjectMutation::SetDynamicBasePT {
                         power: ValueExpr::Const(p),
                         toughness: ValueExpr::ObjectStat {
@@ -931,8 +985,28 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                         add_types: CardTypeMask::EMPTY,
                         keep_existing_types: true,
                     },
-                    duration,
-                )]);
+                    duration.clone(),
+                );
+                if let Some(t) = alt_t {
+                    let eff_t = mutate_obj(
+                        subject,
+                        ObjectMutation::SetDynamicBasePT {
+                            power: ValueExpr::ObjectStat {
+                                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                                stat: crate::ast::StatKind::Power,
+                            },
+                            toughness: ValueExpr::Const(t),
+                            add_types: CardTypeMask::EMPTY,
+                            keep_existing_types: true,
+                        },
+                        duration,
+                    );
+                    return Ok(vec![prompt_choice(
+                        PlayerRef::You,
+                        ChoiceKind::ChooseBranch(vec![vec![eff_p], vec![eff_t]]),
+                    )]);
+                }
+                return Ok(vec![eff_p]);
             }
             ts.restore(bpcp);
             if ts.eat_phrase(&["base", "toughness"])
@@ -1296,6 +1370,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             }
             let mut extra_ability = None;
             let mut gained_all_creature_types = false;
+            let mut extra_dyn_pt: Option<(ValueExpr, ValueExpr)> = None;
             if ts.eat_word("with") {
                 if ts.eat_phrase(&["all", "creature", "types"]) {
                     gained_all_creature_types = true;
@@ -1305,6 +1380,8 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                     }
                 } else if let Ok((kws, _)) = try_parse(ts, parse_keyword_list) {
                     keywords = kws;
+                    let qcp = ts.checkpoint();
+                    let _ = ts.eat_comma();
                     if ts.eat_phrase(&["and", "all", "creature", "types"]) {
                         gained_all_creature_types = true;
                     } else if ts.eat_word("and")
@@ -1312,6 +1389,37 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                         && let Ok(compiled) = compile_quoted_permanent(ts, quoted)
                     {
                         extra_ability = Some(compiled);
+                    } else {
+                        ts.restore(qcp);
+                        if ts.eat_phrase(&["and", "base", "power", "and"])
+                            && {
+                                let _ = ts.eat_word("base");
+                                ts.eat_word("toughness")
+                            }
+                            && (ts.eat_phrase(&["each", "equal", "to"])
+                                || ts.eat_phrase(&["equal", "to"]))
+                        {
+                            if let Some(other) =
+                                super::player_verbs::try_parse_possessive_pt_owner(ts)
+                            {
+                                extra_dyn_pt = Some((
+                                    ValueExpr::ObjectStat {
+                                        subject: Box::new(other.clone()),
+                                        stat: crate::ast::StatKind::Power,
+                                    },
+                                    ValueExpr::ObjectStat {
+                                        subject: Box::new(other),
+                                        stat: crate::ast::StatKind::Toughness,
+                                    },
+                                ));
+                            } else if let Ok(v) = try_parse(ts, parse_value_expr) {
+                                extra_dyn_pt = Some((v.clone(), v));
+                            } else {
+                                ts.restore(qcp);
+                            }
+                        } else {
+                            ts.restore(qcp);
+                        }
                     }
                 }
             }
@@ -1321,10 +1429,23 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             if super::eat_in_addition_to_other_types_any(ts) {
                 keep_existing_types = true;
             }
-            if ts.eat_any_phrase(&[&["and", "gains"], &["and", "gain"]])
-                && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
             {
-                keywords.extend(kws);
+                let gcp = ts.checkpoint();
+                if ts.eat_any_phrase(&[&["and", "gains"], &["and", "gain"]]) {
+                    if let Some(quoted) = ts.next_quoted() {
+                        if let Ok(compiled) = compile_quoted_permanent(ts, quoted) {
+                            extra_ability = Some(compiled);
+                        } else {
+                            ts.restore(gcp);
+                        }
+                    } else if let Ok((kws, _)) = try_parse(ts, parse_keyword_list) {
+                        keywords.extend(kws);
+                    } else {
+                        ts.restore(gcp);
+                    }
+                } else {
+                    ts.restore(gcp);
+                }
             }
             let mut retained_type = None;
             if ts.eat_any_phrase(&[
@@ -1402,6 +1523,18 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                     },
                     duration.clone(),
                 ));
+                if let Some((power, toughness)) = extra_dyn_pt {
+                    out.push(mutate_obj(
+                        subject.clone(),
+                        ObjectMutation::SetDynamicBasePT {
+                            power,
+                            toughness,
+                            add_types: CardTypeMask::EMPTY,
+                            keep_existing_types: true,
+                        },
+                        duration.clone(),
+                    ));
+                }
                 if loses_abilities {
                     out.push(mutate_obj(
                         subject.clone(),

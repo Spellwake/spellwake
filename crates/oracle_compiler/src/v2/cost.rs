@@ -251,8 +251,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Err(ts.err("expected `life`, energy, or mana after `pay`"));
     }
 
-    // `Behold a/an <flt>`
-    if ts.eat_word("behold") {
+    // `Behold a/an <flt>` (including gerund `beholding ...` after `by`)
+    if ts.eat_word("behold") || ts.eat_word("beholding") {
         let filter = parse_object_filter(ts)?;
         return Ok(Cost::Behold(filter));
     }
@@ -432,8 +432,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         });
     }
 
-    // `Untap <N> [tapped] <filter>`
-    if ts.eat_word("untap") {
+    // `Untap <N> [tapped] <filter>` (including gerund `untapping ...` after `by`)
+    if ts.eat_word("untap") || ts.eat_word("untapping") {
         if ts.eat_tilde() {
             return Ok(Cost::UntapSelf);
         }
@@ -451,8 +451,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Ok(Cost::UntapTapped { count, filter });
     }
 
-    // `Tap ~` / `Tap <N> untapped <filter>`
-    if ts.eat_word("tap") {
+    // `Tap ~` / `Tap <N> untapped <filter>` (including gerund `tapping ...` after `by`)
+    if ts.eat_word("tap") || ts.eat_word("tapping") {
         if ts.eat_tilde() {
             return Ok(Cost::TapSelf);
         }
@@ -470,8 +470,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Ok(Cost::TapUntapped { count, filter });
     }
 
-    // `Return <subj> to its owner's hand`
-    if ts.eat_word("return") {
+    // `Return <subj> to its owner's hand` (including gerund `returning ...` after `by`)
+    if ts.eat_word("return") || ts.eat_word("returning") {
         let subject = {
             let xcp = ts.checkpoint();
             if ts.eat_word("x")
@@ -614,8 +614,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Err(ts.err("expected `from <subj>` in remove-counter cost"));
     }
 
-    // `Put <N> <kind> counter(s) on <subj>` OR `Put <subj> <dest>`
-    if ts.eat_word("put") {
+    // `Put <N> <kind> counter(s) on <subj>` OR `Put <subj> <dest>` (including gerund `putting ...`)
+    if ts.eat_word("put") || ts.eat_word("putting") {
         let pcp = ts.checkpoint();
         let count = if let Some(n) = ts.next_number(true) {
             ValueExpr::Const(n)
@@ -644,8 +644,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Err(ts.err("expected `counter(s) on <subj>` or zone move in put cost"));
     }
 
-    // `Mill <N> card(s)`
-    if ts.eat_word("mill") {
+    // `Mill <N> card(s)` (including gerund `milling ...`)
+    if ts.eat_word("mill") || ts.eat_word("milling") {
         let count = if let Some(n) = ts.next_number(true) {
             ValueExpr::Const(n)
         } else {
@@ -657,8 +657,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Err(ts.err("expected `card(s)` after `mill` in cost"));
     }
 
-    // `Reveal the player you chose` / `Reveal ~ from your hand` / `Reveal your hand` / `Reveal <N> <filter> from your hand`
-    if ts.eat_word("reveal") {
+    // `Reveal the player you chose` / `Reveal ~ from your hand` / `Reveal your hand` / `Reveal <N> <filter> from your hand` (including gerund `revealing ...`)
+    if ts.eat_word("reveal") || ts.eat_word("revealing") {
         if ts.eat_phrase(&["the", "player", "you", "chose"]) {
             return Ok(Cost::RevealChosenPlayer);
         }

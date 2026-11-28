@@ -15,6 +15,18 @@ use crate::v2::ir::{
 use crate::v2::parser::{PResult, TokenStream, try_parse};
 use crate::v2::value::{parse_for_each_expr, parse_value_expr};
 
+fn prev_ate_not_named(ts: &TokenStream<'_>) -> bool {
+    ts.pos >= 2
+        && matches!(
+            ts.tokens[ts.pos - 2].kind,
+            crate::v2::lexer::TokenKind::Word(w) if w.eq_ignore_ascii_case("not")
+        )
+        && matches!(
+            ts.tokens[ts.pos - 1].kind,
+            crate::v2::lexer::TokenKind::Word(w) if w.eq_ignore_ascii_case("named")
+        )
+}
+
 /// Parse a boolean condition for static/replacement clauses: tries the core condition parser
 /// first, then falls back to strictly-typed static-specific boolean condition forms.
 pub(crate) fn parse_static_condition(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
@@ -24,16 +36,26 @@ pub(crate) fn parse_static_condition(ts: &mut TokenStream<'_>) -> PResult<Condit
         let core_end = ts.pos;
         // Check if a static-specific fallback consumes strictly MORE tokens than the core parse
         // (e.g. `~'s power is negative`, `~ is enchanted, equipped, and has a counter on it`,
-        // `you control a permanent named ... or ...`).
-        let should_probe_longer = matches!(
-            ts.peek().map(|t| &t.kind),
-            Some(crate::v2::lexer::TokenKind::Comma)
-        ) || ts.peek_word().is_some_and(|w| {
-            matches!(
-                w.to_ascii_lowercase().as_str(),
-                "'s" | "player" | "this" | "with" | "of" | "by" | "or" | "and" | "that's" | "not"
+        // `you control a permanent named ... or ...`, or `not named <CardName>`).
+        let should_probe_longer = prev_ate_not_named(ts)
+            || matches!(
+                ts.peek().map(|t| &t.kind),
+                Some(crate::v2::lexer::TokenKind::Comma)
             )
-        });
+            || ts.peek_word().is_some_and(|w| {
+                matches!(
+                    w.to_ascii_lowercase().as_str(),
+                    "'s" | "player"
+                        | "this"
+                        | "with"
+                        | "of"
+                        | "by"
+                        | "or"
+                        | "and"
+                        | "that's"
+                        | "not"
+                )
+            });
         if should_probe_longer {
             ts.restore(cp);
             if let Ok(fb) = try_parse(ts, parse_static_condition_fallback)
@@ -92,6 +114,47 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
             }),
             op: CompareOp::Lt,
             rhs: Box::new(ValueExpr::Const(0)),
+        });
+    }
+    ts.restore(cp);
+
+    // `(~ | it) was cast this turn` (`Rock Jockey`)
+    if (ts.eat_tilde() || ts.eat_word("it")) && ts.eat_phrase(&["was", "cast", "this", "turn"]) {
+        return Ok(ConditionExpr::And(
+            Box::new(ConditionExpr::SubjectCheck {
+                subject: Box::new(SubjectRef::SelfObject),
+                kind: SubjectConditionKind::WasCast,
+            }),
+            Box::new(ConditionExpr::SubjectCheck {
+                subject: Box::new(SubjectRef::SelfObject),
+                kind: SubjectConditionKind::EnteredThisTurn,
+            }),
+        ));
+    }
+    ts.restore(cp);
+
+    // `(it's | ~ is) paired with a creature with soulbond` (`Flowering Lumberknot`)
+    if (ts.eat_phrase(&["it's", "paired"]) || (ts.eat_tilde() && ts.eat_phrase(&["is", "paired"])))
+        && ts.eat_phrase(&["with", "a", "creature", "with", "soulbond"])
+    {
+        return Ok(ConditionExpr::SubjectState {
+            subject: Box::new(SubjectRef::SelfObject),
+            state: ObjectStateKind::Paired,
+        });
+    }
+    ts.restore(cp);
+
+    // `(it | ~) has a/an <kind> counter on it` (`Bloatfly Swarm`)
+    if (ts.eat_word("it") || ts.eat_tilde())
+        && ts.eat_word("has")
+        && ts.eat_any_word(&["a", "an"])
+        && let Ok(kind) = try_parse(ts, parse_counter_kind)
+        && ts.eat_any_word(&["counter", "counters"])
+        && ts.eat_phrase(&["on", "it"])
+    {
+        return Ok(ConditionExpr::SubjectCheck {
+            subject: Box::new(SubjectRef::SelfObject),
+            kind: SubjectConditionKind::HasCounters(Some(kind)),
         });
     }
     ts.restore(cp);
@@ -441,7 +504,7 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
     if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
         && ts.eat_any_word(&["controls", "control"])
         && let Ok(mut flt) = try_parse(ts, parse_object_filter)
-        && ts.eat_phrase(&["not", "named"])
+        && (ts.eat_phrase(&["not", "named"]) || prev_ate_not_named(ts))
         && let Some(name) = parse_card_name_words(ts)
     {
         flt.predicates
@@ -573,7 +636,7 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
     // `<flt> [not named <CardName>] died this turn`
     if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
         let ncp = ts.checkpoint();
-        if ts.eat_phrase(&["not", "named"]) {
+        if ts.eat_phrase(&["not", "named"]) || prev_ate_not_named(ts) {
             if let Some(name) = parse_card_name_words(ts) {
                 flt.predicates
                     .push(crate::v2::ir::FilterPredicate::Exclude(Box::new(
@@ -857,6 +920,35 @@ pub(crate) fn parse_static_scale_expr(ts: &mut TokenStream<'_>) -> PResult<Value
 /// Parse a static value expression for dynamic P/T and hand-size rules.
 pub(crate) fn parse_static_value_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     let cp = ts.checkpoint();
+    // `the number of cards in the hand of <player_ref>` (`Adamaro, First to Desire`)
+    if ts.eat_phrase(&["the", "number", "of", "cards", "in", "the", "hand", "of"])
+        && let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+    {
+        return Ok(ValueExpr::PlayerStat {
+            player,
+            stat: crate::ast::PlayerStatKind::CardsInHand,
+        });
+    }
+    ts.restore(cp);
+    // `half the highest life total among your opponents[, rounded up/down]` (`Malignus`)
+    if ts.eat_phrase(&["half", "the", "highest", "life", "total"])
+        && ts.eat_phrase(&["among", "your", "opponents"])
+    {
+        let rounding = if ts.eat_rounded_modifier() == Some(true) {
+            crate::ast::Rounding::Up
+        } else {
+            crate::ast::Rounding::Down
+        };
+        return Ok(ValueExpr::Div {
+            expr: Box::new(ValueExpr::PlayerStat {
+                player: PlayerRef::HighestLifePlayer,
+                stat: crate::ast::PlayerStatKind::LifeTotal,
+            }),
+            denom: 2,
+            rounding,
+        });
+    }
+    ts.restore(cp);
     // `<N> minus the number of those card types` (`Winter, Misanthropic Guide`)
     if let Some(n) = ts.next_number(false)
         && ts.eat_phrase(&["minus", "the", "number", "of"])

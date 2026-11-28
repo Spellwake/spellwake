@@ -1,6 +1,8 @@
 //! Extended compositional [`ConditionExpr`] grammar families for `v2`.
 
-use crate::ast::{CardTypeMask, CompareOp, PlayerStatKind, StatKind, TurnStepAst};
+use crate::ast::{
+    CardTypeMask, CompareOp, ControllerRelation, PlayerStatKind, StatKind, TurnStepAst,
+};
 use crate::v2::filter::{
     parse_keyword_kind, parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref,
 };
@@ -15,9 +17,9 @@ use crate::v2::parser::{PResult, TokenStream, try_parse};
 use crate::v2::value::parse_value_expr;
 
 use super::{
-    cmp_cond, eat_optional_counter_kind, eat_prefix_cmp_op, eat_stat_kind, eat_suffix_cmp_op,
-    eat_table, eat_was_cast_target, not_cond, obj_stat_val, player_check, player_stat_val,
-    prior_event, to_min_u16,
+    at_cond_boundary, cmp_cond, eat_optional_counter_kind, eat_prefix_cmp_op, eat_stat_kind,
+    eat_suffix_cmp_op, eat_table, eat_was_cast_target, not_cond, obj_stat_val, player_check,
+    player_stat_val, prior_event, to_min_u16,
 };
 
 /// Parse `there is / there are ...` existential and threshold conditions.
@@ -29,25 +31,33 @@ pub(super) fn parse_there_are_condition(ts: &mut TokenStream<'_>) -> Option<Cond
             PlayerConditionKind::IsMonarch,
         )));
     }
-    if ts.eat_phrase(&["there", "is"])
-        && let Ok(f1) = try_parse(ts, parse_object_filter)
+    if ts.eat_any_phrase(&[&["there", "is"], &["there", "are"]])
+        && let Ok(mut f1) = try_parse(ts, parse_object_filter)
         && ts.eat_word("and")
-        && let Ok(f2) = try_parse(ts, parse_object_filter)
-        && ts.eat_word("in")
-        && let Ok(zone) = try_parse(ts, parse_zone_ref)
+        && let Ok(mut f2) = try_parse(ts, parse_object_filter)
     {
-        return Some(ConditionExpr::And(
-            Box::new(ConditionExpr::ZoneHasCount {
-                filter: Box::new(f1),
-                zone,
-                min_count: 1,
-            }),
-            Box::new(ConditionExpr::ZoneHasCount {
-                filter: Box::new(f2),
-                zone,
-                min_count: 1,
-            }),
-        ));
+        let zone = if let Some(z) = f2.zones.pop() {
+            Some(z)
+        } else if ts.eat_word("in") {
+            try_parse(ts, parse_zone_ref).ok()
+        } else {
+            None
+        };
+        if let Some(zone) = zone {
+            let z1 = f1.zones.pop().unwrap_or(zone);
+            return Some(ConditionExpr::And(
+                Box::new(ConditionExpr::ZoneHasCount {
+                    filter: Box::new(f1),
+                    zone: z1,
+                    min_count: 1,
+                }),
+                Box::new(ConditionExpr::ZoneHasCount {
+                    filter: Box::new(f2),
+                    zone,
+                    min_count: 1,
+                }),
+            ));
+        }
     }
     ts.restore(cp);
     if ts.eat_any_phrase(&[&["there", "is", "exactly"], &["there", "are", "exactly"]]) {
@@ -296,31 +306,52 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
         }
     }
 
-    // Meld ownership + control check: `you both own and control ~ and <flt>`
+    // Meld ownership + control check: `you both own and control (~ and <flt> | <subj>)`
     {
         let mcp = ts.checkpoint();
-        if ts.eat_phrase(&["you", "both", "own", "and", "control"])
-            && ts.eat_tilde()
-            && ts.eat_word("and")
-            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
-        {
-            // Consume optional lowercase-prefix apostrophe title fragment (e.g., `x'Y...`)
-            if let Some(w) = ts.peek_word()
-                && let Some((_, tail)) = w.split_once('\'')
-                && tail.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+        if ts.eat_phrase(&["you", "both", "own", "and", "control"]) {
+            let t_cp = ts.checkpoint();
+            if ts.eat_tilde()
+                && ts.eat_word("and")
+                && let Ok(mut flt) = try_parse(ts, parse_object_filter)
             {
-                ts.next_word();
+                // Consume optional lowercase-prefix apostrophe title fragment (e.g., `x'Y...`)
+                if let Some(w) = ts.peek_word()
+                    && let Some((_, tail)) = w.split_once('\'')
+                    && tail.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                {
+                    ts.next_word();
+                }
+                flt.predicates
+                    .push(FilterPredicate::OwnedAndControlledByYou);
+                return Ok(ConditionExpr::And(
+                    Box::new(ConditionExpr::Flag(ConditionFlag::ControlsSelf)),
+                    Box::new(ConditionExpr::Controls {
+                        player: PlayerRef::You,
+                        filter: Box::new(flt),
+                        min_count: 1,
+                    }),
+                ));
             }
-            flt.predicates
-                .push(FilterPredicate::OwnedAndControlledByYou);
-            return Ok(ConditionExpr::And(
-                Box::new(ConditionExpr::Flag(ConditionFlag::ControlsSelf)),
-                Box::new(ConditionExpr::Controls {
-                    player: PlayerRef::You,
-                    filter: Box::new(flt),
-                    min_count: 1,
-                }),
-            ));
+            ts.restore(t_cp);
+            if let Ok(subj) = try_parse(ts, parse_subject_ref)
+                && at_cond_boundary(ts)
+            {
+                return Ok(ConditionExpr::And(
+                    Box::new(ConditionExpr::ControlsSubject {
+                        player: PlayerRef::You,
+                        subject: Box::new(subj.clone()),
+                    }),
+                    Box::new(ConditionExpr::SubjectMatches {
+                        subject: Box::new(subj),
+                        filter: Box::new(ObjectFilter {
+                            owner: Some(ControllerRelation::OwnerYou),
+                            predicates: vec![FilterPredicate::OwnedAndControlledByYou],
+                            ..Default::default()
+                        }),
+                    }),
+                ));
+            }
         }
         ts.restore(mcp);
     }
@@ -586,14 +617,19 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
     }
 
     // `you played a land this turn` / `you've cast both a <flt1> and a <flt2> this turn`
-    if ts.eat_any_phrase(&[
-        &["you", "played", "a", "land", "this", "turn"],
-        &["you've", "played", "a", "land", "this", "turn"],
-    ]) {
-        return Ok(player_check(
-            PlayerRef::You,
-            PlayerConditionKind::PlayedLandThisTurn,
-        ));
+    {
+        let lcp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["you", "played", "a", "land", "this", "turn"],
+            &["you've", "played", "a", "land", "this", "turn"],
+        ]) && at_cond_boundary(ts)
+        {
+            return Ok(player_check(
+                PlayerRef::You,
+                PlayerConditionKind::PlayedLandThisTurn,
+            ));
+        }
+        ts.restore(lcp);
     }
     {
         let ccp = ts.checkpoint();
@@ -647,6 +683,34 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
         ts.restore(hcp);
         if let Ok(player) = try_parse(ts, parse_player_ref) {
             let p_after = ts.checkpoint();
+            if ts.eat_any_phrase(&[&["has", "at", "least"], &["have", "at", "least"]])
+                && let Some(n) = ts.next_number(false)
+                && ts.eat_word("more")
+            {
+                let stat_opt =
+                    if ts.eat_any_phrase(&[&["cards", "in", "hand"], &["card", "in", "hand"]]) {
+                        Some(PlayerStatKind::CardsInHand)
+                    } else if ts.eat_word("life") {
+                        Some(PlayerStatKind::LifeTotal)
+                    } else {
+                        None
+                    };
+                if let Some(stat) = stat_opt
+                    && ts.eat_word("than")
+                    && let Ok(other) = try_parse(ts, parse_player_ref)
+                {
+                    let _ = ts.eat_any_word(&["do", "does"]);
+                    return Ok(cmp_cond(
+                        player_stat_val(player, stat),
+                        CompareOp::Ge,
+                        ValueExpr::Add(
+                            Box::new(player_stat_val(other, stat)),
+                            Box::new(ValueExpr::Const(n)),
+                        ),
+                    ));
+                }
+            }
+            ts.restore(p_after);
             if ts.eat_any_phrase(&[&["has", "more", "than"], &["have", "more", "than"]])
                 && let Some(n) = ts.next_number(false)
                 && ts.eat_any_phrase(&[&["cards", "in", "hand"], &["card", "in", "hand"]])
@@ -877,8 +941,14 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
             (&["chose"], PriorActionKind::ChosenThisWay),
         ];
         if try_parse(ts, parse_player_ref).is_ok() {
-            let neg = ts.eat_any_word(&["didn't", "don't", "doesn't"]);
-            if let Some(action) = eat_table(ts, PLAYER_PRIOR_VERBS) {
+            let neg = ts.eat_any_word(&["didn't", "don't", "doesn't", "can't"]);
+            let is_put = ts.eat_any_word(&["put", "puts"]);
+            let action_opt = if is_put {
+                Some(PriorActionKind::ReturnedThisWay)
+            } else {
+                eat_table(ts, PLAYER_PRIOR_VERBS)
+            };
+            if let Some(action) = action_opt {
                 let is_no = ts.eat_word("no");
                 let count_cmp = if is_no {
                     None
@@ -886,8 +956,22 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
                     super::extended_extra::parse_counted_prefix(ts)
                 };
                 if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
-                    let _ = crate::v2::parser::opt(ts, crate::v2::filter::parse_zone_dest);
-                    if ts.eat_phrase(&["this", "way"]) {
+                    let dest_opt = crate::v2::parser::opt(ts, crate::v2::filter::parse_zone_dest);
+                    if let Some((dest, _)) = dest_opt
+                        && flt.zones.is_empty()
+                    {
+                        flt.zones.push(ZoneRef {
+                            zone: dest.zone,
+                            owner: dest.owner,
+                        });
+                    }
+                    let has_this_way = ts.eat_phrase(&["this", "way"]);
+                    let ok_tail = if is_put {
+                        has_this_way && !flt.zones.is_empty()
+                    } else {
+                        has_this_way || (neg && at_cond_boundary(ts))
+                    };
+                    if ok_tail {
                         if let Some((op, n)) = count_cmp {
                             flt.predicates
                                 .push(FilterPredicate::AffectedByPriorAction(action));

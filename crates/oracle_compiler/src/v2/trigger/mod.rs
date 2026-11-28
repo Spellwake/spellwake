@@ -274,11 +274,37 @@ fn merge_cond(prev: Option<ConditionExpr>, next: ConditionExpr) -> ConditionExpr
 
 fn parse_optional_intervening_if(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
     let cp = ts.checkpoint();
-    if ts.eat_comma()
-        && ts.eat_word("if")
-        && let Ok(c) = parse_condition(ts)
-    {
-        return Some(c);
+    if ts.eat_comma() && ts.eat_word("if") {
+        // Per-permanent/creature first-time-this-turn clauses (`if it's the first time [<kind>] counters have been put on that permanent/creature this turn`,
+        // `if it's the first time that creature/permanent has become tapped this turn`) — match before `parse_condition`
+        // consumes bare `it's the first time`.
+        {
+            let fcp = ts.checkpoint();
+            if ts.eat_phrase(&["it's", "the", "first", "time"]) {
+                let inner_cp = ts.checkpoint();
+                let _ = opt(ts, parse_counter_kind);
+                if ts.eat_any_word(&["counters", "counter"])
+                    && ts.eat_any_phrase(&[
+                        &["have", "been", "put", "on"],
+                        &["has", "been", "put", "on"],
+                    ])
+                    && ts.eat_any_phrase(&[&["that", "permanent"], &["that", "creature"]])
+                    && ts.eat_phrase(&["this", "turn"])
+                {
+                    return Some(ConditionExpr::Flag(ConditionFlag::FirstTimeEachTurn));
+                }
+                ts.restore(inner_cp);
+                if ts.eat_any_phrase(&[&["that", "creature"], &["that", "permanent"]])
+                    && ts.eat_phrase(&["has", "become", "tapped", "this", "turn"])
+                {
+                    return Some(ConditionExpr::Flag(ConditionFlag::FirstTimeEachTurn));
+                }
+            }
+            ts.restore(fcp);
+        }
+        if let Ok(c) = parse_condition(ts) {
+            return Some(c);
+        }
     }
     ts.restore(cp);
     None
@@ -725,6 +751,61 @@ fn parse_trigger_event_list_with_cond(
         ts.restore(acp);
     }
 
+    // `a mana ability of (~ | equipped creature | enchanted creature | <flt>) resolves`
+    // Per CR 605.3b, activated mana abilities resolve immediately upon activation.
+    {
+        let mcp = ts.checkpoint();
+        if ts.eat_phrase(&["a", "mana", "ability", "of"]) {
+            let source_cond = if ts.eat_tilde() {
+                Some(ConditionExpr::SubjectMatches {
+                    subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatPermanent)),
+                    filter: Box::new(ObjectFilter {
+                        predicates: vec![FilterPredicate::NamedSelf],
+                        ..Default::default()
+                    }),
+                })
+            } else if ts.eat_phrase(&["equipped", "creature"]) {
+                Some(ConditionExpr::SubjectMatches {
+                    subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::EquippedCreature)),
+                    filter: Box::new(ObjectFilter {
+                        any_types: CardTypeMask::CREATURE,
+                        ..Default::default()
+                    }),
+                })
+            } else if ts.eat_phrase(&["enchanted", "creature"]) {
+                Some(ConditionExpr::SubjectMatches {
+                    subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::EnchantedCreature)),
+                    filter: Box::new(ObjectFilter {
+                        any_types: CardTypeMask::CREATURE,
+                        ..Default::default()
+                    }),
+                })
+            } else if let Ok(flt) = try_parse(ts, parse_object_filter) {
+                Some(ConditionExpr::SubjectMatches {
+                    subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatPermanent)),
+                    filter: Box::new(flt),
+                })
+            } else {
+                None
+            };
+            if let Some(cond) = source_cond
+                && ts.eat_word("resolves")
+            {
+                let mana_only = ConditionExpr::Not(Box::new(ConditionExpr::Flag(
+                    ConditionFlag::IsNotManaAbility,
+                )));
+                return Ok((
+                    vec![TriggerEvent::AbilityActivated {
+                        player: PlayerRef::AnyPlayer,
+                        non_mana_only: false,
+                    }],
+                    Some(merge_cond(Some(cond), mana_only)),
+                ));
+            }
+        }
+        ts.restore(mcp);
+    }
+
     // Player-initiated events (`<player> casts ...`, `<player> sacrifices ...`, `<player> draws ...`, `you cycle ~`, etc.)
     {
         let cp = ts.checkpoint();
@@ -965,6 +1046,21 @@ fn parse_trigger_event_list_with_cond(
                     }],
                     None,
                 ));
+            }
+            ts.restore(after_cause);
+            if ts.eat_word("destroys")
+                && let Ok(subject) = try_parse(ts, parse_subject_ref)
+            {
+                let source_cond = ConditionExpr::And(
+                    Box::new(ConditionExpr::SubjectMatches {
+                        subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatSource)),
+                        filter: Box::new(cause),
+                    }),
+                    Box::new(ConditionExpr::EventCheck(EventCheckKind::PriorObjectEvent(
+                        PriorActionKind::DestroyedThisWay,
+                    ))),
+                );
+                return Ok((vec![TriggerEvent::Dies { subject }], Some(source_cond)));
             }
             ts.restore(after_cause);
             if ts.eat_word("causes") {
@@ -1600,6 +1696,61 @@ fn try_parse_player_trigger_event_with_cond(
             )));
         }
         ts.restore(ccp);
+    }
+
+    // `<player> choose(s) a creature as (your|their) Ring-bearer` (CR 701.52a: happens iff the Ring tempts you while you control a creature)
+    {
+        let rcp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["choose", "a", "creature", "as", "your", "ring-bearer"],
+            &["chooses", "a", "creature", "as", "their", "ring-bearer"],
+        ]) {
+            return Ok(Some((
+                vec![TriggerEvent::Global(GlobalTriggerKind::RingTemptsYou)],
+                Some(ConditionExpr::Controls {
+                    player,
+                    filter: Box::new(ObjectFilter {
+                        any_types: CardTypeMask::CREATURE,
+                        ..Default::default()
+                    }),
+                    min_count: 1,
+                }),
+            )));
+        }
+        ts.restore(rcp);
+    }
+
+    // `<player> play(s) a card with <N> or more card types` (`Rendmaw, Creaking Nest`)
+    {
+        let pcp = ts.checkpoint();
+        if ts.eat_any_word(&["play", "plays"])
+            && ts.eat_phrase(&["a", "card", "with"])
+            && let Some(n) = ts.next_number(false)
+            && n >= 1
+            && ts.eat_phrase(&["or", "more", "card", "types"])
+        {
+            let type_cond = ConditionExpr::Compare {
+                lhs: Box::new(ValueExpr::DistinctCardTypesAmong(Box::new(ObjectFilter {
+                    any_card: true,
+                    predicates: vec![FilterPredicate::AmongPriorCards],
+                    ..Default::default()
+                }))),
+                op: CompareOp::Ge,
+                rhs: Box::new(ValueExpr::Const(n)),
+            };
+            return Ok(Some((
+                vec![TriggerEvent::PlayerObjectEvent {
+                    player,
+                    kind: PlayerObjectTriggerKind::CardPlayed,
+                    filter: Some(ObjectFilter {
+                        any_card: true,
+                        ..Default::default()
+                    }),
+                }],
+                Some(type_cond),
+            )));
+        }
+        ts.restore(pcp);
     }
 
     // `<player> roll(s) a <N> or higher` (`Mr. House`, `Monoxa`)

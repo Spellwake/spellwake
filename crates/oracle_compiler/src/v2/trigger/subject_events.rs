@@ -6,10 +6,11 @@ use crate::v2::filter::{
     parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
-    AnaphoraRef, ConditionExpr, CountSpec, CounterTriggerKind, EventCheckKind, FilterConditionKind,
-    FilterFlags, FilterPredicate, ObjectFilter, ObjectStateKind, PlayerConditionKind,
-    PlayerObjectTriggerKind, PlayerRef, PlayerTriggerKind, PriorActionKind, SubjectConditionKind,
-    SubjectRef, SubjectTriggerKind, TriggerEvent, ValueExpr, ZoneKind, ZoneOwner, ZoneRef,
+    AnaphoraRef, ConditionExpr, ConditionFlag, CountSpec, CounterTriggerKind, EventCheckKind,
+    FilterConditionKind, FilterFlags, FilterPredicate, KeywordKind, ObjectFilter, ObjectStateKind,
+    PlayerConditionKind, PlayerObjectTriggerKind, PlayerRef, PlayerTriggerKind, PriorActionKind,
+    SubjectConditionKind, SubjectRef, SubjectTriggerKind, TriggerEvent, ValueExpr, ZoneKind,
+    ZoneOwner, ZoneRef,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
@@ -60,6 +61,13 @@ pub(super) fn eat_subject_post_qualifiers(
             flt.controller = Some(ControllerRelation::NotYou);
             continue;
         }
+        if flt.any_spell && ts.eat_phrase(&["you've", "cast"]) {
+            extra_cond = Some(super::merge_cond(
+                extra_cond,
+                ConditionExpr::Flag(ConditionFlag::YouCastIt),
+            ));
+            continue;
+        }
         {
             let pcp = ts.checkpoint();
             if ts.eat_phrase(&["put", "onto", "the", "battlefield", "with"]) && ts.eat_tilde() {
@@ -70,52 +78,17 @@ pub(super) fn eat_subject_post_qualifiers(
             }
             ts.restore(pcp);
         }
+        if flt.flags.contains(FilterFlags::DEALT_DAMAGE_THIS_TURN)
+            && eat_dealt_damage_by_source(ts, flt, &mut extra_cond, true)
+        {
+            continue;
+        }
         {
             let dcp = ts.checkpoint();
             if ts.eat_phrase(&["dealt", "damage"]) {
                 let saw_turn_first = ts.eat_phrase(&["this", "turn"]);
-                if ts.eat_word("by") {
-                    if ts.eat_tilde() {
-                        let saw_turn_after = ts.eat_phrase(&["this", "turn"]);
-                        if saw_turn_first || saw_turn_after {
-                            flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
-                            flt.predicates
-                                .push(FilterPredicate::DealtDamageBySelfThisTurn);
-                            continue;
-                        }
-                    } else if let Some(host_anaph) = if ts.eat_phrase(&["equipped", "creature"]) {
-                        Some(AnaphoraRef::EquippedCreature)
-                    } else if ts.eat_phrase(&["enchanted", "creature"]) {
-                        Some(AnaphoraRef::EnchantedCreature)
-                    } else {
-                        None
-                    } {
-                        let saw_turn_after = ts.eat_phrase(&["this", "turn"]);
-                        if saw_turn_first || saw_turn_after {
-                            flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
-                            let host_cond = ConditionExpr::SubjectCheck {
-                                subject: Box::new(SubjectRef::Anaphora(host_anaph)),
-                                kind: SubjectConditionKind::DealtDamageThisTurn {
-                                    combat_only: false,
-                                },
-                            };
-                            extra_cond = Some(super::merge_cond(extra_cond, host_cond));
-                            continue;
-                        }
-                    } else if let Ok(src_flt) = try_parse(ts, parse_object_filter) {
-                        let saw_turn_after = ts.eat_phrase(&["this", "turn"]);
-                        if saw_turn_first || saw_turn_after {
-                            flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
-                            let host_cond = ConditionExpr::SubjectCheck {
-                                subject: Box::new(SubjectRef::Group(Box::new(src_flt))),
-                                kind: SubjectConditionKind::DealtDamageThisTurn {
-                                    combat_only: false,
-                                },
-                            };
-                            extra_cond = Some(super::merge_cond(extra_cond, host_cond));
-                            continue;
-                        }
-                    }
+                if eat_dealt_damage_by_source(ts, flt, &mut extra_cond, saw_turn_first) {
+                    continue;
                 }
             }
             ts.restore(dcp);
@@ -123,6 +96,57 @@ pub(super) fn eat_subject_post_qualifiers(
         break;
     }
     extra_cond
+}
+
+fn eat_dealt_damage_by_source(
+    ts: &mut TokenStream<'_>,
+    flt: &mut ObjectFilter,
+    extra_cond: &mut Option<ConditionExpr>,
+    saw_turn_already: bool,
+) -> bool {
+    let cp = ts.checkpoint();
+    if !ts.eat_word("by") {
+        return false;
+    }
+    if ts.eat_tilde() {
+        let saw_turn_after = ts.eat_phrase(&["this", "turn"]);
+        if saw_turn_already || saw_turn_after {
+            flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
+            flt.predicates
+                .push(FilterPredicate::DealtDamageBySelfThisTurn);
+            return true;
+        }
+    } else if let Some(host_anaph) = if ts.eat_phrase(&["equipped", "creature"]) {
+        Some(AnaphoraRef::EquippedCreature)
+    } else if ts.eat_phrase(&["enchanted", "creature"]) {
+        Some(AnaphoraRef::EnchantedCreature)
+    } else {
+        None
+    } {
+        let saw_turn_after = ts.eat_phrase(&["this", "turn"]);
+        if saw_turn_already || saw_turn_after {
+            flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
+            let host_cond = ConditionExpr::SubjectCheck {
+                subject: Box::new(SubjectRef::Anaphora(host_anaph)),
+                kind: SubjectConditionKind::DealtDamageThisTurn { combat_only: false },
+            };
+            *extra_cond = Some(super::merge_cond(extra_cond.take(), host_cond));
+            return true;
+        }
+    } else if let Ok(src_flt) = try_parse(ts, parse_object_filter) {
+        let saw_turn_after = ts.eat_phrase(&["this", "turn"]);
+        if saw_turn_already || saw_turn_after {
+            flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
+            let host_cond = ConditionExpr::SubjectCheck {
+                subject: Box::new(SubjectRef::Group(Box::new(src_flt))),
+                kind: SubjectConditionKind::DealtDamageThisTurn { combat_only: false },
+            };
+            *extra_cond = Some(super::merge_cond(extra_cond.take(), host_cond));
+            return true;
+        }
+    }
+    ts.restore(cp);
+    false
 }
 
 fn eat_bare_zone_kind(ts: &mut TokenStream<'_>) -> Option<ZoneKind> {
@@ -688,6 +712,45 @@ pub(super) fn parse_subject_trigger_verb(
             }],
             None,
         ));
+    }
+    if ts.eat_any_phrase(&[&["is", "countered"], &["are", "countered"]]) {
+        let spell_cond = match subject {
+            SubjectRef::Group(f)
+            | SubjectRef::All(f)
+            | SubjectRef::Each(f)
+            | SubjectRef::Counted { filter: f, .. } => Some(ConditionExpr::SubjectMatches {
+                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatSpell)),
+                filter: f,
+            }),
+            _ => None,
+        };
+        return Ok((
+            vec![TriggerEvent::PlayerAction {
+                player: PlayerRef::AnyPlayer,
+                action: PlayerTriggerKind::CountersSpell,
+            }],
+            spell_cond,
+        ));
+    }
+    {
+        let ccp = ts.checkpoint();
+        if ts.eat_phrase(&["is", "championed", "with"]) && ts.eat_tilde() {
+            if let Some(flt) = subject_filter_mut(&mut subject) {
+                flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
+            }
+            return Ok((
+                vec![TriggerEvent::ZoneChange {
+                    from: Some(ZoneKind::Battlefield),
+                    exclude_from: None,
+                    to: Some(ZoneKind::Exile),
+                    subject,
+                }],
+                Some(ConditionExpr::EventCheck(EventCheckKind::KeywordCostPaid(
+                    KeywordKind::Champion,
+                ))),
+            ));
+        }
+        ts.restore(ccp);
     }
     if ts.eat_any_phrase(&[
         &["is", "put", "onto", "the", "stack"],

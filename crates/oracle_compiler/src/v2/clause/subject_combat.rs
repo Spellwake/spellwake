@@ -325,7 +325,26 @@ pub(super) fn parse_subject_cant(
 }
 
 pub(super) fn parse_damage_target(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
-    let first_tgt = parse_subject_ref(ts)?;
+    let first_tgt = {
+        let ocp = ts.checkpoint();
+        if ts.eat_any_phrase(&[&["a", "third", "target"], &["a", "second", "target"]]) {
+            if let Ok(flt) = try_parse(ts, crate::v2::filter::parse_object_filter) {
+                SubjectRef::TargetObject {
+                    filter: Box::new(flt),
+                    count: crate::v2::ir::TargetCount::Exact(1),
+                    another: true,
+                }
+            } else {
+                SubjectRef::AnyTargetCounted {
+                    count: crate::v2::ir::TargetCount::Exact(1),
+                    another: true,
+                }
+            }
+        } else {
+            ts.restore(ocp);
+            parse_subject_ref(ts)?
+        }
+    };
     let mut tgts = vec![first_tgt];
     loop {
         let tcp = ts.checkpoint();
@@ -395,6 +414,10 @@ pub(super) fn parse_trailing_duration(ts: &mut TokenStream<'_>) -> Option<Durati
         (
             &["until", "the", "next", "end", "step"],
             Duration::UntilYourNextEndStep,
+        ),
+        (
+            &["until", "the", "end", "of", "your", "next", "upkeep"],
+            Duration::UntilYourNextUpkeep,
         ),
         (
             &["until", "your", "next", "upkeep"],
@@ -500,6 +523,33 @@ pub(super) fn parse_trailing_duration(ts: &mut TokenStream<'_>) -> Option<Durati
         ts.restore(uecp);
     }
     if ts.eat_any_phrase(&[&["for", "as", "long", "as"], &["as", "long", "as"]]) {
+        let fcp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["they", "control", "it"],
+            &["that", "player", "controls", "it"],
+        ]) {
+            return Some(Duration::ForAsLongAs(Box::new(
+                crate::v2::ir::ConditionExpr::ControlsSubject {
+                    player: PlayerRef::ThatPlayer,
+                    subject: Box::new(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It)),
+                },
+            )));
+        }
+        ts.restore(fcp);
+        if (ts.eat_tilde() || ts.eat_word("it"))
+            && ts.eat_phrase(&["remains", "on", "the", "battlefield"])
+        {
+            return Some(Duration::ForAsLongAs(Box::new(
+                crate::v2::ir::ConditionExpr::InZone {
+                    subject: Box::new(SubjectRef::SelfObject),
+                    zone: crate::v2::ir::ZoneRef {
+                        zone: crate::v2::ir::ZoneKind::Battlefield,
+                        owner: crate::v2::ir::ZoneOwner::Any,
+                    },
+                },
+            )));
+        }
+        ts.restore(fcp);
         let cond = parse_condition(ts).ok()?;
         return Some(Duration::ForAsLongAs(Box::new(cond)));
     }
@@ -609,24 +659,72 @@ pub(super) fn parse_extra_subject_predicates(
         ts.restore(cp);
     }
 
-    // 3. `<subj> isn't/aren't [a/an] <card_type> [dur]` (`RemoveTypes`)
+    // 2b. `<subj> can be the target(s) of spells and abilities (you control | controlled by <player>) as though (it|they) didn't have (hexproof|shroud)` (`Detection Tower`, `Autumn Willow`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &[
+                "can",
+                "be",
+                "the",
+                "targets",
+                "of",
+                "spells",
+                "and",
+                "abilities",
+            ],
+            &[
+                "can",
+                "be",
+                "the",
+                "target",
+                "of",
+                "spells",
+                "and",
+                "abilities",
+            ],
+        ]) {
+            let ctrl_ok = ts.eat_phrase(&["you", "control"])
+                || (ts.eat_phrase(&["controlled", "by"])
+                    && try_parse(ts, crate::v2::filter::parse_player_ref).is_ok());
+            if ctrl_ok
+                && ts.eat_phrase(&["as", "though"])
+                && ts.eat_any_word(&["it", "they"])
+                && ts.eat_phrase(&["didn't", "have"])
+                && ts.eat_any_word(&["hexproof", "shroud"])
+            {
+                let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+                return Ok(vec![mutate_obj(
+                    subject,
+                    ObjectMutation::ApplyRule(RuleRestrictionKind::CanBeTargetedWithoutHexproof),
+                    duration,
+                )]);
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 3. `<subj> isn't/aren't [a/an] <card_type|subtype> [dur]` (`RemoveTypes`)
     {
         let cp = ts.checkpoint();
         if ts.eat_any_word(&["isn't", "aren't"]) {
             let _ = ts.eat_any_word(&["a", "an"]);
-            if let Some(w) = ts.peek_word()
-                && let Some(ct) = crate::vocab::lookup_card_type(&w.to_ascii_lowercase())
-            {
-                ts.next_word();
-                let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
-                return Ok(vec![apply_continuous(
-                    StaticAbility::SubjectRule {
-                        subject,
-                        rule: crate::v2::ir::SubjectStaticRule::RemoveTypes(ct),
-                        condition: None,
-                    },
-                    duration,
-                )]);
+            if let Some(w) = ts.peek_word() {
+                let low = w.to_ascii_lowercase();
+                let ct_opt = crate::vocab::lookup_card_type(&low)
+                    .or_else(|| ts.vocab.lookup_subtype(&low).map(|_| CardTypeMask::EMPTY));
+                if let Some(ct) = ct_opt {
+                    ts.next_word();
+                    let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+                    return Ok(vec![apply_continuous(
+                        StaticAbility::SubjectRule {
+                            subject,
+                            rule: crate::v2::ir::SubjectStaticRule::RemoveTypes(ct),
+                            condition: None,
+                        },
+                        duration,
+                    )]);
+                }
             }
         }
         ts.restore(cp);

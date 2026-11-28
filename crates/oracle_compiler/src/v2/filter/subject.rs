@@ -203,6 +203,28 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             if let Ok(other) = try_parse(ts, parse_trailing_target_conjunct) {
                 return Ok(SubjectRef::Compound(vec![SubjectRef::SelfObject, other]));
             }
+            {
+                let ccp = ts.checkpoint();
+                let up_to = ts.eat_phrase(&["up", "to"]);
+                if let Some(n) = ts.next_number(false)
+                    && n >= 1
+                    && let Ok(other_flt) = try_parse(ts, parse_object_filter)
+                    && is_safe_compound_follow(ts)
+                {
+                    return Ok(SubjectRef::Compound(vec![
+                        SubjectRef::SelfObject,
+                        SubjectRef::Counted {
+                            filter: Box::new(other_flt),
+                            count: CountSpec {
+                                count: ValueExpr::Const(n),
+                                up_to,
+                                any_number: false,
+                            },
+                        },
+                    ]));
+                }
+                ts.restore(ccp);
+            }
             if let Ok(other_flt) = try_parse(ts, parse_object_filter)
                 && is_safe_compound_follow(ts)
             {
@@ -211,6 +233,13 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     SubjectRef::Group(Box::new(other_flt)),
                 ]));
             }
+        }
+        ts.restore(cp);
+        if ts.eat_word("or")
+            && let Ok(other) = try_parse(ts, parse_trailing_target_conjunct)
+            && is_safe_compound_follow(ts)
+        {
+            return Ok(SubjectRef::Compound(vec![SubjectRef::SelfObject, other]));
         }
         ts.restore(cp);
         return Ok(SubjectRef::SelfObject);
@@ -415,6 +444,62 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                 SubjectRef::TargetObject {
                     filter: Box::new(ObjectFilter {
                         predicates: vec![FilterPredicate::Exclude(Box::new(excl_subj))],
+                        ..Default::default()
+                    }),
+                    count: TargetCount::Exact(1),
+                    another: false,
+                },
+            ]));
+        }
+        ts.restore(ex_cp);
+        // `any target that was dealt damage this turn` (`Needle Drop`)
+        if ts.eat_any_phrase(&[
+            &["that", "was", "dealt", "damage", "this", "turn"],
+            &["that", "has", "been", "dealt", "damage", "this", "turn"],
+        ]) {
+            return Ok(SubjectRef::Compound(vec![
+                SubjectRef::TargetPlayer {
+                    opponent_only: false,
+                    count: TargetCount::Exact(1),
+                },
+                SubjectRef::TargetObject {
+                    filter: Box::new(ObjectFilter {
+                        flags: FilterFlags::DEALT_DAMAGE_THIS_TURN,
+                        ..Default::default()
+                    }),
+                    count: TargetCount::Exact(1),
+                    another: false,
+                },
+            ]));
+        }
+        ts.restore(ex_cp);
+        // `any target of <player>'s choice` (`Cuombajj Witches`, `Pandemonium`)
+        const ANY_TARGET_CHOICE: &[(&[&str], PlayerRef)] = &[
+            (
+                &["of", "an", "opponent's", "choice"],
+                PlayerRef::AnyOpponent,
+            ),
+            (
+                &["of", "target", "opponent's", "choice"],
+                PlayerRef::TargetOpponent,
+            ),
+            (
+                &["of", "target", "player's", "choice"],
+                PlayerRef::TargetPlayer,
+            ),
+            (&["of", "that", "player's", "choice"], PlayerRef::ThatPlayer),
+            (&["of", "their", "choice"], PlayerRef::ThatPlayer),
+            (&["of", "your", "choice"], PlayerRef::You),
+        ];
+        if let Some(chooser) = super::eat_phrase_table(ts, ANY_TARGET_CHOICE) {
+            return Ok(SubjectRef::Compound(vec![
+                SubjectRef::TargetPlayer {
+                    opponent_only: false,
+                    count: TargetCount::Exact(1),
+                },
+                SubjectRef::TargetObject {
+                    filter: Box::new(ObjectFilter {
+                        predicates: vec![FilterPredicate::OfChosenPlayer(chooser)],
                         ..Default::default()
                     }),
                     count: TargetCount::Exact(1),
@@ -630,6 +715,25 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                         });
                         continue;
                     }
+                    // `target activated ability, triggered ability, or noncreature spell` (`Louisoix's Sacrifice`, `Tale's End`)
+                    {
+                        let com_or_cp = ts.checkpoint();
+                        if had_comma
+                            && !had_conj
+                            && ts.eat_word("or")
+                            && !ts.peek_word().is_some_and(is_clause_verb_word)
+                            && let Ok(flt2) = try_parse(ts, parse_object_filter)
+                            && is_safe_compound_follow(ts)
+                        {
+                            targets.push(SubjectRef::TargetObject {
+                                filter: Box::new(flt2),
+                                count,
+                                another,
+                            });
+                            continue;
+                        }
+                        ts.restore(com_or_cp);
+                    }
                     // `target Spirit, creature with disturb, or enchantment`
                     if had_comma
                         && !had_conj
@@ -654,37 +758,7 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     // `target <flt1> or <flt2>`
                     let ocp = ts.checkpoint();
                     if ts.eat_word("or")
-                        && !ts.peek_word().is_some_and(|w| {
-                            matches!(
-                                w.to_ascii_lowercase().as_str(),
-                                "pay"
-                                    | "discard"
-                                    | "sacrifice"
-                                    | "draw"
-                                    | "exile"
-                                    | "destroy"
-                                    | "return"
-                                    | "put"
-                                    | "create"
-                                    | "tap"
-                                    | "untap"
-                                    | "gain"
-                                    | "lose"
-                                    | "reveal"
-                                    | "shuffle"
-                                    | "search"
-                                    | "choose"
-                                    | "counter"
-                                    | "unlock"
-                                    | "prevent"
-                                    | "add"
-                                    | "cast"
-                                    | "play"
-                                    | "activate"
-                                    | "block"
-                                    | "attack"
-                            )
-                        })
+                        && !ts.peek_word().is_some_and(is_clause_verb_word)
                         && let Ok(flt2) = try_parse(ts, parse_object_filter)
                         && (is_safe_compound_follow(ts)
                             || ts
@@ -1212,7 +1286,132 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         }
         ts.restore(ocp);
     }
+    // `<flt> and each <flt2>` (`the card you own exiled this way and each other card exiled this way ...`)
+    {
+        let ecp = ts.checkpoint();
+        if ts.eat_phrase(&["and", "each"])
+            && let Ok(flt2) = try_parse(ts, parse_object_filter)
+            && (is_safe_compound_follow(ts)
+                || ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("without")))
+        {
+            return Ok(SubjectRef::Compound(vec![
+                SubjectRef::Group(Box::new(flt)),
+                SubjectRef::Each(Box::new(flt2)),
+            ]));
+        }
+        ts.restore(ecp);
+    }
+    // `<flt1> and <flt2> would ...` (`black sources and red sources would deal`)
+    {
+        let wcp = ts.checkpoint();
+        if ts.eat_word("and")
+            && let Ok(flt2) = try_parse(ts, parse_object_filter)
+            && ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("would"))
+        {
+            return Ok(SubjectRef::Compound(vec![
+                SubjectRef::Group(Box::new(flt)),
+                SubjectRef::Group(Box::new(flt2)),
+            ]));
+        }
+        ts.restore(wcp);
+    }
+    // `<flt> or (the top [<N>] card(s) of <zone> | the chosen <type> | the <flt2>)`
+    // (`Cloak and Dagger, Entwined`, `Eladamri, Korvecdal`, `Monstrous Emergence`)
+    {
+        let or_cp = ts.checkpoint();
+        if ts.eat_word("or") {
+            let t_cp = ts.checkpoint();
+            if ts.eat_phrase(&["the", "top"]) {
+                let cnt = ts.next_number(false).unwrap_or(1);
+                if ts.eat_any_word(&["card", "cards"])
+                    && ts.eat_word("of")
+                    && let Ok(zref) = try_parse(ts, parse_zone_ref)
+                    && is_safe_compound_follow(ts)
+                {
+                    return Ok(SubjectRef::Compound(vec![
+                        SubjectRef::Group(Box::new(flt)),
+                        SubjectRef::Counted {
+                            filter: Box::new(ObjectFilter {
+                                any_card: true,
+                                zones: vec![zref],
+                                ..Default::default()
+                            }),
+                            count: CountSpec {
+                                count: ValueExpr::Const(cnt),
+                                up_to: false,
+                                any_number: false,
+                            },
+                        },
+                    ]));
+                }
+            }
+            ts.restore(t_cp);
+            if ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("the") || w.eq_ignore_ascii_case("that"))
+            {
+                if let Some(an) = parse_anaphora(ts)
+                    && !matches!(an, AnaphoraRef::It | AnaphoraRef::Them)
+                    && is_safe_compound_follow(ts)
+                {
+                    return Ok(SubjectRef::Compound(vec![
+                        SubjectRef::Group(Box::new(flt)),
+                        SubjectRef::Anaphora(an),
+                    ]));
+                }
+                ts.restore(t_cp);
+                if ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("the"))
+                    && let Ok(flt2) = try_parse(ts, parse_object_filter)
+                    && is_safe_compound_follow(ts)
+                {
+                    return Ok(SubjectRef::Compound(vec![
+                        SubjectRef::Group(Box::new(flt)),
+                        SubjectRef::Group(Box::new(flt2)),
+                    ]));
+                }
+            }
+        }
+        ts.restore(or_cp);
+    }
     Ok(SubjectRef::Group(Box::new(flt)))
+}
+
+fn is_clause_verb_word(w: &str) -> bool {
+    matches!(
+        w.to_ascii_lowercase().as_str(),
+        "pay"
+            | "discard"
+            | "sacrifice"
+            | "draw"
+            | "exile"
+            | "destroy"
+            | "return"
+            | "put"
+            | "create"
+            | "tap"
+            | "untap"
+            | "gain"
+            | "lose"
+            | "reveal"
+            | "shuffle"
+            | "search"
+            | "choose"
+            | "counter"
+            | "unlock"
+            | "prevent"
+            | "add"
+            | "cast"
+            | "play"
+            | "activate"
+            | "block"
+            | "attack"
+    )
 }
 
 fn is_safe_compound_follow(ts: &TokenStream<'_>) -> bool {
@@ -1532,6 +1731,8 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
         ),
         (
             &[
+                &["the", "chosen", "creature", "or", "card"],
+                &["the", "chosen", "card", "or", "creature"],
                 &["the", "chosen", "creatures"],
                 &["the", "chosen", "permanents"],
                 &["the", "chosen", "lands"],
@@ -1684,7 +1885,14 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
             AnaphoraRef::ThatPermanent,
         ),
         (&[&["that", "creature"]], AnaphoraRef::ThatCreature),
-        (&[&["that", "card"]], AnaphoraRef::ThatCard),
+        (
+            &[
+                &["that", "card", "or", "creature"],
+                &["that", "creature", "or", "card"],
+                &["that", "card"],
+            ],
+            AnaphoraRef::ThatCard,
+        ),
     ];
     if let Some(a) = eat_phrase_groups(ts, ANAPHORA_TAIL_1) {
         return Some(a);

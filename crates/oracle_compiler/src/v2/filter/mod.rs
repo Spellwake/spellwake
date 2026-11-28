@@ -305,6 +305,20 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
     if let Some(p) = eat_phrase_groups(ts, PLAYER_REF_MID) {
         return Ok(p);
     }
+    if ts.eat_any_phrase(&[
+        &["the", "last", "chosen", "player"],
+        &["the", "chosen", "player"],
+        &["the", "player", "you", "chose"],
+        &["the", "opponent", "you", "chose"],
+        &["a", "player", "of", "your", "choice"],
+        &["an", "opponent", "of", "your", "choice"],
+        &["a", "player", "of", "their", "choice"],
+        &["an", "opponent", "of", "their", "choice"],
+        &["a", "player", "of", "that", "player's", "choice"],
+        &["an", "opponent", "of", "that", "player's", "choice"],
+    ]) {
+        return Ok(PlayerRef::ChosenPlayer);
+    }
     if let Some(poss_p) = try_parse_possessive_object_player_ref(ts) {
         return Ok(poss_p);
     }
@@ -352,18 +366,6 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
     }
     if ts.eat_phrase(&["its", "owner"]) {
         return Ok(PlayerRef::ItsOwner);
-    }
-    if ts.eat_any_phrase(&[
-        &["the", "last", "chosen", "player"],
-        &["the", "chosen", "player"],
-        &["the", "player", "you", "chose"],
-        &["the", "opponent", "you", "chose"],
-        &["a", "player", "of", "your", "choice"],
-        &["an", "opponent", "of", "your", "choice"],
-        &["a", "player", "of", "their", "choice"],
-        &["an", "opponent", "of", "their", "choice"],
-    ]) {
-        return Ok(PlayerRef::ChosenPlayer);
     }
     if ts.eat_word("you") {
         return Ok(PlayerRef::You);
@@ -534,7 +536,12 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
         {
             let owner = match player {
                 PlayerRef::You => Some(ZoneOwner::You),
-                PlayerRef::ThatPlayer | PlayerRef::ChosenPlayer => Some(ZoneOwner::ThatPlayer),
+                PlayerRef::ThatPlayer
+                | PlayerRef::ChosenPlayer
+                | PlayerRef::MostObjectsPlayer
+                | PlayerRef::HighestLifePlayer
+                | PlayerRef::LowestLifePlayer
+                | PlayerRef::ActivePlayer => Some(ZoneOwner::ThatPlayer),
                 PlayerRef::TargetPlayer => Some(ZoneOwner::TargetPlayer),
                 PlayerRef::TargetOpponent => Some(ZoneOwner::TargetOpponent),
                 PlayerRef::AnyOpponent
@@ -824,6 +831,18 @@ pub fn parse_zone_dest(ts: &mut TokenStream<'_>) -> PResult<(ZoneDest, EntryModi
         }
         if ts.eat_any_phrase(&[&["and", "attacking"], &["attacking"]]) {
             modifiers.attacking = true;
+            let _ = ts.eat_any_phrase(&[
+                &["that", "opponent"],
+                &["that", "player"],
+                &["the", "defending", "player"],
+                &["defending", "player"],
+                &["them"],
+            ]);
+            let _ = ts.eat_any_phrase(&[
+                &["or", "a", "planeswalker", "they", "control"],
+                &["or", "a", "planeswalker", "that", "player", "controls"],
+                &["or", "a", "planeswalker", "that", "opponent", "controls"],
+            ]);
             continue;
         }
         if ts.eat_any_phrase(&[&["face", "down"], &["face-down"]]) {

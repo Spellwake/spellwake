@@ -944,11 +944,12 @@ pub(in crate::v2) fn compile_quoted_face(
     type_line: &str,
     oracle_text: &str,
 ) -> PResult<CompiledFaceV2> {
+    let cleaned = oracle_text.trim().trim_end_matches(',');
     let compiled = crate::v2::card::compile_face_v2(
         crate::FaceInput {
             name,
             type_line,
-            oracle_text,
+            oracle_text: cleaned,
         },
         ts.vocab,
     );

@@ -297,18 +297,31 @@ pub(super) fn parse_same_is_true_for(ts: &mut TokenStream<'_>) -> Option<StaticA
 
 pub(super) fn parse_trigger_doubler(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> {
     let cp = ts.checkpoint();
-    // `Room abilities of <flt> trigger an additional time`
-    if ts.eat_phrase(&["room", "abilities", "of"])
-        && let Ok(mut filter) = try_parse(ts, parse_object_filter)
-        && ts.eat_phrase(&["trigger", "an", "additional", "time"])
-    {
-        filter.is_ability = true;
-        return Ok(StaticAbility::TriggerModifier {
-            kind: TriggerModifierKind::AdditionalOnAbility,
-            filter,
-            permanent_filter: None,
-            extra_count: 1,
-        });
+    // `Room abilities of <flt | dungeons you own> trigger an additional time`
+    if ts.eat_phrase(&["room", "abilities", "of"]) {
+        let flt_opt = if ts.eat_phrase(&["dungeons", "you", "own"]) {
+            Some(ObjectFilter {
+                is_ability: true,
+                subtypes: vec!["Dungeon".to_string()],
+                owner: Some(crate::ast::ControllerRelation::You),
+                ..Default::default()
+            })
+        } else {
+            try_parse(ts, parse_object_filter).ok().map(|mut f| {
+                f.is_ability = true;
+                f
+            })
+        };
+        if let Some(filter) = flt_opt
+            && ts.eat_phrase(&["trigger", "an", "additional", "time"])
+        {
+            return Ok(StaticAbility::TriggerModifier {
+                kind: TriggerModifierKind::AdditionalOnAbility,
+                filter,
+                permanent_filter: None,
+                extra_count: 1,
+            });
+        }
     }
     ts.restore(cp);
 
@@ -371,13 +384,24 @@ pub(super) fn parse_trigger_doubler(ts: &mut TokenStream<'_>) -> PResult<StaticA
             try_parse(ts, parse_object_filter).ok()?
         };
         let ocp = ts.checkpoint();
-        if ts.eat_word("or")
-            && let Ok(other) = try_parse(ts, parse_object_filter)
-        {
-            perm_flt = ObjectFilter {
-                predicates: vec![FilterPredicate::AnyOf(vec![perm_flt, other])],
-                ..Default::default()
+        if ts.eat_word("or") {
+            let other_opt = if ts.eat_phrase(&["an", "emblem", "you", "own"]) {
+                Some(ObjectFilter {
+                    subtypes: vec!["Emblem".to_string()],
+                    owner: Some(crate::ast::ControllerRelation::OwnerYou),
+                    ..Default::default()
+                })
+            } else {
+                try_parse(ts, parse_object_filter).ok()
             };
+            if let Some(other) = other_opt {
+                perm_flt = ObjectFilter {
+                    predicates: vec![FilterPredicate::AnyOf(vec![perm_flt, other])],
+                    ..Default::default()
+                };
+            } else {
+                ts.restore(ocp);
+            }
         } else {
             ts.restore(ocp);
         }

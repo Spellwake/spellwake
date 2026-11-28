@@ -148,6 +148,8 @@ fn parse_token_creation_named(
         parse_value_expr(ts)?
     };
     if ts.eat_phrase(&["of", "those", "tokens"]) || ts.eat_phrase(&["of", "that", "token"]) {
+        let mut mods = EntryModifiers::default();
+        parse_token_combat_mods(ts, &mut mods);
         return Ok((
             count,
             TokenSpec::CopyOf {
@@ -156,7 +158,7 @@ fn parse_token_creation_named(
                 )),
                 exceptions: Vec::new(),
             },
-            EntryModifiers::default(),
+            mods,
         ));
     }
     let leading_tapped_and_attacking = ts.eat_phrase(&["tapped", "and", "attacking"]);

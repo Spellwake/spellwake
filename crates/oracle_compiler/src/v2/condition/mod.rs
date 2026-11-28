@@ -321,18 +321,35 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         }
         ts.restore(bcp);
     }
-    // `defending player is poisoned / the monarch`
-    if ts.eat_phrase(&["defending", "player", "is", "poisoned"]) {
+    // `defending player is poisoned / the monarch` / `you're the defending player`
+    // / `one or more players being attacked are poisoned / the monarch`
+    if ts.eat_any_phrase(&[
+        &["defending", "player", "is", "poisoned"],
+        &[
+            "one", "or", "more", "players", "being", "attacked", "are", "poisoned",
+        ],
+    ]) {
         return Ok(player_check(
             PlayerRef::DefendingPlayer,
             PlayerConditionKind::Poisoned,
         ));
     }
-    if ts.eat_phrase(&["defending", "player", "is", "the", "monarch"]) {
+    if ts.eat_any_phrase(&[
+        &["defending", "player", "is", "the", "monarch"],
+        &[
+            "one", "or", "more", "players", "being", "attacked", "are", "the", "monarch",
+        ],
+    ]) {
         return Ok(player_check(
             PlayerRef::DefendingPlayer,
             PlayerConditionKind::IsMonarch,
         ));
+    }
+    if ts.eat_any_phrase(&[
+        &["you're", "the", "defending", "player"],
+        &["you", "are", "the", "defending", "player"],
+    ]) {
+        return Ok(ConditionExpr::Flag(ConditionFlag::CreatureAttackingYou));
     }
     // `a library has <N> or fewer cards in it`
     {
@@ -391,7 +408,7 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         if ts.eat_phrase(&["your", "life", "total", "is"])
             && let Some(op) = eat_prefix_cmp_op(ts, false, false)
         {
-            if op == CompareOp::Le
+            if matches!(op, CompareOp::Le | CompareOp::Lt)
                 && ts.eat_word("half")
                 && ts.eat_phrase(&["your", "starting", "life", "total"])
             {
@@ -1589,7 +1606,8 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
                     || ts.eat_any_phrase(&[
                         &["as", "you", "activated", "this", "ability"],
                         &["as", "you", "activated", "it"],
-                    ]))
+                    ])
+                    || at_cond_boundary(ts))
             {
                 return Ok(ConditionExpr::Controls {
                     player: PlayerRef::You,
@@ -1738,26 +1756,38 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
     ]) {
         return Ok(prior_event(PriorActionKind::DealtDamageThisWay));
     }
-    // `it's on the battlefield` / `~ is on the battlefield`
+    // `it's on the battlefield [or in <zone>]` / `~ is on the battlefield [or in <zone>]`
     {
         let bcp = ts.checkpoint();
-        if ts.eat_phrase(&["it's", "on", "the", "battlefield"]) {
-            return Ok(ConditionExpr::InZone {
-                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+        let subj_opt = if ts.eat_phrase(&["it's", "on", "the", "battlefield"]) {
+            Some(SubjectRef::Anaphora(AnaphoraRef::It))
+        } else if ts.eat_tilde() && ts.eat_phrase(&["is", "on", "the", "battlefield"]) {
+            Some(SubjectRef::SelfObject)
+        } else {
+            None
+        };
+        if let Some(subj) = subj_opt {
+            let base = ConditionExpr::InZone {
+                subject: Box::new(subj.clone()),
                 zone: ZoneRef {
                     zone: ZoneKind::Battlefield,
                     owner: ZoneOwner::Default,
                 },
-            });
-        }
-        if ts.eat_tilde() && ts.eat_phrase(&["is", "on", "the", "battlefield"]) {
-            return Ok(ConditionExpr::InZone {
-                subject: Box::new(SubjectRef::SelfObject),
-                zone: ZoneRef {
-                    zone: ZoneKind::Battlefield,
-                    owner: ZoneOwner::Default,
-                },
-            });
+            };
+            let ocp = ts.checkpoint();
+            if ts.eat_phrase(&["or", "in"])
+                && let Ok(zone2) = try_parse(ts, parse_zone_ref)
+            {
+                return Ok(ConditionExpr::Or(
+                    Box::new(base),
+                    Box::new(ConditionExpr::InZone {
+                        subject: Box::new(subj),
+                        zone: zone2,
+                    }),
+                ));
+            }
+            ts.restore(ocp);
+            return Ok(base);
         }
         ts.restore(bcp);
     }
@@ -1901,18 +1931,43 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         }
         ts.restore(cp);
     }
-    // `[at least one | one or more] <flt> was/is milled/exiled/discarded/destroyed/revealed/sacrificed/returned [<zone_dest>] [this way]`
+    // `[at least one | one or more] <flt> was/is milled/exiled/discarded/destroyed/revealed/sacrificed/returned/put [<zone_dest>] this way`
+    // and `[at least one | one or more] <flt> enters/entered [the battlefield] this way`
     {
         let cp = ts.checkpoint();
         let _ = ts.eat_any_phrase(&[&["at", "least", "one"], &["one", "or", "more"]]);
-        if let Ok(flt) = try_parse(ts, parse_object_filter)
-            && ts.eat_any_word(&["was", "were", "is", "are"])
-            && let Some(action) = extended_extra::eat_passive_prior_action_this_way(ts)
-        {
-            return Ok(ConditionExpr::PriorActionMatched {
-                action,
-                filter: Box::new(flt),
-            });
+        if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
+            let vcp = ts.checkpoint();
+            if ts.eat_any_word(&["was", "were", "is", "are"])
+                && let Some((action, dest_zone)) =
+                    extended_extra::eat_passive_prior_action_this_way(ts)
+            {
+                if let Some(z) = dest_zone
+                    && flt.zones.is_empty()
+                {
+                    flt.zones.push(z);
+                }
+                return Ok(ConditionExpr::PriorActionMatched {
+                    action,
+                    filter: Box::new(flt),
+                });
+            }
+            ts.restore(vcp);
+            if ts.eat_any_word(&["enters", "enter", "entered"]) {
+                let _ = ts.eat_phrase(&["the", "battlefield"]);
+                if ts.eat_phrase(&["this", "way"]) {
+                    if flt.zones.is_empty() {
+                        flt.zones.push(ZoneRef {
+                            zone: ZoneKind::Battlefield,
+                            owner: ZoneOwner::Default,
+                        });
+                    }
+                    return Ok(ConditionExpr::PriorActionMatched {
+                        action: PriorActionKind::ReturnedThisWay,
+                        filter: Box::new(flt),
+                    });
+                }
+            }
         }
         ts.restore(cp);
     }
@@ -1947,6 +2002,9 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         if ts.eat_any_phrase(&[&["you", "cast", "it"], &["you", "cast", "them"]])
             || (ts.eat_phrase(&["you", "cast"]) && ts.eat_tilde())
         {
+            if ts.eat_phrase(&["this", "way"]) {
+                return Ok(prior_event(PriorActionKind::CastThisWay));
+            }
             if ts.eat_phrase(&["from", "your", "hand"]) {
                 return Ok(ConditionExpr::Flag(ConditionFlag::WasCastFromHand));
             }
@@ -1958,7 +2016,9 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
                     zone,
                 });
             }
-            return Ok(ConditionExpr::Flag(ConditionFlag::YouCastIt));
+            if at_cond_boundary(ts) {
+                return Ok(ConditionExpr::Flag(ConditionFlag::YouCastIt));
+            }
         }
         ts.restore(cp);
         if ts.eat_phrase(&["you", "cast"])
