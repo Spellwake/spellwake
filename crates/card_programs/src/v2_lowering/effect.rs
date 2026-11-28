@@ -30,7 +30,8 @@ use spellwake_engine::{
         DamageTargetQuery, DealDamageSpec, ExecValue, GraveyardSemantics, LifeOp as EngineLifeOp,
         MutateObjectSpec, MutatePlayerSpec, ObjectMutation as EngineObjectMutation, ObjectQuery,
         PlayerMutation as EnginePlayerMutation, PlayerSelector, PromptChoiceSpec, PromptDomain,
-        QueryZone, SubtypeChoiceKind, TagKey, TagValue, ZoneDest as EngineZoneDest, ZoneOpSpec,
+        QueryZone, SelectionConstraint, SubtypeChoiceKind, TagKey, TagValue,
+        ZoneDest as EngineZoneDest, ZoneOpSpec,
     },
     turn::Step,
 };
@@ -4556,7 +4557,7 @@ fn lower_prompt_choice(
                 }
                 _ => {}
             }
-            let (query, min, max) = match subj {
+            let (query, min, max, constraint) = match subj {
                 v2::SubjectRef::OneOfThem(val_expr) => {
                     let q = if let Some(slot) = ctx.last_moved_binding {
                         ObjectQuery::Bound(slot)
@@ -4567,7 +4568,7 @@ fn lower_prompt_choice(
                     };
                     register_value_expr_player_targets(val_expr, acc, ctx)?;
                     let amt = value::lower_value_expr(val_expr, ctx)?;
-                    (q, amt.clone(), amt)
+                    (q, amt.clone(), amt, None)
                 }
                 v2::SubjectRef::Counted { filter: f, count } => {
                     let has_among_prior = f
@@ -4580,6 +4581,15 @@ fn lower_prompt_choice(
                             .predicates
                             .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
                     }
+                    let constraint = if f_clean.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+                        f_clean.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+                        Some(SelectionConstraint::DistinctNames)
+                    } else if f_clean.flags.contains(v2::FilterFlags::DIFFERENT_POWERS) {
+                        f_clean.flags.0 &= !v2::FilterFlags::DIFFERENT_POWERS.0;
+                        Some(SelectionConstraint::DistinctPowers)
+                    } else {
+                        None
+                    };
                     register_filter_player_targets(&f_clean, acc, ctx)?;
                     let ef = filter::lower_object_filter(&f_clean, ctx)?;
                     let q = if has_among_prior {
@@ -4611,11 +4621,16 @@ fn lower_prompt_choice(
                     } else {
                         max_e.clone()
                     };
-                    (q, min_e, max_e)
+                    (q, min_e, max_e, constraint)
                 }
                 other => {
                     let q = atoms::lower_subject_to_query(other, acc, ctx)?;
-                    (q, EngineValueExpr::literal(1), EngineValueExpr::literal(1))
+                    (
+                        q,
+                        EngineValueExpr::literal(1),
+                        EngineValueExpr::literal(1),
+                        None,
+                    )
                 }
             };
             let bind_to = ctx.alloc_binding()?;
@@ -4626,7 +4641,7 @@ fn lower_prompt_choice(
                     query,
                     min: Box::new(min),
                     max: Box::new(max),
-                    constraint: None,
+                    constraint,
                     max_total_power: None,
                     hidden: false,
                 },
@@ -5579,7 +5594,27 @@ fn lower_for_each(
         v2::ForEachDomain::Count(expr) | v2::ForEachDomain::EachUnitOfValue(expr) => {
             register_value_expr_player_targets(expr, acc, ctx)?;
             let count = value::lower_value_expr(expr, ctx)?;
-            let sub_body = lower_effect_body(body, ctx)?;
+            let mut sub_acc = BodyAcc::new();
+            lower_effects_into(body, &mut sub_acc, ctx)?;
+            if sub_acc.target_set
+                && sub_acc.target_bounds.is_none()
+                && !sub_acc.up_to_one
+                && !sub_acc.x_target_count
+                && !sub_acc.up_to_x_target_count
+            {
+                acc.register_target(sub_acc.target, v2::TargetCount::Exact(1))?;
+                ctx.has_object_target = acc.target_set
+                    && matches!(
+                        acc.target,
+                        BodyTarget::Object { .. } | BodyTarget::AnyTarget(_)
+                    );
+                if matches!(acc.target, BodyTarget::Player { .. }) {
+                    ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                }
+                sub_acc.target = BodyTarget::None;
+                sub_acc.target_set = false;
+            }
+            let sub_body = sub_acc.into_body()?;
             acc.push(Instruction::RepeatLoop {
                 count,
                 body: Box::new(sub_body),

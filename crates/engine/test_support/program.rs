@@ -11286,6 +11286,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                         "first": first.wire_label(),
                         "second": second.wire_label()
                     }),
+                    SearchPairConstraint::DifferentNames => json!({"tag":"DifferentNames"}),
                 });
                 let destination = match filter.destination {
                     SearchDestination::Hand => json!({"tag":"Hand"}),

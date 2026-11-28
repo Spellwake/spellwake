@@ -1927,6 +1927,14 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                 }
             }
             ts.restore(rcp);
+            if ts.eat_phrase(&["at", "random"]) && ts.is_eof() {
+                return Ok(effs);
+            }
+            ts.restore(rcp);
+            if ts.eat_phrase(&["if", "able"]) && ts.is_eof() {
+                return Ok(effs);
+            }
+            ts.restore(rcp);
         }
         ts.restore(seq_cp);
         if let Some(effs) = sentence_ext::try_parse_trailing_for_each_sentence(ts) {
@@ -2403,21 +2411,22 @@ fn parse_single_clause(
         ts.restore(lcp);
     }
 
-    // Explicit `You and <player2> each <verb>` (`You and target opponent each create a Treasure token`)
+    // Explicit `You and <player2> [each] <verb>` (`You and target opponent each create a Treasure token`)
     {
         let p2_cp = ts.checkpoint();
         if ts.eat_phrase(&["you", "and"])
             && let Ok(other) = try_parse(ts, parse_player_ref)
-            && ts.eat_word("each")
-            && let Ok((body, _)) = try_parse(ts, |s| parse_player_verb_frame(s, other))
         {
-            return Ok((
-                vec![Effect::ForEach {
-                    over: ForEachDomain::Player(other),
-                    body,
-                }],
-                Some(other),
-            ));
+            let _ = ts.eat_word("each");
+            if let Ok((body, _)) = try_parse(ts, |s| parse_player_verb_frame(s, other)) {
+                return Ok((
+                    vec![Effect::ForEach {
+                        over: ForEachDomain::Player(other),
+                        body,
+                    }],
+                    Some(other),
+                ));
+            }
         }
         ts.restore(p2_cp);
     }
@@ -2653,6 +2662,7 @@ fn parse_single_clause(
                 _ => None,
             };
             if let Some(p_actor) = player_actor {
+                let _ = ts.eat_word("each");
                 let optional = ts.eat_word("may");
                 if let Ok((body, _)) = try_parse(ts, |s| parse_player_verb_frame(s, p_actor)) {
                     let effs = if optional {

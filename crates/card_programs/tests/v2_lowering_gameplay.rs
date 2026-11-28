@@ -7495,3 +7495,325 @@ fn stage4a_mega_wave_a4_5_strive_optional_additional_cost_vorinclex_attached_hos
         "Voltage Surge with additional cost paid must deal 4 damage and destroy 3/3 Hill Giant"
     );
 }
+
+#[test]
+fn stage4a_mega_wave_a4_6_coven_distinct_names_exert_filtered_entered_and_multi_zone_any_number() {
+    let vocab = test_vocab();
+
+    // 1. Coven (ControlledDistinctCreaturePowers): Might of the Old Ways
+    let might = compile_card(
+        &vocab,
+        "Might of the Old Ways",
+        "Instant",
+        Some("{1}{G}"),
+        None,
+        "Target creature gets +2/+2 until end of turn.\nCoven \u{2014} Then if you control three or more creatures with different powers, draw a card.",
+    );
+
+    // 2. FilteredEnteredThisTurn: Swordsworn Cavalier (Knight entered this turn -> first strike)
+    let cavalier = compile_card(
+        &vocab,
+        "Swordsworn Cavalier",
+        "Creature \u{2014} Human Knight",
+        Some("{1}{W}"),
+        Some(("2", "2")),
+        "This creature has first strike as long as another Knight entered the battlefield under your control this turn.",
+    );
+    let squire = compile_card(
+        &vocab,
+        "Silver Knight",
+        "Creature \u{2014} Human Knight",
+        Some("{W}"),
+        Some(("1", "1")),
+        "",
+    );
+
+    // 3. ControlledDistinctNames: check distinct names (2 Bears + 1 Elf = 2 distinct names, NOT 3!)
+    let distinct_check = compile_card(
+        &vocab,
+        "Unique Census",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "If you control three or more creatures with different names, you gain 5 life.",
+    );
+
+    // 4. MayExertOnAttack: Vizier of the True (exert on attack + whenever you exert a creature, tap target creature)
+    let vizier = compile_card(
+        &vocab,
+        "Vizier of the True",
+        "Creature \u{2014} Human",
+        Some("{3}{W}"),
+        Some(("3", "2")),
+        "You may exert this creature as it attacks.\nWhenever you exert a creature, tap target creature an opponent controls.",
+    );
+    assert!(
+        vizier.triggered.len() >= 2,
+        "Vizier of the True must lower MayExertOnAttack into a self-attacks trigger alongside its exert trigger"
+    );
+
+    // 5. SearchSource::MultiZone + any_number: Sowing Salt compiles cleanly!
+    let sowing_salt = compile_card(
+        &vocab,
+        "Sowing Salt",
+        "Sorcery",
+        Some("{2}{R}{R}"),
+        None,
+        "Exile target nonbasic land. Search its controller's graveyard, hand, and library for all cards with the same name as that land and exile them. Then that player shuffles.",
+    );
+    assert!(
+        matches!(
+            sowing_salt.kind,
+            spellwake_engine::program::ProgramKind::Spell(_)
+        ),
+        "Sowing Salt must lower cleanly with MultiZone + any_number search"
+    );
+
+    // 6. SearchPairConstraint::DifferentNames: Reach the Horizon compiles cleanly!
+    let reach_horizon = compile_card(
+        &vocab,
+        "Reach the Horizon",
+        "Sorcery",
+        Some("{3}{G}"),
+        None,
+        "Search your library for up to two basic land cards with different names, put them onto the battlefield tapped, then shuffle.",
+    );
+    assert!(
+        matches!(
+            reach_horizon.kind,
+            spellwake_engine::program::ProgramKind::Spell(_)
+        ),
+        "Reach the Horizon must lower cleanly with SearchPairConstraint::DifferentNames"
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: might.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: might,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: cavalier,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: squire,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: distinct_check.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: distinct_check,
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: giant,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 4),
+            (ALICE, ManaType::Green, 4),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 8),
+        ],
+        6,
+    );
+
+    // A. Before another Knight enters this turn, Swordsworn Cavalier (#3, 2/2) does NOT have first strike.
+    let cavalier_id = object(&game, 3).id();
+    assert!(
+        !game
+            .execution()
+            .current_characteristics(cavalier_id)
+            .unwrap()
+            .unwrap()
+            .has_keyword(spellwake_engine::characteristics::KeywordAbility::FirstStrike),
+        "Swordsworn Cavalier must NOT have first strike before another Knight enters this turn"
+    );
+
+    // B. ControlledDistinctNames: Alice controls 3 creatures (Cavalier, Bear #5, Bear #6),
+    //    which is only 2 DISTINCT names! Casting Unique Census (#7) must NOT gain 5 life!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 7).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        20.into(),
+        "ControlledDistinctNames must count 2 distinct names (Cavalier + 2x Grizzly Bears), NOT 3"
+    );
+
+    // C. Cast Silver Knight (#4, 1/1 Knight) -> NOW:
+    //    (1) Another Knight entered this turn -> Swordsworn Cavalier (#3) gains FIRST STRIKE!
+    //    (2) Alice controls 3 distinct names (Cavalier, Grizzly Bears, Silver Knight) -> Unique Census (#8) gains 5 life (20 -> 25)!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert!(
+        game.execution()
+            .current_characteristics(cavalier_id)
+            .unwrap()
+            .unwrap()
+            .has_keyword(spellwake_engine::characteristics::KeywordAbility::FirstStrike),
+        "Swordsworn Cavalier (FilteredEnteredThisTurn) must gain first strike after Silver Knight enters this turn"
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 8).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        25.into(),
+        "ControlledDistinctNames must now see 3 distinct names and gain 5 life (20 -> 25)"
+    );
+
+    // D. Coven (ControlledDistinctCreaturePowers):
+    //    Currently Alice controls powers {1, 2, 2, 2} = ONLY 2 distinct powers!
+    //    Cast Might of the Old Ways (#1) targeting Silver Knight (#4, 1/1 -> 3/3):
+    //    NOW powers are {3, 2, 2, 2} -> still ONLY 2 distinct powers -> NO card drawn!
+    let hand_before_coven1 = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    let knight_id = object(&game, 4).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Object(knight_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let hand_after_coven1 = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        hand_after_coven1,
+        hand_before_coven1 - 1,
+        "Coven must NOT draw when Alice only has 2 distinct powers (3 and 2)"
+    );
+
+    //    Now cast Might of the Old Ways (#2) targeting Bear #5 (2/2 -> 4/4):
+    //    Powers are now {3, 4, 2, 2} = 3 DISTINCT POWERS -> Coven triggers and draws 1 card!
+    let bear5_id = object(&game, 5).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(bear5_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let hand_after_coven2 = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        hand_after_coven2, hand_after_coven1,
+        "Coven must draw 1 card when Alice has 3 distinct powers (2, 3, and 4)"
+    );
+}

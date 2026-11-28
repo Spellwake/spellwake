@@ -590,6 +590,12 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
     {
         return Ok(RuleRestrictionKind::CantHaveCountersPutOn);
     }
+    if ts.eat_phrase(&["get", "counters"]) {
+        return Ok(RuleRestrictionKind::CantHaveCountersPutOn);
+    }
+    if ts.eat_phrase(&["be", "copied"]) {
+        return Ok(RuleRestrictionKind::CantBeCopied);
+    }
     if ts.eat_phrase(&["phase", "out"]) {
         return Ok(RuleRestrictionKind::CantPhaseOut);
     }

@@ -861,6 +861,26 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidLibraryPartition);
         }
+        if let Instruction::SearchLibrary { filter } = self.current_instruction()?
+            && filter.pair_constraint == Some(SearchPairConstraint::DifferentNames)
+            && selected.len() > 1
+        {
+            let evaluated = self.evaluated_characteristics()?;
+            let mut seen_names: Vec<&spellwake_contracts::names::ObjectNames> = Vec::new();
+            for &id in &selected {
+                let names = &evaluated
+                    .get(id)
+                    .ok_or(EffectError::InconsistentProgram)?
+                    .current_names;
+                if seen_names
+                    .iter()
+                    .any(|prev| self.name_rules.shares_name(prev, names))
+                {
+                    return Err(EffectError::InvalidLibraryPartition);
+                }
+                seen_names.push(names);
+            }
+        }
         let destination = if bound.is_exile_batch_search() {
             ObjectDestination::Exile
         } else if matches!(
@@ -924,8 +944,28 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidLibraryPartition);
         }
+        if selected.len() > 1
+            && filter.pair_constraint == Some(SearchPairConstraint::DifferentNames)
+        {
+            let evaluated = self.evaluated_characteristics()?;
+            let mut seen_names: Vec<&spellwake_contracts::names::ObjectNames> = Vec::new();
+            for &id in &selected {
+                let names = &evaluated
+                    .get(id)
+                    .ok_or(EffectError::InconsistentProgram)?
+                    .current_names;
+                if seen_names
+                    .iter()
+                    .any(|prev| self.name_rules.shares_name(prev, names))
+                {
+                    return Err(EffectError::InvalidLibraryPartition);
+                }
+                seen_names.push(names);
+            }
+        }
         if selected.len() == 2
             && let Some(constraint) = filter.pair_constraint
+            && constraint != SearchPairConstraint::DifferentNames
         {
             let evaluated = self.evaluated_characteristics()?;
             let left = &evaluated
@@ -942,6 +982,7 @@ impl EffectWindow {
                     (left.contains(&first) && right.contains(&second))
                         || (left.contains(&second) && right.contains(&first))
                 }
+                SearchPairConstraint::DifferentNames => true,
             };
             if !valid {
                 return Err(EffectError::InvalidLibraryPartition);

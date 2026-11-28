@@ -27,12 +27,14 @@ use spellwake_engine::{
     land::EntryTap,
     mana::ManaCost,
     program::{
-        AdditionalCastCost, AffectedPlayers, AttackCostSymbol, AttackRequirement, CardType,
-        CastReduction, ColorMask as EngineColorMask, GraveyardSelfCast, Instruction,
-        NextSpellCastKeyword, ObjectFilter, PlayerRelation, Program, ProgramKind, ResolvingPlayer,
-        SelfFlashPermission, SpellFilter, TemporaryRuleKind, ValueExpr as EngineValueExpr,
+        AdditionalCastCost, AffectedPlayers, AttackCostSymbol, AttackRequirement,
+        AttackTriggerMode, BodyTarget, CardType, CastReduction, ColorMask as EngineColorMask,
+        ExecutableBody, GraveyardSelfCast, Instruction, NextSpellCastKeyword, ObjectFilter,
+        PlayerRelation, Program, ProgramKind, ResolvingPlayer, SelfFlashPermission, SpellFilter,
+        TemporaryRuleKind, TriggerGrouping, TriggerSpec, TriggeredAbility,
+        ValueExpr as EngineValueExpr,
     },
-    toolbox::{ApplyContinuousSpec, MutateObjectSpec},
+    toolbox::{ApplyContinuousSpec, MutateObjectSpec, ObjectMutation, ObjectQuery, TapStateOp},
 };
 use spellwake_oracle_compiler::{
     ast::{CardTypeMask as AstCardTypeMask, ControllerRelation},
@@ -5171,9 +5173,32 @@ fn lower_global_flag_into_program(
         v2::StaticFlagKind::CanBeCommander => Err(LoweringError::Unsupported(
             "v2:static-flag-can-be-commander",
         )),
-        v2::StaticFlagKind::MayExertOnAttack => Err(LoweringError::Unsupported(
-            "v2:static-flag-may-exert-on-attack",
-        )),
+        v2::StaticFlagKind::MayExertOnAttack => {
+            program.triggered.push(TriggeredAbility {
+                id: ctx.alloc_triggered_id(),
+                condition: TriggerSpec::attacks(
+                    ObjectFilter::self_object(),
+                    AttackTriggerMode::Individual {
+                        capture_defender: false,
+                    },
+                ),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![
+                        Instruction::OptionalSequence {
+                            chooser: ResolvingPlayer::Controller,
+                            instructions: 1,
+                        },
+                        Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                            ObjectQuery::Source,
+                            ObjectMutation::TapState(TapStateOp::Exert),
+                        ))),
+                    ],
+                ),
+            });
+            Ok(())
+        }
         v2::StaticFlagKind::AppliesInAllZones => Err(LoweringError::Unsupported(
             "v2:static-flag-applies-in-all-zones",
         )),

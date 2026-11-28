@@ -363,6 +363,7 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         if ts.eat_phrase(&["equal", "to"]) {
             count = parse_value_expr(ts)?;
         }
+        let _ = ts.eat_phrase(&["face", "up"]);
         return Ok(Cost::Exile {
             count,
             filter,
@@ -410,7 +411,24 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
 
     // `Return <subj> to its owner's hand`
     if ts.eat_word("return") {
-        let subject = parse_subject_ref(ts)?;
+        let subject = {
+            let xcp = ts.checkpoint();
+            if ts.eat_word("x")
+                && let Ok(flt) = try_parse(ts, parse_object_filter)
+            {
+                SubjectRef::Counted {
+                    filter: Box::new(flt),
+                    count: crate::v2::ir::CountSpec {
+                        count: ValueExpr::Var(VarName::X),
+                        up_to: false,
+                        any_number: false,
+                    },
+                }
+            } else {
+                ts.restore(xcp);
+                parse_subject_ref(ts)?
+            }
+        };
         if ts.eat_phrase(&["to", "its", "owner's", "hand"])
             || ts.eat_phrase(&["to", "their", "owners'", "hands"])
             || ts.eat_phrase(&["to", "their", "owner's", "hand"])

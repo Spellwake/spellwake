@@ -61,6 +61,15 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
     // 1b. `The same is true for <keywords>` (`Bleeding Effect`, `Odric`, `Thunderous Orator`, `Majestic Myriarch`)
     {
         let cp = ts.checkpoint();
+        if let Some(st) = crate::v2::static_ability::parse_keyword_cost_formula(ts)
+            && ts.is_eof()
+        {
+            return Ok(vec![apply_continuous(st, Duration::Permanent)]);
+        }
+        ts.restore(cp);
+    }
+    {
+        let cp = ts.checkpoint();
         if ts.eat_phrase(&["the", "same", "is", "true", "for"])
             && let Ok((keywords, _)) = try_parse(ts, parse_keyword_list)
             && !keywords.is_empty()
@@ -140,28 +149,28 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     ..Default::default()
                 })
             });
-            if let Some(ctrl_flt) = ctrl_flt_opt
-                && ts.eat_phrase(&["as", "you", "cast"])
-                && ts.eat_tilde()
-                && ts.eat_comma()
-                && let Some(then_body) = parse_conditional_body_with_optional_instead(ts)
-            {
-                return Ok(vec![Effect::BranchCondition {
-                    condition: ConditionExpr::Or(
-                        Box::new(ConditionExpr::FilterCheck {
-                            kind: crate::v2::ir::FilterConditionKind::RevealedThisWay,
-                            filter: Box::new(rev_flt),
-                            value: 1,
-                        }),
-                        Box::new(ConditionExpr::Controls {
-                            player: PlayerRef::You,
-                            filter: Box::new(ctrl_flt),
-                            min_count: 1,
-                        }),
-                    ),
-                    then_body,
-                    else_body: Vec::new(),
-                }]);
+            if let Some(ctrl_flt) = ctrl_flt_opt {
+                let _ = ts.eat_phrase(&["as", "you", "cast"]) && ts.eat_tilde();
+                if ts.eat_comma()
+                    && let Some(then_body) = parse_conditional_body_with_optional_instead(ts)
+                {
+                    return Ok(vec![Effect::BranchCondition {
+                        condition: ConditionExpr::Or(
+                            Box::new(ConditionExpr::FilterCheck {
+                                kind: crate::v2::ir::FilterConditionKind::RevealedThisWay,
+                                filter: Box::new(rev_flt),
+                                value: 1,
+                            }),
+                            Box::new(ConditionExpr::Controls {
+                                player: PlayerRef::You,
+                                filter: Box::new(ctrl_flt),
+                                min_count: 1,
+                            }),
+                        ),
+                        then_body,
+                        else_body: Vec::new(),
+                    }]);
+                }
             }
         }
         ts.restore(cp);

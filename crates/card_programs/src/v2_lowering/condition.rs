@@ -1459,12 +1459,75 @@ pub(crate) fn lower_resolution_condition(
     }
 }
 
+fn is_plain_creature_filter_ignoring_flags_and_zones(f: &v2::ObjectFilter) -> bool {
+    let is_creature = (f.all_types == ast::CardTypeMask::CREATURE && f.any_types.is_empty())
+        || (f.any_types == ast::CardTypeMask::CREATURE && f.all_types.is_empty());
+    is_creature
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.owner.is_none()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.predicates.is_empty()
+        && !f.any_permanent
+        && !f.any_card
+        && !f.any_spell
+        && !f.is_ability
+}
+
 fn lower_controls_condition(
     player: v2::PlayerRef,
     filter: &v2::ObjectFilter,
     min_count: u16,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ResolutionCondition> {
+    let battlefield_zone_ok = filter.zones.is_empty()
+        || (filter.zones.len() == 1 && filter.zones[0].zone == v2::ZoneKind::Battlefield);
+    let ctrl_ok = filter.controller.is_none()
+        || (player == v2::PlayerRef::You
+            && filter.controller == Some(ast::ControllerRelation::You));
+    if battlefield_zone_ok && ctrl_ok {
+        if filter.flags == v2::FilterFlags::DIFFERENT_POWERS
+            && is_plain_creature_filter_ignoring_flags_and_zones(filter)
+        {
+            let rp = match player {
+                v2::PlayerRef::You => ResolvingPlayer::Controller,
+                other => lower_world_resolving_player(other, ctx)?,
+            };
+            return Ok(rc_ge_u16(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::ControlledDistinctCreaturePowers(rp)),
+                min_count,
+            ));
+        }
+        if filter.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+            let mut cleaned = filter.clone();
+            cleaned.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+            cleaned.zones.clear();
+            cleaned.controller = None;
+            let obj_filter = lower_object_filter(&cleaned, ctx)?;
+            let rp = match player {
+                v2::PlayerRef::You => ResolvingPlayer::Controller,
+                other => lower_world_resolving_player(other, ctx)?,
+            };
+            return Ok(rc_ge_u16(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::ControlledDistinctNames {
+                    player: rp,
+                    filter: Box::new(obj_filter),
+                }),
+                min_count,
+            ));
+        }
+    }
     if min_count == 1
         && let Some(pos) = filter
             .predicates
@@ -2405,76 +2468,104 @@ fn lower_permanent_entered_this_turn_condition(
         && filter.flags.is_empty()
         && filter.predicates.is_empty();
 
-    if !plain_no_extras {
-        return Err(LoweringError::Unsupported(
-            "v2:cond:filtered-entered-this-turn",
-        ));
-    }
+    if plain_no_extras {
+        let is_land = (filter.all_types == ast::CardTypeMask::LAND && filter.any_types.is_empty())
+            || (filter.any_types == ast::CardTypeMask::LAND && filter.all_types.is_empty());
+        let is_creature = (filter.all_types == ast::CardTypeMask::CREATURE
+            && filter.any_types.is_empty())
+            || (filter.any_types == ast::CardTypeMask::CREATURE && filter.all_types.is_empty());
 
-    let is_land = (filter.all_types == ast::CardTypeMask::LAND && filter.any_types.is_empty())
-        || (filter.any_types == ast::CardTypeMask::LAND && filter.all_types.is_empty());
-    let is_creature = (filter.all_types == ast::CardTypeMask::CREATURE
-        && filter.any_types.is_empty())
-        || (filter.any_types == ast::CardTypeMask::CREATURE && filter.all_types.is_empty());
-
-    if is_land {
-        let rp = lower_world_resolving_player(effective_controller, ctx)?;
-        let base = EngineValueExpr::PlayerStat(PlayerStatExpr::LandsEnteredThisTurn(rp));
-        let count_expr = if exclude_self {
-            if effective_controller != v2::PlayerRef::You {
-                return Err(LoweringError::Unsupported(
-                    "v2:cond:filtered-entered-this-turn",
-                ));
-            }
-            subtract_self_entered_contribution(base, filter, ctx)?
-        } else {
-            base
-        };
-        return Ok(rc_ge_u16(count_expr, min_count));
-    }
-    if !exclude_self
-        && effective_controller == v2::PlayerRef::AnyOpponent
-        && is_creature
-        && min_count == 1
-    {
-        return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
-            PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::CreatureEntered),
-        )));
-    }
-    if effective_controller == v2::PlayerRef::You {
-        let base_opt = if filter.all_types.is_empty() && filter.any_types.is_empty() {
-            Some(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::EnteredPermanentThisTurn,
-            ))
-        } else {
-            let all = crate::v2_lowering::atoms::lower_card_type_set(filter.all_types);
-            let any = crate::v2_lowering::atoms::lower_card_type_set(filter.any_types);
-            if all.len() == 1
-                && any.is_empty()
-                && let Some(ct) = all.iter().next().copied()
-            {
-                Some(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::EnteredTypeThisTurn(ct),
-                ))
-            } else if any.len() == 1
-                && all.is_empty()
-                && let Some(ct) = any.into_iter().next()
-            {
-                Some(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::EnteredTypeThisTurn(ct),
-                ))
-            } else {
-                None
-            }
-        };
-        if let Some(base) = base_opt {
+        if is_land {
+            let rp = lower_world_resolving_player(effective_controller, ctx)?;
+            let base = EngineValueExpr::PlayerStat(PlayerStatExpr::LandsEnteredThisTurn(rp));
             let count_expr = if exclude_self {
+                if effective_controller != v2::PlayerRef::You {
+                    return Err(LoweringError::Unsupported(
+                        "v2:cond:filtered-entered-this-turn",
+                    ));
+                }
                 subtract_self_entered_contribution(base, filter, ctx)?
             } else {
                 base
             };
             return Ok(rc_ge_u16(count_expr, min_count));
         }
+        if !exclude_self
+            && effective_controller == v2::PlayerRef::AnyOpponent
+            && is_creature
+            && min_count == 1
+        {
+            return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::CreatureEntered),
+            )));
+        }
+        if effective_controller == v2::PlayerRef::You {
+            let base_opt = if filter.all_types.is_empty() && filter.any_types.is_empty() {
+                Some(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::EnteredPermanentThisTurn,
+                ))
+            } else {
+                let all = crate::v2_lowering::atoms::lower_card_type_set(filter.all_types);
+                let any = crate::v2_lowering::atoms::lower_card_type_set(filter.any_types);
+                if all.len() == 1
+                    && any.is_empty()
+                    && let Some(ct) = all.iter().next().copied()
+                {
+                    Some(EngineValueExpr::PlayerStat(
+                        PlayerStatExpr::EnteredTypeThisTurn(ct),
+                    ))
+                } else if any.len() == 1
+                    && all.is_empty()
+                    && let Some(ct) = any.into_iter().next()
+                {
+                    Some(EngineValueExpr::PlayerStat(
+                        PlayerStatExpr::EnteredTypeThisTurn(ct),
+                    ))
+                } else {
+                    None
+                }
+            };
+            if let Some(base) = base_opt {
+                let count_expr = if exclude_self {
+                    subtract_self_entered_contribution(base, filter, ctx)?
+                } else {
+                    base
+                };
+                return Ok(rc_ge_u16(count_expr, min_count));
+            }
+        }
+    }
+
+    if normalized.zones.is_empty() && !(exclude_self && ctx.in_trigger) {
+        let rp = match effective_controller {
+            v2::PlayerRef::You => ResolvingPlayer::Controller,
+            other => lower_world_resolving_player(other, ctx)?,
+        };
+        let mut entered_filter = normalized.clone();
+        if exclude_self {
+            entered_filter.flags.0 |= v2::FilterFlags::EXCLUDE_SELF.0;
+        }
+        if (effective_controller == v2::PlayerRef::You
+            && entered_filter.controller == Some(ast::ControllerRelation::You))
+            || (effective_controller == v2::PlayerRef::ThatPlayer
+                && entered_filter.controller == Some(ast::ControllerRelation::ThatPlayer))
+        {
+            entered_filter.controller = None;
+        }
+        let ef = lower_object_filter(&entered_filter, ctx)?;
+        return Ok(rc_ge_u16(
+            EngineValueExpr::PlayerStat(PlayerStatExpr::FilteredEnteredThisTurn {
+                player: rp,
+                filter: Box::new(ef),
+            }),
+            min_count,
+        ));
+    }
+
+    if !plain_no_extras {
+        return Err(LoweringError::Unsupported(
+            "v2:cond:filtered-entered-this-turn",
+        ));
     }
 
     Err(LoweringError::Unsupported(

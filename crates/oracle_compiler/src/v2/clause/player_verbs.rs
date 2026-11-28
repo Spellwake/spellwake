@@ -1063,17 +1063,51 @@ pub(super) fn parse_player_verb_frame(
     ]) {
         let subject = parse_subject_ref(ts)?;
         if ts.eat_phrase(&["by", "replacing", "all", "instances", "of"]) {
-            let kind = if ts.eat_phrase(&["one", "color", "word", "with", "another"]) {
-                CharacteristicKind::Color
+            let mut kinds = Vec::new();
+            if ts.eat_phrase(&["one", "color", "word", "with", "another"]) {
+                kinds.push(CharacteristicKind::ColorWord);
+                if ts.eat_phrase(&["or", "one", "basic", "land", "type", "with", "another"]) {
+                    kinds.push(CharacteristicKind::BasicLandType);
+                }
             } else if ts.eat_phrase(&["one", "basic", "land", "type", "with", "another"]) {
-                CharacteristicKind::BasicLandType
-            } else if ts.eat_phrase(&["one", "creature", "type", "with", "another"]) {
-                CharacteristicKind::CreatureType
+                kinds.push(CharacteristicKind::BasicLandType);
+            } else if ts.eat_phrase(&["one", "creature", "type", "with"]) {
+                if ts.eat_word("another") {
+                    kinds.push(CharacteristicKind::CreatureType);
+                } else if let Some(w) = ts.peek_word()
+                    && ts.vocab.lookup_subtype(&w.to_ascii_lowercase()).is_some()
+                {
+                    ts.next_word();
+                    kinds.push(CharacteristicKind::CreatureType);
+                } else {
+                    return Err(ts.err("expected creature type replacement target"));
+                }
             } else {
                 return Err(ts.err("expected text-change characteristic kind"));
-            };
+            }
             let _ = ts.eat_phrase(&["of", "your", "choice"]);
             let duration = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
+            if kinds.len() == 2 {
+                let branches = kinds
+                    .into_iter()
+                    .map(|k| {
+                        vec![mutate_obj(
+                            subject.clone(),
+                            ObjectMutation::ChangeText(k),
+                            duration.clone(),
+                        )]
+                    })
+                    .collect();
+                return Ok((
+                    vec![prompt_choice(actor, ChoiceKind::ChooseBranch(branches))],
+                    (),
+                ));
+            }
+            let kind = if kinds[0] == CharacteristicKind::ColorWord {
+                CharacteristicKind::Color
+            } else {
+                kinds[0]
+            };
             return Ok((
                 vec![mutate_obj(
                     subject,

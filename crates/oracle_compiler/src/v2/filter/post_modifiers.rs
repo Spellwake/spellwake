@@ -104,6 +104,10 @@ const CTRL_MID: &[(&[&str], ControllerRelation)] = &[
     ),
     (&["they", "control"], ControllerRelation::ThatPlayer),
     (
+        &["those", "players", "control"],
+        ControllerRelation::ThatPlayer,
+    ),
+    (
         &["that", "player", "controls"],
         ControllerRelation::ThatPlayer,
     ),
@@ -835,6 +839,32 @@ pub(super) fn parse_filter_post_modifiers(
             flt.owner = Some(ControllerRelation::NotYou);
             continue;
         }
+        if ts.eat_phrase(&["but", "don't", "own"]) {
+            flt.owner = Some(ControllerRelation::NotYou);
+            continue;
+        }
+        if ts.eat_phrase(&["you", "had", "enter"]) {
+            let _ = ts.eat_phrase(&["the", "battlefield"]);
+            if ts.eat_phrase(&["under", "your", "control", "this", "turn"]) {
+                flt.controller = Some(ControllerRelation::You);
+                flt.flags = flt.flags.union(FilterFlags::ENTERED_THIS_TURN);
+                continue;
+            }
+        }
+        if ts.eat_phrase(&["that", "weren't", "cast"]) || ts.eat_phrase(&["that", "wasn't", "cast"])
+        {
+            let _ = ts.eat_phrase(&["this", "way"]);
+            flt.predicates
+                .push(FilterPredicate::Exclude(Box::new(SubjectRef::Group(
+                    Box::new(ObjectFilter {
+                        predicates: vec![FilterPredicate::AffectedByPriorAction(
+                            PriorActionKind::CastThisWay,
+                        )],
+                        ..Default::default()
+                    }),
+                ))));
+            continue;
+        }
         if let Some(owner) = eat_phrase_table(
             ts,
             &[
@@ -1162,11 +1192,20 @@ pub(super) fn parse_filter_post_modifiers(
                 flt.predicates.push(FilterPredicate::KickedWith(mc));
                 continue;
             }
-            if ts.eat_phrase(&["the", "same", "name", "as"])
-                && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
-            {
-                push_shares_property(flt, SharedProperty::Name, ref_subj, false);
-                continue;
+            if ts.eat_phrase(&["the", "same", "name", "as"]) {
+                if ts.eat_phrase(&["one", "of", "the", "exiled", "cards"]) {
+                    push_shares_property(
+                        flt,
+                        SharedProperty::Name,
+                        SubjectRef::Anaphora(AnaphoraRef::TheExiledCard),
+                        false,
+                    );
+                    continue;
+                }
+                if let Ok(ref_subj) = try_parse(ts, parse_subject_ref) {
+                    push_shares_property(flt, SharedProperty::Name, ref_subj, false);
+                    continue;
+                }
             }
             if ts.eat_phrase(&["the", "same", "name"]) {
                 push_shares_property(flt, SharedProperty::Name, SubjectRef::SelfObject, false);
@@ -1467,6 +1506,21 @@ pub(super) fn parse_filter_post_modifiers(
                 continue;
             }
             if ts.eat_any_phrase(&[
+                &["weren't", "cast", "this", "way"],
+                &["wasn't", "cast", "this", "way"],
+            ]) {
+                push_exclude_filter(
+                    flt,
+                    ObjectFilter {
+                        predicates: vec![FilterPredicate::AffectedByPriorAction(
+                            PriorActionKind::CastThisWay,
+                        )],
+                        ..Default::default()
+                    },
+                );
+                continue;
+            }
+            if ts.eat_any_phrase(&[
                 &["was", "dealt", "damage", "this", "turn"],
                 &["were", "dealt", "damage", "this", "turn"],
                 &["has", "been", "dealt", "damage", "this", "turn"],
@@ -1715,6 +1769,27 @@ pub(super) fn parse_filter_post_modifiers(
                 .is_some_and(|w| w.eq_ignore_ascii_case("with"))
             {
                 push_shares_property(flt, property, SubjectRef::SelfObject, false);
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["has", "the", "same", "name", "as"],
+                &["have", "the", "same", "name", "as"],
+            ]) && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+            {
+                push_shares_property(flt, SharedProperty::Name, ref_subj, false);
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["shares", "a", "color", "or", "mana", "value", "with"],
+                &["share", "a", "color", "or", "mana", "value", "with"],
+            ]) && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+            {
+                let mut f_col = ObjectFilter::default();
+                push_shares_property(&mut f_col, SharedProperty::Color, ref_subj.clone(), false);
+                let mut f_mv = ObjectFilter::default();
+                push_shares_property(&mut f_mv, SharedProperty::ManaValue, ref_subj, false);
+                flt.predicates
+                    .push(FilterPredicate::AnyOf(vec![f_col, f_mv]));
                 continue;
             }
             if let Some(property) = eat_phrase_table(ts, SHARES_WITH_PROPS) {

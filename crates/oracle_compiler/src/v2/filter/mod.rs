@@ -1314,6 +1314,22 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
                     crate::v2::ir::PriorActionKind::ExiledThisWay,
                 ));
             }
+            "milled" | "discarded" | "sacrificed" | "revealed" | "destroyed" | "returned" => {
+                if has_filter_head(&flt, &card_types_seen, saw_subtype) {
+                    break;
+                }
+                let kind = match low.as_str() {
+                    "milled" => crate::v2::ir::PriorActionKind::MilledThisWay,
+                    "discarded" => crate::v2::ir::PriorActionKind::DiscardedThisWay,
+                    "sacrificed" => crate::v2::ir::PriorActionKind::SacrificedThisWay,
+                    "revealed" => crate::v2::ir::PriorActionKind::RevealedThisWay,
+                    "destroyed" => crate::v2::ir::PriorActionKind::DestroyedThisWay,
+                    _ => crate::v2::ir::PriorActionKind::ReturnedThisWay,
+                };
+                ts.next_word();
+                flt.predicates
+                    .push(FilterPredicate::AffectedByPriorAction(kind));
+            }
             "permanent" | "permanents" | "source" | "sources" => {
                 ts.next_word();
                 flt.any_permanent = true;

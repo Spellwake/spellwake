@@ -706,6 +706,7 @@ pub(super) fn parse_keyword_action_verb(
         ));
     }
     if ts.eat_any_word(&["proliferate", "proliferates"]) {
+        let _ = ts.eat_word("again");
         return Ok(wrap_optional_repeat_times(
             ts,
             player_action(actor, PlayerActionKind::Proliferate, Duration::Instant),

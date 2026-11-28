@@ -3403,6 +3403,182 @@ impl EffectWindow {
                     }
                     Ok(RulesInteger::from_usize(count))
                 }
+                PlayerStatExpr::ControlledDistinctCreaturePowers(role) => {
+                    let seat = if *role == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*role, cursor)?
+                    };
+                    let evaluated = self.evaluated_characteristics()?;
+                    let powers: BTreeSet<RulesInteger> = evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(seat)
+                                && o.has_type(CardType::Creature)
+                        })
+                        .filter_map(|o| {
+                            o.power_toughness
+                                .as_ref()
+                                .map(|pt| pt.derived.power.clone())
+                        })
+                        .collect();
+                    Ok(RulesInteger::from_usize(powers.len()))
+                }
+                PlayerStatExpr::ControlledDistinctNames { player, filter } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    let ability_source = self.window.resolving().and_then(|e| match e.kind() {
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => Some(source.id()),
+                        StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    });
+                    let mut distinct_groups: Vec<&spellwake_contracts::names::ObjectNames> =
+                        Vec::new();
+                    for o in evaluated.objects.values() {
+                        if o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(seat)
+                            && self.matches_object_filter(
+                                **filter,
+                                o,
+                                controller,
+                                ability_source,
+                                &excluded,
+                                &evaluated,
+                            )
+                            && !distinct_groups
+                                .iter()
+                                .any(|prev| self.name_rules.shares_name(prev, &o.current_names))
+                        {
+                            distinct_groups.push(&o.current_names);
+                        }
+                    }
+                    Ok(RulesInteger::from_usize(distinct_groups.len()))
+                }
+                PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
+                    let seat = if *player == crate::program::ResolvingPlayer::Controller {
+                        controller
+                    } else {
+                        self.resolving_player_at(*player, cursor)?
+                    };
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    let ability_source = self.window.resolving().and_then(|e| match e.kind() {
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => Some(source.id()),
+                        StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    });
+                    let count = evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(seat)
+                                && self
+                                    .characteristics
+                                    .entered_objects_this_turn
+                                    .contains(&o.object)
+                                && self.matches_object_filter(
+                                    **filter,
+                                    o,
+                                    controller,
+                                    ability_source,
+                                    &excluded,
+                                    &evaluated,
+                                )
+                        })
+                        .count();
+                    Ok(RulesInteger::from_usize(count))
+                }
+                PlayerStatExpr::OpponentsWithMoreLandsThanController => {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let my_lands = evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(controller)
+                                && o.has_type(CardType::Land)
+                        })
+                        .count();
+                    let opponents = self
+                        .combat_rules
+                        .opponents(self.window.participants(), controller)?;
+                    let count = opponents
+                        .into_iter()
+                        .filter(|&opp| {
+                            let opp_lands = evaluated
+                                .objects
+                                .values()
+                                .filter(|o| {
+                                    o.zone == ObjectZone::Battlefield
+                                        && o.controller == Some(opp)
+                                        && o.has_type(CardType::Land)
+                                })
+                                .count();
+                            opp_lands > my_lands
+                        })
+                        .count();
+                    Ok(RulesInteger::from_usize(count))
+                }
+                PlayerStatExpr::OpponentsDealtDamageThisTurn => {
+                    let opponents = self
+                        .combat_rules
+                        .opponents(self.window.participants(), controller)?;
+                    let count = opponents
+                        .into_iter()
+                        .filter(|opp| {
+                            self.characteristics
+                                .players_dealt_damage_this_turn
+                                .contains(opp)
+                        })
+                        .count();
+                    Ok(RulesInteger::from_usize(count))
+                }
+                PlayerStatExpr::OpponentsDrewAtLeastThisTurn(min_cards) => {
+                    let min_v = u16::from(*min_cards);
+                    let opponents = self
+                        .combat_rules
+                        .opponents(self.window.participants(), controller)?;
+                    let count = opponents
+                        .into_iter()
+                        .filter(|opp| {
+                            self.characteristics
+                                .cards_drawn_this_turn_counts
+                                .get(opp)
+                                .copied()
+                                .unwrap_or(0)
+                                >= min_v
+                        })
+                        .count();
+                    Ok(RulesInteger::from_usize(count))
+                }
+                PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(min_lands) => {
+                    let min_v = u16::from(*min_lands);
+                    let opponents = self
+                        .combat_rules
+                        .opponents(self.window.participants(), controller)?;
+                    let count = opponents
+                        .into_iter()
+                        .filter(|opp| {
+                            self.characteristics
+                                .lands_entered_this_turn
+                                .get(opp)
+                                .copied()
+                                .unwrap_or(0)
+                                >= min_v
+                        })
+                        .count();
+                    Ok(RulesInteger::from_usize(count))
+                }
             },
             ValueExpr::ObjectMatches { subject, filter } => {
                 let (clause_a, _) = filter.clauses();

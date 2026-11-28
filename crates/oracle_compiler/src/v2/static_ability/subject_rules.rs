@@ -501,7 +501,7 @@ pub(super) fn parse_subject_static_ability(
             scale,
             condition: condition.clone(),
         };
-        // `<subj> gets +P/+T as long as <cond>. Otherwise, it/they gets/get -P/-T [and has/have <kws>].`
+        // `<subj> gets +P/+T as long as <cond>. Otherwise, <alt static>.`
         let ow_cp = ts.checkpoint();
         if has_no_extras
             && ts.eat_phrase(&["as", "long", "as"])
@@ -509,37 +509,122 @@ pub(super) fn parse_subject_static_ability(
             && ts.eat_period()
             && ts.eat_word("otherwise")
             && ts.eat_comma()
-            && ts.eat_any_word(&["it", "they"])
-            && ts.eat_any_word(&["gets", "get"])
-            && let Some((p2, t2)) = ts.next_pt_mod()
         {
-            let mut kws2 = Vec::new();
-            let kw_cp = ts.checkpoint();
-            if ts.eat_any_phrase(&[&["and", "has"], &["and", "have"]]) {
-                if let Ok((kws, _)) = try_parse(ts, parse_keyword_list) {
-                    kws2 = kws;
-                } else {
-                    ts.restore(kw_cp);
+            let neg_cond = Some(and_cond(
+                condition.clone(),
+                ConditionExpr::Not(Box::new(c1.clone())),
+            ));
+            let pos_part = StaticAbility::ContinuousModifyPT {
+                subject: subject.clone(),
+                power,
+                toughness,
+                grant_keywords: Vec::new(),
+                scale: None,
+                condition: Some(and_cond(condition.clone(), c1)),
+            };
+            let alt_cp = ts.checkpoint();
+            if ts.eat_any_word(&["it", "they"])
+                && ts.eat_any_word(&["gets", "get"])
+                && let Some((p2, t2)) = ts.next_pt_mod()
+            {
+                let mut kws2 = Vec::new();
+                let kw_cp = ts.checkpoint();
+                if ts.eat_any_phrase(&[&["and", "has"], &["and", "have"]]) {
+                    if let Ok((kws, _)) = try_parse(ts, parse_keyword_list) {
+                        kws2 = kws;
+                    } else {
+                        ts.restore(kw_cp);
+                    }
+                }
+                return Ok(StaticAbility::Compound(vec![
+                    pos_part,
+                    StaticAbility::ContinuousModifyPT {
+                        subject,
+                        power: p2,
+                        toughness: t2,
+                        grant_keywords: kws2,
+                        scale: None,
+                        condition: neg_cond,
+                    },
+                ]));
+            }
+            ts.restore(alt_cp);
+            if ts.eat_any_word(&["it", "they"])
+                && ts.eat_word("can't")
+                && let Ok(rule) = try_parse(ts, parse_cant_rule)
+            {
+                let mut parts = vec![
+                    pos_part,
+                    StaticAbility::RuleRestriction {
+                        subject: Some(subject.clone()),
+                        rule,
+                        condition: neg_cond.clone(),
+                    },
+                ];
+                parse_static_subject_tail(ts, &subject, &neg_cond, &mut parts);
+                return Ok(StaticAbility::Compound(parts));
+            }
+            ts.restore(alt_cp);
+            if ts.eat_any_word(&["it", "they"])
+                && ts.eat_any_word(&["has", "have"])
+                && ts.eat_phrase(&["base", "power", "and", "toughness"])
+                && let Some((bp, bt)) = ts.next_base_pt()
+            {
+                let mut parts = vec![
+                    pos_part,
+                    StaticAbility::Conditional {
+                        condition: neg_cond.clone().unwrap_or(ConditionExpr::Not(Box::new(
+                            ConditionExpr::Flag(crate::v2::ir::ConditionFlag::IsYourTurn),
+                        ))),
+                        inner: Box::new(StaticAbility::SetBasePT {
+                            subject: subject.clone(),
+                            power: bp,
+                            toughness: bt,
+                        }),
+                    },
+                ];
+                parse_static_subject_tail(ts, &subject, &neg_cond, &mut parts);
+                return Ok(StaticAbility::Compound(parts));
+            }
+            ts.restore(alt_cp);
+            if ts.eat_any_word(&["it", "they"])
+                && ts.eat_any_word(&["has", "have"])
+                && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
+            {
+                let mut parts = vec![
+                    pos_part,
+                    StaticAbility::GrantKeywords {
+                        subject: subject.clone(),
+                        keywords: kws,
+                        condition: neg_cond.clone(),
+                    },
+                ];
+                parse_static_subject_tail(ts, &subject, &neg_cond, &mut parts);
+                return Ok(StaticAbility::Compound(parts));
+            }
+            ts.restore(alt_cp);
+            if ts.eat_phrase(&["prevent", "all"]) {
+                let combat_only = ts.eat_word("combat");
+                let noncombat_only = !combat_only && ts.eat_word("noncombat");
+                if ts.eat_phrase(&["damage", "that", "would", "be", "dealt", "by"])
+                    && let Ok(src) = try_parse(ts, parse_subject_ref)
+                {
+                    let inner = StaticAbility::PreventDamageStatic {
+                        combat_only,
+                        noncombat_only,
+                        source: Some(src),
+                        target: None,
+                    };
+                    let alt = match neg_cond {
+                        Some(c) => StaticAbility::Conditional {
+                            condition: c,
+                            inner: Box::new(inner),
+                        },
+                        None => inner,
+                    };
+                    return Ok(StaticAbility::Compound(vec![pos_part, alt]));
                 }
             }
-            return Ok(StaticAbility::Compound(vec![
-                StaticAbility::ContinuousModifyPT {
-                    subject: subject.clone(),
-                    power,
-                    toughness,
-                    grant_keywords: Vec::new(),
-                    scale: None,
-                    condition: Some(and_cond(condition.clone(), c1.clone())),
-                },
-                StaticAbility::ContinuousModifyPT {
-                    subject,
-                    power: p2,
-                    toughness: t2,
-                    grant_keywords: kws2,
-                    scale: None,
-                    condition: Some(and_cond(condition, ConditionExpr::Not(Box::new(c1)))),
-                },
-            ]));
         }
         ts.restore(ow_cp);
         // Chained `as long as <cond>, [and] gets/has ...`

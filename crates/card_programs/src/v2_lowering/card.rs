@@ -10,16 +10,17 @@ use std::num::NonZeroU16;
 
 use spellwake_content::{CatalogFace, Inventory, InventoryCard};
 use spellwake_contracts::{
+    RulesInteger,
     creature_types::CreatureTypeVocabulary,
     names::{EnglishCardName, ObjectNames},
 };
 use spellwake_engine::{
     activated::{ActivatedAbility, ActivatedAbilityId, ActivationRestriction, SourceCost},
     characteristics::{
-        AbilityChange, KeywordAbility, NumericExpression, NumericPair, PermanentSelector,
-        PrintedPowerToughness, PrintedStat, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec,
-        StaticContinuousAbility, StaticPart, StaticParts, StaticSourceCondition, StaticTypeChange,
-        SubtypeOperation, TypeOperation,
+        AbilityChange, ControllerSelector, KeywordAbility, NumericExpression, NumericPair,
+        PermanentSelector, PrintedPowerToughness, PrintedStat, ResolvedDuration, ResolvedPartSpec,
+        ResolvedPartsSpec, StaticContinuousAbility, StaticPart, StaticParts, StaticSourceCondition,
+        StaticTypeChange, SubtypeOperation, TypeOperation,
     },
     effects::CounterKind as EngineCounterKind,
     land::EntryTap,
@@ -592,9 +593,21 @@ fn lower_face_v2_inner(
         lower_replacement_into_program(rep, &mut program, &mut ctx)?;
     }
 
-    // 4. Lower static abilities.
-    for st in &compiled.statics {
-        lower_static_into_program(st, &mut program, &mut ctx)?;
+    // 4. Lower static abilities (including lossless Leveler band structures).
+    let has_leveler_structure = compiled.statics.iter().any(|st| {
+        matches!(
+            st,
+            v2::StaticAbility::LevelStructure(
+                v2::LevelMarker::Band { .. } | v2::LevelMarker::BasePT(..)
+            )
+        )
+    });
+    if has_leveler_structure {
+        lower_leveler_statics(compiled, &mut program, &mut ctx)?;
+    } else {
+        for st in &compiled.statics {
+            lower_static_into_program(st, &mut program, &mut ctx)?;
+        }
     }
 
     // 5. Lower abilities (activated, triggered, loyalty, saga chapters, class levels, table rows).
@@ -1720,6 +1733,124 @@ fn lower_saga_chapter_ability(
             grouping: TriggerGrouping::EachOccurrence,
             body: exec_body.clone(),
         });
+    }
+    Ok(())
+}
+
+fn lower_leveler_statics(
+    compiled: &CompiledFaceV2,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    // Only lower Leveler faces whose band-gated lines are all carried in `compiled.statics`.
+    // When non-LevelUp keywords, abilities, or replacements are present on a Leveler face,
+    // `CompiledFaceV2` flattens them out of their level bands, so fail closed honestly.
+    let only_level_up_keywords = compiled
+        .keywords
+        .iter()
+        .all(|k| k.kind == v2::KeywordKind::LevelUp);
+    if !only_level_up_keywords
+        || !compiled.abilities.is_empty()
+        || !compiled.replacements.is_empty()
+    {
+        return Err(LoweringError::Unsupported("v2:static-level-structure"));
+    }
+
+    let mut current_band_cond: Option<StaticSourceCondition> = None;
+    for st in &compiled.statics {
+        match st {
+            v2::StaticAbility::LevelStructure(v2::LevelMarker::Band { min, max }) => {
+                if let Some(hi) = *max
+                    && hi < *min
+                {
+                    return Err(LoweringError::Unsupported("v2:static-level-structure"));
+                }
+                let at_least_min = StaticSourceCondition::SourceCounterAtLeast {
+                    kind: EngineCounterKind::Level,
+                    minimum: u16::from(*min),
+                };
+                let cond = if let Some(hi) = *max {
+                    let upper_excl = u16::from(hi)
+                        .checked_add(1)
+                        .ok_or(LoweringError::Unsupported("v2:static-level-structure"))?;
+                    StaticSourceCondition::And(
+                        Box::new(at_least_min),
+                        Box::new(StaticSourceCondition::Not(Box::new(
+                            StaticSourceCondition::SourceCounterAtLeast {
+                                kind: EngineCounterKind::Level,
+                                minimum: upper_excl,
+                            },
+                        ))),
+                    )
+                } else {
+                    at_least_min
+                };
+                current_band_cond = Some(cond);
+            }
+            v2::StaticAbility::LevelStructure(v2::LevelMarker::BasePT(p, t)) => {
+                let Some(cond) = current_band_cond.as_ref() else {
+                    return Err(LoweringError::Unsupported("v2:static-level-structure"));
+                };
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: PermanentSelector {
+                            controller: ControllerSelector::SourceItself,
+                            ..PermanentSelector::default()
+                        },
+                        parts: StaticParts(vec![StaticPart::SetPT(NumericPair {
+                            power: NumericExpression::Literal(RulesInteger::from(i64::from(*p))),
+                            toughness: NumericExpression::Literal(RulesInteger::from(i64::from(
+                                *t,
+                            ))),
+                        })]),
+                    },
+                    Some(cond.clone()),
+                )?;
+            }
+            v2::StaticAbility::LevelStructure(_) => {
+                return Err(LoweringError::Unsupported("v2:static-level-structure"));
+            }
+            other => {
+                if let Some(cond) = current_band_cond.as_ref() {
+                    let mut existing_ids = BTreeSet::new();
+                    if let Some(ref c) = program.continuous {
+                        existing_ids.insert(c.id());
+                    }
+                    for a in &program.additional_battlefield_abilities {
+                        existing_ids.insert(a.id());
+                    }
+                    lower_static_into_program(other, program, ctx)?;
+                    let mut added_ids = Vec::new();
+                    if let Some(ref c) = program.continuous
+                        && !existing_ids.contains(&c.id())
+                    {
+                        added_ids.push(c.id());
+                    }
+                    for a in &program.additional_battlefield_abilities {
+                        if !existing_ids.contains(&a.id()) {
+                            added_ids.push(a.id());
+                        }
+                    }
+                    if added_ids.is_empty() {
+                        return Err(LoweringError::Unsupported("v2:static-level-structure"));
+                    }
+                    for id in added_ids {
+                        if let Some(prev) = program.static_conditions.remove(&id) {
+                            program.static_conditions.insert(
+                                id,
+                                StaticSourceCondition::And(Box::new(prev), Box::new(cond.clone())),
+                            );
+                        } else {
+                            program.static_conditions.insert(id, cond.clone());
+                        }
+                    }
+                } else {
+                    lower_static_into_program(other, program, ctx)?;
+                }
+            }
+        }
     }
     Ok(())
 }

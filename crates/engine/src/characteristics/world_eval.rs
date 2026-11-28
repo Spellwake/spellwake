@@ -3334,6 +3334,120 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 }
                 RulesInteger::from_usize(count)
             }
+            PlayerStatExpr::ControlledDistinctCreaturePowers(role) => {
+                let Some(seat) = resolve_world_player(ctx, *role) else {
+                    return 0.into();
+                };
+                let powers: BTreeSet<RulesInteger> = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(seat)
+                            && o.has_type(CardType::Creature)
+                    })
+                    .filter_map(|o| {
+                        o.power_toughness
+                            .as_ref()
+                            .map(|pt| pt.derived.power.clone())
+                    })
+                    .collect();
+                RulesInteger::from_usize(powers.len())
+            }
+            PlayerStatExpr::ControlledDistinctNames { player, filter } => {
+                let Some(seat) = resolve_world_player(ctx, *player) else {
+                    return 0.into();
+                };
+                let mut distinct_groups: Vec<&spellwake_contracts::names::ObjectNames> = Vec::new();
+                for o in ctx.objects.values() {
+                    if o.zone == ObjectZone::Battlefield
+                        && o.controller == Some(seat)
+                        && matches_world_object_filter(ctx, **filter, o)
+                        && !distinct_groups
+                            .iter()
+                            .any(|prev| ctx.name_rules.shares_name(prev, &o.current_names))
+                    {
+                        distinct_groups.push(&o.current_names);
+                    }
+                }
+                RulesInteger::from_usize(distinct_groups.len())
+            }
+            PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
+                let Some(seat) = resolve_world_player(ctx, *player) else {
+                    return 0.into();
+                };
+                let count = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(seat)
+                            && ctx.state.entered_objects_this_turn.contains(&o.object)
+                            && matches_world_object_filter(ctx, **filter, o)
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::OpponentsWithMoreLandsThanController => {
+                let my_lands = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.has_type(CardType::Land)
+                    })
+                    .count();
+                let count = opponents()
+                    .filter(|&opp| {
+                        let opp_lands = ctx
+                            .objects
+                            .values()
+                            .filter(|o| {
+                                o.zone == ObjectZone::Battlefield
+                                    && o.controller == Some(opp)
+                                    && o.has_type(CardType::Land)
+                            })
+                            .count();
+                        opp_lands > my_lands
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::OpponentsDealtDamageThisTurn => {
+                let count = opponents()
+                    .filter(|opp| ctx.state.players_dealt_damage_this_turn.contains(opp))
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::OpponentsDrewAtLeastThisTurn(min_cards) => {
+                let min_v = u16::from(*min_cards);
+                let count = opponents()
+                    .filter(|opp| {
+                        ctx.state
+                            .cards_drawn_this_turn_counts
+                            .get(opp)
+                            .copied()
+                            .unwrap_or(0)
+                            >= min_v
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(min_lands) => {
+                let min_v = u16::from(*min_lands);
+                let count = opponents()
+                    .filter(|opp| {
+                        ctx.state
+                            .lands_entered_this_turn
+                            .get(opp)
+                            .copied()
+                            .unwrap_or(0)
+                            >= min_v
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
         },
     }
 }

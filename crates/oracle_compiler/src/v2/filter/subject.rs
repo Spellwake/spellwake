@@ -817,7 +817,20 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         return Ok(SubjectRef::Each(Box::new(flt)));
     }
 
-    // Strictly-typed anaphora references (including `that permanent or player`!)
+    // Strictly-typed anaphora references (including `that permanent or player` and `the player [or planeswalker] that creature is attacking`!)
+    {
+        let acp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "player"]) {
+            let _ = ts.eat_phrase(&["or", "planeswalker"]);
+            if ts.eat_phrase(&["that", "creature", "is", "attacking"])
+                || ts.eat_phrase(&["it", "is", "attacking"])
+                || ts.eat_phrase(&["it's", "attacking"])
+            {
+                return Ok(SubjectRef::Player(PlayerRef::DefendingPlayer));
+            }
+        }
+        ts.restore(acp);
+    }
     if ts.eat_phrase(&["that", "permanent", "or", "player"]) {
         return Ok(SubjectRef::Compound(vec![
             SubjectRef::Anaphora(AnaphoraRef::ThatPermanent),
@@ -1287,6 +1300,11 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
                 &["that", "chosen", "card"],
             ],
             AnaphoraRef::SameTarget,
+        ),
+        (&[&["the", "copied", "creature"]], AnaphoraRef::ThatCreature),
+        (
+            &[&["the", "copied", "permanent"]],
+            AnaphoraRef::ThatPermanent,
         ),
         (
             &[&["the", "exiled", "card"], &["that", "exiled", "card"]],

@@ -694,6 +694,23 @@ pub(crate) fn parse_copy_exceptions(ts: &mut TokenStream<'_>) -> Vec<CopyExcepti
                 ts.restore(item_cp);
                 break;
             }
+        } else if ts.eat_any_phrase(&[
+            &["it", "loses", "all", "other", "card", "types"],
+            &["they", "lose", "all", "other", "card", "types"],
+        ]) {
+            if let Some(CopyException::SetBasePTAndTypes {
+                keep_existing_types,
+                ..
+            }) = exceptions
+                .iter_mut()
+                .rev()
+                .find(|e| matches!(e, CopyException::SetBasePTAndTypes { .. }))
+            {
+                *keep_existing_types = false;
+            } else {
+                ts.restore(item_cp);
+                break;
+            }
         } else if let Some(quoted) = ts.next_quoted() {
             if let Ok(compiled) = compile_quoted_permanent(ts, quoted) {
                 exceptions.push(CopyException::AddAbility(Box::new(compiled)));
@@ -702,8 +719,54 @@ pub(crate) fn parse_copy_exceptions(ts: &mut TokenStream<'_>) -> Vec<CopyExcepti
                 break;
             }
         } else {
-            ts.restore(item_cp);
-            break;
+            let _ = ts.eat_comma();
+            if !ts.eat_word("if") {
+                ts.restore(item_cp);
+                break;
+            }
+            if let Ok(cond) =
+                crate::v2::parser::try_parse(ts, crate::v2::condition::parse_condition)
+                && ts.eat_comma()
+                && ts.eat_any_phrase(ENTERS_WITH)
+            {
+                let count = if ts.eat_phrase(&["an", "additional"]) || ts.eat_any_word(&["a", "an"])
+                {
+                    ValueExpr::Const(1)
+                } else {
+                    let c = crate::v2::parser::try_parse(ts, parse_value_expr)
+                        .unwrap_or(ValueExpr::Const(1));
+                    let _ = ts.eat_word("additional");
+                    c
+                };
+                if let Ok(kind) =
+                    crate::v2::parser::try_parse(ts, crate::v2::filter::parse_counter_kind)
+                    && ts.eat_any_word(&["counter", "counters"])
+                    && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]])
+                {
+                    exceptions.push(CopyException::EntersWithCounters {
+                        kind,
+                        count,
+                        condition: Some(cond.clone()),
+                    });
+                    let kw_cp = ts.checkpoint();
+                    if ts.eat_any_phrase(&[&["and", "has"], &["and", "have"]])
+                        && let Ok((kws, _)) = crate::v2::parser::try_parse(ts, parse_keyword_list)
+                    {
+                        exceptions.push(CopyException::AddKeywordsConditional {
+                            keywords: kws,
+                            condition: cond,
+                        });
+                    } else {
+                        ts.restore(kw_cp);
+                    }
+                } else {
+                    ts.restore(item_cp);
+                    break;
+                }
+            } else {
+                ts.restore(item_cp);
+                break;
+            }
         }
         let sep_cp = ts.checkpoint();
         let had_comma = ts.eat_comma();

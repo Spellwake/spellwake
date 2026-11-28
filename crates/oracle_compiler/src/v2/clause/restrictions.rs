@@ -373,6 +373,28 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["this", "ability"]) {
+            if ts.eat_phrase(&["can't", "be", "copied"]) {
+                let mut out = vec![Effect::MutateObject {
+                    subject: SubjectRef::SelfObject,
+                    mutation: crate::v2::ir::ObjectMutation::ApplyRule(
+                        crate::v2::ir::RuleRestrictionKind::CantBeCopied,
+                    ),
+                    duration: Duration::Permanent,
+                }];
+                if ts.eat_phrase(&["and", "x", "can't", "be"]) && ts.next_number(false) == Some(0) {
+                    out.push(Effect::MutatePlayer {
+                        player: PlayerRef::You,
+                        mutation: crate::v2::ir::PlayerMutation::Action(
+                            crate::v2::ir::PlayerActionKind::XCantBeZero,
+                        ),
+                        duration: Duration::Instant,
+                    });
+                }
+                if ts.is_eof() {
+                    return Ok(out);
+                }
+                ts.restore(cp);
+            }
             if ts.eat_phrase(&["triggers", "only", "once"]) && ts.is_eof() {
                 return Ok(vec![Effect::Restriction(vec![ActivationRestriction::Once])]);
             }

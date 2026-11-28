@@ -18,10 +18,11 @@ use super::{
 /// Parse extended `If ... would ...` replacement effects (damage-to, destroyed, draw-step skip,
 /// forced discard, draw, prevent-fixed damage, mill doubling, lose-game, explore-again, etc.).
 pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
-    // 1f. `If [combat] damage would be dealt to <subj> [while <cond>], prevent that damage [and/, <eff>] | <instead>.`
+    // 1f. `If [combat|noncombat] damage would be dealt to <subj> [while <cond>], prevent that damage [and/, <eff>] | <instead>.`
     {
         let cp = ts.checkpoint();
         let combat_only = ts.eat_word("combat");
+        let noncombat_only = !combat_only && ts.eat_word("noncombat");
         if ts.eat_phrase(&["damage", "would", "be", "dealt", "to"])
             && let Ok(target) = try_parse(ts, parse_subject_ref)
         {
@@ -79,7 +80,28 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                         rider.extend(r2);
                     }
                     if eat_period_eof(ts) {
-                        if combat_only {
+                        if noncombat_only {
+                            let mut instead = vec![crate::v2::ir::Effect::PreventDamage {
+                                amount: None,
+                                combat_only: false,
+                                source: None,
+                                target: Some(target.clone()),
+                                duration: crate::v2::ir::Duration::Instant,
+                            }];
+                            instead.extend(rider);
+                            return Ok(wrap_while_cond(
+                                cond,
+                                Replacement::EventInstead {
+                                    event: TriggerEvent::DealsDamage {
+                                        combat_only: false,
+                                        noncombat_only: true,
+                                        source: None,
+                                        target: Some(target),
+                                    },
+                                    instead,
+                                },
+                            ));
+                        } else if combat_only {
                             if !rider.is_empty() {
                                 return Ok(wrap_while_cond(
                                     cond,
@@ -108,7 +130,7 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                             ));
                         }
                     }
-                } else {
+                } else if !noncombat_only {
                     // Single or multi-sentence instead clause
                     let m_cp = ts.checkpoint();
                     if let Some(rep) = try_parse_multi_sentence_instead(
@@ -499,26 +521,48 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
             } else {
                 None
             };
-            if ts.eat_comma()
-                && ts.eat_word("prevent")
-                && let Ok(mut amount) = try_parse(ts, parse_value_expr)
-                && ts.eat_phrase(&["of", "that", "damage"])
-            {
-                let wcp = ts.checkpoint();
-                if ts.eat_comma()
-                    && ts.eat_phrase(&["where", "x", "is"])
-                    && let Ok(val) = try_parse(ts, parse_value_expr)
+            if ts.eat_comma() {
+                let optional = ts.eat_phrase(&["you", "may"]);
+                if ts.eat_word("prevent")
+                    && let Ok(mut amount) = try_parse(ts, parse_value_expr)
+                    && ts.eat_phrase(&["of", "that", "damage"])
                 {
-                    amount = val;
-                } else {
-                    ts.restore(wcp);
-                }
-                if eat_period_eof(ts) {
-                    return Ok(Replacement::DamageRule(DamageReplacement::PreventFixed {
-                        source: Some(src_flt),
-                        target,
-                        amount,
-                    }));
+                    let wcp = ts.checkpoint();
+                    if ts.eat_comma()
+                        && ts.eat_phrase(&["where", "x", "is"])
+                        && let Ok(val) = try_parse(ts, parse_value_expr)
+                    {
+                        amount = val;
+                    } else {
+                        ts.restore(wcp);
+                    }
+                    if eat_period_eof(ts) {
+                        if optional {
+                            return Ok(Replacement::EventInstead {
+                                event: TriggerEvent::DealsDamage {
+                                    combat_only: false,
+                                    noncombat_only: false,
+                                    source: Some(SubjectRef::Group(Box::new(src_flt))),
+                                    target: target.clone(),
+                                },
+                                instead: vec![crate::v2::ir::Effect::Optional {
+                                    actor: PlayerRef::You,
+                                    body: vec![crate::v2::ir::Effect::PreventDamage {
+                                        amount: Some(amount),
+                                        combat_only: false,
+                                        source: None,
+                                        target,
+                                        duration: crate::v2::ir::Duration::Instant,
+                                    }],
+                                }],
+                            });
+                        }
+                        return Ok(Replacement::DamageRule(DamageReplacement::PreventFixed {
+                            source: Some(src_flt),
+                            target,
+                            amount,
+                        }));
+                    }
                 }
             }
         }
@@ -563,18 +607,33 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
         ts.restore(cp);
     }
 
-    // 1g4. Explore-again replacement (`If <flt> would explore, instead it explores, then it explores again.`)
+    // 1g4. Explore replacement (`If <flt> would explore, instead it explores, then it explores again.` or `<instead>.`)
     {
         let cp = ts.checkpoint();
         if let Ok(filter) = try_parse(ts, parse_object_filter)
             && ts.eat_phrase(&["would", "explore"])
             && ts.eat_comma()
-            && ts.eat_phrase(&["instead", "it", "explores"])
-            && ts.eat_comma()
-            && ts.eat_phrase(&["then", "it", "explores", "again"])
-            && eat_period_eof(ts)
         {
-            return Ok(Replacement::Rule(ReplacementRuleKind::ExploreAgain(filter)));
+            let ex_cp = ts.checkpoint();
+            if ts.eat_phrase(&["instead", "it", "explores"])
+                && ts.eat_comma()
+                && ts.eat_phrase(&["then", "it", "explores", "again"])
+                && eat_period_eof(ts)
+            {
+                return Ok(Replacement::Rule(ReplacementRuleKind::ExploreAgain(filter)));
+            }
+            ts.restore(ex_cp);
+            if let Ok(instead) = parse_instead_clause(ts)
+                && eat_period_eof(ts)
+            {
+                return Ok(Replacement::EventInstead {
+                    event: TriggerEvent::SubjectState {
+                        subject: SubjectRef::Group(Box::new(filter)),
+                        event: crate::v2::ir::SubjectTriggerKind::Explores,
+                    },
+                    instead,
+                });
+            }
         }
         ts.restore(cp);
     }

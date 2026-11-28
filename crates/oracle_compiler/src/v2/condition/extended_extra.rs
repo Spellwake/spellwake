@@ -1,13 +1,13 @@
 //! Additional compositional [`ConditionExpr`] grammar families for `v2`.
 
-use crate::ast::{CardTypeMask, CompareOp, PlayerStatKind, StatKind};
+use crate::ast::{CardTypeMask, CompareOp, ControllerRelation, PlayerStatKind, StatKind};
 use crate::v2::filter::{
-    parse_counter_kind, parse_object_filter, parse_player_ref, parse_subject_ref,
+    parse_counter_kind, parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
-    AnaphoraRef, ConditionExpr, ConditionFlag, FilterFlags, FilterPredicate, ObjectFilter,
-    PlayerConditionKind, PlayerRef, PriorActionKind, SubjectConditionKind, SubjectRef,
-    TurnEventKind, ValueExpr,
+    AnaphoraRef, ConditionExpr, ConditionFlag, EventCheckKind, FilterFlags, FilterPredicate,
+    KeywordKind, ObjectFilter, PlayerConditionKind, PlayerRef, PriorActionKind,
+    SubjectConditionKind, SubjectRef, TurnEventKind, ValueExpr, ZoneKind, ZoneOwner,
 };
 use crate::v2::parser::{PResult, TokenStream, try_parse};
 
@@ -326,6 +326,175 @@ pub(super) fn parse_extended_extra(ts: &mut TokenStream<'_>) -> PResult<Conditio
                 CompareOp::Ge,
                 ValueExpr::Const(n),
             ));
+        }
+        ts.restore(cp);
+        // `a creature card was put into your graveyard [from anywhere] this turn`
+        if ts.eat_phrase(&["a", "creature", "card", "was", "put", "into"])
+            && let Ok(z) = try_parse(ts, parse_zone_ref)
+            && z.zone == ZoneKind::Graveyard
+            && z.owner == ZoneOwner::You
+        {
+            let _ = ts.eat_phrase(&["from", "anywhere"]);
+            if ts.eat_phrase(&["this", "turn"]) {
+                return Ok(ConditionExpr::Flag(
+                    ConditionFlag::CreatureCardPutIntoGraveyardThisTurn,
+                ));
+            }
+        }
+        ts.restore(cp);
+        // `you revealed <f1> or (controlled|chose) <f2> as you cast ~`
+        if ts.eat_phrase(&["you", "revealed"])
+            && let Ok(f1) = try_parse(ts, parse_object_filter)
+            && ts.eat_word("or")
+        {
+            let is_chose = ts.eat_word("chose");
+            if (is_chose || ts.eat_word("controlled"))
+                && let Ok(f2) = try_parse(ts, parse_object_filter)
+            {
+                let _ = ts.eat_phrase(&["as", "you", "cast"]) && ts.eat_tilde();
+                let rhs = if is_chose {
+                    ConditionExpr::PriorActionMatched {
+                        action: PriorActionKind::ChosenThisWay,
+                        filter: Box::new(f2),
+                    }
+                } else {
+                    ConditionExpr::Controls {
+                        player: PlayerRef::You,
+                        filter: Box::new(f2),
+                        min_count: 1,
+                    }
+                };
+                return Ok(ConditionExpr::Or(
+                    Box::new(ConditionExpr::PriorActionMatched {
+                        action: PriorActionKind::RevealedThisWay,
+                        filter: Box::new(f1),
+                    }),
+                    Box::new(rhs),
+                ));
+            }
+        }
+        ts.restore(cp);
+        // `the {M} cost was paid`
+        if ts.eat_word("the")
+            && let Some(mc) = ts.eat_mana_cost()
+            && ts.eat_phrase(&["cost", "was", "paid"])
+        {
+            return Ok(ConditionExpr::EventCheck(EventCheckKind::ManaCostSpent(mc)));
+        }
+        ts.restore(cp);
+        // `<player> control(s) exactly <N> <flt>`
+        if let Ok(player) = try_parse(ts, parse_player_ref)
+            && ts.eat_any_word(&["control", "controls"])
+            && ts.eat_word("exactly")
+            && let Some(n) = ts.next_number(false)
+            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+        {
+            if flt.controller.is_none() {
+                flt.controller = match player {
+                    PlayerRef::You => Some(ControllerRelation::You),
+                    PlayerRef::AnyOpponent | PlayerRef::EachOpponent => {
+                        Some(ControllerRelation::Opponent)
+                    }
+                    PlayerRef::ThatPlayer => Some(ControllerRelation::ThatPlayer),
+                    _ => None,
+                };
+            }
+            return Ok(cmp_cond(
+                ValueExpr::Count(Box::new(flt)),
+                CompareOp::Eq,
+                ValueExpr::Const(n),
+            ));
+        }
+        ts.restore(cp);
+        // `a/an <flt> was put into <graveyard> from the battlefield this turn`
+        if ts.eat_any_word(&["a", "an"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && ts.eat_phrase(&["was", "put", "into"])
+            && let Ok(z) = try_parse(ts, parse_zone_ref)
+            && z.zone == ZoneKind::Graveyard
+            && ts.eat_phrase(&["from", "the", "battlefield", "this", "turn"])
+        {
+            return Ok(ConditionExpr::PlayerTurnEvent {
+                player: PlayerRef::AnyPlayer,
+                event: TurnEventKind::CreatureDied,
+                filter: Some(Box::new(flt)),
+                min_count: 1,
+            });
+        }
+        ts.restore(cp);
+        // `your team controls <flt>`
+        if ts.eat_phrase(&["your", "team", "controls"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+        {
+            return Ok(ConditionExpr::Controls {
+                player: PlayerRef::You,
+                filter: Box::new(flt),
+                min_count: 1,
+            });
+        }
+        ts.restore(cp);
+        // `you won` (clash / coin flip)
+        if ts.eat_phrase(&["you", "won"]) {
+            let _ = ts.eat_any_phrase(&[&["the", "clash"], &["the", "flip"]]);
+            return Ok(ConditionExpr::Flag(ConditionFlag::WonCoinFlip));
+        }
+        ts.restore(cp);
+        // `it devoured a creature`
+        if (ts.eat_word("it") || ts.eat_tilde()) && ts.eat_phrase(&["devoured", "a", "creature"]) {
+            return Ok(ConditionExpr::EventCheck(EventCheckKind::KeywordCostPaid(
+                KeywordKind::Devour,
+            )));
+        }
+        ts.restore(cp);
+        // `~ or another <flt> entered [the battlefield] under your control this turn`
+        if ts.eat_tilde()
+            && ts.eat_phrase(&["or", "another"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && ts.eat_word("entered")
+        {
+            let _ = ts.eat_phrase(&["the", "battlefield"]);
+            if ts.eat_phrase(&["under", "your", "control", "this", "turn"]) {
+                return Ok(ConditionExpr::PermanentEnteredThisTurn {
+                    filter: Box::new(flt),
+                    controller: PlayerRef::You,
+                    min_count: 1,
+                });
+            }
+        }
+        ts.restore(cp);
+        // `you've sacrificed <flt> this turn` / `you sacrificed <flt> this turn`
+        if ts.eat_any_phrase(&[&["you've", "sacrificed"], &["you", "sacrificed"]])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && ts.eat_phrase(&["this", "turn"])
+        {
+            return Ok(ConditionExpr::SacrificedPermanentThisTurn {
+                player: PlayerRef::You,
+                filter: Box::new(flt),
+            });
+        }
+        ts.restore(cp);
+        // `<player>'s life total is less than or equal to half their/your starting life total`
+        {
+            let player_opt = if ts.eat_phrase(&["a", "player's"]) {
+                Some(PlayerRef::AnyPlayer)
+            } else if ts.eat_phrase(&["that", "player's"]) {
+                Some(PlayerRef::ThatPlayer)
+            } else if ts.eat_word("your") {
+                Some(PlayerRef::You)
+            } else {
+                None
+            };
+            if let Some(player) = player_opt
+                && ts.eat_phrase(&["life", "total", "is", "less", "than", "or", "equal", "to"])
+                && ts.eat_word("half")
+                && ts.eat_any_word(&["their", "your"])
+                && ts.eat_phrase(&["starting", "life", "total"])
+            {
+                return Ok(ConditionExpr::PlayerCheck {
+                    player,
+                    kind: crate::v2::ir::PlayerConditionKind::LifeAtMostHalfStarting,
+                });
+            }
         }
         ts.restore(cp);
     }

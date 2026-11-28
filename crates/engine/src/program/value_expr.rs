@@ -410,6 +410,26 @@ pub enum PlayerStatExpr {
         players: super::AffectedPlayers,
         filter: Box<ObjectFilter>,
     },
+    /// Number of distinct creature powers among creatures controlled by `ResolvingPlayer` (Coven / Golden Ratio).
+    ControlledDistinctCreaturePowers(ResolvingPlayer),
+    /// Number of distinct card names among battlefield permanents controlled by `player` matching `filter` (Maze's End / Sandsteppe War Riders).
+    ControlledDistinctNames {
+        player: ResolvingPlayer,
+        filter: Box<ObjectFilter>,
+    },
+    /// Number of battlefield permanents currently controlled by `player` matching `filter` that entered the battlefield this turn.
+    FilteredEnteredThisTurn {
+        player: ResolvingPlayer,
+        filter: Box<ObjectFilter>,
+    },
+    /// Number of active opponents who control more lands than the resolving controller.
+    OpponentsWithMoreLandsThanController,
+    /// Number of active opponents who were dealt damage this turn.
+    OpponentsDealtDamageThisTurn,
+    /// Number of active opponents who drew at least `min_cards` cards this turn.
+    OpponentsDrewAtLeastThisTurn(u8),
+    /// Number of active opponents who had at least `min_lands` lands enter under their control this turn.
+    OpponentsLandsEnteredAtLeastThisTurn(u8),
 }
 
 /// Subject tested by [`ValueExpr::ObjectMatches`] (evaluates to `1` if matched, `0` otherwise).
@@ -952,7 +972,16 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayerGraveyardSize(p)
                 | PlayerStatExpr::LandsEnteredThisTurn(p)
                 | PlayerStatExpr::ActivatedGraveyardAbilityThisTurn(p)
-                | PlayerStatExpr::PlayerLifeLostLastTurn(p) => world_player(*p),
+                | PlayerStatExpr::PlayerLifeLostLastTurn(p)
+                | PlayerStatExpr::ControlledDistinctCreaturePowers(p) => world_player(*p),
+                PlayerStatExpr::ControlledDistinctNames { player, filter }
+                | PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
+                    world_player(*player) && world_filter(filter.as_ref())
+                }
+                PlayerStatExpr::OpponentsWithMoreLandsThanController
+                | PlayerStatExpr::OpponentsDealtDamageThisTurn
+                | PlayerStatExpr::OpponentsDrewAtLeastThisTurn(_)
+                | PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(_) => true,
                 PlayerStatExpr::SpellsCastMatchingThisTurn {
                     players, filter, ..
                 }
@@ -1152,7 +1181,16 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayerGraveyardSize(p)
                 | PlayerStatExpr::LandsEnteredThisTurn(p)
                 | PlayerStatExpr::ActivatedGraveyardAbilityThisTurn(p)
-                | PlayerStatExpr::PlayerLifeLostLastTurn(p) => trig_player(*p),
+                | PlayerStatExpr::PlayerLifeLostLastTurn(p)
+                | PlayerStatExpr::ControlledDistinctCreaturePowers(p) => trig_player(*p),
+                PlayerStatExpr::ControlledDistinctNames { player, filter }
+                | PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
+                    trig_player(*player) && world_filter(filter.as_ref())
+                }
+                PlayerStatExpr::OpponentsWithMoreLandsThanController
+                | PlayerStatExpr::OpponentsDealtDamageThisTurn
+                | PlayerStatExpr::OpponentsDrewAtLeastThisTurn(_)
+                | PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(_) => true,
                 PlayerStatExpr::SpellsCastMatchingThisTurn {
                     players, filter, ..
                 }
@@ -1299,7 +1337,9 @@ impl ValueExpr {
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::ControlsGreatestStat { filter, .. }
                 | PlayerStatExpr::PlayerControlsMost { filter, .. }
-                | PlayerStatExpr::AttackedMatchingThisTurn { filter, .. },
+                | PlayerStatExpr::AttackedMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::ControlledDistinctNames { filter, .. }
+                | PlayerStatExpr::FilteredEnteredThisTurn { filter, .. },
             ) => filter.validate_vocabulary(vocabulary),
             Self::BoundInt(_)
             | Self::BoundCount { .. }
@@ -1359,7 +1399,9 @@ impl ValueExpr {
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::ControlsGreatestStat { filter, .. }
                 | PlayerStatExpr::PlayerControlsMost { filter, .. }
-                | PlayerStatExpr::AttackedMatchingThisTurn { filter, .. },
+                | PlayerStatExpr::AttackedMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::ControlledDistinctNames { filter, .. }
+                | PlayerStatExpr::FilteredEnteredThisTurn { filter, .. },
             ) => filter.validate_vocabulary(vocabulary),
             Self::PartyCount(roles) => {
                 if roles.iter().any(|ct| vocabulary.label(*ct).is_none()) {
@@ -1520,10 +1562,15 @@ impl ValueExpr {
                     | PlayerStatExpr::LandsEnteredThisTurn(r)
                     | PlayerStatExpr::ActivatedGraveyardAbilityThisTurn(r)
                     | PlayerStatExpr::PlayerLifeLostLastTurn(r)
+                    | PlayerStatExpr::ControlledDistinctCreaturePowers(r)
                     | PlayerStatExpr::PlayerHasMostLife { player: r, .. } => role_uses(*r),
                     PlayerStatExpr::ControlsGreatestStat {
                         player: r, filter, ..
-                    } => role_uses(*r) || filter.has_target_player(),
+                    }
+                    | PlayerStatExpr::ControlledDistinctNames { player: r, filter }
+                    | PlayerStatExpr::FilteredEnteredThisTurn { player: r, filter } => {
+                        role_uses(*r) || filter.has_target_player()
+                    }
                     PlayerStatExpr::PlayerControlsMost {
                         player: r,
                         zone,
@@ -1755,6 +1802,7 @@ impl ValueExpr {
                 | PlayerStatExpr::LandsEnteredThisTurn(r)
                 | PlayerStatExpr::ActivatedGraveyardAbilityThisTurn(r)
                 | PlayerStatExpr::PlayerLifeLostLastTurn(r)
+                | PlayerStatExpr::ControlledDistinctCreaturePowers(r)
                 | PlayerStatExpr::PlayerHasMostLife { player: r, .. } => role_family(*r),
                 PlayerStatExpr::IsInStep { player, .. }
                 | PlayerStatExpr::IsInPhase { player, .. } => {
@@ -1764,7 +1812,9 @@ impl ValueExpr {
                         Ok(None)
                     }
                 }
-                PlayerStatExpr::ControlsGreatestStat { player, filter, .. } => {
+                PlayerStatExpr::ControlsGreatestStat { player, filter, .. }
+                | PlayerStatExpr::ControlledDistinctNames { player, filter }
+                | PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
                     let mut out = role_family(*player)?;
                     if filter.has_target_player() {
                         merge(&mut out, Some(OperandFamily::Player))?;
@@ -1958,7 +2008,9 @@ impl ValueExpr {
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::ControlsGreatestStat { filter, .. }
                 | PlayerStatExpr::PlayerControlsMost { filter, .. }
-                | PlayerStatExpr::AttackedMatchingThisTurn { filter, .. },
+                | PlayerStatExpr::AttackedMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::ControlledDistinctNames { filter, .. }
+                | PlayerStatExpr::FilteredEnteredThisTurn { filter, .. },
             ) => filter.rewrite_creature_type(from, to),
             Self::Literal(_)
             | Self::CountOtherSharingSourceSubtype
@@ -2482,7 +2534,11 @@ impl ValueExpr {
                 | PlayerStatExpr::MaxPlayerLifeLostThisTurn
                 | PlayerStatExpr::CardsExiledThisTurn
                 | PlayerStatExpr::SpellsCastLastTurn
-                | PlayerStatExpr::MaxPlayerSpellsCastLastTurn => Ok(()),
+                | PlayerStatExpr::MaxPlayerSpellsCastLastTurn
+                | PlayerStatExpr::OpponentsWithMoreLandsThanController
+                | PlayerStatExpr::OpponentsDealtDamageThisTurn
+                | PlayerStatExpr::OpponentsDrewAtLeastThisTurn(_)
+                | PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(_) => Ok(()),
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
@@ -2490,7 +2546,9 @@ impl ValueExpr {
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction),
                 PlayerStatExpr::ControlsGreatestStat { player, filter, .. }
-                | PlayerStatExpr::PlayerControlsMost { player, filter, .. } => {
+                | PlayerStatExpr::PlayerControlsMost { player, filter, .. }
+                | PlayerStatExpr::ControlledDistinctNames { player, filter }
+                | PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
                     filter
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
@@ -2599,6 +2657,7 @@ impl ValueExpr {
                 | PlayerStatExpr::LandsEnteredThisTurn(role)
                 | PlayerStatExpr::ActivatedGraveyardAbilityThisTurn(role)
                 | PlayerStatExpr::PlayerLifeLostLastTurn(role)
+                | PlayerStatExpr::ControlledDistinctCreaturePowers(role)
                 | PlayerStatExpr::PlayerHasMostLife { player: role, .. } => {
                     if matches!(
                         role,
@@ -2883,7 +2942,9 @@ impl ValueExpr {
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::ControlsGreatestStat { filter, .. }
                 | PlayerStatExpr::PlayerControlsMost { filter, .. }
-                | PlayerStatExpr::AttackedMatchingThisTurn { filter, .. } => filter
+                | PlayerStatExpr::AttackedMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::ControlledDistinctNames { filter, .. }
+                | PlayerStatExpr::FilteredEnteredThisTurn { filter, .. } => filter
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction),
                 _ => Ok(()),

@@ -612,7 +612,9 @@ pub(super) fn parse_player_static_ability(
                     && condition.is_none()
                     && ts.eat_phrase(&["may", "activate"])
                 {
-                    if ts.eat_phrase(&["loyalty", "abilities", "of"]) && ts.eat_tilde() {
+                    if ts.eat_phrase(&["loyalty", "abilities", "of"])
+                        && (ts.eat_tilde() || try_parse(ts, parse_object_filter).is_ok())
+                    {
                         let _ = ts.eat_phrase(&["on", "any", "player's", "turn"]);
                         if ts.eat_phrase(&["any", "time", "you", "could", "cast", "an", "instant"])
                         {
@@ -685,23 +687,34 @@ pub(super) fn parse_player_static_ability(
                     } else {
                         None
                     };
-                    if let Some(kind) = kind_opt
-                        && let Ok(mut filter) = try_parse(ts, parse_object_filter)
-                    {
-                        let player_ok = match player {
-                            PlayerRef::EachPlayer => true,
-                            PlayerRef::You
-                                if filter.controller.is_none()
-                                    || filter.controller
-                                        == Some(crate::ast::ControllerRelation::You) =>
-                            {
-                                filter.controller = Some(crate::ast::ControllerRelation::You);
-                                true
-                            }
-                            _ => false,
+                    if let Some(kind) = kind_opt {
+                        let spell_filter = if kind == FilterStaticKind::SpendManaAsAnyColor
+                            && (ts.eat_any_phrase(&[&["those", "spells"], &["that", "spell"]])
+                                || ts.eat_word("it"))
+                        {
+                            Some(ObjectFilter {
+                                any_spell: true,
+                                ..Default::default()
+                            })
+                        } else {
+                            try_parse(ts, parse_object_filter).ok()
                         };
-                        if player_ok {
-                            return Ok(StaticAbility::FilterRule { filter, kind });
+                        if let Some(mut filter) = spell_filter {
+                            let player_ok = match player {
+                                PlayerRef::EachPlayer => true,
+                                PlayerRef::You
+                                    if filter.controller.is_none()
+                                        || filter.controller
+                                            == Some(crate::ast::ControllerRelation::You) =>
+                                {
+                                    filter.controller = Some(crate::ast::ControllerRelation::You);
+                                    true
+                                }
+                                _ => false,
+                            };
+                            if player_ok {
+                                return Ok(StaticAbility::FilterRule { filter, kind });
+                            }
                         }
                     } else if kind_opt.is_none()
                         && (ts.is_eof()
@@ -1004,7 +1017,19 @@ pub(super) fn parse_player_static_ability(
                         return Ok(base);
                     }
                     if ts.eat_word("from") {
-                        let zone = parse_zone_ref(ts)?;
+                        let mut zones = vec![parse_zone_ref(ts)?];
+                        loop {
+                            let zcp = ts.checkpoint();
+                            if ts.eat_word("or") {
+                                let _ = ts.eat_word("from");
+                                if let Ok(z2) = try_parse(ts, parse_zone_ref) {
+                                    zones.push(z2);
+                                    continue;
+                                }
+                            }
+                            ts.restore(zcp);
+                            break;
+                        }
                         let mut mode = CastPermissionMode::CastFromZone;
                         if ts.eat_word("by") {
                             let costs = parse_cost_list(ts).unwrap_or_default();
@@ -1020,14 +1045,19 @@ pub(super) fn parse_player_static_ability(
                         } else {
                             None
                         };
-                        return Ok(StaticAbility::ZoneCastPermission {
-                            player,
-                            filter: None,
-                            subject: Some(SubjectRef::SelfObject),
-                            zone: Some(zone),
-                            mode,
-                            condition: merge_cond(condition, extra_cond),
-                        });
+                        let merged = merge_cond(condition, extra_cond);
+                        let perms: Vec<StaticAbility> = zones
+                            .into_iter()
+                            .map(|zone| StaticAbility::ZoneCastPermission {
+                                player,
+                                filter: None,
+                                subject: Some(SubjectRef::SelfObject),
+                                zone: Some(zone),
+                                mode: mode.clone(),
+                                condition: merged.clone(),
+                            })
+                            .collect();
+                        return Ok(wrap_compound(perms));
                     }
                     if ts.eat_phrase(&["as", "though", "it", "had", "flash"]) {
                         let any_spell_flt = Some(ObjectFilter {

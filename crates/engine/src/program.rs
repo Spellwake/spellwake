@@ -827,6 +827,8 @@ pub enum SearchPairConstraint {
     ShareLandType,
     /// When two cards are chosen, one must have the first land subtype and the other the second.
     DistinctLandTypes(LandType, LandType),
+    /// All chosen cards in the search must have different names (CR 201.2).
+    DifferentNames,
 }
 
 /// Post-entry rule attached to cards put onto the battlefield by a library search.
@@ -7996,6 +7998,8 @@ impl ExecutableBody {
                             BodyTarget::Player { .. },
                             OperandFamily::Player | OperandFamily::DamageRecipient
                         ) | (BodyTarget::AnyTarget(_), OperandFamily::DamageRecipient)
+                            | (BodyTarget::AnyTarget(_), OperandFamily::Permanent)
+                                if consuming || matches!(family, OperandFamily::DamageRecipient)
                     )
                 {
                     return Err(DefinitionError::OperandFamily);

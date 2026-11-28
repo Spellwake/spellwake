@@ -16,7 +16,8 @@ use spellwake_engine::{
         BodyTarget, CardType, DelayedReturnTiming, ExecutableBody, Instruction, LibrarySearch,
         MoveSubjectRef, ObjectFilter as EngineObjectFilter, PlayerStatExpr, ResolvingPlayer,
         SearchBattlefieldPostEntry, SearchCardMatcher, SearchCount, SearchDestination,
-        SearchExileLink, SearchSource, TargetZone, ValueExpr as EngineValueExpr,
+        SearchExileLink, SearchPairConstraint, SearchSource, TargetZone,
+        ValueExpr as EngineValueExpr,
     },
     toolbox::{
         BindingId, ChoiceCategory, CounterDestination, CounterOp, DrawCardsSpec,
@@ -943,7 +944,7 @@ fn lower_search_library(
     }
 
     let source = lower_search_source(from, acc, ctx)?;
-    let (matcher, subj_count) = lower_search_matcher(subject, acc, ctx)?;
+    let (matcher, subj_count, pair_constraint) = lower_search_matcher(subject, acc, ctx)?;
     let eff_count = count.or(subj_count);
     let destination = lower_search_destination(to, modifiers)?;
 
@@ -964,7 +965,7 @@ fn lower_search_library(
             matcher,
             mana_value: None,
             count: search_count,
-            pair_constraint: None,
+            pair_constraint,
             destination,
             reveal,
         };
@@ -997,7 +998,7 @@ fn lower_search_library(
             matcher,
             mana_value: None,
             count: search_count,
-            pair_constraint: None,
+            pair_constraint,
             destination,
             reveal,
         }),
@@ -1045,7 +1046,7 @@ pub(crate) fn lower_split_search_library(
         return Err(LoweringError::Unsupported("v2:search-library-with-except"));
     }
     let source = lower_search_source(from, acc, ctx)?;
-    let (matcher, subj_count) = lower_search_matcher(subject, acc, ctx)?;
+    let (matcher, subj_count, pair_constraint) = lower_search_matcher(subject, acc, ctx)?;
     let eff_count = count.or(subj_count);
     if is_multi_player_ref(actor) {
         let search_count = lower_search_count(
@@ -1063,7 +1064,7 @@ pub(crate) fn lower_split_search_library(
             matcher,
             mana_value: None,
             count: search_count,
-            pair_constraint: None,
+            pair_constraint,
             destination,
             reveal,
         };
@@ -1088,7 +1089,7 @@ pub(crate) fn lower_split_search_library(
             matcher,
             mana_value: None,
             count: search_count,
-            pair_constraint: None,
+            pair_constraint,
             destination,
             reveal,
         }),
@@ -1720,14 +1721,32 @@ fn build_source_and_selection(
             &f2,
             ctx.last_moved_binding.is_some() && from.is_empty(),
         );
-        let (f_clean, is_random) = strip_at_random(&f3);
+        let (mut f_clean, is_random) = strip_at_random(&f3);
         let from_prior = among_prior || prior_action_bound;
+        let constraint = selection_constraint_from_filter(&f_clean);
 
         if chosen_player.is_some()
             || from_prior
             || is_random
             || matches!(subject, v2::SubjectRef::Counted { .. })
+            || (eff_count.is_some() && constraint.is_some())
         {
+            let will_prompt = (eff_count.is_some() && !is_random)
+                || (eff_count.is_none()
+                    && !is_random
+                    && (chosen_player.is_some()
+                        || (from_prior && matches!(subject, v2::SubjectRef::Group(_)))));
+            if will_prompt {
+                match constraint {
+                    Some(SelectionConstraint::DistinctNames) => {
+                        f_clean.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+                    }
+                    Some(SelectionConstraint::DistinctPowers) => {
+                        f_clean.flags.0 &= !v2::FilterFlags::DIFFERENT_POWERS.0;
+                    }
+                    _ => {}
+                }
+            }
             effect::register_filter_player_targets(&f_clean, acc, ctx)?;
             let ef = filter::lower_object_filter(&f_clean, ctx)?;
             let prior_source_binding = if from_prior {
@@ -1752,7 +1771,6 @@ fn build_source_and_selection(
                 source = ObjectQuery::difference(source, exc_q);
             }
 
-            let constraint = selection_constraint_from_filter(&f_clean);
             let actor_sel = atoms::lower_player_ref(actor, acc, ctx)?;
             let chooser = resolve_choice_player(actor, chosen_player, &actor_sel, acc, ctx)?;
 
@@ -2619,7 +2637,11 @@ fn lower_search_matcher<'a>(
     subject: &'a v2::SubjectRef,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
-) -> LowerResult<(SearchCardMatcher, Option<&'a v2::CountSpec>)> {
+) -> LowerResult<(
+    SearchCardMatcher,
+    Option<&'a v2::CountSpec>,
+    Option<SearchPairConstraint>,
+)> {
     let (filter_opt, count_opt) = match subject {
         v2::SubjectRef::Counted { filter: f, count } => (Some(f.as_ref()), Some(count)),
         v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Group(f) => {
@@ -2628,32 +2650,45 @@ fn lower_search_matcher<'a>(
         _ => return Err(LoweringError::Unsupported("v2:search-matcher-subject")),
     };
 
-    let Some(f) = filter_opt else {
-        return Ok((SearchCardMatcher::Any, count_opt));
+    let Some(raw_f) = filter_opt else {
+        return Ok((SearchCardMatcher::Any, count_opt, None));
     };
 
+    let mut cleaned = raw_f.clone();
+    let pair_constraint = if cleaned.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+        cleaned.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+        Some(SearchPairConstraint::DifferentNames)
+    } else {
+        None
+    };
+    let f = &cleaned;
+
     if f.is_empty() || is_any_card_only_filter(f) {
-        return Ok((SearchCardMatcher::Any, count_opt));
+        return Ok((SearchCardMatcher::Any, count_opt, pair_constraint));
     }
 
     if is_basic_land_only_filter(f) {
-        return Ok((SearchCardMatcher::BasicLand, count_opt));
+        return Ok((SearchCardMatcher::BasicLand, count_opt, pair_constraint));
     }
 
     if let Some(land_matcher) = try_pure_land_subtypes_matcher(f) {
-        return Ok((land_matcher, count_opt));
+        return Ok((land_matcher, count_opt, pair_constraint));
     }
 
     if let Some(named_matcher) = try_named_search_matcher(f, ctx)? {
-        return Ok((named_matcher, count_opt));
+        return Ok((named_matcher, count_opt, pair_constraint));
     }
 
     if let Some(same_name_matcher) = try_same_name_search_matcher(f, acc, ctx)? {
-        return Ok((same_name_matcher, count_opt));
+        return Ok((same_name_matcher, count_opt, pair_constraint));
     }
 
     let ef = filter::lower_object_filter(f, ctx)?;
-    Ok((SearchCardMatcher::Filtered(Box::new(ef)), count_opt))
+    Ok((
+        SearchCardMatcher::Filtered(Box::new(ef)),
+        count_opt,
+        pair_constraint,
+    ))
 }
 
 fn try_same_name_search_matcher(
@@ -2929,18 +2964,20 @@ fn lower_search_count(
         });
     };
     if cs.any_number {
-        let lib_owner = match source {
-            SearchSource::OwnLibrary => searcher,
-            SearchSource::TargetOpponentLibrary | SearchSource::TargetPlayerLibrary => {
-                ResolvingPlayer::TargetPlayer
+        return match source {
+            SearchSource::OwnLibrary => Ok(SearchCount::UpToExpr(Box::new(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerLibrarySize(searcher)),
+            ))),
+            SearchSource::TargetOpponentLibrary | SearchSource::TargetPlayerLibrary => Ok(
+                SearchCount::UpToExpr(Box::new(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::PlayerLibrarySize(ResolvingPlayer::TargetPlayer),
+                ))),
+            ),
+            SearchSource::OwnLibraryOrGraveyard | SearchSource::MultiZone { .. } => {
+                Ok(SearchCount::UpTo(u8::MAX))
             }
-            _ => {
-                return Err(LoweringError::Unsupported("v2:search-library-any-number"));
-            }
+            _ => Err(LoweringError::Unsupported("v2:search-library-any-number")),
         };
-        return Ok(SearchCount::UpToExpr(Box::new(
-            EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerLibrarySize(lib_owner)),
-        )));
     }
     if exact && !cs.up_to {
         let Some(val) = value::lower_value_const(&cs.count) else {

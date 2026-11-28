@@ -5,8 +5,8 @@ use crate::v2::filter::{
     parse_counter_kind, parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
-    AnaphoraRef, CounterKind, ManaSymbol, ObjectFilter, PlayerRef, PriorActionKind, SubjectRef,
-    TurnEventKind, ValueExpr,
+    AnaphoraRef, CounterKind, FilterFlags, ManaSymbol, ObjectFilter, PlayerRef, PriorActionKind,
+    SubjectRef, TurnEventKind, ValueExpr,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, try_parse};
@@ -38,7 +38,13 @@ pub fn parse_for_each_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         if ts.eat_word("spell") {
             let player = if ts.eat_word("you've") || ts.eat_word("you") {
                 Some(PlayerRef::You)
-            } else if ts.eat_phrase(&["an", "opponent"]) {
+            } else if ts.eat_word("they've") || ts.eat_phrase(&["that", "player", "has"]) {
+                Some(PlayerRef::ThatPlayer)
+            } else if ts.eat_phrase(&["a", "player", "has"]) {
+                Some(PlayerRef::AnyPlayer)
+            } else if ts.eat_phrase(&["an", "opponent", "has"])
+                || ts.eat_phrase(&["an", "opponent"])
+            {
                 Some(PlayerRef::AnyOpponent)
             } else {
                 try_parse(ts, parse_player_ref).ok()
@@ -99,6 +105,16 @@ pub fn parse_for_each_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         && let Ok(zref) = try_parse(ts, parse_zone_ref)
     {
         return Ok(ValueExpr::DistinctManaValues(zref));
+    }
+    {
+        let dp_cp = ts.checkpoint();
+        if ts.eat_phrase(&["different", "power", "among"])
+            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+        {
+            flt.flags = flt.flags.union(FilterFlags::DIFFERENT_POWERS);
+            return Ok(ValueExpr::Count(Box::new(flt)));
+        }
+        ts.restore(dp_cp);
     }
     {
         let dcp = ts.checkpoint();

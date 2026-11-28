@@ -730,6 +730,18 @@ pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> 
             }
         }
         ts.restore(tcp);
+        if let Some(extra) = parse_if_you_do_static_companion(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if let Some(extra) = parse_spend_only_mana_to_cast(ts, base_cond.clone()) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
         if let Some(extra) = parse_if_you_cast_a_spell_this_way(ts, base_cond.clone()) {
             let _ = ts.eat_period();
             parts.push(extra);
@@ -954,16 +966,130 @@ fn lookup_cost_formula_keyword(word: &str) -> Option<crate::v2::ir::KeywordKind>
     }
 }
 
-fn parse_keyword_cost_formula(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+fn parse_if_you_do_static_companion(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["if", "you", "do"]) && ts.eat_comma() {
+        let body_cp = ts.checkpoint();
+        if (ts.eat_word("it") || ts.eat_tilde()) && ts.eat_phrase(&["enters", "with"]) {
+            let count = if ts.eat_any_word(&["a", "an"]) {
+                ValueExpr::Const(1)
+            } else if let Ok(v) = try_parse(ts, parse_value_expr) {
+                v
+            } else {
+                ts.restore(cp);
+                return None;
+            };
+            if let Ok(kind) = try_parse(ts, crate::v2::filter::parse_counter_kind)
+                && ts.eat_any_word(&["counter", "counters"])
+                && ts.eat_phrase(&["on", "it"])
+            {
+                return Some(StaticAbility::EntersWithCountersStatic {
+                    subject: SubjectRef::SelfObject,
+                    kind,
+                    count,
+                    additional: false,
+                    condition: None,
+                });
+            }
+            ts.restore(cp);
+            return None;
+        }
+        ts.restore(body_cp);
+        if (ts.eat_word("it") || ts.eat_tilde())
+            && ts.eat_word("gains")
+            && let Some(quoted) = ts.next_quoted()
+            && let Ok(ability) = ts.compile_quoted_permanent_ability(quoted)
+        {
+            return Some(StaticAbility::GrantAbility {
+                subject: SubjectRef::SelfObject,
+                ability: Box::new(ability),
+                condition: None,
+            });
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_spend_only_mana_to_cast(
+    ts: &mut TokenStream<'_>,
+    condition: Option<ConditionExpr>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["spend", "only", "mana", "produced", "by"])
+        && let Ok(filter) = try_parse(ts, parse_object_filter)
+        && ts.eat_phrase(&["to", "cast"])
+        && (ts.eat_tilde() || ts.eat_word("it"))
+    {
+        let _ = ts.eat_phrase(&["this", "way"]);
+        let spent_cond = ConditionExpr::Not(Box::new(ConditionExpr::FilterCheck {
+            filter: Box::new(filter),
+            kind: crate::v2::ir::FilterConditionKind::ManaSpentFrom,
+            value: 1,
+        }));
+        return Some(StaticAbility::RuleRestriction {
+            subject: Some(SubjectRef::SelfObject),
+            rule: RuleRestrictionKind::CantBeCast,
+            condition: Some(and_cond(condition, spent_cond)),
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_reduces_only_color_mana_sentence(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["this", "effect", "reduces", "only"]) {
+        let _ = ts.eat_phrase(&["the", "amount", "of"]);
+        let is_colored = ts.eat_word("colored")
+            || ts
+                .peek_word()
+                .and_then(|w| crate::vocab::lookup_color(&w.to_ascii_lowercase()))
+                .is_some_and(|_| {
+                    ts.next_word();
+                    true
+                });
+        if is_colored && ts.eat_phrase(&["mana", "you", "pay"]) {
+            return Some(StaticAbility::GlobalFlag(StaticFlagKind::CostReductionRule));
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+pub(crate) fn parse_keyword_cost_formula(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
     let cp = ts.checkpoint();
     if ts.eat_any_word(&["the", "its"])
         && let Some(kw_word) = ts.next_word()
         && let Some(keyword) = lookup_cost_formula_keyword(&kw_word.to_ascii_lowercase())
-        && ts.eat_phrase(&["cost", "is", "equal", "to"])
+        && ts.eat_phrase(&["cost", "is"])
     {
+        let _ = ts.eat_phrase(&["equal", "to"]);
         let owner_ok =
             ts.eat_word("its") || (ts.eat_any_word(&["the", "that"]) && ts.eat_word("card's"));
         if owner_ok && ts.eat_word("mana") && ts.eat_word("cost") {
+            if ts.eat_phrase(&["reduced", "by"])
+                && let Some(delta) = ts.eat_mana_cost()
+            {
+                return Some(StaticAbility::Compound(vec![
+                    StaticAbility::KeywordCostFormula {
+                        keyword,
+                        extra_cost: None,
+                    },
+                    StaticAbility::CostModifier {
+                        subject: ObjectFilter {
+                            any_spell: true,
+                            required_keywords: vec![keyword],
+                            ..Default::default()
+                        },
+                        delta,
+                        less: true,
+                        scale: None,
+                        min_mana: None,
+                        condition: None,
+                    },
+                ]));
+            }
             if ts.peek_word().is_some_and(|w| {
                 matches!(
                     w.to_ascii_lowercase().as_str(),
@@ -1228,9 +1354,27 @@ fn parse_static_core_inner(
     }
     if ts.eat_phrase(&[
         "a", "deck", "can", "have", "any", "number", "of", "cards", "named",
-    ]) && ts.eat_tilde()
-    {
-        return Ok(StaticAbility::GlobalFlag(StaticFlagKind::AnyNumberInDeck));
+    ]) {
+        if ts.eat_tilde() {
+            return Ok(StaticAbility::GlobalFlag(StaticFlagKind::AnyNumberInDeck));
+        }
+        let mut saw_name = false;
+        while let Some(w) = ts.peek_word() {
+            if w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                || matches!(
+                    w,
+                    "of" | "the" | "in" | "and" | "to" | "for" | "with" | "from" | "on"
+                )
+            {
+                ts.next_word();
+                saw_name = true;
+            } else {
+                break;
+            }
+        }
+        if saw_name {
+            return Ok(StaticAbility::GlobalFlag(StaticFlagKind::AnyNumberInDeck));
+        }
     }
     if ts.eat_word("draft") && ts.eat_tilde() && ts.eat_phrase(&["face", "up"]) {
         return Ok(StaticAbility::GlobalFlag(StaticFlagKind::DraftFaceUp));
@@ -1637,7 +1781,19 @@ fn parse_static_core_inner(
         }
         ts.restore(mcp);
     }
-    // 0ab. Attachment retention and cost-reduction floor rules
+    // 0ab. Attachment retention, cost-reduction floor, spend-only, keyword cost formula, and companion static sentences
+    if let Some(st) = parse_reduces_only_color_mana_sentence(ts) {
+        return Ok(st);
+    }
+    if let Some(st) = parse_spend_only_mana_to_cast(ts, condition.clone()) {
+        return Ok(st);
+    }
+    if let Some(st) = parse_if_you_do_static_companion(ts) {
+        return Ok(st);
+    }
+    if let Some(st) = parse_keyword_cost_formula(ts) {
+        return Ok(st);
+    }
     {
         let rcp = ts.checkpoint();
         if ts.eat_phrase(&["this", "effect", "doesn't", "remove"])

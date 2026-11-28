@@ -2298,21 +2298,25 @@ fn v2_wave6_compositional_grammar_deep_ir_assertions() {
             if matches!(subject.predicates.as_slice(), [FilterPredicate::AnyOf(parts)] if parts.len() == 2)
     ));
 
-    // 3. Stormwild Capridor fails closed honestly because Replacement has no noncombat_only discriminator
-    let capridor = compile_card_v2(
-        &CardInput {
-            oracle_id: "stormwild-capridor",
-            name: "Stormwild Capridor",
-            layout: "normal",
-            faces: vec![FaceInput {
-                name: "Stormwild Capridor",
-                type_line: "Creature - Bird Goat",
-                oracle_text: "If noncombat damage would be dealt to Stormwild Capridor, prevent that damage. Put a +1/+1 counter on Stormwild Capridor for each 1 damage prevented this way.",
-            }],
-        },
+    // 3. Stormwild Capridor compiles losslessly with noncombat_only: true on DealsDamage EventInstead
+    let capridor = compile_v2_strict(
+        "Stormwild Capridor",
+        "Creature - Bird Goat",
+        "If noncombat damage would be dealt to Stormwild Capridor, prevent that damage. Put a +1/+1 counter on Stormwild Capridor for each 1 damage prevented this way.",
         &vocab,
     );
-    assert!(!capridor.strictly_compiled);
+    assert!(matches!(
+        capridor.faces[0].replacements.as_slice(),
+        [Replacement::EventInstead {
+            event: TriggerEvent::DealsDamage {
+                combat_only: false,
+                noncombat_only: true,
+                target: Some(SubjectRef::SelfObject),
+                ..
+            },
+            instead,
+        }] if matches!(instead.first(), Some(Effect::PreventDamage { .. })) && instead.len() >= 2
+    ));
 
     // 4. Inkshield `For each 1 damage prevented this way` compiles to ForEachDomain::EachUnitOfValue
     let inkshield = compile_v2_strict(
@@ -4383,21 +4387,26 @@ fn v2_wave11_compositional_grammar_deep_ir_assertions() {
             )
     ));
 
-    // 5. Silumgar's Scorn fails closed honestly (optional additional cost + `revealed or controlled` purged)
-    let scorn = compile_card_v2(
-        &CardInput {
-            oracle_id: "silumgars-scorn",
-            name: "Silumgar's Scorn",
-            layout: "normal",
-            faces: vec![FaceInput {
-                name: "Silumgar's Scorn",
-                type_line: "Instant",
-                oracle_text: "As an additional cost to cast this spell, you may reveal a Dragon card from your hand.\nCounter target spell unless its controller pays {1}. If you revealed a Dragon card or controlled a Dragon as you cast this spell, counter that spell instead.",
-            }],
-        },
+    // 5. Silumgar's Scorn compiles losslessly with optional RevealFromHand additional cost + Or(RevealedThisWay, Controls)
+    let scorn = compile_v2_strict(
+        "Silumgar's Scorn",
+        "Instant",
+        "As an additional cost to cast this spell, you may reveal a Dragon card from your hand.\nCounter target spell unless its controller pays {1}. If you revealed a Dragon card or controlled a Dragon as you cast this spell, counter that spell instead.",
         &vocab,
     );
-    assert!(!scorn.strictly_compiled);
+    assert!(scorn.faces[0].statics.iter().any(|s| matches!(
+        s,
+        StaticAbility::AdditionalCost { optional: true, costs, .. }
+            if matches!(costs.as_slice(), [Cost::RevealFromHand { .. }])
+    )));
+    assert!(scorn.faces[0].spell_effects.iter().any(|e| matches!(
+        e,
+        Effect::BranchCondition {
+            condition: ConditionExpr::Or(lhs, rhs),
+            ..
+        } if matches!(lhs.as_ref(), ConditionExpr::FilterCheck { kind: spellwake_oracle_compiler::v2::ir::FilterConditionKind::RevealedThisWay, .. })
+            && matches!(rhs.as_ref(), ConditionExpr::Controls { .. })
+    )));
     let _ = ConditionFlag::AdditionalCostPaid;
 
     // 6. Vines of Vastwood -> CantBeTargetedBy with Duration::UntilEndOfTurn
