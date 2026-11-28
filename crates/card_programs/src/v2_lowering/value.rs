@@ -548,23 +548,53 @@ fn lower_prior_action_count(
         v2::PriorActionKind::LookedAtScryingThisWay => {
             Err(LoweringError::Unsupported("v2:value:prior-scry-count"))
         }
-        v2::PriorActionKind::CountersRemovedThisWay => Err(LoweringError::Unsupported(
-            "v2:value:prior-counters-removed",
-        )),
+        v2::PriorActionKind::CountersRemovedThisWay => {
+            if ctx.last_moved_binding.is_some() {
+                Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
+            } else if !ctx.is_spell_body && !ctx.in_trigger && ctx.self_antecedent {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::PaidNamedCounters,
+                ))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:value:prior-counters-removed",
+                ))
+            }
+        }
         v2::PriorActionKind::LifePaidAsEntered => {
             Err(LoweringError::Unsupported("v2:value:life-paid-as-entered"))
         }
         v2::PriorActionKind::LifeGainedThisWay => {
-            Err(LoweringError::Unsupported("v2:value:life-gained-this-way"))
+            if ctx.in_trigger
+                && !ctx.trigger_is_spell_cast
+                && ctx.trigger_damage_event.is_none()
+                && ctx.last_moved_binding.is_none()
+            {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::TriggeringLifeChange,
+                ))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:life-gained-this-way"))
+            }
         }
         v2::PriorActionKind::LifeLostThisWay => {
-            Err(LoweringError::Unsupported("v2:value:life-lost-this-way"))
+            if ctx.in_trigger
+                && !ctx.trigger_is_spell_cast
+                && ctx.trigger_damage_event.is_none()
+                && ctx.last_moved_binding.is_none()
+            {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::TriggeringLifeChange,
+                ))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:life-lost-this-way"))
+            }
         }
         v2::PriorActionKind::DifferenceThisWay => {
             Err(LoweringError::Unsupported("v2:value:difference-this-way"))
         }
         v2::PriorActionKind::DieRollResult => {
-            Err(LoweringError::Unsupported("v2:value:die-roll-result"))
+            Ok(EngineValueExpr::EventValue(EventValueKind::LastDieRoll))
         }
         v2::PriorActionKind::ChosenThisWay | v2::PriorActionKind::NotChosenThisWay => {
             Err(LoweringError::Unsupported("v2:value:prior-chosen-count"))

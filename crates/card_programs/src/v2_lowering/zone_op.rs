@@ -558,7 +558,18 @@ fn lower_sacrifice(
         return emit_zone_op_with_prior(built, destination, None, acc, ctx);
     }
 
-    let source = build_source_query(subject, from, except, acc, ctx)?;
+    let source = if matches!(subject, v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+        && except.is_none()
+        && !ctx.is_spell_body
+        && !ctx.in_trigger
+        && !acc.target_set
+        && ctx.last_moved_binding.is_none()
+    {
+        ctx.self_antecedent = true;
+        ObjectQuery::Source
+    } else {
+        build_source_query(subject, from, except, acc, ctx)?
+    };
     emit_zone_op(source, ZoneSelection::All, destination, None, acc, ctx)
 }
 
@@ -2111,6 +2122,20 @@ fn build_source_query(
             v2::SubjectRef::HandOf(p) => {
                 let ps = atoms::lower_player_ref(*p, acc, ctx)?;
                 ObjectQuery::zone(QueryZone::Hand(Box::new(ps)), EngineObjectFilter::any())
+            }
+            v2::SubjectRef::TargetObject {
+                filter: f,
+                count,
+                another,
+            } if f.zones.is_empty() => {
+                let mut patched = (**f).clone();
+                patched.zones = from.to_vec();
+                let patched_subj = v2::SubjectRef::TargetObject {
+                    filter: Box::new(patched),
+                    count: *count,
+                    another: *another,
+                };
+                atoms::lower_subject_to_query(&patched_subj, acc, ctx)?
             }
             other => atoms::lower_subject_to_query(other, acc, ctx)?,
         }

@@ -716,6 +716,14 @@ pub enum DynamicStatAnchor {
     LastSacrificedManaValue,
     /// Number of objects moved by the immediately preceding instruction.
     LastMovedCount,
+    /// Number of cards in the candidate object's controller's (or owner's) graveyard.
+    ObjectControllerGraveyardCount,
+    /// Amount of damage dealt by the triggering event (combat or noncombat).
+    TriggeringDamage,
+    /// Numeric count recorded by the immediately preceding resolution action.
+    LastActionCount,
+    /// Greatest power among creatures controlled by the resolving controller.
+    ControllerGreatestCreaturePower,
 }
 
 impl DynamicStatAnchor {

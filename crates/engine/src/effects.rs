@@ -9840,6 +9840,74 @@ impl EffectWindow {
                 A::LastMovedCount => self
                     .resolution_cursor()
                     .map(|c| RulesInteger::from_usize(c.results.last_moved_objects.len())),
+                A::ObjectControllerGraveyardCount => {
+                    let seat = p.controller.unwrap_or(p.owner);
+                    Some(RulesInteger::from_usize(
+                        self.window.cards().graveyard(seat).len(),
+                    ))
+                }
+                A::TriggeringDamage => self
+                    .window
+                    .resolving()
+                    .and_then(|e| self.execution_bindings(e.id()))
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| {
+                        let mut total = RulesInteger::from(0);
+                        let mut found = false;
+                        for member in t.causes.members() {
+                            match &member.related {
+                                crate::occurrence::TriggerRelated::CombatDamageToPlayer {
+                                    amount,
+                                    ..
+                                }
+                                | crate::occurrence::TriggerRelated::DamageToOpponent {
+                                    amount,
+                                    ..
+                                }
+                                | crate::occurrence::TriggerRelated::CombatDamageToPlaneswalker {
+                                    amount,
+                                    ..
+                                }
+                                | crate::occurrence::TriggerRelated::SubtypeCombatDamage {
+                                    amount,
+                                    ..
+                                }
+                                | crate::occurrence::TriggerRelated::DamageDealtToPermanent {
+                                    amount,
+                                    ..
+                                }
+                                | crate::occurrence::TriggerRelated::DamageReceived {
+                                    amount,
+                                    ..
+                                } => {
+                                    total = total.plus(amount);
+                                    found = true;
+                                }
+                                _ => {}
+                            }
+                        }
+                        found.then_some(total)
+                    }),
+                A::LastActionCount => self
+                    .resolution_cursor()
+                    .and_then(|c| c.results.last_action_count.clone()),
+                A::ControllerGreatestCreaturePower => Some(
+                    evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(controller)
+                                && o.has_type(CardType::Creature)
+                        })
+                        .filter_map(|o| {
+                            o.power_toughness
+                                .as_ref()
+                                .map(|pt| pt.derived.power.clone())
+                        })
+                        .max()
+                        .unwrap_or_else(|| 0.into()),
+                ),
             }
         };
         if let PowerFilter::CompareAnchor { op, anchor } = clause.power

@@ -2446,6 +2446,32 @@ impl EffectWindow {
                     crate::characteristics::StaticContinuousAbility::CostModifier {
                         id,
                         modifier:
+                            crate::characteristics::SpellCostModifier::IncreaseMana {
+                                any_player,
+                                opponents_only,
+                                matching,
+                                mana,
+                            },
+                    } if active_rule(id)
+                        && (*any_player
+                            || (*opponents_only
+                                && permanent.controller.is_some_and(|c| c != actor))
+                            || (!*opponents_only && permanent.controller == Some(actor)))
+                        && matching.matches_characteristics(
+                            current_spell,
+                            aura_or_equipment,
+                            permanent.entry_creature_type,
+                        ) =>
+                    {
+                        cost.generic = cost.generic.plus(&mana.generic);
+                        for (mana_type, qty) in &mana.required {
+                            let entry = cost.required.entry(*mana_type).or_insert_with(|| 0.into());
+                            *entry = entry.plus(qty);
+                        }
+                    }
+                    crate::characteristics::StaticContinuousAbility::CostModifier {
+                        id,
+                        modifier:
                             crate::characteristics::SpellCostModifier::KeywordCastCost {
                                 keyword,
                                 controller,
@@ -4515,6 +4541,21 @@ impl EffectWindow {
                         )
                 )
             });
+        let mut mandatory_after = vec![0usize; body.instructions.len()];
+        let mut optional_after = vec![0usize; body.instructions.len()];
+        let mut mand = 0usize;
+        let mut opt = 0usize;
+        for (idx, op) in body.instructions.iter().enumerate().rev() {
+            mandatory_after[idx] = mand;
+            optional_after[idx] = opt;
+            if let Instruction::FixedTargetClause(clause) = op {
+                if clause.is_up_to_one_target() {
+                    opt += 1;
+                } else {
+                    mand += 1;
+                }
+            }
+        }
         let mut choices = choices.iter();
         let mut instructions = Vec::new();
         let mut segments = Vec::new();
@@ -4523,10 +4564,9 @@ impl EffectWindow {
         let mut outer_indices = Vec::new();
         let mut first_target_controller: Option<SeatId> = None;
         let protection_source = protection::ProtectionSource::from(source).with_controller(actor);
-        for op in &body.instructions {
+        for (idx, op) in body.instructions.iter().enumerate() {
             old_to_new.push(base_offset + instructions.len());
             if let Instruction::FixedTargetClause(clause) = op {
-                let target = *choices.next().ok_or(EffectError::TargetRequired)?;
                 let mut bound_clause = (**clause).clone();
                 if let BodyTarget::Object {
                     zone: crate::program::TargetZone::Battlefield,
@@ -4537,11 +4577,30 @@ impl EffectWindow {
                     let seat = first_target_controller.ok_or(EffectError::IllegalTarget)?;
                     *filter = filter.bind_first_target_controller(seat);
                 }
-                if Self::protected_target(target, &protection_source, current)
-                    || !self.legal_body_target_in(&bound_clause, target, actor, current)
-                {
-                    return Err(EffectError::IllegalTarget);
-                }
+                let target = if clause.is_up_to_one_target() {
+                    let rem = choices.as_slice();
+                    if rem.len() <= mandatory_after[idx] {
+                        continue;
+                    }
+                    let candidate = rem[0];
+                    if Self::protected_target(candidate, &protection_source, current)
+                        || !self.legal_body_target_in(&bound_clause, candidate, actor, current)
+                    {
+                        if rem.len() <= mandatory_after[idx] + optional_after[idx] {
+                            continue;
+                        }
+                        return Err(EffectError::IllegalTarget);
+                    }
+                    *choices.next().ok_or(EffectError::TargetRequired)?
+                } else {
+                    let target = *choices.next().ok_or(EffectError::TargetRequired)?;
+                    if Self::protected_target(target, &protection_source, current)
+                        || !self.legal_body_target_in(&bound_clause, target, actor, current)
+                    {
+                        return Err(EffectError::IllegalTarget);
+                    }
+                    target
+                };
                 if first_target_controller.is_none() {
                     first_target_controller = match target {
                         TargetRef::Player(seat) => Some(seat),

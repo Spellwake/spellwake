@@ -354,19 +354,38 @@ fn lower_dynamic_stat_anchor(
             }
             ast::PlayerStatKind::CardsInLibrary => None,
         },
+        v2::ValueExpr::PlayerStat {
+            player:
+                v2::PlayerRef::ItsController
+                | v2::PlayerRef::ItsOwner
+                | v2::PlayerRef::ThatObjectController
+                | v2::PlayerRef::ThatSpellController,
+            stat: ast::PlayerStatKind::CardsInGraveyard,
+        } => Some(DynamicStatAnchor::ObjectControllerGraveyardCount),
         v2::ValueExpr::Count(f) if is_plain_anchor_count_filter(f) => {
             if f.controller.is_none()
                 && f.all_types.is_empty()
                 && f.any_types.is_empty()
                 && f.subtypes.is_empty()
                 && let [zone] = f.zones.as_slice()
-                && matches!(zone.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You)
             {
-                return match zone.zone {
-                    v2::ZoneKind::Graveyard => Some(DynamicStatAnchor::ControllerGraveyardCount),
-                    v2::ZoneKind::Hand => Some(DynamicStatAnchor::ControllerHandSize),
-                    _ => None,
-                };
+                if matches!(zone.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You) {
+                    return match zone.zone {
+                        v2::ZoneKind::Graveyard => {
+                            Some(DynamicStatAnchor::ControllerGraveyardCount)
+                        }
+                        v2::ZoneKind::Hand => Some(DynamicStatAnchor::ControllerHandSize),
+                        _ => None,
+                    };
+                }
+                if zone.zone == v2::ZoneKind::Graveyard
+                    && matches!(
+                        zone.owner,
+                        v2::ZoneOwner::ItsOwner | v2::ZoneOwner::TheirOwners
+                    )
+                {
+                    return Some(DynamicStatAnchor::ObjectControllerGraveyardCount);
+                }
             }
             let controlled_bf = (f.controller == Some(ast::ControllerRelation::You)
                 && f.zones.is_empty())
@@ -451,6 +470,44 @@ fn lower_dynamic_stat_anchor(
             | v2::PriorActionKind::RevealedThisWay
             | v2::PriorActionKind::SearchedThisWay,
         ) => Some(DynamicStatAnchor::LastMovedCount),
+        v2::ValueExpr::PriorActionCount(v2::PriorActionKind::DealtDamageThisWay)
+            if ctx.in_trigger =>
+        {
+            Some(DynamicStatAnchor::TriggeringDamage)
+        }
+        v2::ValueExpr::PriorActionCount(
+            v2::PriorActionKind::EnergyPaidThisWay
+            | v2::PriorActionKind::CountersRemovedThisWay
+            | v2::PriorActionKind::LifeGainedThisWay
+            | v2::PriorActionKind::LifeLostThisWay
+            | v2::PriorActionKind::DamagePreventedThisWay
+            | v2::PriorActionKind::ExcessDamageThisWay
+            | v2::PriorActionKind::DieRollResult,
+        )
+        | v2::ValueExpr::ManaPaidThisWay => Some(DynamicStatAnchor::LastActionCount),
+        v2::ValueExpr::AggregateStat {
+            op: v2::AggregateOp::Max,
+            stat: ast::StatKind::Power,
+            filter,
+        } if is_plain_anchor_count_filter(filter)
+            && filter.subtypes.is_empty()
+            && ((filter.all_types == ast::CardTypeMask::CREATURE
+                && filter.any_types.is_empty())
+                || (filter.any_types == ast::CardTypeMask::CREATURE
+                    && filter.all_types.is_empty()))
+            && ((filter.controller == Some(ast::ControllerRelation::You)
+                && filter.zones.is_empty())
+                || (filter.controller.is_none()
+                    && matches!(
+                        filter.zones.as_slice(),
+                        [v2::ZoneRef {
+                            zone: v2::ZoneKind::Battlefield,
+                            owner: v2::ZoneOwner::You
+                        }]
+                    ))) =>
+        {
+            Some(DynamicStatAnchor::ControllerGreatestCreaturePower)
+        }
         v2::ValueExpr::Add(a, b) if lower_value_const(b) == Some(0) => {
             lower_dynamic_stat_anchor(a, ctx)
         }
@@ -1049,6 +1106,8 @@ fn apply_predicates_to_clause(
                     v2::AnaphoraRef::It
                     | v2::AnaphoraRef::ThatCreature
                     | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatLand
+                    | v2::AnaphoraRef::ThatToken
                     | v2::AnaphoraRef::ThatObject,
                 ) => {
                     if ctx.last_moved_binding.is_some() {

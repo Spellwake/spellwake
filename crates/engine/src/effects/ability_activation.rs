@@ -352,8 +352,17 @@ impl EffectWindow {
                 .iter()
                 .any(|op| matches!(op, Instruction::FixedTargetClause(_)))
         {
-            let ActivationOrigin::PermanentTargets(targets) = &origin else {
-                return Err(EffectError::TargetRequired);
+            let empty = Vec::new();
+            let targets: &[TargetRef] = match &origin {
+                ActivationOrigin::PermanentTargets(targets) => targets,
+                ActivationOrigin::Untargeted => &empty,
+                ActivationOrigin::Targeted(target) => std::slice::from_ref(target),
+                ActivationOrigin::Modal(_)
+                | ActivationOrigin::SelectedCost { .. }
+                | ActivationOrigin::Contributors(_)
+                | ActivationOrigin::Ninjutsu(_)
+                | ActivationOrigin::Cycling
+                | ActivationOrigin::Transmute => return Err(EffectError::TargetRequired),
             };
             Some(self.expand_fixed_clauses(&selected.body, targets, actor, &evaluated, current)?)
         } else {

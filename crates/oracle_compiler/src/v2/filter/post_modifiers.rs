@@ -930,9 +930,16 @@ pub(super) fn parse_filter_post_modifiers(
         }
         if ts.eat_any_phrase(&[
             &["of", "the", "creature", "type", "of", "your", "choice"],
+            &["of", "the", "creature", "type", "you", "chose"],
             &["of", "the", "chosen", "creature", "type"],
+            &["of", "the", "type", "you", "chose"],
+            &["of", "a", "type", "you", "chose"],
             &["of", "the", "chosen", "type"],
         ]) {
+            flt.predicates.push(FilterPredicate::OfChosenCreatureType);
+            continue;
+        }
+        if ts.eat_phrase(&["type", "you", "chose"]) {
             flt.predicates.push(FilterPredicate::OfChosenCreatureType);
             continue;
         }
@@ -1446,6 +1453,20 @@ pub(super) fn parse_filter_post_modifiers(
                 flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
                 continue;
             }
+            if ts.eat_any_phrase(&[
+                &["dealt", "damage", "this", "turn"],
+                &["dealt", "combat", "damage", "this", "turn"],
+                &["has", "dealt", "damage", "this", "turn"],
+                &["have", "dealt", "damage", "this", "turn"],
+                &["has", "dealt", "combat", "damage", "this", "turn"],
+                &["have", "dealt", "combat", "damage", "this", "turn"],
+            ]) {
+                flt.predicates
+                    .push(FilterPredicate::DealtDamageToPlayerThisTurn(
+                        PlayerRef::AnyPlayer,
+                    ));
+                continue;
+            }
             {
                 let dd_cp = ts.checkpoint();
                 let _ = ts.eat_any_word(&["has", "have"]);
@@ -1511,6 +1532,31 @@ pub(super) fn parse_filter_post_modifiers(
             ]) {
                 flt.flags = flt.flags.union(FilterFlags::DIED_THIS_TURN);
                 continue;
+            }
+            {
+                let pcp = ts.checkpoint();
+                if ts.eat_any_word(&["was", "were"])
+                    && ts.eat_word("put")
+                    && ts.eat_word("there")
+                    && ts.eat_word("from")
+                    && ts.eat_word("anywhere")
+                    && ts.eat_word("other")
+                    && ts.eat_word("than")
+                    && let Ok(excluded_zone) = try_parse(ts, parse_zone_ref)
+                    && ts.eat_word("this")
+                    && ts.eat_word("turn")
+                {
+                    flt.predicates
+                        .push(FilterPredicate::Exclude(Box::new(SubjectRef::Group(
+                            Box::new(ObjectFilter {
+                                zones: vec![excluded_zone],
+                                flags: FilterFlags::DIED_THIS_TURN,
+                                ..Default::default()
+                            }),
+                        ))));
+                    continue;
+                }
+                ts.restore(pcp);
             }
             if ts.eat_phrase(&["attacked", "you", "this", "turn"]) {
                 flt.flags = flt.flags.union(FilterFlags::ATTACKED_THIS_TURN);

@@ -579,21 +579,38 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
     {
         let cp = ts.checkpoint();
         if let Ok(p) = try_parse(ts, parse_player_ref) {
-            // `<player> who controls <N> or more <flt>` (`a player who controls eight or more lands`)
+            // `<player> who controls (the most|the fewest|<N> or more) <flt>`
             {
                 let wcp = ts.checkpoint();
                 if ts.eat_phrase(&["who", "controls"]) || ts.eat_phrase(&["who", "control"]) {
-                    let min_count = ts
-                        .next_number(false)
-                        .and_then(|n| u16::try_from(n).ok())
-                        .unwrap_or(1);
-                    let _ = ts.eat_phrase(&["or", "more"]);
-                    if let Ok(flt) = try_parse(ts, parse_object_filter) {
+                    if ts.eat_phrase(&["the", "most"]) || ts.eat_word("most") {
+                        if let Ok(flt) = try_parse(ts, parse_object_filter) {
+                            return Ok(SubjectRef::PlayerWhoControls {
+                                player: PlayerRef::MostObjectsPlayer,
+                                filter: Box::new(flt),
+                                min_count: 0,
+                            });
+                        }
+                    } else if ts.eat_phrase(&["the", "fewest"]) || ts.eat_word("fewest") {
+                        let flt = try_parse(ts, parse_object_filter).unwrap_or_default();
                         return Ok(SubjectRef::PlayerWhoControls {
-                            player: p,
+                            player: PlayerRef::MostObjectsPlayer,
                             filter: Box::new(flt),
-                            min_count,
+                            min_count: u16::MAX,
                         });
+                    } else {
+                        let min_count = ts
+                            .next_number(false)
+                            .and_then(|n| u16::try_from(n).ok())
+                            .unwrap_or(1);
+                        let _ = ts.eat_phrase(&["or", "more"]);
+                        if let Ok(flt) = try_parse(ts, parse_object_filter) {
+                            return Ok(SubjectRef::PlayerWhoControls {
+                                player: p,
+                                filter: Box::new(flt),
+                                min_count,
+                            });
+                        }
                     }
                 }
                 ts.restore(wcp);

@@ -2873,7 +2873,7 @@ fn has_no_extra_kw_filter_fields(flt: &v2::ObjectFilter) -> bool {
         && flt.flags.is_empty()
 }
 
-fn lower_bands_with_other_filter(flt: &v2::ObjectFilter) -> LowerResult<BandQuality> {
+pub(crate) fn lower_bands_with_other_filter(flt: &v2::ObjectFilter) -> LowerResult<BandQuality> {
     if !has_no_extra_kw_filter_fields(flt)
         || !flt.forbidden_supertypes.is_empty()
         || !flt.subtypes.is_empty()
@@ -3231,7 +3231,7 @@ fn ensure_controlled_creature_equip_filter(filter: ObjectFilter) -> ObjectFilter
     }
 }
 
-fn lower_protection_param(
+pub(crate) fn lower_protection_param(
     param: &v2::KeywordParam,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<Vec<KeywordAbility>> {
@@ -3394,7 +3394,7 @@ fn lower_protection_filter(
     Err(LoweringError::Unsupported("v2:kw:unsupported-protection"))
 }
 
-fn lower_hexproof_from_param(
+pub(crate) fn lower_hexproof_from_param(
     param: &v2::KeywordParam,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<Vec<HexproofQuality>> {

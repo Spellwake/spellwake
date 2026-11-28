@@ -19,12 +19,12 @@ use spellwake_engine::{
     effects::CounterKind as EngineCounterKind,
     land::{EntryTap, LandType},
     program::{
-        BodyTarget, Comparison, EffectSubject, EntryCopyRule, EntryCopySpecExt, EntryCopyZone,
-        EntryCounterAbility, Instruction, ObjectFilter, PlayerRelation, Program, ProgramKind,
-        PublicZoneDestination, ResolutionCondition, TemporaryRuleKind,
-        ValueExpr as EngineValueExpr, ZoneActionKind, ZoneActionPredicate, ZoneObjectKind,
-        ZoneReplacementAbility, ZoneReplacementChoice, ZoneReplacementExtra,
-        ZoneReplacementSubject,
+        BodyTarget, CardTypeMask as EngineCardTypeMask, Comparison, EffectSubject, EntryCopyRule,
+        EntryCopySpecExt, EntryCopyZone, EntryCounterAbility, Instruction, ObjectClause,
+        ObjectFilter, PlayerRelation, Program, ProgramKind, PublicZoneDestination,
+        ResolutionCondition, SourceRelation, TemporaryRuleKind, ValueExpr as EngineValueExpr,
+        ZoneActionKind, ZoneActionPredicate, ZoneObjectKind, ZoneReplacementAbility,
+        ZoneReplacementChoice, ZoneReplacementExtra, ZoneReplacementSubject,
     },
     toolbox::ApplyContinuousSpec,
 };
@@ -256,6 +256,7 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::EntersWithCounters { subject: None, .. }
         | v2::Replacement::AsEnters(_)
         | v2::Replacement::EnterAsCopy { .. }
+        | v2::Replacement::EnterAsCopyWithRider { .. }
         | v2::Replacement::Rule(_) => Err(LoweringError::Unsupported(
             "v2:temp-replacement-unsupported",
         )),
@@ -298,6 +299,9 @@ fn lower_replacement_with_condition(
             }
             lower_enter_as_copy(*optional, filter, exceptions, program, ctx)
         }
+        v2::Replacement::EnterAsCopyWithRider { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-enter-as-copy-rider",
+        )),
         v2::Replacement::LoseLifeInsteadOfGain(_)
         | v2::Replacement::ModifyDamage { .. }
         | v2::Replacement::TokenRule { .. }
@@ -608,25 +612,42 @@ fn lower_as_enters(
 
         // Reveal-or-control land entry replacement pairs (`Temple of the Dragon Queen`):
         // `[Optional { actor: You, body: [reveal_hand] }, ApplyReplacement { EntersTapped { unless: Some(cond) } }]`
+        // or `[Optional { actor: You, body: [reveal_hand] }, Unless { body: [enters_tapped], condition: Some(cond) }]`
         if let (
             v2::Effect::Optional {
                 actor: v2::PlayerRef::You,
                 body: opt_body,
             },
-            Some(v2::Effect::ApplyReplacement {
-                replacement,
-                duration:
-                    v2::Duration::Permanent | v2::Duration::Instant | v2::Duration::UntilEndOfTurn,
-            }),
+            Some(next_eff),
         ) = (&effects[i], effects.get(i + 1))
-            && let v2::Replacement::EntersTapped {
-                unless: Some(unless_cond),
-            } = replacement.as_ref()
-            && let Some(tap) = try_lower_as_enters_reveal_unless_pair(opt_body, unless_cond, ctx)
         {
-            set_entry_tap(program, tap)?;
-            i += 2;
-            continue;
+            let unless_cond_opt = match next_eff {
+                v2::Effect::ApplyReplacement {
+                    replacement,
+                    duration:
+                        v2::Duration::Permanent | v2::Duration::Instant | v2::Duration::UntilEndOfTurn,
+                } => match replacement.as_ref() {
+                    v2::Replacement::EntersTapped {
+                        unless: Some(unless_cond),
+                    } => Some(unless_cond),
+                    _ => None,
+                },
+                v2::Effect::Unless {
+                    body,
+                    payer: Some(v2::PlayerRef::You) | None,
+                    cost: None,
+                    condition: Some(unless_cond),
+                } if is_self_enters_tapped_body(body) => Some(unless_cond),
+                _ => None,
+            };
+            if let Some(unless_cond) = unless_cond_opt
+                && let Some(tap) =
+                    try_lower_as_enters_reveal_unless_pair(opt_body, unless_cond, ctx)
+            {
+                set_entry_tap(program, tap)?;
+                i += 2;
+                continue;
+            }
         }
 
         // Two-player entry choice pair (`As ~ enters, choose two players.`):
@@ -668,7 +689,10 @@ fn lower_as_enters(
                         v2::CharacteristicKind::CardName
                         | v2::CharacteristicKind::BasicLandTypes(_)
                         | v2::CharacteristicKind::BinaryMode
-                        | v2::CharacteristicKind::Number => {
+                        | v2::CharacteristicKind::Number
+                        | v2::CharacteristicKind::LandType
+                        | v2::CharacteristicKind::ColorWord
+                        | v2::CharacteristicKind::NonbasicLandCardName => {
                             return Err(LoweringError::Unsupported(
                                 "v2:replacement-as-enters-choose-characteristic",
                             ));
@@ -1782,6 +1806,51 @@ fn lower_damage_replacement_rule(
                 combat_only: false,
             })
         }
+        v2::DamageReplacement::DoubleCombatToPlayer { source, target } => {
+            let (src_flt, src_ctrl) = match source {
+                None => (
+                    Some(ObjectFilter::Clause(ObjectClause {
+                        source_relation: SourceRelation::SelfObject,
+                        ..ObjectClause::any()
+                    })),
+                    PlayerRelation::AnyParticipant,
+                ),
+                Some(f) if is_bare_named_self_damage_source(f) => (
+                    Some(ObjectFilter::Clause(ObjectClause {
+                        source_relation: SourceRelation::SelfObject,
+                        ..ObjectClause::any()
+                    })),
+                    PlayerRelation::AnyParticipant,
+                ),
+                Some(f) if is_attached_to_self_damage_source(f) => {
+                    let mut clause = ObjectClause {
+                        source_relation: SourceRelation::AttachedToSelf,
+                        ..ObjectClause::any()
+                    };
+                    if (f.any_types.0 & AstCardTypeMask::CREATURE.0) != 0
+                        || (f.all_types.0 & AstCardTypeMask::CREATURE.0) != 0
+                    {
+                        clause.any_types = EngineCardTypeMask::CREATURE;
+                    }
+                    (
+                        Some(ObjectFilter::Clause(clause)),
+                        PlayerRelation::AnyParticipant,
+                    )
+                }
+                Some(f) => lower_damage_source_filter(Some(f), ctx)?,
+            };
+            let recipient = match target {
+                Some(t) => lower_damage_recipient(t, ctx)?,
+                None => StaticDamageRecipient::Any,
+            };
+            Ok(StaticDamageRule::ModifyDamage {
+                source: src_flt,
+                source_controller: src_ctrl,
+                recipient,
+                kind: StaticDamageKind::CombatOnly,
+                op: StaticDamageOp::Multiply(2),
+            })
+        }
         v2::DamageReplacement::RedirectNext { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-redirect-next-static",
         )),
@@ -1920,7 +1989,59 @@ fn lower_player_replacement_static(
                 },
             })
         }
+        v2::PlayerReplacementKind::SplitOpponentsMultipleDraw => match player {
+            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                Ok(StaticContinuousAbility::DrawRule {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticDrawRule::SplitOpponentsMultipleDraw,
+                })
+            }
+            _ => Err(LoweringError::Unsupported(
+                "v2:replacement-split-draw-player",
+            )),
+        },
+        v2::PlayerReplacementKind::ExileDrawnCardsFaceUp => Err(LoweringError::Unsupported(
+            "v2:replacement-exile-drawn-face-up",
+        )),
     }
+}
+
+fn is_bare_named_self_damage_source(f: &v2::ObjectFilter) -> bool {
+    *f == v2::ObjectFilter {
+        predicates: vec![v2::FilterPredicate::NamedSelf],
+        ..Default::default()
+    }
+}
+
+fn is_attached_to_self_damage_source(f: &v2::ObjectFilter) -> bool {
+    f.predicates.len() == 1
+        && matches!(
+            &f.predicates[0],
+            v2::FilterPredicate::AttachedTo(subj) if matches!(subj.as_ref(), v2::SubjectRef::SelfObject)
+        )
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.controller.is_none()
+        && f.owner.is_none()
+        && f.zones.is_empty()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && !f.any_spell
+        && !f.any_card
+        && !f.is_ability
+        && (f.all_types.is_empty() || f.all_types == AstCardTypeMask::CREATURE)
+        && (f.any_types.is_empty() || f.any_types == AstCardTypeMask::CREATURE)
 }
 
 fn lower_replacement_rule_kind(

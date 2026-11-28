@@ -362,8 +362,9 @@ pub(crate) fn lower_mana_spec(
                 Err(LoweringError::Unsupported("v2:mana-spec:any-combination"))
             }
         }
-        v2::ManaSpec::ColorFromDomain { .. } => {
-            Err(LoweringError::Unsupported("v2:mana-spec:color-from-domain"))
+        v2::ManaSpec::ColorFromDomain { amount, domain } => {
+            let lowered = lower_value_expr(amount, ctx)?;
+            lower_mana_color_from_domain(domain, lowered)
         }
         v2::ManaSpec::AnyCombination { .. } => {
             Err(LoweringError::Unsupported("v2:mana-spec:any-combination"))
@@ -446,14 +447,82 @@ pub(crate) fn lower_mana_spec(
                         amount: lowered_scale,
                     })
                 }
+                v2::ManaSpec::ColorFromDomain { amount, domain } => {
+                    let factor = lower_value_const(amount).filter(|&k| k > 0).ok_or(
+                        LoweringError::Unsupported("v2:mana-spec:scaled-nonconst-base"),
+                    )?;
+                    let total = scale_expr(lowered_scale, factor);
+                    lower_mana_color_from_domain(domain, total)
+                }
                 v2::ManaSpec::ThatColor(_)
                 | v2::ManaSpec::Scaled { .. }
-                | v2::ManaSpec::ColorFromDomain { .. }
                 | v2::ManaSpec::AnyCombination { .. } => {
                     Err(LoweringError::Unsupported("v2:mana-spec:nested-scaled"))
                 }
             }
         }
+    }
+}
+
+fn is_plain_land_filter_for_mana(f: &v2::ObjectFilter) -> bool {
+    let is_land = (f.all_types == ast::CardTypeMask::LAND && f.any_types.is_empty())
+        || (f.any_types == ast::CardTypeMask::LAND && f.all_types.is_empty());
+    is_land
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.owner.is_none()
+        && f.zones.is_empty()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+        && !f.any_spell
+        && !f.is_ability
+}
+
+fn lower_mana_color_from_domain(
+    domain: &v2::ManaColorDomain,
+    amount: EngineValueExpr,
+) -> LowerResult<EffectManaYield> {
+    match domain {
+        v2::ManaColorDomain::CommanderColorIdentity => {
+            Ok(EffectManaYield::CommanderIdentity { amount })
+        }
+        v2::ManaColorDomain::OpponentsLandCouldProduce => Ok(EffectManaYield::LandProducible {
+            controller: AffectedPlayers::EachOpponent,
+            amount,
+        }),
+        v2::ManaColorDomain::ProducedBySubject(subj) => match subj.as_ref() {
+            v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f)
+                if is_plain_land_filter_for_mana(f) =>
+            {
+                let controller = match f.controller {
+                    Some(ast::ControllerRelation::You) => {
+                        AffectedPlayers::One(ResolvingPlayer::Controller)
+                    }
+                    Some(
+                        ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents,
+                    ) => AffectedPlayers::EachOpponent,
+                    None => AffectedPlayers::EachPlayer,
+                    _ => {
+                        return Err(LoweringError::Unsupported("v2:mana-spec:color-from-domain"));
+                    }
+                };
+                Ok(EffectManaYield::LandProducible { controller, amount })
+            }
+            _ => Err(LoweringError::Unsupported("v2:mana-spec:color-from-domain")),
+        },
+        _ => Err(LoweringError::Unsupported("v2:mana-spec:color-from-domain")),
     }
 }
 
@@ -906,7 +975,7 @@ pub(crate) fn lower_keyword_kind_plain(kind: v2::KeywordKind) -> LowerResult<Key
         v2::KeywordKind::SplitSecond => Ok(KeywordAbility::SplitSecond),
         v2::KeywordKind::Rebound => Ok(KeywordAbility::Rebound),
         v2::KeywordKind::Retrace => Ok(KeywordAbility::Retrace),
-        v2::KeywordKind::Partner => Ok(KeywordAbility::Partner),
+        v2::KeywordKind::Partner | v2::KeywordKind::FriendsForever => Ok(KeywordAbility::Partner),
         v2::KeywordKind::Plainswalk => Ok(KeywordAbility::Plainswalk),
         v2::KeywordKind::Islandwalk => Ok(KeywordAbility::Islandwalk),
         v2::KeywordKind::Swampwalk => Ok(KeywordAbility::Swampwalk),
@@ -984,32 +1053,21 @@ pub(crate) fn lower_keyword_abilities(
     spec: &v2::KeywordSpec,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<Vec<KeywordAbility>> {
-    if spec.kind == v2::KeywordKind::Protection
-        && let Some(param) = &spec.param
-    {
-        match param {
-            v2::KeywordParam::Color(mask) if !mask.is_empty() => {
-                let colors = lower_color_set(*mask);
-                if !colors.is_empty() {
-                    return Ok(colors.into_iter().map(protection_from_color).collect());
-                }
+    match (&spec.kind, &spec.param) {
+        (v2::KeywordKind::Protection, Some(param)) => {
+            if let Ok(quals) = crate::v2_lowering::keywords::lower_protection_param(param, ctx) {
+                return Ok(quals);
             }
-            v2::KeywordParam::Filter(f)
-                if has_only_basic_quality_fields(f)
-                    && !f.any_colors.is_empty()
-                    && f.all_types.is_empty()
-                    && f.any_types.is_empty()
-                    && f.subtypes.is_empty()
-                    && f.forbidden_subtypes.is_empty()
-                    && f.color_arity.is_none() =>
-            {
-                let colors = lower_color_set(f.any_colors);
-                if !colors.is_empty() {
-                    return Ok(colors.into_iter().map(protection_from_color).collect());
-                }
-            }
-            _ => {}
         }
+        (v2::KeywordKind::Hexproof, Some(param)) => {
+            if let Ok(quals) = crate::v2_lowering::keywords::lower_hexproof_from_param(param, ctx) {
+                return Ok(quals
+                    .into_iter()
+                    .map(KeywordAbility::HexproofFrom)
+                    .collect());
+            }
+        }
+        _ => {}
     }
     Ok(vec![lower_keyword_ability(spec, ctx)?])
 }
@@ -1023,6 +1081,10 @@ pub(crate) fn lower_keyword_ability(
         (kind, None) => lower_keyword_kind_plain(*kind),
         (v2::KeywordKind::Hexproof, Some(param)) => lower_hexproof_from(param, ctx),
         (v2::KeywordKind::Protection, Some(param)) => lower_protection_from(param, ctx),
+        (v2::KeywordKind::Banding, Some(v2::KeywordParam::Filter(filter))) => {
+            crate::v2_lowering::keywords::lower_bands_with_other_filter(filter)
+                .map(KeywordAbility::BandsWithOther)
+        }
         (v2::KeywordKind::Landwalk, Some(v2::KeywordParam::Filter(filter))) => {
             lower_landwalk_filter(filter)
         }
@@ -2306,25 +2368,25 @@ pub(crate) fn lower_zone_dest(
     }
 }
 
-fn pure_single_type_count(
+fn pure_type_target_count(
     subj: &v2::SubjectRef,
     expected: ast::CardTypeMask,
 ) -> Option<v2::TargetCount> {
     match subj {
         v2::SubjectRef::TargetObject {
             filter,
-            count: count @ (v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)),
+            count,
             another: false,
         } if is_plain_single_type_filter(filter, expected) => Some(*count),
         _ => None,
     }
 }
 
-fn player_single_target_count(subj: &v2::SubjectRef, opp_only: bool) -> Option<v2::TargetCount> {
+fn player_target_count(subj: &v2::SubjectRef, opp_only: bool) -> Option<v2::TargetCount> {
     match subj {
         v2::SubjectRef::TargetPlayer {
             opponent_only,
-            count: count @ (v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)),
+            count,
         } if *opponent_only == opp_only => Some(*count),
         v2::SubjectRef::Player(v2::PlayerRef::TargetPlayer) if !opp_only => {
             Some(v2::TargetCount::Exact(1))
@@ -2336,12 +2398,16 @@ fn player_single_target_count(subj: &v2::SubjectRef, opp_only: bool) -> Option<v
     }
 }
 
-fn merge_unit_target_counts(a: v2::TargetCount, b: v2::TargetCount) -> v2::TargetCount {
-    if matches!(a, v2::TargetCount::UpTo(1)) || matches!(b, v2::TargetCount::UpTo(1)) {
-        v2::TargetCount::UpTo(1)
-    } else {
-        v2::TargetCount::Exact(1)
+fn merge_compound_target_counts(a: v2::TargetCount, b: v2::TargetCount) -> Option<v2::TargetCount> {
+    if a == b {
+        return Some(a);
     }
+    if matches!(a, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1))
+        && matches!(b, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1))
+    {
+        return Some(v2::TargetCount::UpTo(1));
+    }
+    None
 }
 
 fn is_plain_single_type_filter(f: &v2::ObjectFilter, expected: ast::CardTypeMask) -> bool {
@@ -2628,44 +2694,38 @@ fn lower_compound_target(
 ) -> LowerResult<(BodyTarget, v2::TargetCount)> {
     if parts.len() == 2 {
         let (a, b) = (&parts[0], &parts[1]);
-        if let Some((c1, c2)) = pure_single_type_count(a, ast::CardTypeMask::CREATURE)
-            .zip(player_single_target_count(b, false))
+        if let Some((c1, c2)) = pure_type_target_count(a, ast::CardTypeMask::CREATURE)
+            .zip(player_target_count(b, false))
             .or_else(|| {
-                player_single_target_count(a, false)
-                    .zip(pure_single_type_count(b, ast::CardTypeMask::CREATURE))
+                player_target_count(a, false)
+                    .zip(pure_type_target_count(b, ast::CardTypeMask::CREATURE))
             })
+            && let Some(count) = merge_compound_target_counts(c1, c2)
         {
-            return Ok((
-                BodyTarget::SINGLE_CREATURE_OR_PLAYER,
-                merge_unit_target_counts(c1, c2),
-            ));
+            return Ok((BodyTarget::SINGLE_CREATURE_OR_PLAYER, count));
         }
-        if let Some((c1, c2)) = pure_single_type_count(a, ast::CardTypeMask::PLANESWALKER)
-            .zip(player_single_target_count(b, false))
+        if let Some((c1, c2)) = pure_type_target_count(a, ast::CardTypeMask::PLANESWALKER)
+            .zip(player_target_count(b, false))
             .or_else(|| {
-                player_single_target_count(a, false)
-                    .zip(pure_single_type_count(b, ast::CardTypeMask::PLANESWALKER))
+                player_target_count(a, false)
+                    .zip(pure_type_target_count(b, ast::CardTypeMask::PLANESWALKER))
             })
+            && let Some(count) = merge_compound_target_counts(c1, c2)
         {
-            return Ok((
-                BodyTarget::SINGLE_PLAYER_OR_PLANESWALKER,
-                merge_unit_target_counts(c1, c2),
-            ));
+            return Ok((BodyTarget::SINGLE_PLAYER_OR_PLANESWALKER, count));
         }
-        if let Some((c1, c2)) = pure_single_type_count(a, ast::CardTypeMask::PLANESWALKER)
-            .zip(player_single_target_count(b, true))
+        if let Some((c1, c2)) = pure_type_target_count(a, ast::CardTypeMask::PLANESWALKER)
+            .zip(player_target_count(b, true))
             .or_else(|| {
-                player_single_target_count(a, true)
-                    .zip(pure_single_type_count(b, ast::CardTypeMask::PLANESWALKER))
+                player_target_count(a, true)
+                    .zip(pure_type_target_count(b, ast::CardTypeMask::PLANESWALKER))
             })
+            && let Some(count) = merge_compound_target_counts(c1, c2)
         {
-            return Ok((
-                BodyTarget::SINGLE_OPPONENT_OR_PLANESWALKER,
-                merge_unit_target_counts(c1, c2),
-            ));
+            return Ok((BodyTarget::SINGLE_OPPONENT_OR_PLANESWALKER, count));
         }
 
-        // Merge `target creature or planeswalker` + `target player` into `SINGLE_ANY_TARGET`.
+        // Merge `target creature(s) or planeswalker(s)` + `target player(s)` into `SINGLE_ANY_TARGET`.
         let cpw_mask = ast::CardTypeMask::CREATURE.union(ast::CardTypeMask::PLANESWALKER);
         let is_cpw_target = |s: &v2::SubjectRef| -> Option<v2::TargetCount> {
             match s {
@@ -2693,7 +2753,9 @@ fn lower_compound_target(
                     && filter.forbidden_keywords.is_empty()
                     && filter.stat_bounds.is_empty()
                     && filter.flags.is_empty()
-                    && filter.predicates.is_empty() =>
+                    && filter.predicates.is_empty()
+                    && !filter.any_spell
+                    && !filter.is_ability =>
                 {
                     Some(*count)
                 }
@@ -2701,11 +2763,11 @@ fn lower_compound_target(
             }
         };
         if let Some((c1, c2)) = is_cpw_target(a)
-            .zip(player_single_target_count(b, false))
-            .or_else(|| player_single_target_count(a, false).zip(is_cpw_target(b)))
-            && c1 == c2
+            .zip(player_target_count(b, false))
+            .or_else(|| player_target_count(a, false).zip(is_cpw_target(b)))
+            && let Some(count) = merge_compound_target_counts(c1, c2)
         {
-            return Ok((BodyTarget::SINGLE_ANY_TARGET, c1));
+            return Ok((BodyTarget::SINGLE_ANY_TARGET, count));
         }
 
         // Merge two single-clause object targets in the same zone into `ObjectFilter::Either`.
@@ -2743,18 +2805,16 @@ fn lower_compound_target(
     if parts.len() == 3 {
         let creature_c = parts
             .iter()
-            .find_map(|s| pure_single_type_count(s, ast::CardTypeMask::CREATURE));
+            .find_map(|s| pure_type_target_count(s, ast::CardTypeMask::CREATURE));
         let pw_c = parts
             .iter()
-            .find_map(|s| pure_single_type_count(s, ast::CardTypeMask::PLANESWALKER));
-        let player_c = parts
-            .iter()
-            .find_map(|s| player_single_target_count(s, false));
-        if let (Some(c1), Some(c2), Some(c3)) = (creature_c, pw_c, player_c) {
-            return Ok((
-                BodyTarget::SINGLE_ANY_TARGET,
-                merge_unit_target_counts(merge_unit_target_counts(c1, c2), c3),
-            ));
+            .find_map(|s| pure_type_target_count(s, ast::CardTypeMask::PLANESWALKER));
+        let player_c = parts.iter().find_map(|s| player_target_count(s, false));
+        if let (Some(c1), Some(c2), Some(c3)) = (creature_c, pw_c, player_c)
+            && let Some(count) = merge_compound_target_counts(c1, c2)
+                .and_then(|c12| merge_compound_target_counts(c12, c3))
+        {
+            return Ok((BodyTarget::SINGLE_ANY_TARGET, count));
         }
     }
 

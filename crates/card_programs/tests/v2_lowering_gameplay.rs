@@ -6476,3 +6476,349 @@ fn stage4a_mega_wave_a4_2_divided_damage_draw_double_lose_flying_max_per_turn_an
         "Misleading Motes must put Bob's Grizzly Bears into Bob's library"
     );
 }
+
+#[test]
+fn stage4a_mega_wave_a4_3_optional_fixed_target_colored_tax_repeatable_modal_gy_mv_and_alms_collector()
+ {
+    use spellwake_engine::mana::CastMode;
+
+    let vocab = test_vocab();
+
+    // 1. Conduct Electricity: mandatory target + trailing up-to-one target in FixedTargetClause.
+    let conduct = compile_card(
+        &vocab,
+        "Conduct Electricity",
+        "Instant",
+        Some("{4}{R}"),
+        None,
+        "Conduct Electricity deals 6 damage to target creature and 2 damage to up to one target creature token.",
+    );
+    // 2. Andradite Leech: colored SpellCostModifier::IncreaseMana ({B} more for black spells).
+    let leech = compile_card(
+        &vocab,
+        "Andradite Leech",
+        "Creature \u{2014} Goblin",
+        Some("{2}{B}"),
+        Some(("2", "2")),
+        "Black spells you cast cost {B} more to cast.",
+    );
+    let black_probe = compile_card(
+        &vocab,
+        "Black Probe",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "Draw a card.",
+    );
+    // 3. Verdant Confluence: Choose three, repeatable modes (allow_repeat: true).
+    let confluence = compile_card(
+        &vocab,
+        "Verdant Confluence",
+        "Sorcery",
+        Some("{4}{G}{G}"),
+        None,
+        "Choose three. You may choose the same mode more than once.\n\
+         \u{2022} Put two +1/+1 counters on target creature.\n\
+         \u{2022} Return target permanent card from your graveyard to your hand.\n\
+         \u{2022} Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.",
+    );
+    // 4. Drown in the Loch: DynamicStatAnchor::ObjectControllerGraveyardCount.
+    let drown = compile_card(
+        &vocab,
+        "Drown in the Loch",
+        "Instant",
+        Some("{U}{B}"),
+        None,
+        "Choose one \u{2014}\n\
+         \u{2022} Counter target spell with mana value less than or equal to the number of cards in its controller's graveyard.\n\
+         \u{2022} Destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard.",
+    );
+    // 5. Alms Collector: StaticDrawRule::SplitOpponentsMultipleDraw.
+    let alms = compile_card(
+        &vocab,
+        "Alms Collector",
+        "Creature \u{2014} Elf",
+        Some("{3}{W}"),
+        Some(("3", "4")),
+        "Flash\nIf an opponent would draw two or more cards, instead you and that player each draw a card.",
+    );
+    let inspiration = compile_card(
+        &vocab,
+        "Inspiration",
+        "Instant",
+        Some("{3}{U}"),
+        None,
+        "Target player draws two cards.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let big_wurm = compile_card(
+        &vocab,
+        "Craw Wurm",
+        "Creature \u{2014} Bear",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: conduct,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: leech,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: black_probe,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: confluence,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: drown,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: alms,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: big_wurm,
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: inspiration,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Black, 4),
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Blue, 2),
+            (ALICE, ManaType::Colourless, 11),
+        ],
+        6,
+    );
+
+    // 1. Cast Conduct Electricity with ONLY 1 fixed target (skipping trailing up-to-one creature token).
+    let wurm_id = object(&game, 8).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                fixed_targets: vec![TargetRef::Object(wurm_id)],
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 8).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Conduct Electricity with 1 target must kill Bob's 6/4 Craw Wurm while skipping optional token target"
+    );
+
+    // 2. Andradite Leech taxes Alice's black spell by an extra {B}: paying {B} fails, paying {B}{B} succeeds.
+    let probe_id = object(&game, 3).id();
+    let cheap_try = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: probe_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        cheap_try.is_err(),
+        "Andradite Leech must reject paying only {{B}} for a {{B}} black spell"
+    );
+    let alice_hand_before_probe = hand_count(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: probe_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, ALICE),
+        alice_hand_before_probe,
+        "Black Probe cast for {{B}}{{B}} must resolve and draw a card"
+    );
+
+    // 3. Verdant Confluence: pick mode 0 three times on Alice's Grizzly Bears -> 6 +1/+1 counters (8/8)!
+    let alice_bear_id = object(&game, 7).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                modes: vec![
+                    CastMode {
+                        mode: 0,
+                        target: Some(TargetRef::Object(alice_bear_id)),
+                        targets: Vec::new(),
+                    },
+                    CastMode {
+                        mode: 0,
+                        target: Some(TargetRef::Object(alice_bear_id)),
+                        targets: Vec::new(),
+                    },
+                    CastMode {
+                        mode: 0,
+                        target: Some(TargetRef::Object(alice_bear_id)),
+                        targets: Vec::new(),
+                    },
+                ],
+                mana: pay_mana(&[(ManaType::Green, 2), (ManaType::Colourless, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution()
+            .current_characteristics(alice_bear_id)
+            .unwrap()
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        8.into(),
+        "Verdant Confluence choosing mode 0 three times must buff 2/2 Bear to 8/8"
+    );
+
+    // 4. Drown in the Loch: Bob now has 2 cards in graveyard (Mountain #10 + dead Craw Wurm #8),
+    //    so mode 1 legally destroys Bob's 2-MV Grizzly Bears (#9).
+    //    Andradite Leech taxes Alice's black Drown in the Loch by +{B} -> {U}{B}{B}.
+    let bob_bear_id = object(&game, 9).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: None,
+            payment: CastingPayment {
+                modes: vec![CastMode {
+                    mode: 1,
+                    target: Some(TargetRef::Object(bob_bear_id)),
+                    targets: Vec::new(),
+                }],
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 9).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Drown in the Loch must destroy Bob's 2-MV Grizzly Bears when Bob has 2 cards in graveyard"
+    );
+
+    // 5. Alms Collector: Alice casts Inspiration targeting Bob (Bob would draw 2 cards) ->
+    //    Alms Collector replaces it so Alice draws 1 card and Bob draws 1 card!
+    let alice_hand_pre = hand_count(&game, ALICE);
+    let bob_hand_pre = hand_count(&game, BOB);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 11).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, ALICE),
+        alice_hand_pre,
+        "Alms Collector must draw Alice 1 card (net 0 after casting Inspiration)"
+    );
+    assert_eq!(
+        hand_count(&game, BOB),
+        bob_hand_pre + 1,
+        "Alms Collector must replace Bob's draw-2 with draw-1"
+    );
+}

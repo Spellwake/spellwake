@@ -28,10 +28,10 @@ use super::{
 
 /// Parse extended leading sentence forms before general clause dispatch.
 pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
-    // 1. Reflexive triggers: `When they do, <body>`, `When that player does, <body>`, ...
+    // 1. Reflexive triggers: `When they do, <body>`, `When you pay this cost one or more times, <body>`, ...
     {
         let cp = ts.checkpoint();
-        if ts.eat_any_phrase(&[
+        let matched = ts.eat_any_phrase(&[
             &["when", "they", "do"],
             &["when", "that", "player", "does"],
             &["when", "a", "player", "does"],
@@ -39,10 +39,150 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             &["when", "it", "connives", "this", "way"],
             &["when", "it", "explores", "this", "way"],
             &["when", "it", "deals", "excess", "damage", "this", "way"],
-        ]) && ts.eat_comma()
+        ]) || (ts.eat_phrase(&["when", "you", "pay", "this"])
+            && ts.eat_word("cost")
+            && ts.eat_phrase(&["one", "or", "more", "times"]));
+        if matched
+            && ts.eat_comma()
             && let Ok(body) = try_parse(ts, parse_sentence_top)
         {
             return Ok(vec![Effect::ReflexiveTrigger(body)]);
+        }
+        ts.restore(cp);
+    }
+
+    // 1b. `The same is true for <keywords>` (`Bleeding Effect`, `Odric`, `Thunderous Orator`, `Majestic Myriarch`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "same", "is", "true", "for"])
+            && let Ok((keywords, _)) = try_parse(ts, parse_keyword_list)
+            && !keywords.is_empty()
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::SameIsTrueFor { keywords }]);
+        }
+        ts.restore(cp);
+    }
+
+    // 1c. `If two or more <cards/creatures/permanents/players> [a player controls] are tied for [the] <extreme> [<stat>], <body>`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["if", "two", "or", "more"]) {
+            let subj_ok = ts.eat_any_word(&["cards", "creatures", "permanents", "players"])
+                || (ts.eat_word("players'") && ts.eat_word("cards"));
+            if subj_ok {
+                let _ = ts.eat_phrase(&["a", "player", "controls"]);
+                if ts.eat_phrase(&["are", "tied", "for"]) {
+                    let _ = ts.eat_word("the");
+                    let greatest_opt = if ts.eat_any_word(&["greatest", "highest", "most"]) {
+                        Some(true)
+                    } else if ts.eat_any_word(&["least", "lowest", "fewest"]) {
+                        Some(false)
+                    } else {
+                        None
+                    };
+                    if let Some(greatest) = greatest_opt {
+                        let stat = if ts.eat_word("power") {
+                            crate::ast::StatKind::Power
+                        } else if ts.eat_word("toughness") {
+                            crate::ast::StatKind::Toughness
+                        } else if ts.eat_phrase(&["mana", "value"]) {
+                            crate::ast::StatKind::ManaValue
+                        } else if ts.eat_phrase(&["life", "total"]) {
+                            crate::ast::StatKind::Power
+                        } else {
+                            crate::ast::StatKind::ManaValue
+                        };
+                        if ts.eat_comma()
+                            && let Ok(body) = try_parse(ts, parse_sentence_top)
+                        {
+                            return Ok(vec![Effect::BranchCondition {
+                                condition: ConditionExpr::EventCheck(
+                                    crate::v2::ir::EventCheckKind::TiedForExtremeStat {
+                                        stat,
+                                        greatest,
+                                    },
+                                ),
+                                then_body: body,
+                                else_body: Vec::new(),
+                            }]);
+                        }
+                    }
+                }
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 1d. Dragons of Tarkir reveal/control condition, Behold condition, and activation-count condition
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["if", "you", "revealed"])
+            && ts.eat_any_word(&["a", "an"])
+            && let Ok(rev_flt) = try_parse(ts, parse_object_filter)
+            && ts.eat_word("or")
+            && ts.eat_any_word(&["controlled", "chose"])
+            && ts.eat_any_word(&["a", "an"])
+            && let Ok(ctrl_flt) = try_parse(ts, parse_object_filter)
+            && ts.eat_phrase(&["as", "you", "cast"])
+            && ts.eat_tilde()
+            && ts.eat_comma()
+            && let Some(then_body) = parse_conditional_body_with_optional_instead(ts)
+        {
+            return Ok(vec![Effect::BranchCondition {
+                condition: ConditionExpr::Or(
+                    Box::new(ConditionExpr::FilterCheck {
+                        kind: crate::v2::ir::FilterConditionKind::RevealedThisWay,
+                        filter: Box::new(rev_flt),
+                        value: 1,
+                    }),
+                    Box::new(ConditionExpr::Controls {
+                        player: PlayerRef::You,
+                        filter: Box::new(ctrl_flt),
+                        min_count: 1,
+                    }),
+                ),
+                then_body,
+                else_body: Vec::new(),
+            }]);
+        }
+        ts.restore(cp);
+        if ts.eat_word("if")
+            && ts.eat_any_word(&["a", "an"])
+            && let Ok(beheld_flt) = try_parse(ts, parse_object_filter)
+            && ts.eat_phrase(&["was", "beheld"])
+            && ts.eat_comma()
+            && let Some(then_body) = parse_conditional_body_with_optional_instead(ts)
+        {
+            return Ok(vec![Effect::BranchCondition {
+                condition: ConditionExpr::FilterCheck {
+                    kind: crate::v2::ir::FilterConditionKind::RevealedThisWay,
+                    filter: Box::new(beheld_flt),
+                    value: 1,
+                },
+                then_body,
+                else_body: Vec::new(),
+            }]);
+        }
+        ts.restore(cp);
+        if ts.eat_phrase(&["if", "this", "ability"])
+            && ts.eat_word("has")
+            && ts.eat_phrase(&["been", "activated"])
+            && let Some(n) = ts.next_number(false)
+            && ts.eat_phrase(&["or", "more", "times"])
+            && ts.eat_phrase(&["this", "turn"])
+            && ts.eat_comma()
+            && let Ok(body) = try_parse(ts, parse_sentence_top)
+        {
+            return Ok(vec![Effect::BranchCondition {
+                condition: ConditionExpr::EventCheck(
+                    crate::v2::ir::EventCheckKind::ResolutionCountThisTurn(
+                        u8::try_from(n.max(1)).unwrap_or(1),
+                    ),
+                ),
+                then_body: body,
+                else_body: Vec::new(),
+            }]);
         }
         ts.restore(cp);
     }
@@ -714,6 +854,24 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             }
             ts.restore(cp);
             if ts.eat_phrase(&["for", "each"]) {
+                let _ = ts.eat_phrase(&["of", "those"]);
+                let is_who_player =
+                    ts.eat_any_word(&["opponents", "opponent", "players", "player"]);
+                if is_who_player
+                    && ts.eat_word("who")
+                    && let Ok(cond) = try_parse(ts, crate::v2::value::parse_player_who_condition)
+                    && ts.eat_comma()
+                    && let Ok(body) = try_parse(ts, parse_sentence_top)
+                    && !body.is_empty()
+                {
+                    return Ok(vec![Effect::ForEach {
+                        over: ForEachDomain::EachOpponentWithCondition(cond),
+                        body,
+                    }]);
+                }
+            }
+            ts.restore(cp);
+            if ts.eat_phrase(&["for", "each"]) {
                 let _ = ts.next_number(false);
                 let _ = opt(ts, parse_counter_kind);
                 if ts.eat_any_word(&["counter", "counters"]) && ts.eat_word("removed") {
@@ -1376,7 +1534,64 @@ pub(super) fn parse_player_relative_clause(
     }
     ts.restore(cp);
 
+    // 5. `<player> who controls/control the most <flt> [may] <verb>` (`No Witnesses`, `Wild Mammoth`, `Thoughtbound Primoc`, `Tectonic Hellion`)
+    if ts.eat_any_phrase(&[
+        &["who", "controls", "the", "most"],
+        &["who", "control", "the", "most"],
+    ]) && let Ok(flt) = try_parse(ts, parse_object_filter)
+    {
+        let optional = ts.eat_word("may");
+        if let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, player))
+            && !body.is_empty()
+        {
+            let inner = if optional {
+                vec![Effect::Optional {
+                    actor: PlayerRef::ThatPlayer,
+                    body,
+                }]
+            } else {
+                body
+            };
+            return Ok((
+                vec![Effect::ForEach {
+                    over: ForEachDomain::Player(player),
+                    body: vec![Effect::BranchCondition {
+                        condition: ConditionExpr::ControlsMoreThan {
+                            player: PlayerRef::ThatPlayer,
+                            other: PlayerRef::EachOtherPlayer,
+                            filter: Box::new(flt),
+                        },
+                        then_body: inner,
+                        else_body: Vec::new(),
+                    }],
+                }],
+                Some(player),
+            ));
+        }
+    }
+    ts.restore(cp);
+
     Err(ts.err("not an extended player relative clause"))
+}
+
+fn parse_conditional_body_with_optional_instead(ts: &mut TokenStream<'_>) -> Option<Vec<Effect>> {
+    let remaining = &ts.tokens[ts.pos..];
+    let has_trailing_instead = remaining
+        .last()
+        .is_some_and(|t| matches!(t.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("instead")));
+    if has_trailing_instead && remaining.len() > 1 {
+        let mut sub = ts.sub_stream(&remaining[..remaining.len() - 1], ParseStage::Effect);
+        if let Ok(inner) = parse_sentence_top(&mut sub)
+            && sub.is_eof()
+            && !inner.is_empty()
+        {
+            ts.commit_substream_eof(ts.tokens.len(), &sub);
+            return Some(vec![Effect::ReplacePrevious(inner)]);
+        }
+    }
+    try_parse(ts, parse_sentence_top)
+        .ok()
+        .filter(|b| !b.is_empty())
 }
 
 fn substitute_first_target_anaphora_in_subject(
@@ -1603,11 +1818,13 @@ pub(super) fn parse_possessive_player_clause(
     }
     ts.restore(cp);
 
-    // `that spell or ability's controller/owner [may] <verb>`
+    // `that spell or ability's controller/owner [may] <verb>` / `their controller [may] <verb>`
     let actor_opt = if ts.eat_phrase(&["that", "spell", "or", "ability's", "controller"]) {
         Some(PlayerRef::ThatSpellController)
     } else if ts.eat_phrase(&["that", "spell", "or", "ability's", "owner"]) {
         Some(PlayerRef::ItsOwner)
+    } else if ts.eat_phrase(&["their", "controller"]) {
+        Some(PlayerRef::ItsController)
     } else {
         None
     };

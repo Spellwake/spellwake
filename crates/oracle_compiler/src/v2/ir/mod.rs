@@ -579,6 +579,9 @@ pub enum CharacteristicKind {
     OddOrEven,
     BinaryMode,
     Number,
+    LandType,
+    ColorWord,
+    NonbasicLandCardName,
 }
 
 /// One mode in a modal spell/ability.
@@ -782,6 +785,13 @@ pub enum Effect {
     ExchangeControl {
         subject: SubjectRef,
     },
+    Meld,
+    SameIsTrueFor {
+        keywords: Vec<KeywordSpec>,
+    },
+    LicidAttach {
+        end_cost: Cost,
+    },
     Restriction(Vec<ActivationRestriction>),
 }
 
@@ -818,6 +828,8 @@ pub enum RuleRestrictionKind {
     CantBeEnchantedBy(Box<ObjectFilter>),
     CantPhaseOut,
     CantEnterBattlefield { from_zones: Vec<ZoneKind> },
+    CantHaveCountersPutOn,
+    CanBeTargetedWithoutHexproof,
 }
 
 /// Typed player-level static restriction kind.
@@ -1169,6 +1181,9 @@ pub enum StaticAbility {
         filter: ObjectFilter,
         kind: FilterStaticKind,
     },
+    SameIsTrueFor {
+        keywords: Vec<KeywordSpec>,
+    },
     Compound(Vec<StaticAbility>),
 }
 
@@ -1235,6 +1250,10 @@ pub enum DamageReplacement {
         target: Option<SubjectRef>,
         instead: Vec<Effect>,
     },
+    DoubleCombatToPlayer {
+        source: Option<ObjectFilter>,
+        target: Option<SubjectRef>,
+    },
 }
 
 /// Player-targeted replacement rule kind.
@@ -1261,6 +1280,8 @@ pub enum PlayerReplacementKind {
         factor: u8,
         except_first_draw_step: bool,
     },
+    SplitOpponentsMultipleDraw,
+    ExileDrawnCardsFaceUp,
 }
 
 /// Miscellaneous typed replacement rules.
@@ -1300,6 +1321,12 @@ pub enum Replacement {
         optional: bool,
         filter: ObjectFilter,
         exceptions: Vec<CopyException>,
+    },
+    EnterAsCopyWithRider {
+        optional: bool,
+        filter: ObjectFilter,
+        exceptions: Vec<CopyException>,
+        rider: Vec<Effect>,
     },
     LoseLifeInsteadOfGain(PlayerRef),
     ModifyDamage {
@@ -1361,6 +1388,13 @@ pub enum PlayerTriggerKind {
     LoyaltyAbilityActivated,
     CountersSpell,
     SaddlesOrCrews,
+    SagaFinalChapterResolved,
+    Proliferates,
+    ForetellsCard,
+    Discovers,
+    Clashes,
+    ActivatesBoast,
+    GainsControlOfSelf,
 }
 
 /// Single-subject state-transition trigger kind.
@@ -1383,6 +1417,9 @@ pub enum SubjectTriggerKind {
     Exerted,
     Connives,
     Explores,
+    Trains,
+    IsMilled,
+    IsSacrificedOrDestroyed,
 }
 
 /// Player + filtered-object trigger kind.
@@ -1552,6 +1589,13 @@ pub enum TriggerEvent {
         player: PlayerRef,
         kind: PlayerObjectTriggerKind,
         filter: Option<ObjectFilter>,
+    },
+    LandAbilityAddsMana {
+        player: PlayerRef,
+        chosen_color_only: bool,
+    },
+    TargetsOnlySelf {
+        source: ObjectFilter,
     },
     Global(GlobalTriggerKind),
 }

@@ -245,6 +245,27 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
         ts.restore(cp);
     }
 
+    // 1f2. `If <player> would draw two or more cards, instead you and that player each draw a card.`
+    {
+        let cp = ts.checkpoint();
+        if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && ts.eat_phrase(&["would", "draw", "two", "or", "more"])
+            && ts.eat_word("cards")
+            && ts.eat_comma()
+            && ts.eat_word("instead")
+            && ts.eat_phrase(&["you", "and", "that", "player"])
+            && ts.eat_word("each")
+            && ts.eat_phrase(&["draw", "a", "card"])
+            && eat_period_eof(ts)
+        {
+            return Ok(Replacement::PlayerRule {
+                player,
+                rule: PlayerReplacementKind::SplitOpponentsMultipleDraw,
+            });
+        }
+        ts.restore(cp);
+    }
+
     // 1g. `If <player> would draw a card [except the first one you draw ...] [while <cond>], <instead>.`
     {
         let cp = ts.checkpoint();
@@ -325,6 +346,27 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                         ));
                     }
                     ts.restore(s_cp);
+
+                    // Exile drawn card face up instead (`Uba Mask`)
+                    let ex_cp = ts.checkpoint();
+                    let exile_actor = ts.eat_phrase(&["that", "player", "exiles"])
+                        || ts.eat_phrase(&["they", "exile"])
+                        || (player == PlayerRef::You
+                            && (ts.eat_phrase(&["you", "exile"]) || ts.eat_word("exile")));
+                    if exile_actor
+                        && ts.eat_word("that")
+                        && ts.eat_phrase(&["card", "face", "up", "instead"])
+                        && eat_period_eof(ts)
+                    {
+                        return Ok(wrap_while_cond(
+                            while_cond,
+                            Replacement::PlayerRule {
+                                player,
+                                rule: PlayerReplacementKind::ExileDrawnCardsFaceUp,
+                            },
+                        ));
+                    }
+                    ts.restore(ex_cp);
 
                     let dcp = ts.checkpoint();
                     // `you may instead <effect sentences>`

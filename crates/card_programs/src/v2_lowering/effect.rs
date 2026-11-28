@@ -146,10 +146,41 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
-        // 4. Fuse `[SearchLibrary { shuffle: false }, (Reveal)?, (Move|Exile)?, Shuffle, (Move to Top)?]`.
-        if let Some((fused, next_i)) = try_fuse_search_library_sequence(effects, i) {
-            lower_step_with_target_dispatch(&fused, acc, ctx)?;
+        // 4. Fuse `[SearchLibrary { shuffle: false }, (Reveal)?, (Move|Exile)?, (post-move)?, Shuffle, (Move to Top)?]`.
+        if let Some((fused_list, next_i)) = try_fuse_search_library_sequence(effects, i) {
+            for fused in &fused_list {
+                lower_step_with_target_dispatch(fused, acc, ctx)?;
+            }
             i = next_i;
+            continue;
+        }
+
+        // 4-branch. Distribute a trailing search-shuffle into a `BranchCondition` arm
+        // containing an unshuffled search (e.g. "If ..., search ... Then shuffle.").
+        if let v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } = &effects[i]
+            && let Some(trailing) = effects.get(i + 1)
+            && (is_pure_search_shuffle(trailing) || is_conditional_search_shuffle(trailing))
+            && (body_has_unshuffled_search(then_body) || body_has_unshuffled_search(else_body))
+        {
+            let mut new_then = then_body.clone();
+            let mut new_else = else_body.clone();
+            if body_has_unshuffled_search(&new_then) {
+                new_then.push(trailing.clone());
+            }
+            if body_has_unshuffled_search(&new_else) {
+                new_else.push(trailing.clone());
+            }
+            let rewritten = v2::Effect::BranchCondition {
+                condition: condition.clone(),
+                then_body: new_then,
+                else_body: new_else,
+            };
+            lower_step_with_target_dispatch(&rewritten, acc, ctx)?;
+            i += 2;
             continue;
         }
 
@@ -583,6 +614,92 @@ fn register_controller_rel_target(
     }
 }
 
+fn has_disallowed_fixed_clause_bounds(body: &ExecutableBody) -> bool {
+    body.permanent_target_bounds().is_some() && !body.is_up_to_one_target()
+}
+
+fn is_single_target_compound_part(subj: &v2::SubjectRef) -> bool {
+    matches!(
+        subj,
+        v2::SubjectRef::TargetObject { .. }
+            | v2::SubjectRef::TargetPlayer { .. }
+            | v2::SubjectRef::AnyTarget
+            | v2::SubjectRef::AnyTargetCounted { .. }
+    )
+}
+
+fn try_split_two_target_compound_effect(eff: &v2::Effect) -> Option<[v2::Effect; 2]> {
+    match eff {
+        v2::Effect::ZoneOp {
+            actor,
+            op,
+            subject: v2::SubjectRef::Compound(parts),
+            from,
+            to,
+            modifiers,
+            except,
+            count,
+        } if parts.len() == 2 && parts.iter().all(is_single_target_compound_part) => Some([
+            v2::Effect::ZoneOp {
+                actor: *actor,
+                op: op.clone(),
+                subject: parts[0].clone(),
+                from: from.clone(),
+                to: to.clone(),
+                modifiers: modifiers.clone(),
+                except: except.clone(),
+                count: count.clone(),
+            },
+            v2::Effect::ZoneOp {
+                actor: *actor,
+                op: op.clone(),
+                subject: parts[1].clone(),
+                from: from.clone(),
+                to: to.clone(),
+                modifiers: modifiers.clone(),
+                except: except.clone(),
+                count: count.clone(),
+            },
+        ]),
+        v2::Effect::MutateObject {
+            subject: v2::SubjectRef::Compound(parts),
+            mutation,
+            duration,
+        } if parts.len() == 2 && parts.iter().all(is_single_target_compound_part) => Some([
+            v2::Effect::MutateObject {
+                subject: parts[0].clone(),
+                mutation: mutation.clone(),
+                duration: duration.clone(),
+            },
+            v2::Effect::MutateObject {
+                subject: parts[1].clone(),
+                mutation: mutation.clone(),
+                duration: duration.clone(),
+            },
+        ]),
+        v2::Effect::DealDamage {
+            source,
+            target: v2::SubjectRef::Compound(parts),
+            amount,
+            divided_by: None,
+        } if parts.len() == 2 && parts.iter().all(is_single_target_compound_part) => Some([
+            v2::Effect::DealDamage {
+                source: source.clone(),
+                target: parts[0].clone(),
+                amount: amount.clone(),
+                divided_by: None,
+            },
+            v2::Effect::DealDamage {
+                source: source.clone(),
+                target: parts[1].clone(),
+                amount: amount.clone(),
+                divided_by: None,
+            },
+        ]),
+        _ => None,
+    }
+}
+
 fn lower_step_with_target_dispatch(
     eff: &v2::Effect,
     acc: &mut BodyAcc,
@@ -603,7 +720,7 @@ fn lower_step_with_target_dispatch(
                 }
                 if sub_acc.target_set {
                     let sub_body = sub_acc.into_body()?;
-                    if sub_body.permanent_target_bounds().is_some()
+                    if has_disallowed_fixed_clause_bounds(&sub_body)
                         || !sub_body
                             .instructions
                             .iter()
@@ -616,6 +733,17 @@ fn lower_step_with_target_dispatch(
                     splice_untargeted_instructions(acc, sub_acc.instructions);
                 }
                 return Ok(());
+            }
+            Err(LoweringError::Unsupported("v2:target:compound-subject"))
+                if ctx.inside_control_flow_depth == 0 =>
+            {
+                saved_ctx.restore(ctx);
+                if let Some([first, second]) = try_split_two_target_compound_effect(eff) {
+                    lower_step_with_target_dispatch(&first, acc, ctx)?;
+                    lower_step_with_target_dispatch(&second, acc, ctx)?;
+                    return Ok(());
+                }
+                return Err(LoweringError::Unsupported("v2:target:compound-subject"));
             }
             Err(
                 err @ LoweringError::Unsupported(
@@ -637,7 +765,7 @@ fn lower_step_with_target_dispatch(
                     clause_acc.instructions = last_body.instructions.clone();
                     if lower_one_effect(eff, &mut clause_acc, ctx).is_ok()
                         && let Ok(updated) = clause_acc.into_body()
-                        && updated.permanent_target_bounds().is_none()
+                        && !has_disallowed_fixed_clause_bounds(&updated)
                         && updated
                             .instructions
                             .iter()
@@ -655,6 +783,22 @@ fn lower_step_with_target_dispatch(
     }
 
     if !acc.target_set || ctx.inside_control_flow_depth > 0 {
+        if ctx.inside_control_flow_depth == 0
+            && let Some([first, second]) = try_split_two_target_compound_effect(eff)
+        {
+            let saved_acc = acc.clone();
+            let saved_ctx = CtxFlowSnapshot::capture(ctx);
+            return match lower_one_effect(eff, acc, ctx) {
+                Ok(()) => Ok(()),
+                Err(LoweringError::Unsupported("v2:target:compound-subject")) => {
+                    *acc = saved_acc;
+                    saved_ctx.restore(ctx);
+                    lower_step_with_target_dispatch(&first, acc, ctx)?;
+                    lower_step_with_target_dispatch(&second, acc, ctx)
+                }
+                Err(err) => Err(err),
+            };
+        }
         return lower_one_effect(eff, acc, ctx);
     }
 
@@ -665,7 +809,7 @@ fn lower_step_with_target_dispatch(
     if is_untargeted_additional_combat(eff) {
         let saved_acc = acc.clone();
         let prior_body = mem::take(acc).into_body()?;
-        if prior_body.permanent_target_bounds().is_none()
+        if !has_disallowed_fixed_clause_bounds(&prior_body)
             && prior_body
                 .instructions
                 .iter()
@@ -681,6 +825,16 @@ fn lower_step_with_target_dispatch(
     let saved_ctx = CtxFlowSnapshot::capture(ctx);
     match lower_one_effect(eff, acc, ctx) {
         Ok(()) => Ok(()),
+        Err(LoweringError::Unsupported("v2:target:compound-subject")) => {
+            *acc = saved_acc;
+            saved_ctx.restore(ctx);
+            if let Some([first, second]) = try_split_two_target_compound_effect(eff) {
+                lower_step_with_target_dispatch(&first, acc, ctx)?;
+                lower_step_with_target_dispatch(&second, acc, ctx)?;
+                return Ok(());
+            }
+            Err(LoweringError::Unsupported("v2:target:compound-subject"))
+        }
         Err(LoweringError::Unsupported("v2:multiple-distinct-targets")) => {
             *acc = saved_acc;
             saved_ctx.restore(ctx);
@@ -697,8 +851,8 @@ fn lower_step_with_target_dispatch(
             }
             let prior_body = mem::take(acc).into_body()?;
             let next_body = sub_acc.into_body()?;
-            if prior_body.permanent_target_bounds().is_some()
-                || next_body.permanent_target_bounds().is_some()
+            if has_disallowed_fixed_clause_bounds(&prior_body)
+                || has_disallowed_fixed_clause_bounds(&next_body)
                 || !prior_body
                     .instructions
                     .iter()
@@ -1281,7 +1435,7 @@ fn is_pure_search_shuffle(eff: &v2::Effect) -> bool {
             except: None,
             count: None,
             ..
-        } if from.is_empty()
+        } if from.iter().all(|z| z.zone == v2::ZoneKind::Library)
             && to
                 .as_ref()
                 .is_none_or(|d| d.zone == v2::ZoneKind::Library)
@@ -2089,6 +2243,36 @@ fn try_fuse_split_search_library_sequence(
     Ok(Some(j + 3))
 }
 
+fn is_deferrable_post_search_effect(eff: &v2::Effect) -> bool {
+    match eff {
+        v2::Effect::MutateObject { subject, .. } => is_search_anaphora(subject),
+        v2::Effect::Optional { body, .. } => {
+            body.len() == 1 && is_deferrable_post_search_effect(&body[0])
+        }
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            else_body.is_empty()
+                && !then_body.is_empty()
+                && then_body.iter().all(|inner| {
+                    is_deferrable_post_search_effect(inner)
+                        || matches!(
+                            inner,
+                            v2::Effect::MutatePlayer {
+                                mutation: v2::PlayerMutation::Action(
+                                    v2::PlayerActionKind::RepeatProcessOnce
+                                ),
+                                ..
+                            }
+                        )
+                })
+        }
+        _ => false,
+    }
+}
+
 struct SearchFusionState {
     merged_reveal: bool,
     merged_to: Option<v2::ZoneDest>,
@@ -2096,6 +2280,7 @@ struct SearchFusionState {
     seen_reveal: bool,
     seen_move: bool,
     found_shuffle: bool,
+    deferred_post_search: Vec<v2::Effect>,
 }
 
 impl SearchFusionState {
@@ -2176,6 +2361,13 @@ impl SearchFusionState {
                 self.found_shuffle = true;
                 true
             }
+            eff if self.merged_to.is_some()
+                && self.deferred_post_search.len() < 2
+                && is_deferrable_post_search_effect(eff) =>
+            {
+                self.deferred_post_search.push(eff.clone());
+                true
+            }
             _ => false,
         }
     }
@@ -2218,6 +2410,11 @@ fn body_has_unshuffled_search(body: &[v2::Effect]) -> bool {
         v2::Effect::Optional { body, .. } | v2::Effect::BindVariable { body, .. } => {
             body_has_unshuffled_search(body)
         }
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => body_has_unshuffled_search(then_body) || body_has_unshuffled_search(else_body),
         _ => false,
     })
 }
@@ -2225,7 +2422,7 @@ fn body_has_unshuffled_search(body: &[v2::Effect]) -> bool {
 fn try_fuse_search_library_sequence(
     effects: &[v2::Effect],
     i: usize,
-) -> Option<(v2::Effect, usize)> {
+) -> Option<(Vec<v2::Effect>, usize)> {
     let mut bind_wrapper: Option<(v2::VarName, v2::ValueExpr)> = None;
     let mut opt_actor: Option<v2::PlayerRef> = None;
     let (search_eff, inner_tail): (&v2::Effect, &[v2::Effect]) = match &effects[i] {
@@ -2307,9 +2504,10 @@ fn try_fuse_search_library_sequence(
         seen_reveal: false,
         seen_move: false,
         found_shuffle: false,
+        deferred_post_search: Vec::new(),
     };
 
-    // Absorb any reveal/move/shuffle already nested inside `Optional` / `BindVariable`.
+    // Absorb any reveal/move/post-move/shuffle already nested inside `Optional` / `BindVariable`.
     let mut inner_idx = 0;
     while inner_idx < inner_tail.len() {
         if !state.absorb_step(&inner_tail[inner_idx]) {
@@ -2396,22 +2594,26 @@ fn try_fuse_search_library_sequence(
         count: count.clone(),
     };
 
-    let out = match opt_actor {
-        Some(opt_p) => v2::Effect::Optional {
+    let mut seq = Vec::with_capacity(1 + state.deferred_post_search.len());
+    seq.push(fused_search);
+    seq.extend(state.deferred_post_search);
+
+    let out_list = match opt_actor {
+        Some(opt_p) => vec![v2::Effect::Optional {
             actor: opt_p,
-            body: vec![fused_search],
-        },
-        None => fused_search,
+            body: seq,
+        }],
+        None => seq,
     };
-    let out = match bind_wrapper {
-        Some((var, expr)) => v2::Effect::BindVariable {
+    let out_list = match bind_wrapper {
+        Some((var, expr)) => vec![v2::Effect::BindVariable {
             var,
             expr,
-            body: vec![out],
-        },
-        None => out,
+            body: out_list,
+        }],
+        None => out_list,
     };
-    Some((out, j))
+    Some((out_list, j))
 }
 
 fn try_lower_optional_sequence(
@@ -3173,6 +3375,11 @@ fn lower_one_effect(
         v2::Effect::Restriction(_) => {
             Err(LoweringError::Unsupported("v2:effect-inline-restriction"))
         }
+        v2::Effect::Meld => Err(LoweringError::Unsupported("v2:effect:meld")),
+        v2::Effect::SameIsTrueFor { .. } => {
+            Err(LoweringError::Unsupported("v2:effect:same-is-true-for"))
+        }
+        v2::Effect::LicidAttach { .. } => Err(LoweringError::Unsupported("v2:effect:licid-attach")),
     }
 }
 
@@ -3290,9 +3497,14 @@ fn lower_deal_damage(
         return Ok(());
     }
 
+    let allow_it_as_self = ctx.self_antecedent
+        || (!ctx.is_spell_body
+            && !ctx.in_trigger
+            && !acc.target_set
+            && ctx.last_moved_binding.is_none());
     let src_is_self = match source {
         v2::SubjectRef::SelfObject => true,
-        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) if ctx.self_antecedent => true,
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) if allow_it_as_self => true,
         _ => false,
     };
     let src_query = match source {
@@ -3300,7 +3512,8 @@ fn lower_deal_damage(
             ctx.self_antecedent = true;
             DamageSourceQuery::EntrySource
         }
-        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) if ctx.self_antecedent => {
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) if allow_it_as_self => {
+            ctx.self_antecedent = true;
             DamageSourceQuery::EntrySource
         }
         other => DamageSourceQuery::Objects(atoms::lower_subject_to_query(other, acc, ctx)?),
@@ -3452,7 +3665,9 @@ fn damage_announced_bounds(count: v2::TargetCount) -> Option<(u16, u16)> {
     match count {
         v2::TargetCount::Exact(n) if n > 1 => Some((n, n)),
         v2::TargetCount::UpTo(n) if n >= 1 => Some((0, n)),
-        v2::TargetCount::AnyNumber => Some((0, u16::MAX)),
+        v2::TargetCount::AnyNumber | v2::TargetCount::VariableX | v2::TargetCount::UpToX => {
+            Some((0, u16::MAX))
+        }
         _ => None,
     }
 }
@@ -3960,6 +4175,17 @@ fn lower_prompt_choice(
                 v2::CharacteristicKind::BasicLandType => PromptDomain::basic_land_type(),
                 v2::CharacteristicKind::CardName => PromptDomain::card_name(false),
                 v2::CharacteristicKind::NonlandCardName => PromptDomain::card_name(true),
+                v2::CharacteristicKind::NonbasicLandCardName => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:choice-nonbasic-land-card-name",
+                    ));
+                }
+                v2::CharacteristicKind::LandType => {
+                    return Err(LoweringError::Unsupported("v2:choice-land-type"));
+                }
+                v2::CharacteristicKind::ColorWord => {
+                    return Err(LoweringError::Unsupported("v2:choice-color-word"));
+                }
                 v2::CharacteristicKind::OddOrEven => {
                     PromptDomain::labeled_option(vec!["Odd".to_string(), "Even".to_string()])
                 }

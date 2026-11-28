@@ -9437,6 +9437,14 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"IncreaseSpellCost","id":id.0,"any_player":any_player,"opponents_only":opponents_only,"matching":format!("{matching:?}"),"amount":amount})
                 }
+                SpellCostModifier::IncreaseMana {
+                    any_player,
+                    opponents_only,
+                    matching,
+                    mana,
+                } => {
+                    json!({"tag":"IncreaseSpellManaCost","id":id.0,"any_player":any_player,"opponents_only":opponents_only,"matching":format!("{matching:?}"),"mana":cost(mana)})
+                }
                 SpellCostModifier::FirstSpellRule {
                     filter,
                     own_turn_only,

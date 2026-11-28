@@ -46,7 +46,7 @@ use crate::v2_lowering::{
     condition::lower_resolution_condition,
     cost::{
         combine_restrictions, extract_modal_choice, lower_activated_ability,
-        lower_activation_restrictions, lower_choice_count, lower_v2_fixed_mana_cost,
+        lower_activation_restrictions, lower_modal_choice_spec, lower_v2_fixed_mana_cost,
         lower_v2_mana_cost,
     },
     ctx::{LowerCtx, cached_oracle_vocab},
@@ -1307,7 +1307,7 @@ fn lower_spell_effects_v2(
         if modes.len() < 2 {
             return Err(LoweringError::Unsupported("v2:spell:modal-too-few"));
         }
-        let (min_modes, max_modes) = lower_choice_count(choice_count, modes.len())?;
+        let modal_spec = lower_modal_choice_spec(choice_count, modes.len())?;
         let prefix = if prefix_effs.is_empty() {
             None
         } else {
@@ -1348,12 +1348,12 @@ fn lower_spell_effects_v2(
         return Ok((
             first,
             Some(SpellModes {
-                minimum: min_modes,
-                maximum: max_modes,
-                conditional_maximum: None,
-                allow_repeat: false,
+                minimum: modal_spec.min,
+                maximum: modal_spec.max,
+                conditional_maximum: modal_spec.conditional_maximum,
+                allow_repeat: modal_spec.allow_repeat,
                 distinct_targets: false,
-                uniqueness: ModalUniqueness::None,
+                uniqueness: modal_spec.uniqueness,
                 mode_costs: Vec::new(),
                 escalate_mana: None,
                 prefix,
@@ -1390,7 +1390,7 @@ fn lower_loyalty_ability(
         if m_list.len() < 2 {
             return Err(LoweringError::Unsupported("v2:loyalty:modal-too-few"));
         }
-        let (min_m, max_m) = lower_choice_count(choice_count, m_list.len())?;
+        let modal_spec = lower_modal_choice_spec(choice_count, m_list.len())?;
         let prefix = if prefix_effs.is_empty() {
             None
         } else {
@@ -1417,12 +1417,12 @@ fn lower_loyalty_ability(
         (
             first,
             Some(SpellModes {
-                minimum: min_m,
-                maximum: max_m,
-                conditional_maximum: None,
-                allow_repeat: false,
+                minimum: modal_spec.min,
+                maximum: modal_spec.max,
+                conditional_maximum: modal_spec.conditional_maximum,
+                allow_repeat: modal_spec.allow_repeat,
                 distinct_targets: false,
-                uniqueness: ModalUniqueness::None,
+                uniqueness: modal_spec.uniqueness,
                 mode_costs: Vec::new(),
                 escalate_mana: None,
                 prefix,

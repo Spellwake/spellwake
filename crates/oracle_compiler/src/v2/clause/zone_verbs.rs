@@ -80,6 +80,8 @@ const INSTEAD_OF_GY: &[&[&str]] = &[
         "owner's",
         "graveyard",
     ],
+    &["instead", "of", "putting", "it", "into", "your", "hand"],
+    &["instead", "of", "putting", "them", "into", "your", "hand"],
     &["instead", "of", "into", "that", "player's", "graveyard"],
     &["instead", "of", "into", "its", "owner's", "graveyard"],
     &["instead", "of", "into", "their", "graveyard"],

@@ -14,7 +14,7 @@ use spellwake_engine::{
         PlayerStatExpr, ResolutionCondition, ResolvingPlayer, SourceStateExpr, SourceZoneKind,
         ValueExpr as EngineValueExpr, ValueZone,
     },
-    toolbox::ConditionExpr as EngineConditionExpr,
+    toolbox::{ConditionExpr as EngineConditionExpr, ObjectQuery},
 };
 use spellwake_oracle_compiler::{ast, v2::ir as v2};
 
@@ -84,7 +84,8 @@ pub(crate) fn scan_condition_player_target(cond: &v2::ConditionExpr) -> Option<B
         v2::ConditionExpr::PermanentEnteredThisTurn {
             filter, controller, ..
         } => scan_cond_player_target(*controller).or_else(|| scan_filter_player_target(filter)),
-        v2::ConditionExpr::ZoneHasCount { filter, zone, .. } => {
+        v2::ConditionExpr::ZoneHasCount { filter, zone, .. }
+        | v2::ConditionExpr::TopCardMatches { zone, filter } => {
             scan_cond_zone_target(zone.owner).or_else(|| scan_filter_player_target(filter))
         }
         v2::ConditionExpr::ZoneMetric { zone, .. }
@@ -589,6 +590,9 @@ fn lower_match_object_ref(
 ) -> LowerResult<MatchObjectRef> {
     match subject {
         v2::SubjectRef::SelfObject => Ok(MatchObjectRef::AbilitySource),
+        v2::SubjectRef::TargetObject { .. } if ctx.has_object_target => {
+            Ok(MatchObjectRef::TargetObject)
+        }
         v2::SubjectRef::Anaphora(anaph) => match anaph {
             v2::AnaphoraRef::EquippedCreature
             | v2::AnaphoraRef::EnchantedCreature
@@ -630,6 +634,9 @@ fn lower_counter_subject_ref(
 ) -> LowerResult<CounterSubjectRef> {
     match subject {
         v2::SubjectRef::SelfObject => Ok(CounterSubjectRef::AbilitySource),
+        v2::SubjectRef::TargetObject { .. } if ctx.has_object_target => {
+            Ok(CounterSubjectRef::TargetObject)
+        }
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::EquippedCreature
             | v2::AnaphoraRef::EnchantedCreature
@@ -657,6 +664,208 @@ fn lower_counter_subject_ref(
     }
 }
 
+fn is_loop_object_anaphora(subject: &v2::SubjectRef) -> bool {
+    matches!(
+        subject,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+                | v2::AnaphoraRef::Them
+                | v2::AnaphoraRef::ThatCreature
+                | v2::AnaphoraRef::ThatPermanent
+                | v2::AnaphoraRef::ThatCard
+                | v2::AnaphoraRef::ThatSpell
+                | v2::AnaphoraRef::ThatToken
+                | v2::AnaphoraRef::ThatLand
+                | v2::AnaphoraRef::ThatObject
+        )
+    )
+}
+
+fn lower_object_state_filter(state: v2::ObjectStateKind) -> LowerResult<EngineObjectFilter> {
+    match state {
+        v2::ObjectStateKind::Tapped => Ok(EngineObjectFilter::any().tapped()),
+        v2::ObjectStateKind::Untapped => {
+            Ok(EngineObjectFilter::Clause(ObjectClause::any().untapped()))
+        }
+        v2::ObjectStateKind::Attacking => {
+            Ok(EngineObjectFilter::any().combat(CombatFilter::Attacking))
+        }
+        v2::ObjectStateKind::Blocking => {
+            Ok(EngineObjectFilter::any().combat(CombatFilter::Blocking))
+        }
+        v2::ObjectStateKind::Blocked => Ok(EngineObjectFilter::any().combat(CombatFilter::Blocked)),
+        v2::ObjectStateKind::Unblocked => {
+            Ok(EngineObjectFilter::any().combat(CombatFilter::Unblocked))
+        }
+        v2::ObjectStateKind::Equipped => {
+            Ok(EngineObjectFilter::any().with_flags(ObjectFilterFlags::EQUIPPED))
+        }
+        v2::ObjectStateKind::Enchanted => {
+            Ok(EngineObjectFilter::any().with_flags(ObjectFilterFlags::ENCHANTED))
+        }
+        v2::ObjectStateKind::Modified => {
+            Ok(EngineObjectFilter::any().with_flags(ObjectFilterFlags::MODIFIED))
+        }
+        v2::ObjectStateKind::FaceDown => {
+            Ok(EngineObjectFilter::any().with_flags(ObjectFilterFlags::FACE_DOWN))
+        }
+        v2::ObjectStateKind::Saddled => {
+            Ok(EngineObjectFilter::any().with_flags(ObjectFilterFlags::SADDLED))
+        }
+        v2::ObjectStateKind::Monstrous => {
+            Ok(EngineObjectFilter::any().with_flags(ObjectFilterFlags::MONSTROUS))
+        }
+        v2::ObjectStateKind::Paired => {
+            Err(LoweringError::Unsupported("v2:cond:state-paired-non-self"))
+        }
+        v2::ObjectStateKind::AttackedOrBlockedThisTurn => Err(LoweringError::Unsupported(
+            "v2:cond:state-attacked-or-blocked-non-self",
+        )),
+        v2::ObjectStateKind::AttackingAlone => Err(LoweringError::Unsupported(
+            "v2:cond:state-attacking-alone-non-self",
+        )),
+    }
+}
+
+fn lower_group_zone_count_expr(
+    flt: &v2::ObjectFilter,
+    extra_flags: ObjectFilterFlags,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EngineValueExpr> {
+    let mut cleaned = flt.clone();
+    if cleaned.zones.is_empty() {
+        let mut ef = lower_object_filter(&cleaned, ctx)?;
+        if extra_flags != ObjectFilterFlags::EMPTY {
+            ef = ef.with_flags(extra_flags);
+        }
+        return Ok(EngineValueExpr::Count {
+            zone: ValueZone::Battlefield,
+            filter: Box::new(ef),
+            controller_scope: None,
+        });
+    }
+    if cleaned.zones.len() != 1 {
+        return Err(LoweringError::Unsupported("v2:cond:group-multi-zone"));
+    }
+    let z = cleaned.zones.remove(0);
+    if matches!(z.owner, v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents) {
+        let opp_vz = opponent_zone_to_value_zone(z.zone)
+            .ok_or(LoweringError::Unsupported("v2:value-zone:unsupported-zone"))?;
+        let mut ef = lower_object_filter(&cleaned, ctx)?;
+        if extra_flags != ObjectFilterFlags::EMPTY {
+            ef = ef.with_flags(extra_flags);
+        }
+        return Ok(EngineValueExpr::OpponentMaxCount {
+            zone: opp_vz,
+            filter: Box::new(ef),
+        });
+    }
+    let vz = lower_value_zone(z, ctx)?;
+    let mut ef = lower_object_filter(&cleaned, ctx)?;
+    if extra_flags != ObjectFilterFlags::EMPTY {
+        ef = ef.with_flags(extra_flags);
+    }
+    Ok(EngineValueExpr::Count {
+        zone: vz,
+        filter: Box::new(ef),
+        controller_scope: None,
+    })
+}
+
+fn try_intersect_v2_filters(
+    a: &v2::ObjectFilter,
+    b: &v2::ObjectFilter,
+) -> Option<v2::ObjectFilter> {
+    if !b.zones.is_empty() {
+        return None;
+    }
+    if a.controller.is_some() && b.controller.is_some() && a.controller != b.controller {
+        return None;
+    }
+    if a.owner.is_some() && b.owner.is_some() && a.owner != b.owner {
+        return None;
+    }
+    if a.combat.is_some() && b.combat.is_some() && a.combat != b.combat {
+        return None;
+    }
+    if a.tapped.is_some() && b.tapped.is_some() && a.tapped != b.tapped {
+        return None;
+    }
+    if a.token.is_some() && b.token.is_some() && a.token != b.token {
+        return None;
+    }
+    if a.color_arity.is_some() && b.color_arity.is_some() && a.color_arity != b.color_arity {
+        return None;
+    }
+    if !a.any_colors.is_empty() && !b.any_colors.is_empty() && a.any_colors != b.any_colors {
+        return None;
+    }
+    if !a.subtypes.is_empty() && !b.subtypes.is_empty() {
+        return None;
+    }
+    if !a.required_keywords.is_empty() && !b.required_keywords.is_empty() {
+        return None;
+    }
+
+    let mut out = a.clone();
+    out.all_types = out.all_types.union(b.all_types);
+    if !b.any_types.is_empty() {
+        if out.any_types.is_empty() {
+            out.any_types = b.any_types;
+        } else if out.any_types.0.count_ones() == 1 && b.any_types.0.count_ones() == 1 {
+            out.all_types = out.all_types.union(out.any_types).union(b.any_types);
+            out.any_types = ast::CardTypeMask::EMPTY;
+        } else if out.any_types != b.any_types {
+            return None;
+        }
+    }
+    out.forbidden_types = out.forbidden_types.union(b.forbidden_types);
+    out.required_supertypes = out.required_supertypes.union(b.required_supertypes);
+    out.forbidden_supertypes = out.forbidden_supertypes.union(b.forbidden_supertypes);
+    if out.subtypes.is_empty() {
+        out.subtypes = b.subtypes.clone();
+        out.subtypes_match_any = b.subtypes_match_any;
+    }
+    out.forbidden_subtypes
+        .extend(b.forbidden_subtypes.iter().cloned());
+    if out.any_colors.is_empty() {
+        out.any_colors = b.any_colors;
+    }
+    out.forbidden_colors = out.forbidden_colors.union(b.forbidden_colors);
+    if out.color_arity.is_none() {
+        out.color_arity = b.color_arity;
+    }
+    if out.controller.is_none() {
+        out.controller = b.controller;
+    }
+    if out.owner.is_none() {
+        out.owner = b.owner;
+    }
+    if out.combat.is_none() {
+        out.combat = b.combat;
+    }
+    if out.tapped.is_none() {
+        out.tapped = b.tapped;
+    }
+    if out.token.is_none() {
+        out.token = b.token;
+    }
+    if out.required_keywords.is_empty() {
+        out.required_keywords = b.required_keywords.clone();
+        out.keywords_match_any = b.keywords_match_any;
+    }
+    out.forbidden_keywords
+        .extend(b.forbidden_keywords.iter().copied());
+    out.stat_bounds.extend(b.stat_bounds.iter().cloned());
+    out.flags = out.flags.union(b.flags);
+    out.predicates.extend(b.predicates.iter().cloned());
+    out.any_permanent |= b.any_permanent;
+    out.any_card |= b.any_card;
+    out.any_spell |= b.any_spell;
+    out.is_ability |= b.is_ability;
+    Some(out)
+}
+
 /// Lower a [`v2::ConditionExpr`] into a toolbox [`EngineConditionExpr`].
 pub(crate) fn lower_condition_expr(
     cond: &v2::ConditionExpr,
@@ -674,6 +883,41 @@ pub(crate) fn lower_condition_expr(
         v2::ConditionExpr::Not(inner) => Ok(EngineConditionExpr::Not(Box::new(
             lower_condition_expr(inner, ctx)?,
         ))),
+        v2::ConditionExpr::SubjectMatches { subject, filter }
+            if let Some(binding) = ctx.in_loop_object
+                && is_loop_object_anaphora(subject) =>
+        {
+            let obj_filter = lower_object_filter(filter, ctx)?;
+            Ok(EngineConditionExpr::AnyMatch {
+                query: Box::new(ObjectQuery::Bound(binding)),
+                filter: Box::new(obj_filter),
+            })
+        }
+        v2::ConditionExpr::HasKeyword { subject, keyword }
+            if let Some(binding) = ctx.in_loop_object
+                && is_loop_object_anaphora(subject) =>
+        {
+            let filter = if *keyword == v2::KeywordKind::Toxic {
+                EngineObjectFilter::any().with_flags(ObjectFilterFlags::HAS_TOXIC)
+            } else {
+                let ab = lower_keyword_kind_plain(*keyword)?;
+                EngineObjectFilter::any().with_keyword(ab)
+            };
+            Ok(EngineConditionExpr::AnyMatch {
+                query: Box::new(ObjectQuery::Bound(binding)),
+                filter: Box::new(filter),
+            })
+        }
+        v2::ConditionExpr::SubjectState { subject, state }
+            if let Some(binding) = ctx.in_loop_object
+                && is_loop_object_anaphora(subject) =>
+        {
+            let filter = lower_object_state_filter(*state)?;
+            Ok(EngineConditionExpr::AnyMatch {
+                query: Box::new(ObjectQuery::Bound(binding)),
+                filter: Box::new(filter),
+            })
+        }
         v2::ConditionExpr::Compare { lhs, op, rhs } => {
             let rc = lower_compare_condition(lhs, *op, rhs, ctx)?;
             Ok(EngineConditionExpr::Compare {
@@ -754,6 +998,23 @@ pub(crate) fn lower_resolution_condition(
             filter,
         } => lower_controls_more_than_condition(*player, *other, filter, ctx),
         v2::ConditionExpr::HasKeyword { subject, keyword } => {
+            if let v2::SubjectRef::Group(subj_flt) = subject.as_ref() {
+                let mut merged = subj_flt.as_ref().clone();
+                let extra_flags = if *keyword == v2::KeywordKind::Toxic {
+                    ObjectFilterFlags::HAS_TOXIC
+                } else {
+                    if !merged.required_keywords.is_empty() {
+                        return Err(LoweringError::Unsupported("v2:cond:match-subject"));
+                    }
+                    merged.required_keywords.push(*keyword);
+                    ObjectFilterFlags::EMPTY
+                };
+                return Ok(rc_ge_one(lower_group_zone_count_expr(
+                    &merged,
+                    extra_flags,
+                    ctx,
+                )?));
+            }
             let subj = lower_match_object_ref(subject, ctx)?;
             let filter = if *keyword == v2::KeywordKind::Toxic {
                 EngineObjectFilter::any().with_flags(ObjectFilterFlags::HAS_TOXIC)
@@ -767,6 +1028,15 @@ pub(crate) fn lower_resolution_condition(
             lower_subject_state_condition(subject, *state, ctx)
         }
         v2::ConditionExpr::SubjectMatches { subject, filter } => {
+            if let v2::SubjectRef::Group(subj_flt) = subject.as_ref()
+                && let Some(merged) = try_intersect_v2_filters(subj_flt, filter)
+            {
+                return Ok(rc_ge_one(lower_group_zone_count_expr(
+                    &merged,
+                    ObjectFilterFlags::EMPTY,
+                    ctx,
+                )?));
+            }
             let subj = lower_match_object_ref(subject, ctx)?;
             let obj_filter = lower_object_filter(filter, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::object_matches(subj, obj_filter)))
@@ -919,6 +1189,42 @@ pub(crate) fn lower_resolution_condition(
                 },
                 *min_count,
             ))
+        }
+        v2::ConditionExpr::TopCardMatches { zone, filter } => {
+            if zone.zone != v2::ZoneKind::Library {
+                return Err(LoweringError::Unsupported("v2:cond:top-card-non-library"));
+            }
+            let rp = match zone.owner {
+                v2::ZoneOwner::Default | v2::ZoneOwner::You => ResolvingPlayer::Controller,
+                v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent => {
+                    ResolvingPlayer::TargetPlayer
+                }
+                v2::ZoneOwner::DefendingPlayer => ResolvingPlayer::DefendingPlayer,
+                v2::ZoneOwner::ThatPlayer => {
+                    lower_world_resolving_player(v2::PlayerRef::ThatPlayer, ctx)?
+                }
+                v2::ZoneOwner::ItsOwner
+                | v2::ZoneOwner::TheirOwners
+                | v2::ZoneOwner::ThatCreatureOwner => {
+                    lower_world_resolving_player(v2::PlayerRef::ItsOwner, ctx)?
+                }
+                v2::ZoneOwner::Opponent
+                | v2::ZoneOwner::Opponents
+                | v2::ZoneOwner::EachPlayer
+                | v2::ZoneOwner::Any
+                | v2::ZoneOwner::All => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:cond:top-card-ambiguous-owner",
+                    ));
+                }
+            };
+            let mut cleaned = filter.as_ref().clone();
+            cleaned.zones.clear();
+            let obj_filter = lower_object_filter(&cleaned, ctx)?;
+            Ok(rc_ge_one(EngineValueExpr::object_matches(
+                MatchObjectRef::LibraryTop(rp),
+                obj_filter,
+            )))
         }
         v2::ConditionExpr::ZoneMetric {
             zone,
@@ -1284,7 +1590,7 @@ fn lower_controls_more_than_condition(
 fn lower_subject_state_condition(
     subject: &v2::SubjectRef,
     state: v2::ObjectStateKind,
-    ctx: &LowerCtx<'_>,
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ResolutionCondition> {
     if is_resolved_self_subject(subject, ctx) {
         match state {
@@ -1317,46 +1623,73 @@ fn lower_subject_state_condition(
         }
     }
 
+    if let v2::SubjectRef::Group(subj_flt) = subject {
+        let mut merged = subj_flt.as_ref().clone();
+        let mut extra_flags = ObjectFilterFlags::EMPTY;
+        match state {
+            v2::ObjectStateKind::Tapped if merged.tapped.is_none() => {
+                merged.tapped = Some(true);
+            }
+            v2::ObjectStateKind::Untapped if merged.tapped.is_none() => {
+                merged.tapped = Some(false);
+            }
+            v2::ObjectStateKind::Attacking if merged.combat.is_none() => {
+                merged.combat = Some(ast::CombatState::Attacking);
+            }
+            v2::ObjectStateKind::Blocking if merged.combat.is_none() => {
+                merged.combat = Some(ast::CombatState::Blocking);
+            }
+            v2::ObjectStateKind::Blocked if merged.combat.is_none() => {
+                merged.combat = Some(ast::CombatState::Blocked);
+            }
+            v2::ObjectStateKind::Unblocked if merged.combat.is_none() => {
+                merged.combat = Some(ast::CombatState::Unblocked);
+            }
+            v2::ObjectStateKind::Equipped => {
+                merged.flags = merged.flags.union(v2::FilterFlags::EQUIPPED);
+            }
+            v2::ObjectStateKind::Enchanted => {
+                merged.flags = merged.flags.union(v2::FilterFlags::ENCHANTED);
+            }
+            v2::ObjectStateKind::Modified => {
+                merged.flags = merged.flags.union(v2::FilterFlags::MODIFIED);
+            }
+            v2::ObjectStateKind::FaceDown => {
+                merged.flags = merged.flags.union(v2::FilterFlags::FACE_DOWN);
+            }
+            v2::ObjectStateKind::Saddled => {
+                extra_flags = ObjectFilterFlags::SADDLED;
+            }
+            v2::ObjectStateKind::Monstrous => {
+                extra_flags = ObjectFilterFlags::MONSTROUS;
+            }
+            _ => return Err(LoweringError::Unsupported("v2:cond:match-subject")),
+        }
+        return Ok(rc_ge_one(lower_group_zone_count_expr(
+            &merged,
+            extra_flags,
+            ctx,
+        )?));
+    }
+
+    if let v2::SubjectRef::All(subj_flt) | v2::SubjectRef::Each(subj_flt) = subject
+        && subj_flt.tapped.is_none()
+        && matches!(
+            state,
+            v2::ObjectStateKind::Tapped | v2::ObjectStateKind::Untapped
+        )
+    {
+        let mut opposite = subj_flt.as_ref().clone();
+        opposite.tapped = Some(state == v2::ObjectStateKind::Untapped);
+        return Ok(rc_eq_zero(lower_group_zone_count_expr(
+            &opposite,
+            ObjectFilterFlags::EMPTY,
+            ctx,
+        )?));
+    }
+
     let subj = lower_match_object_ref(subject, ctx)?;
-    let filter = match state {
-        v2::ObjectStateKind::Tapped => EngineObjectFilter::any().tapped(),
-        v2::ObjectStateKind::Untapped => EngineObjectFilter::Clause(ObjectClause::any().untapped()),
-        v2::ObjectStateKind::Attacking => EngineObjectFilter::any().combat(CombatFilter::Attacking),
-        v2::ObjectStateKind::Blocking => EngineObjectFilter::any().combat(CombatFilter::Blocking),
-        v2::ObjectStateKind::Blocked => EngineObjectFilter::any().combat(CombatFilter::Blocked),
-        v2::ObjectStateKind::Unblocked => EngineObjectFilter::any().combat(CombatFilter::Unblocked),
-        v2::ObjectStateKind::Equipped => {
-            EngineObjectFilter::any().with_flags(ObjectFilterFlags::EQUIPPED)
-        }
-        v2::ObjectStateKind::Enchanted => {
-            EngineObjectFilter::any().with_flags(ObjectFilterFlags::ENCHANTED)
-        }
-        v2::ObjectStateKind::Modified => {
-            EngineObjectFilter::any().with_flags(ObjectFilterFlags::MODIFIED)
-        }
-        v2::ObjectStateKind::FaceDown => {
-            EngineObjectFilter::any().with_flags(ObjectFilterFlags::FACE_DOWN)
-        }
-        v2::ObjectStateKind::Saddled => {
-            EngineObjectFilter::any().with_flags(ObjectFilterFlags::SADDLED)
-        }
-        v2::ObjectStateKind::Monstrous => {
-            EngineObjectFilter::any().with_flags(ObjectFilterFlags::MONSTROUS)
-        }
-        v2::ObjectStateKind::Paired => {
-            return Err(LoweringError::Unsupported("v2:cond:state-paired-non-self"));
-        }
-        v2::ObjectStateKind::AttackedOrBlockedThisTurn => {
-            return Err(LoweringError::Unsupported(
-                "v2:cond:state-attacked-or-blocked-non-self",
-            ));
-        }
-        v2::ObjectStateKind::AttackingAlone => {
-            return Err(LoweringError::Unsupported(
-                "v2:cond:state-attacking-alone-non-self",
-            ));
-        }
-    };
+    let filter = lower_object_state_filter(state)?;
     Ok(rc_ge_one(EngineValueExpr::object_matches(subj, filter)))
 }
 
@@ -1834,12 +2167,55 @@ fn lower_player_turn_event_condition(
     }
 }
 
+fn subtract_self_entered_contribution(
+    base_entered: EngineValueExpr,
+    base_filter: &v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EngineValueExpr> {
+    let self_match_filter = lower_object_filter(base_filter, ctx)?;
+    let self_matches =
+        EngineValueExpr::object_matches(MatchObjectRef::AbilitySource, self_match_filter);
+    let self_contrib = EngineValueExpr::conditional(
+        EngineValueExpr::SourceState(SourceStateExpr::EnteredThisTurn),
+        Comparison::GreaterOrEqual,
+        EngineValueExpr::literal(1),
+        self_matches,
+        EngineValueExpr::literal(0),
+    );
+    Ok(EngineValueExpr::Sub(
+        Box::new(base_entered),
+        Box::new(self_contrib),
+    ))
+}
+
 fn lower_permanent_entered_this_turn_condition(
     filter: &v2::ObjectFilter,
     controller: v2::PlayerRef,
     min_count: u16,
-    ctx: &LowerCtx<'_>,
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ResolutionCondition> {
+    let mut normalized = filter.clone();
+    let effective_controller = match (controller, normalized.controller) {
+        (v2::PlayerRef::EachPlayer | v2::PlayerRef::You, Some(ast::ControllerRelation::You)) => {
+            normalized.controller = None;
+            v2::PlayerRef::You
+        }
+        (
+            v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyOpponent,
+            Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents),
+        ) => {
+            normalized.controller = None;
+            v2::PlayerRef::AnyOpponent
+        }
+        _ => controller,
+    };
+
+    let exclude_self = normalized.flags == v2::FilterFlags::EXCLUDE_SELF;
+    if exclude_self {
+        normalized.flags = v2::FilterFlags::EMPTY;
+    }
+    let filter = &normalized;
+
     let is_nonland_only = filter.all_types.is_empty()
         && filter.any_types.is_empty()
         && filter.forbidden_types == ast::CardTypeMask::LAND
@@ -1862,7 +2238,7 @@ fn lower_permanent_entered_this_turn_condition(
         && filter.flags.is_empty()
         && filter.predicates.is_empty();
 
-    if is_nonland_only && controller == v2::PlayerRef::You {
+    if is_nonland_only && effective_controller == v2::PlayerRef::You {
         // Celebration (CR 700 / WOE): nonland permanents that entered under your control this turn
         // equals total permanents entered minus lands entered (disjoint, exhaustive partition).
         let nonland_entered = EngineValueExpr::Sub(
@@ -1873,7 +2249,44 @@ fn lower_permanent_entered_this_turn_condition(
                 PlayerStatExpr::LandsEnteredThisTurn(ResolvingPlayer::Controller),
             )),
         );
-        return Ok(rc_ge_u16(nonland_entered, min_count));
+        let count_expr = if exclude_self {
+            subtract_self_entered_contribution(nonland_entered, filter, ctx)?
+        } else {
+            nonland_entered
+        };
+        return Ok(rc_ge_u16(count_expr, min_count));
+    }
+
+    let is_token_only = filter.all_types.is_empty()
+        && filter.any_types.is_empty()
+        && filter.forbidden_types.is_empty()
+        && filter.required_supertypes.is_empty()
+        && filter.forbidden_supertypes.is_empty()
+        && filter.subtypes.is_empty()
+        && filter.forbidden_subtypes.is_empty()
+        && filter.any_colors.is_empty()
+        && filter.forbidden_colors.is_empty()
+        && filter.color_arity.is_none()
+        && filter.controller.is_none()
+        && filter.owner.is_none()
+        && filter.zones.is_empty()
+        && filter.combat.is_none()
+        && filter.tapped.is_none()
+        && filter.token == Some(true)
+        && filter.required_keywords.is_empty()
+        && filter.forbidden_keywords.is_empty()
+        && filter.stat_bounds.is_empty()
+        && filter.flags.is_empty()
+        && filter.predicates.is_empty();
+
+    if is_token_only && effective_controller == v2::PlayerRef::You {
+        let base = EngineValueExpr::PlayerStat(PlayerStatExpr::CreatedTokensThisTurn);
+        let count_expr = if exclude_self {
+            subtract_self_entered_contribution(base, filter, ctx)?
+        } else {
+            base
+        };
+        return Ok(rc_ge_u16(count_expr, min_count));
     }
 
     let plain_no_extras = filter.forbidden_types.is_empty()
@@ -1909,43 +2322,62 @@ fn lower_permanent_entered_this_turn_condition(
         || (filter.any_types == ast::CardTypeMask::CREATURE && filter.all_types.is_empty());
 
     if is_land {
-        let rp = lower_world_resolving_player(controller, ctx)?;
-        return Ok(rc_ge_u16(
-            EngineValueExpr::PlayerStat(PlayerStatExpr::LandsEnteredThisTurn(rp)),
-            min_count,
-        ));
+        let rp = lower_world_resolving_player(effective_controller, ctx)?;
+        let base = EngineValueExpr::PlayerStat(PlayerStatExpr::LandsEnteredThisTurn(rp));
+        let count_expr = if exclude_self {
+            if effective_controller != v2::PlayerRef::You {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:filtered-entered-this-turn",
+                ));
+            }
+            subtract_self_entered_contribution(base, filter, ctx)?
+        } else {
+            base
+        };
+        return Ok(rc_ge_u16(count_expr, min_count));
     }
-    if controller == v2::PlayerRef::AnyOpponent && is_creature && min_count == 1 {
+    if !exclude_self
+        && effective_controller == v2::PlayerRef::AnyOpponent
+        && is_creature
+        && min_count == 1
+    {
         return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
             PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::CreatureEntered),
         )));
     }
-    if controller == v2::PlayerRef::You {
-        if filter.all_types.is_empty() && filter.any_types.is_empty() {
-            return Ok(rc_ge_u16(
-                EngineValueExpr::PlayerStat(PlayerStatExpr::EnteredPermanentThisTurn),
-                min_count,
-            ));
-        }
-        let all = crate::v2_lowering::atoms::lower_card_type_set(filter.all_types);
-        let any = crate::v2_lowering::atoms::lower_card_type_set(filter.any_types);
-        if all.len() == 1
-            && any.is_empty()
-            && let Some(ct) = all.iter().next().copied()
-        {
-            return Ok(rc_ge_u16(
-                EngineValueExpr::PlayerStat(PlayerStatExpr::EnteredTypeThisTurn(ct)),
-                min_count,
-            ));
-        }
-        if any.len() == 1
-            && all.is_empty()
-            && let Some(ct) = any.into_iter().next()
-        {
-            return Ok(rc_ge_u16(
-                EngineValueExpr::PlayerStat(PlayerStatExpr::EnteredTypeThisTurn(ct)),
-                min_count,
-            ));
+    if effective_controller == v2::PlayerRef::You {
+        let base_opt = if filter.all_types.is_empty() && filter.any_types.is_empty() {
+            Some(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::EnteredPermanentThisTurn,
+            ))
+        } else {
+            let all = crate::v2_lowering::atoms::lower_card_type_set(filter.all_types);
+            let any = crate::v2_lowering::atoms::lower_card_type_set(filter.any_types);
+            if all.len() == 1
+                && any.is_empty()
+                && let Some(ct) = all.iter().next().copied()
+            {
+                Some(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::EnteredTypeThisTurn(ct),
+                ))
+            } else if any.len() == 1
+                && all.is_empty()
+                && let Some(ct) = any.into_iter().next()
+            {
+                Some(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::EnteredTypeThisTurn(ct),
+                ))
+            } else {
+                None
+            }
+        };
+        if let Some(base) = base_opt {
+            let count_expr = if exclude_self {
+                subtract_self_entered_contribution(base, filter, ctx)?
+            } else {
+                base
+            };
+            return Ok(rc_ge_u16(count_expr, min_count));
         }
     }
 
@@ -2329,13 +2761,28 @@ fn lower_player_check_condition(
         v2::PlayerConditionKind::AttackedWithTotalPower { .. } => Err(LoweringError::Unsupported(
             "v2:cond:player:attacked-total-power",
         )),
+        v2::PlayerConditionKind::SurveilledThisTurn => Err(LoweringError::Unsupported(
+            "v2:cond:player:surveilled-this-turn",
+        )),
+        v2::PlayerConditionKind::LifeAtMostHalfStarting => {
+            if player != v2::PlayerRef::You {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:player:life-at-most-half-starting-other",
+                ));
+            }
+            Ok(ResolutionCondition {
+                left: EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLife).scaled(2),
+                comparison: Comparison::LessOrEqual,
+                right: EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerStartingLife),
+            })
+        }
     }
 }
 
 fn lower_subject_check_condition(
     subject: &v2::SubjectRef,
     kind: &v2::SubjectConditionKind,
-    ctx: &LowerCtx<'_>,
+    ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ResolutionCondition> {
     match kind {
         v2::SubjectConditionKind::EnteredThisTurn => {
@@ -2343,6 +2790,14 @@ fn lower_subject_check_condition(
                 Ok(rc_ge_one(EngineValueExpr::SourceState(
                     SourceStateExpr::EnteredThisTurn,
                 )))
+            } else if let v2::SubjectRef::Group(subj_flt) = subject {
+                let mut merged = subj_flt.as_ref().clone();
+                merged.flags = merged.flags.union(v2::FilterFlags::ENTERED_THIS_TURN);
+                Ok(rc_ge_one(lower_group_zone_count_expr(
+                    &merged,
+                    ObjectFilterFlags::EMPTY,
+                    ctx,
+                )?))
             } else {
                 let subj = lower_match_object_ref(subject, ctx)?;
                 Ok(rc_ge_one(EngineValueExpr::object_matches(
@@ -2364,6 +2819,24 @@ fn lower_subject_check_condition(
             }
         }
         v2::SubjectConditionKind::HasCounters(opt_ck) => {
+            if let v2::SubjectRef::Group(subj_flt) = subject {
+                let mut merged = subj_flt.as_ref().clone();
+                match opt_ck {
+                    None | Some(v2::CounterKind::Any) => {
+                        merged.flags = merged.flags.union(v2::FilterFlags::WITH_ANY_COUNTER);
+                    }
+                    Some(other) => {
+                        merged
+                            .predicates
+                            .push(v2::FilterPredicate::HasCounterKind(other.clone()));
+                    }
+                }
+                return Ok(rc_ge_one(lower_group_zone_count_expr(
+                    &merged,
+                    ObjectFilterFlags::EMPTY,
+                    ctx,
+                )?));
+            }
             let ck = match opt_ck {
                 None | Some(v2::CounterKind::Any) => None,
                 Some(other) => Some(lower_counter_kind(other)?),
@@ -2375,6 +2848,15 @@ fn lower_subject_check_condition(
             }))
         }
         v2::SubjectConditionKind::HasChosenName => {
+            if let v2::SubjectRef::Group(subj_flt) = subject {
+                let mut merged = subj_flt.as_ref().clone();
+                merged.predicates.push(v2::FilterPredicate::OfChosenName);
+                return Ok(rc_ge_one(lower_group_zone_count_expr(
+                    &merged,
+                    ObjectFilterFlags::EMPTY,
+                    ctx,
+                )?));
+            }
             let subj = lower_match_object_ref(subject, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::object_matches(
                 subj,
@@ -2407,6 +2889,21 @@ fn lower_subject_check_condition(
                 return Ok(rc_ge_one(EngineValueExpr::SourceState(
                     SourceStateExpr::AttackedOrBlockedThisCombat,
                 )));
+            }
+            if let v2::SubjectRef::Group(subj_flt) = subject
+                && subj_flt.combat.is_none()
+            {
+                let mut merged = subj_flt.as_ref().clone();
+                merged.combat = Some(if *or_blocked {
+                    ast::CombatState::AttackingOrBlocking
+                } else {
+                    ast::CombatState::Attacking
+                });
+                return Ok(rc_ge_one(lower_group_zone_count_expr(
+                    &merged,
+                    ObjectFilterFlags::EMPTY,
+                    ctx,
+                )?));
             }
             let subj = lower_match_object_ref(subject, ctx)?;
             let filter = if *or_blocked {

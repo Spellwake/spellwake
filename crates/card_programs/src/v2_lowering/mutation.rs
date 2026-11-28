@@ -511,6 +511,17 @@ pub(crate) fn lower_object_mutation(
                 v2::CharacteristicKind::CardName | v2::CharacteristicKind::NonlandCardName => {
                     return Err(LoweringError::Unsupported("v2:become-chosen-card-name"));
                 }
+                v2::CharacteristicKind::NonbasicLandCardName => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:become-chosen-nonbasic-land-card-name",
+                    ));
+                }
+                v2::CharacteristicKind::LandType => {
+                    return Err(LoweringError::Unsupported("v2:become-chosen-land-type"));
+                }
+                v2::CharacteristicKind::ColorWord => {
+                    return Err(LoweringError::Unsupported("v2:become-chosen-color-word"));
+                }
                 v2::CharacteristicKind::BasicLandTypes(_) => {
                     return Err(LoweringError::Unsupported(
                         "v2:become-chosen-basic-land-types",
@@ -1539,6 +1550,16 @@ fn lower_apply_rule_mutation(
         }
         v2::RuleRestrictionKind::CantEnterBattlefield { .. } => {
             return Err(LoweringError::Unsupported("v2:rule-cant-enter-battlefield"));
+        }
+        v2::RuleRestrictionKind::CantHaveCountersPutOn => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-cant-have-counters-put-on",
+            ));
+        }
+        v2::RuleRestrictionKind::CanBeTargetedWithoutHexproof => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-can-be-targeted-without-hexproof",
+            ));
         }
     };
 

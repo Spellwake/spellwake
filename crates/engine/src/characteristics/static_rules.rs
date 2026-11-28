@@ -85,6 +85,13 @@ pub enum SpellCostModifier {
         matching: SpellFilter,
         amount: NonZeroU8,
     },
+    /// Increase cost of qualifying spells by an arbitrary mana cost (colored and/or generic).
+    IncreaseMana {
+        any_player: bool,
+        opponents_only: bool,
+        matching: SpellFilter,
+        mana: crate::mana::ManaCost,
+    },
     /// Reduce cost of other spells of `subtype` from battlefield or command zone (eminence).
     SubtypeDiscountFromCommandOrBattlefield {
         subtype: CreatureTypeId,
@@ -1105,6 +1112,10 @@ impl StaticContinuousAbility {
                         expr.rewrite_creature_type(change.from, change.to);
                     }
                 }
+                SpellCostModifier::Increase { matching, .. }
+                | SpellCostModifier::IncreaseMana { matching, .. } => {
+                    matching.rewrite_creature_type(change.from, change.to);
+                }
                 SpellCostModifier::FirstSpellRule { filter, .. }
                 | SpellCostModifier::AlternativeForMatching { filter, .. } => {
                     filter.rewrite_creature_type(change.from, change.to);
@@ -1295,6 +1306,14 @@ impl StaticContinuousAbility {
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
                 }
                 SpellCostModifier::Increase { matching, .. } => {
+                    return matching
+                        .validate_vocabulary(vocabulary)
+                        .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
+                }
+                SpellCostModifier::IncreaseMana { matching, mana, .. } => {
+                    if !mana.valid() || mana.total() == 0.into() {
+                        return Err(CharacteristicDefinitionError::EmptyParts);
+                    }
                     return matching
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);

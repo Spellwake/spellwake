@@ -137,42 +137,98 @@ pub(super) fn parse_player_static_ability(
                 }
                 ts.restore(eq_cp);
             }
-            // `You may pay {0} rather than pay the equip cost of the first equip ability you activate [during each of your turns | each turn].`
+            // `You may pay {0} rather than pay ...` (`Equip`, `Gavi`, `New Perspectives`, `Thick-Skinned Goblin`)
             {
                 let eq_cp = ts.checkpoint();
                 if player == PlayerRef::You
                     && ts.eat_phrase(&["may", "pay"])
                     && let Some(mc) = ts.eat_mana_cost()
                     && mc.symbols.as_slice() == [crate::v2::ir::ManaSymbol::Generic(0)]
-                    && ts.eat_phrase(&["rather", "than", "pay", "the"])
+                    && ts.eat_phrase(&["rather", "than", "pay"])
                 {
-                    let is_equip = ts.eat_phrase(&["equip", "cost", "of", "the", "first"]);
-                    if is_equip && ts.eat_phrase(&["equip", "ability", "you", "activate"]) {
-                        let your_turn_cond = if ts
-                            .eat_phrase(&["during", "each", "of", "your", "turns"])
-                            || ts.eat_phrase(&["on", "each", "of", "your", "turns"])
-                        {
-                            Some(ConditionExpr::Flag(
-                                crate::v2::ir::ConditionFlag::IsYourTurn,
-                            ))
-                        } else {
-                            let _ = ts.eat_phrase(&["each", "turn"]);
-                            None
-                        };
+                    if ts.eat_phrase(&["cycling", "costs"]) {
                         return Ok(zone_cast_perm(
                             PlayerRef::You,
                             Some(ObjectFilter {
                                 is_ability: true,
-                                required_keywords: vec![crate::v2::ir::KeywordKind::Equip],
+                                required_keywords: vec![crate::v2::ir::KeywordKind::Cycling],
                                 ..Default::default()
                             }),
                             None,
-                            CastPermissionMode::OncePerTurn {
-                                free: true,
-                                alt_cost: None,
-                            },
-                            merge_cond(condition, your_turn_cond),
+                            CastPermissionMode::WithoutPaying,
+                            condition,
                         ));
+                    }
+                    if ts.eat_word("the") {
+                        let sub_cp = ts.checkpoint();
+                        if ts.eat_phrase(&["equip", "cost", "of", "the", "first"])
+                            && ts.eat_word("equip")
+                            && ts.eat_phrase(&["ability", "you", "activate"])
+                        {
+                            let your_turn_cond = if ts
+                                .eat_phrase(&["during", "each", "of", "your", "turns"])
+                                || ts.eat_phrase(&["on", "each", "of", "your", "turns"])
+                            {
+                                Some(ConditionExpr::Flag(
+                                    crate::v2::ir::ConditionFlag::IsYourTurn,
+                                ))
+                            } else {
+                                let _ = ts.eat_phrase(&["each", "turn"]);
+                                None
+                            };
+                            return Ok(zone_cast_perm(
+                                PlayerRef::You,
+                                Some(ObjectFilter {
+                                    is_ability: true,
+                                    required_keywords: vec![crate::v2::ir::KeywordKind::Equip],
+                                    ..Default::default()
+                                }),
+                                None,
+                                CastPermissionMode::OncePerTurn {
+                                    free: true,
+                                    alt_cost: None,
+                                },
+                                merge_cond(condition, your_turn_cond),
+                            ));
+                        }
+                        ts.restore(sub_cp);
+                        if ts.eat_phrase(&["cycling", "cost", "of", "the", "first"])
+                            && ts.eat_word("card")
+                            && ts.eat_phrase(&["you", "cycle", "each", "turn"])
+                        {
+                            return Ok(zone_cast_perm(
+                                PlayerRef::You,
+                                Some(ObjectFilter {
+                                    is_ability: true,
+                                    required_keywords: vec![crate::v2::ir::KeywordKind::Cycling],
+                                    ..Default::default()
+                                }),
+                                None,
+                                CastPermissionMode::OncePerTurn {
+                                    free: true,
+                                    alt_cost: None,
+                                },
+                                condition,
+                            ));
+                        }
+                        ts.restore(sub_cp);
+                        if ts.eat_phrase(&["echo", "cost", "for"])
+                            && ts.eat_word("permanents")
+                            && ts.eat_phrase(&["you", "control"])
+                        {
+                            return Ok(zone_cast_perm(
+                                PlayerRef::You,
+                                Some(ObjectFilter {
+                                    any_permanent: true,
+                                    controller: Some(crate::ast::ControllerRelation::You),
+                                    required_keywords: vec![crate::v2::ir::KeywordKind::Echo],
+                                    ..Default::default()
+                                }),
+                                None,
+                                CastPermissionMode::WithoutPaying,
+                                condition,
+                            ));
+                        }
                     }
                 }
                 ts.restore(eq_cp);
@@ -614,6 +670,22 @@ pub(super) fn parse_player_static_ability(
                         if player_ok {
                             return Ok(StaticAbility::FilterRule { filter, kind });
                         }
+                    } else if kind_opt.is_none()
+                        && (ts.is_eof()
+                            || (ts.peek().is_some_and(|t| {
+                                matches!(t.kind, crate::v2::lexer::TokenKind::Period)
+                            }) && ts.pos + 1 >= ts.tokens.len()))
+                        && matches!(player, PlayerRef::You | PlayerRef::EachPlayer)
+                    {
+                        let filter = ObjectFilter {
+                            controller: (player == PlayerRef::You)
+                                .then_some(crate::ast::ControllerRelation::You),
+                            ..Default::default()
+                        };
+                        return Ok(StaticAbility::FilterRule {
+                            filter,
+                            kind: FilterStaticKind::SpendManaAsAnyColor,
+                        });
                     }
                 }
                 ts.restore(spcp);

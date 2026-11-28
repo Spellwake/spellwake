@@ -246,17 +246,184 @@ fn try_merge_standalone_x_is_sentence(
     true
 }
 
+fn mark_rounding_up_in_value(val: &mut crate::v2::ir::ValueExpr) {
+    use crate::v2::ir::ValueExpr;
+    match val {
+        ValueExpr::Div { expr, rounding, .. } => {
+            *rounding = crate::ast::Rounding::Up;
+            mark_rounding_up_in_value(expr);
+        }
+        ValueExpr::Add(a, b)
+        | ValueExpr::Sub(a, b)
+        | ValueExpr::Mul(a, b)
+        | ValueExpr::DifferenceBetween(a, b) => {
+            mark_rounding_up_in_value(a);
+            mark_rounding_up_in_value(b);
+        }
+        _ => {}
+    }
+}
+
+fn mark_rounding_up_in_effects(effects: &mut [Effect]) {
+    for eff in effects.iter_mut() {
+        match eff {
+            Effect::AdjustLife { amount, .. } | Effect::DealDamage { amount, .. } => {
+                mark_rounding_up_in_value(amount);
+            }
+            Effect::ZoneOp { count, subject, .. } => {
+                if let Some(cs) = count {
+                    mark_rounding_up_in_value(&mut cs.count);
+                }
+                if let SubjectRef::Counted { count: cs, .. } = subject {
+                    mark_rounding_up_in_value(&mut cs.count);
+                }
+            }
+            Effect::MutateObject { mutation, .. } => match mutation {
+                ObjectMutation::ModifyPT {
+                    scale: Some(scale), ..
+                } => {
+                    mark_rounding_up_in_value(scale);
+                }
+                ObjectMutation::SetDynamicBasePT {
+                    power, toughness, ..
+                } => {
+                    mark_rounding_up_in_value(power);
+                    mark_rounding_up_in_value(toughness);
+                }
+                ObjectMutation::PutCounters { count, .. }
+                | ObjectMutation::MoveCounters { count, .. }
+                | ObjectMutation::DistributeCounters { count, .. } => {
+                    mark_rounding_up_in_value(count);
+                }
+                ObjectMutation::RemoveCounters {
+                    count: Some(count), ..
+                } => {
+                    mark_rounding_up_in_value(count);
+                }
+                _ => {}
+            },
+            Effect::ScopedDuration { body, .. }
+            | Effect::Optional { body, .. }
+            | Effect::ForEach { body, .. }
+            | Effect::BindVariable { body, .. }
+            | Effect::DelayedTrigger { body, .. }
+            | Effect::IfPrevious { body, .. }
+            | Effect::ReflexiveTrigger(body)
+            | Effect::ReplacePrevious(body)
+            | Effect::StartingWith { body, .. }
+            | Effect::Unless { body, .. } => {
+                mark_rounding_up_in_effects(body);
+            }
+            Effect::BranchCondition {
+                then_body,
+                else_body,
+                ..
+            } => {
+                mark_rounding_up_in_effects(then_body);
+                mark_rounding_up_in_effects(else_body);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn try_merge_round_up_each_time_sentence(
+    prev_sentence_effects: &mut [Effect],
+    slice: &[Token<'_>],
+    source: &str,
+    vocab: &Vocabulary,
+) -> bool {
+    if prev_sentence_effects.is_empty() {
+        return false;
+    }
+    let end_trim = if matches!(slice.last().map(|t| &t.kind), Some(TokenKind::Period)) {
+        slice.len() - 1
+    } else {
+        slice.len()
+    };
+    let mut ts = TokenStream::new(source, &slice[..end_trim], vocab, ParseStage::Effect);
+    if ts.eat_phrase(&["round", "up", "each", "time"]) && ts.is_eof() {
+        mark_rounding_up_in_effects(prev_sentence_effects);
+        return true;
+    }
+    false
+}
+
+fn try_parse_licid_body(
+    source: &str,
+    toks: &[Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<Vec<Effect>> {
+    let mut ts = TokenStream::new(source, toks, vocab, ParseStage::Effect);
+    let subj_ok = ts.eat_tilde() || (ts.eat_word("this") && ts.eat_word("creature"));
+    if !subj_ok
+        || !ts.eat_word("loses")
+        || !ts.eat_word("this")
+        || !ts.eat_word("ability")
+        || !ts.eat_word("and")
+        || !ts.eat_word("becomes")
+        || !ts.eat_word("an")
+        || !ts.eat_word("aura")
+        || !ts.eat_word("enchantment")
+        || !ts.eat_word("with")
+        || !ts.eat_word("enchant")
+        || !ts.eat_word("creature")
+    {
+        return None;
+    }
+    if !matches!(ts.next_tok().map(|t| &t.kind), Some(TokenKind::Period)) {
+        return None;
+    }
+    if !ts.eat_word("attach")
+        || !ts.eat_word("it")
+        || !ts.eat_word("to")
+        || !ts.eat_word("target")
+        || !ts.eat_word("creature")
+    {
+        return None;
+    }
+    if !matches!(ts.next_tok().map(|t| &t.kind), Some(TokenKind::Period)) {
+        return None;
+    }
+    if !ts.eat_word("you") || !ts.eat_word("may") || !ts.eat_word("pay") {
+        return None;
+    }
+    let end_cost = try_parse(&mut ts, parse_cost_atom).ok()?;
+    if !ts.eat_word("to") || !ts.eat_word("end") || !ts.eat_word("this") || !ts.eat_word("effect") {
+        return None;
+    }
+    if matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Period)) {
+        ts.next_tok();
+    }
+    if ts.is_eof() {
+        Some(vec![Effect::LicidAttach { end_cost }])
+    } else {
+        None
+    }
+}
+
 /// Parse a multi-sentence effect body into strictly-typed `Vec<Effect>` (fail-closed).
 pub fn parse_effect_body_str(
     body: &str,
     vocab: &Vocabulary,
 ) -> Result<Vec<Effect>, Vec<ParseError>> {
     let toks = tokenize(body).map_err(|e| vec![e])?;
+    if let Some(licid_effs) = try_parse_licid_body(body, &toks, vocab) {
+        return Ok(licid_effs);
+    }
     let mut out = Vec::new();
     let mut errors = Vec::new();
     let mut prev_sentence_start = 0usize;
     let mut parse_slice = |slice: &[Token<'_>]| {
         if try_merge_still_type_sentence(&mut out[prev_sentence_start..], slice, body, vocab) {
+            return;
+        }
+        if try_merge_round_up_each_time_sentence(
+            &mut out[prev_sentence_start..],
+            slice,
+            body,
+            vocab,
+        ) {
             return;
         }
         if try_merge_standalone_x_is_sentence(&mut out, prev_sentence_start, slice, body, vocab) {
@@ -1603,7 +1770,32 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             } else {
                 None
             };
-            let trailing_and = if trailing_cond.is_none() && step_ts.eat_word("and") {
+            let trailing_unless = if trailing_cond.is_none() {
+                let ucp = step_ts.checkpoint();
+                if step_ts.eat_word("unless")
+                    && let Ok(payer) = try_parse(&mut step_ts, parse_player_ref)
+                    && step_ts.eat_any_word(&["pay", "pays"])
+                    && let Ok(cost) = try_parse(&mut step_ts, parse_unless_cost)
+                    && step_ts.eat_phrase(&["before", "that"])
+                {
+                    let _ = step_ts.eat_any_word(&["draw", "upkeep"]);
+                    if step_ts.eat_word("step") {
+                        Some((payer, cost))
+                    } else {
+                        step_ts.restore(ucp);
+                        None
+                    }
+                } else {
+                    step_ts.restore(ucp);
+                    None
+                }
+            } else {
+                None
+            };
+            let trailing_and = if trailing_cond.is_none()
+                && trailing_unless.is_none()
+                && step_ts.eat_word("and")
+            {
                 try_parse(&mut step_ts, parse_sentence_top).ok()
             } else {
                 None
@@ -1621,6 +1813,13 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                                 condition: cond,
                                 then_body: body,
                                 else_body: Vec::new(),
+                            }]
+                        } else if let Some((payer, cost)) = trailing_unless {
+                            vec![Effect::Unless {
+                                body,
+                                payer: Some(payer),
+                                cost: Some(cost),
+                                condition: None,
                             }]
                         } else {
                             body
@@ -1667,6 +1866,13 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             let rcp = ts.checkpoint();
             if ts.eat_rounded_modifier().is_some() && ts.is_eof() {
                 return Ok(effs);
+            }
+            ts.restore(rcp);
+            if ts.eat_phrase(&["chosen", "at", "random"]) {
+                let _ = ts.eat_phrase(&["from", "among", "your", "opponents"]);
+                if ts.is_eof() {
+                    return Ok(effs);
+                }
             }
             ts.restore(rcp);
         }
@@ -2174,6 +2380,7 @@ fn parse_single_clause(
         let cp = ts.checkpoint();
         if let Ok(player) = try_parse(ts, parse_player_ref) {
             let _ = ts.eat_word("each");
+            let _ = ts.eat_phrase(&["chosen", "at", "random"]);
             if let Ok(res) = try_parse(ts, |s| {
                 sentence_ext::parse_player_relative_clause(s, player)
             }) {
@@ -2362,6 +2569,15 @@ fn parse_single_clause(
             }
         }
         ts.restore(cp);
+    }
+
+    // F0. Meld clause: `meld them into <Proper Name>`
+    {
+        let mcp = ts.checkpoint();
+        if ts.eat_phrase(&["meld", "them", "into"]) && player_verbs_ext::eat_proper_name_words(ts) {
+            return Ok((vec![Effect::Meld], inherited_actor));
+        }
+        ts.restore(mcp);
     }
 
     // F. Bare verb frame (uses `inherited_actor.unwrap_or(PlayerRef::You)`)

@@ -22,9 +22,10 @@ use spellwake_engine::{
         SpellCastMode, SpellColorRule, SpellManaClause,
     },
     program::{
-        BodyTarget, CardType, ConditionalCastCost, ExecutableBody, Instruction, ModalUniqueness,
-        ObjectClause, ObjectFilter, PlaneswalkerSubtype, Program, ProgramKind, SpellModes,
-        ValueExpr as EngineValueExpr,
+        BodyTarget, CardType, Comparison, ConditionalCastCost, ControllerFilter, ExecutableBody,
+        Instruction, ModalUniqueness, ObjectClause, ObjectFilter, ObjectFilterFlags,
+        PlaneswalkerSubtype, Program, ProgramKind, ResolutionCondition, SpellModes,
+        ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::MutateObjectSpec,
     turn::Step,
@@ -252,7 +253,7 @@ pub(crate) fn lower_activated_ability(
         extract_modal_choice(&exec_effects)
     {
         let modal_res: LowerResult<()> = (|| {
-            let (min_modes, max_modes) = lower_choice_count(choice_count, modes.len())?;
+            let modal_spec = lower_modal_choice_spec(choice_count, modes.len())?;
             let prefix = if prefix_effs.is_empty() {
                 None
             } else {
@@ -315,12 +316,12 @@ pub(crate) fn lower_activated_ability(
             program.activation_modes.insert(
                 id,
                 SpellModes {
-                    minimum: min_modes,
-                    maximum: max_modes,
-                    conditional_maximum: None,
-                    allow_repeat: false,
+                    minimum: modal_spec.min,
+                    maximum: modal_spec.max,
+                    conditional_maximum: modal_spec.conditional_maximum,
+                    allow_repeat: modal_spec.allow_repeat,
                     distinct_targets: false,
-                    uniqueness: ModalUniqueness::None,
+                    uniqueness: modal_spec.uniqueness,
                     mode_costs: Vec::new(),
                     escalate_mana: None,
                     prefix,
@@ -3078,6 +3079,111 @@ pub(crate) fn lower_choice_count(count: v2::ChoiceCount, mode_len: usize) -> Low
         | v2::ChoiceCount::Repeatable(_)
         | v2::ChoiceCount::RepeatableX
         | v2::ChoiceCount::OneOrBothWithCommander => Err(LoweringError::Unsupported(
+            "v2:modal:unsupported-choice-count",
+        )),
+    }
+}
+
+/// Full modal selection specification lowered from [`v2::ChoiceCount`] for [`SpellModes`].
+pub(crate) struct ModalChoiceSpec {
+    pub min: u8,
+    pub max: u8,
+    pub allow_repeat: bool,
+    pub uniqueness: ModalUniqueness,
+    pub conditional_maximum: Option<(Box<ResolutionCondition>, u8)>,
+}
+
+/// Lower a [`v2::ChoiceCount`] into a full [`ModalChoiceSpec`] supporting repeat, uniqueness,
+/// and commander conditional maximums.
+pub(crate) fn lower_modal_choice_spec(
+    count: v2::ChoiceCount,
+    mode_len: usize,
+) -> LowerResult<ModalChoiceSpec> {
+    let cap = u8::try_from(mode_len)
+        .map_err(|_| LoweringError::Unsupported("v2:modal:too-many-modes"))?;
+    match count {
+        v2::ChoiceCount::Exact(n) if n > 0 && n <= cap => Ok(ModalChoiceSpec {
+            min: n,
+            max: n,
+            allow_repeat: false,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+        }),
+        v2::ChoiceCount::UpTo(n) if n > 0 => Ok(ModalChoiceSpec {
+            min: 0,
+            max: n.min(cap),
+            allow_repeat: false,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+        }),
+        v2::ChoiceCount::OneOrBoth => Ok(ModalChoiceSpec {
+            min: 1,
+            max: 2u8.min(cap),
+            allow_repeat: false,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+        }),
+        v2::ChoiceCount::OneOrMore => Ok(ModalChoiceSpec {
+            min: 1,
+            max: cap,
+            allow_repeat: false,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+        }),
+        v2::ChoiceCount::AnyNumber => Ok(ModalChoiceSpec {
+            min: 0,
+            max: cap,
+            allow_repeat: false,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+        }),
+        v2::ChoiceCount::Repeatable(n) if n > 0 => Ok(ModalChoiceSpec {
+            min: n,
+            max: n,
+            allow_repeat: true,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+        }),
+        v2::ChoiceCount::UniqueOne => Ok(ModalChoiceSpec {
+            min: 1,
+            max: 1,
+            allow_repeat: false,
+            uniqueness: ModalUniqueness::OncePerGame,
+            conditional_maximum: None,
+        }),
+        v2::ChoiceCount::UniqueOnePerTurn => Ok(ModalChoiceSpec {
+            min: 1,
+            max: 1,
+            allow_repeat: false,
+            uniqueness: ModalUniqueness::OncePerTurn,
+            conditional_maximum: None,
+        }),
+        v2::ChoiceCount::OneOrBothWithCommander => {
+            let mut cmd_clause = ObjectClause::any();
+            cmd_clause.controller = ControllerFilter::You;
+            cmd_clause.flags = ObjectFilterFlags::COMMANDER_ONLY;
+            let cond = ResolutionCondition {
+                left: EngineValueExpr::Count {
+                    zone: ValueZone::Battlefield,
+                    filter: Box::new(ObjectFilter::Clause(cmd_clause)),
+                    controller_scope: None,
+                },
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::literal(1),
+            };
+            Ok(ModalChoiceSpec {
+                min: 1,
+                max: 1,
+                allow_repeat: false,
+                uniqueness: ModalUniqueness::None,
+                conditional_maximum: Some((Box::new(cond), 2u8.min(cap))),
+            })
+        }
+        v2::ChoiceCount::VariableX
+        | v2::ChoiceCount::Exact(_)
+        | v2::ChoiceCount::UpTo(_)
+        | v2::ChoiceCount::Repeatable(_)
+        | v2::ChoiceCount::RepeatableX => Err(LoweringError::Unsupported(
             "v2:modal:unsupported-choice-count",
         )),
     }

@@ -572,6 +572,11 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
     if ts.eat_phrase(&["become", "untapped"]) {
         return Ok(RuleRestrictionKind::CantBecomeUntapped);
     }
+    if ts.eat_phrase(&["have", "counters", "put", "on"])
+        && (ts.eat_any_word(&["it", "them"]) || ts.eat_tilde())
+    {
+        return Ok(RuleRestrictionKind::CantHaveCountersPutOn);
+    }
     if ts.eat_phrase(&["phase", "out"]) {
         return Ok(RuleRestrictionKind::CantPhaseOut);
     }

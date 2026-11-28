@@ -6,7 +6,7 @@ use crate::v2::filter::{parse_keyword_list, parse_object_filter};
 use crate::v2::ir::{
     AnaphoraRef, CastPermissionMode, ConditionExpr, Cost, FilterPredicate, KeywordKind,
     KeywordParam, KeywordSpec, ObjectFilter, PlayerRef, RuleRestrictionKind, StatBound,
-    StaticAbility, SubjectRef, TriggerModifierKind, ValueExpr,
+    StaticAbility, StaticFlagKind, SubjectRef, TriggerModifierKind, ValueExpr,
 };
 use crate::v2::parser::{PResult, TokenStream, try_parse};
 
@@ -128,6 +128,56 @@ pub(super) fn parse_global_static_ability(
     }
     ts.restore(cp);
 
+    // 5b. `If you cast it any time a sorcery couldn't have been cast, ...` (`Spider Climb` cycle)
+    if condition.is_none()
+        && let Some(st) = parse_flash_sacrifice_at_cleanup(ts)
+    {
+        return Ok(st);
+    }
+    ts.restore(cp);
+
+    // 5c. `The same is true for <keywords>`
+    if condition.is_none()
+        && let Some(st) = parse_same_is_true_for(ts)
+    {
+        return Ok(st);
+    }
+    ts.restore(cp);
+
+    // 5d. `Counters can't be put on <subj1>[, <subj2>, ... or <subjN>]` (`Solemnity`)
+    if ts.eat_phrase(&["counters", "can't", "be", "put"])
+        && ts.eat_word("on")
+        && let Ok(first) = try_parse(ts, crate::v2::filter::parse_subject_ref)
+    {
+        let mut items = vec![first];
+        loop {
+            let icp = ts.checkpoint();
+            let had_comma = ts.eat_comma();
+            let had_or = ts.eat_word("or") || ts.eat_word("and");
+            if !had_comma && !had_or {
+                ts.restore(icp);
+                break;
+            }
+            if let Ok(next) = try_parse(ts, crate::v2::filter::parse_subject_ref) {
+                items.push(next);
+            } else {
+                ts.restore(icp);
+                break;
+            }
+        }
+        let subject = if items.len() == 1 {
+            items.into_iter().next().expect("non-empty items")
+        } else {
+            SubjectRef::Compound(items)
+        };
+        return Ok(StaticAbility::RuleRestriction {
+            subject: Some(subject),
+            rule: RuleRestrictionKind::CantHaveCountersPutOn,
+            condition,
+        });
+    }
+    ts.restore(cp);
+
     // 6. Extended standalone keyword lines where exact parameters are preserved in `KeywordParam`
     if let Some(st) = try_parse_extended_keyword_line(ts, condition) {
         return Ok(st);
@@ -135,6 +185,46 @@ pub(super) fn parse_global_static_ability(
     ts.restore(cp);
 
     Err(ts.err("not a global static ability"))
+}
+
+/// Parse the `Spider Climb` / `Necromancy` cycle companion sentence:
+/// `"If you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step."`
+pub(super) fn parse_flash_sacrifice_at_cleanup(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["if", "you", "cast", "it"])
+        && ts.eat_word("any")
+        && ts.eat_phrase(&["time", "a", "sorcery"])
+        && ts.eat_word("couldn't")
+        && ts.eat_phrase(&["have", "been", "cast"])
+        && ts.eat_comma()
+        && ts.eat_word("the")
+        && ts.eat_phrase(&["controller", "of", "the", "permanent"])
+        && ts.eat_word("it")
+        && ts.eat_phrase(&["becomes", "sacrifices", "it", "at"])
+        && ts.eat_word("the")
+        && ts.eat_phrase(&["beginning", "of", "the", "next"])
+        && ts.eat_word("cleanup")
+        && ts.eat_word("step")
+    {
+        return Some(StaticAbility::GlobalFlag(
+            StaticFlagKind::FlashSacrificeAtCleanup,
+        ));
+    }
+    ts.restore(cp);
+    None
+}
+
+/// Parse `"The same is true for <keyword_list>"`.
+pub(super) fn parse_same_is_true_for(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["the", "same", "is", "true", "for"])
+        && let Ok((keywords, _)) = try_parse(ts, parse_keyword_list)
+        && !keywords.is_empty()
+    {
+        return Some(StaticAbility::SameIsTrueFor { keywords });
+    }
+    ts.restore(cp);
+    None
 }
 
 pub(super) fn parse_trigger_doubler(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> {

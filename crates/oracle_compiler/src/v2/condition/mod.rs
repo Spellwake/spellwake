@@ -1,7 +1,7 @@
 //! Strictly-typed recursive [`ConditionExpr`] parser for `v2`.
 
 use crate::ast::{
-    CardTypeMask, CombatState, CompareOp, ControllerRelation, PlayerStatKind, StatKind,
+    CardTypeMask, ColorArity, CombatState, CompareOp, ControllerRelation, PlayerStatKind, StatKind,
 };
 use crate::v2::filter::{
     parse_counter_kind, parse_keyword_kind, parse_object_filter, parse_player_ref,
@@ -15,6 +15,7 @@ use crate::v2::ir::{
 };
 use crate::v2::parser::{PResult, TokenStream, try_parse};
 use crate::v2::value::parse_value_expr;
+use crate::vocab::lookup_color;
 
 /// Parse a strictly-typed boolean [`ConditionExpr`].
 mod extended;
@@ -320,26 +321,37 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         }
         ts.restore(fcp);
     }
+    if let Some(top_cond) = try_parse_top_card_condition(ts) {
+        return Ok(top_cond);
+    }
     {
         let lcp = ts.checkpoint();
-        if ts.eat_phrase(&["your", "life", "total", "is"]) {
-            let cmp = if ts.eat_phrase(&["greater", "than", "or", "equal", "to"]) {
-                Some((0, false))
-            } else if ts.eat_phrase(&["greater", "than"]) {
-                Some((1, false))
-            } else if ts.eat_phrase(&["less", "than"]) {
-                Some((0, true))
-            } else {
-                None
-            };
-            if let Some((margin, neg)) = cmp
+        if ts.eat_phrase(&["your", "life", "total", "is"])
+            && let Some(op) = eat_prefix_cmp_op(ts, false, false)
+        {
+            if op == CompareOp::Le
+                && ts.eat_word("half")
                 && ts.eat_phrase(&["your", "starting", "life", "total"])
             {
-                let base = player_check(
+                return Ok(player_check(
                     PlayerRef::You,
-                    PlayerConditionKind::LifeAboveStarting { margin },
-                );
-                return Ok(if neg { not_cond(base) } else { base });
+                    PlayerConditionKind::LifeAtMostHalfStarting,
+                ));
+            }
+            if ts.eat_phrase(&["your", "starting", "life", "total"]) {
+                let base = match op {
+                    CompareOp::Ge => Some((0, false)),
+                    CompareOp::Gt => Some((1, false)),
+                    CompareOp::Lt => Some((0, true)),
+                    CompareOp::Le | CompareOp::Eq => None,
+                };
+                if let Some((margin, neg)) = base {
+                    let cond = player_check(
+                        PlayerRef::You,
+                        PlayerConditionKind::LifeAboveStarting { margin },
+                    );
+                    return Ok(if neg { not_cond(cond) } else { cond });
+                }
             }
         }
         ts.restore(lcp);
@@ -1000,6 +1012,21 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         (
             &["you", "descended", "this", "turn"],
             PlayerConditionKind::DescendedThisTurn,
+            false,
+        ),
+        (
+            &["you've", "surveilled", "this", "turn"],
+            PlayerConditionKind::SurveilledThisTurn,
+            false,
+        ),
+        (
+            &["you", "have", "surveilled", "this", "turn"],
+            PlayerConditionKind::SurveilledThisTurn,
+            false,
+        ),
+        (
+            &["you", "surveilled", "this", "turn"],
+            PlayerConditionKind::SurveilledThisTurn,
             false,
         ),
     ];
@@ -2153,6 +2180,21 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         }
         ts.restore(dcp);
     }
+    // `<N> or more creatures attacked this turn`
+    {
+        let acp = ts.checkpoint();
+        if let Some(n) = ts.next_number(false)
+            && ts.eat_phrase(&["or", "more", "creatures", "attacked", "this", "turn"])
+        {
+            return Ok(player_check(
+                PlayerRef::EachPlayer,
+                PlayerConditionKind::AttackedWithCount {
+                    min_count: to_min_u16(n),
+                },
+            ));
+        }
+        ts.restore(acp);
+    }
 
     if ts.eat_any_phrase(&[
         &[
@@ -2316,6 +2358,60 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
     }
 
     player_subject::parse_player_or_subject_condition(ts)
+}
+
+fn try_parse_top_card_condition(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
+    let cp = ts.checkpoint();
+    if !ts.eat_phrase(&["the", "top", "card", "of"]) {
+        return None;
+    }
+    let Ok(zone) = try_parse(ts, parse_zone_ref) else {
+        ts.restore(cp);
+        return None;
+    };
+    let negated = if ts.eat_word("is") {
+        ts.eat_word("not")
+    } else if ts.eat_word("isn't") {
+        true
+    } else {
+        ts.restore(cp);
+        return None;
+    };
+    let flt = if let Ok(f) = try_parse(ts, parse_object_filter) {
+        f
+    } else if ts.eat_word("colorless") {
+        ObjectFilter {
+            color_arity: Some(ColorArity::Colorless),
+            any_card: true,
+            ..Default::default()
+        }
+    } else if ts.eat_word("multicolored") {
+        ObjectFilter {
+            color_arity: Some(ColorArity::Multicolored),
+            any_card: true,
+            ..Default::default()
+        }
+    } else if let Some(color) = ts
+        .peek_word()
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+        .and_then(lookup_color)
+    {
+        let _ = ts.next_tok();
+        ObjectFilter {
+            any_colors: color,
+            any_card: true,
+            ..Default::default()
+        }
+    } else {
+        ts.restore(cp);
+        return None;
+    };
+    let cond = ConditionExpr::TopCardMatches {
+        zone,
+        filter: Box::new(flt),
+    };
+    Some(if negated { not_cond(cond) } else { cond })
 }
 
 pub(super) fn at_cond_boundary(ts: &TokenStream<'_>) -> bool {

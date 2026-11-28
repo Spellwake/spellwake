@@ -1202,8 +1202,19 @@ pub(super) fn parse_subject_static_ability(
         ts.restore(lose_cp);
     }
 
-    // `<subj> has/have ...`
-    if ts.eat_any_word(&["has", "have"]) {
+    // `<subj> [also] has/have ...`
+    let has_verb = if ts.eat_any_word(&["has", "have"]) {
+        true
+    } else {
+        let acp = ts.checkpoint();
+        if ts.eat_word("also") && ts.eat_any_word(&["has", "have"]) {
+            true
+        } else {
+            ts.restore(acp);
+            false
+        }
+    };
+    if has_verb {
         if ts.eat_phrase(&["all", "activated", "abilities", "of"]) {
             let source = if ts.eat_any_phrase(&[
                 &["that", "card"],
@@ -1558,6 +1569,28 @@ pub(super) fn parse_subject_static_ability(
                 condition: final_cond.clone(),
             }],
         );
+    }
+
+    // `<subj> can be the targets of spells and abilities you control as though they/it didn't have hexproof`
+    {
+        let hcp = ts.checkpoint();
+        if ts.eat_phrase(&["can", "be", "the"])
+            && ts.eat_any_word(&["targets", "target"])
+            && ts.eat_word("of")
+            && ts.eat_phrase(&["spells", "and", "abilities"])
+            && ts.eat_word("you")
+            && ts.eat_word("control")
+            && ts.eat_phrase(&["as", "though"])
+            && ts.eat_any_word(&["they", "it"])
+            && ts.eat_phrase(&["didn't", "have", "hexproof"])
+        {
+            return Ok(StaticAbility::RuleRestriction {
+                subject: Some(subject),
+                rule: RuleRestrictionKind::CanBeTargetedWithoutHexproof,
+                condition,
+            });
+        }
+        ts.restore(hcp);
     }
 
     // `<subj> can be blocked as though they/it didn't have <kw>`

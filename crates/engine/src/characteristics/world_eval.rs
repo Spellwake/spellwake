@@ -1158,12 +1158,39 @@ fn matches_world_clause(
                         .as_ref()
                         .map(|pt| pt.derived.toughness.clone())
                 }),
+            DynamicStatAnchor::ObjectControllerGraveyardCount => {
+                let seat = p.controller.unwrap_or(p.owner);
+                Some(RulesInteger::from_usize(
+                    ctx.objects
+                        .values()
+                        .filter(|o| o.zone == ObjectZone::Graveyard(seat))
+                        .count(),
+                ))
+            }
+            DynamicStatAnchor::ControllerGreatestCreaturePower => Some(
+                ctx.objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.has_type(CardType::Creature)
+                    })
+                    .filter_map(|o| {
+                        o.power_toughness
+                            .as_ref()
+                            .map(|pt| pt.derived.power.clone())
+                    })
+                    .max()
+                    .unwrap_or_else(|| 0.into()),
+            ),
             DynamicStatAnchor::TargetToughness
             | DynamicStatAnchor::TargetManaValue
             | DynamicStatAnchor::LastSacrificedPower
             | DynamicStatAnchor::LastSacrificedToughness
             | DynamicStatAnchor::LastSacrificedManaValue
-            | DynamicStatAnchor::LastMovedCount => None,
+            | DynamicStatAnchor::LastMovedCount
+            | DynamicStatAnchor::TriggeringDamage
+            | DynamicStatAnchor::LastActionCount => None,
         }
     };
     if let PowerFilter::CompareAnchor { op, anchor } = clause.power

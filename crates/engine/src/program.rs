@@ -7578,7 +7578,9 @@ impl ExecutableBody {
                     if self.target != BodyTarget::None
                         || body.target == BodyTarget::None
                         || body.instructions.is_empty()
-                        || (body.permanent_target_bounds().is_some() && !only_second_target_bounds)
+                        || (body.permanent_target_bounds().is_some()
+                            && !only_second_target_bounds
+                            && !body.is_up_to_one_target())
                         || !body.instructions.iter().any(Instruction::uses_mode_target)
                     {
                         return Err(DefinitionError::InvalidInstruction);
@@ -8409,6 +8411,7 @@ impl ExecutableBody {
                             ..
                         } | SpellCostModifier::IncreaseExceptType { .. }
                             | SpellCostModifier::Increase { .. }
+                            | SpellCostModifier::IncreaseMana { .. }
                             | SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
                             | SpellCostModifier::FreeSubtypeCreatureSpells(_)
                             | SpellCostModifier::FreeColorlessHandSpellOnce
@@ -10338,7 +10341,7 @@ impl Program {
             return Err(DefinitionError::CastingCost);
         }
         if let Some(adventure) = &self.adventure {
-            if self.permanent().is_none()
+            if self.spell_subtypes.contains(&SpellSubtype::Adventure)
                 || adventure.permanent().is_some()
                 || adventure.adventure.is_some()
                 || !adventure.spell_subtypes.contains(&SpellSubtype::Adventure)

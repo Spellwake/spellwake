@@ -129,16 +129,32 @@ pub(super) fn try_parse_choose_ext(
         ts.restore(cp);
     }
 
-    // 3. `choose(s) one of (the|those) (exiled|revealed) cards`
+    // 3. `choose(s) one of (the|those) (exiled|revealed) cards` / `choose(s) one [of them]`
     if ts.eat_any_phrase(&[
         &["one", "of", "the", "exiled", "cards"],
         &["one", "of", "those", "exiled", "cards"],
         &["one", "of", "the", "revealed", "cards"],
         &["one", "of", "those", "revealed", "cards"],
+        &["one", "of", "them"],
     ]) {
         return choose(ChoiceKind::ChooseObject(SubjectRef::OneOfThem(
             ValueExpr::Const(1),
         )));
+    }
+    {
+        let ocp = ts.checkpoint();
+        if ts.eat_word("one")
+            && (ts.is_eof()
+                || matches!(
+                    ts.peek().map(|t| &t.kind),
+                    Some(TokenKind::Comma | TokenKind::Period)
+                ))
+        {
+            return choose(ChoiceKind::ChooseObject(SubjectRef::OneOfThem(
+                ValueExpr::Const(1),
+            )));
+        }
+        ts.restore(ocp);
     }
 
     // 5. `choose(s) a [second|third] player to <player_verb_frame>`

@@ -14,11 +14,12 @@ use crate::v2::clause::{parse_effect_body_str, parse_effect_sentence};
 use crate::v2::cost::parse_cost_list;
 use crate::v2::filter::{parse_keyword_list, parse_subject_ref};
 use crate::v2::ir::{
-    Ability, ChoiceCount, ChoiceKind, CompiledCardV2, CompiledFaceV2, Cost, DelayedTriggerKind,
-    Duration, Effect, EntryModifiers, LoyaltyDelta, ManaCost, ManaSymbol, ModalMode,
-    ObjectMutation, ParseError, ParseStage, PlayerRef, Replacement, Span, SpreeMode, StaticAbility,
-    StaticFlagKind, StickerPayload, SubjectRef, SubjectTriggerKind, TableRowPayload, TokenSpec,
-    TriggerEvent, TriggerSpec, ValueExpr,
+    Ability, ActivationRestriction, ChoiceCount, ChoiceKind, CompiledCardV2, CompiledFaceV2,
+    ConditionExpr, ConditionFlag, Cost, DelayedTriggerKind, Duration, Effect, EntryModifiers,
+    FilterPredicate, KeywordKind, LoyaltyDelta, ManaCost, ManaSymbol, ModalMode, ObjectFilter,
+    ObjectMutation, ObjectStateKind, ParseError, ParseStage, PlayerRef, Replacement, Span,
+    SpreeMode, StaticAbility, StaticFlagKind, StickerPayload, SubjectRef, SubjectTriggerKind,
+    TableRowPayload, TokenSpec, TriggerEvent, TriggerSpec, ValueExpr, ZoneKind, ZoneOwner, ZoneRef,
 };
 use crate::v2::lexer::{TokenKind, tokenize};
 use crate::v2::parser::{TokenStream, try_parse};
@@ -538,6 +539,15 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                         i += 1;
                         continue;
                     }
+                    if kws.iter().any(|k| k.kind == KeywordKind::Flashback)
+                        && let Some(st) =
+                            try_parse_flashback_cost_reduction(line, &toks[ts.pos..], vocab)
+                    {
+                        out.keywords.extend(kws);
+                        out.statics.push(st);
+                        i += 1;
+                        continue;
+                    }
                     if is_spell {
                         let mut eff_ts =
                             TokenStream::new(line, &toks[ts.pos..], vocab, ParseStage::Effect);
@@ -601,7 +611,9 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                     };
                     let mut head_st = if head_rep.is_none() {
                         let mut sts = TokenStream::new(line, head_toks, vocab, ParseStage::Static);
-                        parse_static_ability(&mut sts).ok()
+                        parse_static_ability(&mut sts)
+                            .ok()
+                            .or_else(|| try_parse_conditional_exert_static(line, head_toks, vocab))
                     } else {
                         None
                     };
@@ -610,10 +622,16 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                             head_rep,
                             Some(Replacement::EventInstead { .. } | Replacement::AsEnters(_))
                         );
-                        let is_exert_static = matches!(
-                            head_st,
-                            Some(StaticAbility::GlobalFlag(StaticFlagKind::MayExertOnAttack))
-                        );
+                        let is_exert_static = match head_st.as_ref() {
+                            Some(StaticAbility::GlobalFlag(StaticFlagKind::MayExertOnAttack)) => {
+                                true
+                            }
+                            Some(StaticAbility::Conditional { inner, .. }) => matches!(
+                                inner.as_ref(),
+                                StaticAbility::GlobalFlag(StaticFlagKind::MayExertOnAttack)
+                            ),
+                            _ => false,
+                        };
                         let mut tail_effects = Vec::new();
                         let mut tail_statics = Vec::new();
                         let mut tail_reps = Vec::new();
@@ -678,18 +696,52 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                         };
                         let mut tail_ok = true;
                         let mut cur_start = 0usize;
-                        for (idx, tok) in tail_toks.iter().enumerate() {
-                            if matches!(tok.kind, TokenKind::Period) {
+                        while cur_start < tail_toks.len() {
+                            if (is_exert_static || can_attach_effects)
+                                && is_when_you_do_prefix(&tail_toks[cur_start..])
+                                && cur_start + 4 < tail_toks.len()
+                            {
+                                let start_byte = tail_toks[cur_start + 4].span.start;
+                                let rest_str = line.get(start_byte..).unwrap_or("").trim();
+                                match parse_effect_body_str(rest_str, vocab) {
+                                    Ok(body) if !body.is_empty() => {
+                                        if is_exert_static {
+                                            tail_triggers.push(Ability::Triggered {
+                                                trigger: TriggerSpec {
+                                                    events: vec![TriggerEvent::SubjectState {
+                                                        subject: SubjectRef::SelfObject,
+                                                        event: SubjectTriggerKind::Exerted,
+                                                    }],
+                                                    intervening_if: None,
+                                                },
+                                                body,
+                                            });
+                                        } else {
+                                            tail_effects.push(Effect::ReflexiveTrigger(body));
+                                        }
+                                        break;
+                                    }
+                                    _ => {
+                                        tail_ok = false;
+                                        break;
+                                    }
+                                }
+                            }
+                            if let Some(rel_dot) = tail_toks[cur_start..]
+                                .iter()
+                                .position(|tok| matches!(tok.kind, TokenKind::Period))
+                            {
+                                let idx = cur_start + rel_dot;
                                 if idx > cur_start && !parse_tail_slice(&tail_toks[cur_start..idx])
                                 {
                                     tail_ok = false;
                                     break;
                                 }
                                 cur_start = idx + 1;
+                            } else {
+                                tail_ok = parse_tail_slice(&tail_toks[cur_start..]);
+                                break;
                             }
-                        }
-                        if tail_ok && cur_start < tail_toks.len() {
-                            tail_ok = parse_tail_slice(&tail_toks[cur_start..]);
                         }
                         if tail_ok {
                             if let Some(mut rep) = head_rep {
@@ -906,6 +958,7 @@ struct ModalHeaderInfo {
     count: ChoiceCount,
     optional: bool,
     extra_effects: Option<String>,
+    distinct_target_players: bool,
 }
 
 const MODAL_CHOOSER_PREFIXES: &[(&str, PlayerRef, bool)] = &[
@@ -984,6 +1037,7 @@ fn parse_modal_header(line: &str, allow_no_dash: bool) -> Option<ModalHeaderInfo
                 count,
                 optional: false,
                 extra_effects: None,
+                distinct_target_players: false,
             });
         }
         if first_low == "choose one"
@@ -997,6 +1051,26 @@ fn parse_modal_header(line: &str, allow_no_dash: bool) -> Option<ModalHeaderInfo
                 count: ChoiceCount::OneOrBothWithCommander,
                 optional: false,
                 extra_effects: None,
+                distinct_target_players: false,
+            });
+        }
+        if second_low == "each mode must target a different player"
+            || second_low == "each mode must target a different opponent"
+        {
+            let (chooser, optional, prefix_len) =
+                MODAL_CHOOSER_PREFIXES.iter().find_map(|&(pfx, p, opt)| {
+                    first_low.starts_with(pfx).then_some((p, opt, pfx.len()))
+                })?;
+            let core = first_low[prefix_len..].trim();
+            let count = MODAL_COUNT_TABLE
+                .iter()
+                .find_map(|(k, c)| (*k == core).then_some(*c))?;
+            return Some(ModalHeaderInfo {
+                chooser,
+                count,
+                optional,
+                extra_effects: None,
+                distinct_target_players: true,
             });
         }
         return None;
@@ -1022,6 +1096,7 @@ fn parse_modal_header(line: &str, allow_no_dash: bool) -> Option<ModalHeaderInfo
         count,
         optional,
         extra_effects,
+        distinct_target_players: false,
     })
 }
 
@@ -1157,6 +1232,97 @@ fn parse_cost_str(cost_raw: &str, vocab: &Vocabulary) -> Result<Vec<Cost>, Parse
     })
 }
 
+fn try_parse_flashback_cost_reduction(
+    line: &str,
+    toks: &[crate::v2::lexer::Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<StaticAbility> {
+    let mut ts = TokenStream::new(line, toks, vocab, ParseStage::Static);
+    let is_self = ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]);
+    if !is_self || !ts.eat_word("costs") {
+        return None;
+    }
+    let delta = ts.eat_mana_cost()?;
+    let less = if ts.eat_phrase(&["less", "to", "cast"]) {
+        true
+    } else if ts.eat_phrase(&["more", "to", "cast"]) {
+        false
+    } else {
+        return None;
+    };
+    if !ts.eat_word("this") || !ts.eat_word("way") {
+        return None;
+    }
+    let scale = if ts.eat_comma() && ts.eat_phrase(&["where", "x", "is"]) {
+        Some(crate::v2::value::parse_value_expr(&mut ts).ok()?)
+    } else {
+        None
+    };
+    let _ = ts.eat_period();
+    if !ts.is_eof() {
+        return None;
+    }
+    Some(StaticAbility::CostModifier {
+        subject: ObjectFilter {
+            any_spell: true,
+            zones: vec![ZoneRef {
+                zone: ZoneKind::Graveyard,
+                owner: ZoneOwner::You,
+            }],
+            predicates: vec![FilterPredicate::NamedSelf],
+            ..Default::default()
+        },
+        delta,
+        less,
+        scale,
+        min_mana: None,
+        condition: None,
+    })
+}
+
+fn try_parse_conditional_exert_static(
+    line: &str,
+    toks: &[crate::v2::lexer::Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<StaticAbility> {
+    let mut ts = TokenStream::new(line, toks, vocab, ParseStage::Static);
+    if ts.eat_word("if")
+        && ts.eat_tilde()
+        && ts.eat_word("hasn't")
+        && ts.eat_word("been")
+        && ts.eat_word("exerted")
+        && ts.eat_word("this")
+        && ts.eat_word("turn")
+        && ts.eat_comma()
+        && ts.eat_word("you")
+        && ts.eat_word("may")
+        && ts.eat_word("exert")
+        && (ts.eat_word("it") || ts.eat_tilde())
+        && ts.eat_word("as")
+        && ts.eat_word("it")
+        && ts.eat_word("attacks")
+        && ts.is_eof()
+    {
+        return Some(StaticAbility::Conditional {
+            condition: ConditionExpr::Not(Box::new(ConditionExpr::Flag(
+                ConditionFlag::FirstTimeEachTurn,
+            ))),
+            inner: Box::new(StaticAbility::GlobalFlag(StaticFlagKind::MayExertOnAttack)),
+        });
+    }
+    None
+}
+
+fn is_when_you_do_prefix(toks: &[crate::v2::lexer::Token<'_>]) -> bool {
+    if toks.len() < 4 {
+        return false;
+    }
+    matches!(&toks[0].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("when"))
+        && matches!(&toks[1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("you"))
+        && matches!(&toks[2].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("do"))
+        && matches!(&toks[3].kind, TokenKind::Comma)
+}
+
 fn build_modal_effects(
     hdr: ModalHeaderInfo,
     modes: Vec<ModalMode>,
@@ -1178,6 +1344,14 @@ fn build_modal_effects(
     } else {
         prompt
     }];
+    if hdr.distinct_target_players {
+        body.push(Effect::Restriction(vec![ActivationRestriction::OnlyIf(
+            Box::new(ConditionExpr::SubjectState {
+                subject: Box::new(SubjectRef::Player(PlayerRef::EachOtherPlayer)),
+                state: ObjectStateKind::Paired,
+            }),
+        )]));
+    }
     if let Some(extra) = hdr.extra_effects {
         match parse_effect_body_str(&extra, vocab) {
             Ok(effs) => body.extend(effs),

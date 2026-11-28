@@ -1136,6 +1136,20 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                 if ts.eat_tilde() {
                     src_is_self = true;
                     src_flt_opt = Some(ObjectFilter::default());
+                } else if ts.eat_any_word(&["enchanted", "equipped"]) {
+                    let mut att_flt = ObjectFilter {
+                        predicates: vec![crate::v2::ir::FilterPredicate::AttachedTo(Box::new(
+                            SubjectRef::SelfObject,
+                        ))],
+                        ..Default::default()
+                    };
+                    if ts.eat_word("creature") {
+                        att_flt.any_types = crate::ast::CardTypeMask::CREATURE;
+                        src_flt_opt = Some(att_flt);
+                    } else if ts.eat_word("permanent") {
+                        att_flt.any_permanent = true;
+                        src_flt_opt = Some(att_flt);
+                    }
                 } else if let Ok(mut f) = try_parse(ts, parse_object_filter) {
                     let ocp = ts.checkpoint();
                     if ts.eat_word("or")
@@ -1206,6 +1220,10 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                                 tgts.push(SubjectRef::Player(PlayerRef::AnyOpponent));
                                 continue;
                             }
+                            if ts.eat_word("player") {
+                                tgts.push(SubjectRef::Player(PlayerRef::AnyPlayer));
+                                continue;
+                            }
                             if let Ok(next_tgt) = try_parse(ts, parse_subject_ref) {
                                 tgts.push(next_tgt);
                                 continue;
@@ -1262,6 +1280,26 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             }
                         }
                         ts.restore(hcp);
+                    }
+                    // `prevent that damage` for filtered source without rider (e.g. `Rem Karolus`)
+                    if !combat_only
+                        && !noncombat_only
+                        && min_dmg.is_none()
+                        && let Some(tgt) = target.clone()
+                        && (src_is_self || src_flt != ObjectFilter::default())
+                    {
+                        let pcp = ts.checkpoint();
+                        if ts.eat_phrase(&["prevent", "that", "damage"]) && eat_period_eof(ts) {
+                            return Ok(wrap_while_cond(
+                                while_cond,
+                                Replacement::DamageRule(DamageReplacement::PreventAllBut {
+                                    source: dmg_source,
+                                    target: Some(tgt),
+                                    remaining: 0,
+                                }),
+                            ));
+                        }
+                        ts.restore(pcp);
                     }
                     // `prevent that damage [and/, <rider>] [. <rider2>]` (only for unfiltered source with explicit target)
                     if !combat_only
@@ -1416,6 +1454,35 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             }
                         }
                         ts.restore(pcp);
+                    }
+                    if combat_only && min_dmg.is_none() {
+                        let deals_cp = ts.checkpoint();
+                        let leading_instead = ts.eat_word("instead");
+                        let has_deals = ts.eat_any_phrase(&[
+                            &["it", "deals"],
+                            &["they", "deal"],
+                            &["that", "source", "deals"],
+                            &["that", "creature", "deals"],
+                        ]);
+                        if has_deals
+                            && ts.eat_any_phrase(&[
+                                &["double", "that", "damage"],
+                                &["twice", "that", "much", "damage"],
+                            ])
+                            && let Ok(resolved_target) =
+                                resolve_optional_to_target(ts, &target, true)
+                            && (leading_instead || ts.eat_word("instead"))
+                            && eat_period_eof(ts)
+                        {
+                            return Ok(wrap_while_cond(
+                                while_cond,
+                                Replacement::DamageRule(DamageReplacement::DoubleCombatToPlayer {
+                                    source: dmg_source,
+                                    target: resolved_target,
+                                }),
+                            ));
+                        }
+                        ts.restore(deals_cp);
                     }
                     if !combat_only && min_dmg.is_none() {
                         let deals_cp = ts.checkpoint();

@@ -2046,7 +2046,12 @@ pub(super) fn parse_player_verb_frame(
         if !ts.eat_word("to") {
             return Err(ts.err("expected `to` in attach clause"));
         }
-        let host = parse_subject_ref(ts)?;
+        let host = if ts.eat_phrase(&["one", "of", "your", "opponents"]) {
+            let _ = ts.eat_phrase(&["chosen", "at", "random"]);
+            SubjectRef::Player(PlayerRef::AnyOpponent)
+        } else {
+            parse_subject_ref(ts)?
+        };
         return Ok((
             vec![mutate_obj(
                 subject,

@@ -293,6 +293,20 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
     }
     ts.restore(cp);
 
+    // `your life total is less than or equal to half your starting life total`
+    if ts.eat_phrase(&["your", "life", "total", "is", "less"])
+        && ts.eat_word("than")
+        && ts.eat_phrase(&["or", "equal", "to", "half"])
+        && ts.eat_word("your")
+        && ts.eat_phrase(&["starting", "life", "total"])
+    {
+        return Ok(ConditionExpr::PlayerCheck {
+            player: PlayerRef::You,
+            kind: PlayerConditionKind::LifeAtMostHalfStarting,
+        });
+    }
+    ts.restore(cp);
+
     // `your life total is at least <N> greater than your starting life total`
     if ts.eat_phrase(&["your", "life", "total", "is", "at", "least"])
         && let Some(margin) = ts.next_number(false)

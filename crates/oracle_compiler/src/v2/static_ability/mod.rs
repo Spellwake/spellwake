@@ -205,24 +205,91 @@ fn parse_activation_cost_modifier_static(
     }
     ts.restore(cp);
 
-    // 2b. `Equip costs you pay cost {M} less.`
-    if ts.eat_phrase(&["equip", "costs", "you", "pay", "cost"])
-        && let Some(delta) = ts.eat_mana_cost()
-        && ts.eat_word("less")
+    // 2b. `<Category/Keyword> costs you pay cost {M} less/more [for each ...].`
+    // Covers `Equip/Cycling/Boast/Ninjutsu/Unearth/Encore/Exhaust/Power-up costs you pay cost {M} less`
+    // and spell alternative-cost reductions (`Dash`, `Flashback`, `Blitz`: `Warbringer`, `Catalyst Stone`, `Henzie`).
     {
-        let min_mana = parse_min_mana_floor_sentence(ts);
-        return Ok(StaticAbility::ActivationCostModifier {
-            scope: ActivationCostScope::Category {
-                kind: ActivationAbilityCategory::Equip,
-                source_filter: None,
-            },
-            activator: Some(PlayerRef::You),
-            delta,
-            less: true,
-            scale: None,
-            min_mana,
-            condition,
-        });
+        const COST_CATEGORIES: &[(&str, ActivationAbilityCategory)] = &[
+            ("equip", ActivationAbilityCategory::Equip),
+            ("boast", ActivationAbilityCategory::Boast),
+            ("cycling", ActivationAbilityCategory::Cycling),
+            ("ninjutsu", ActivationAbilityCategory::Ninjutsu),
+            ("unearth", ActivationAbilityCategory::Unearth),
+            ("encore", ActivationAbilityCategory::Encore),
+            ("loyalty", ActivationAbilityCategory::Loyalty),
+            ("exhaust", ActivationAbilityCategory::Exhaust),
+            ("power-up", ActivationAbilityCategory::PowerUp),
+        ];
+        for (word, kind) in COST_CATEGORIES {
+            let ccp = ts.checkpoint();
+            if ts.eat_word(word)
+                && ts.eat_phrase(&["costs", "you", "pay", "cost"])
+                && let Some(delta) = ts.eat_mana_cost()
+            {
+                let less_opt = if ts.eat_word("less") {
+                    Some(true)
+                } else if ts.eat_word("more") {
+                    Some(false)
+                } else {
+                    None
+                };
+                if let Some(less) = less_opt {
+                    let scale = opt(ts, parse_static_scale_expr);
+                    let min_mana = parse_min_mana_floor_sentence(ts);
+                    return Ok(StaticAbility::ActivationCostModifier {
+                        scope: ActivationCostScope::Category {
+                            kind: *kind,
+                            source_filter: None,
+                        },
+                        activator: Some(PlayerRef::You),
+                        delta,
+                        less,
+                        scale,
+                        min_mana,
+                        condition,
+                    });
+                }
+            }
+            ts.restore(ccp);
+        }
+        const SPELL_KW_COSTS: &[(&str, crate::v2::ir::KeywordKind)] = &[
+            ("dash", crate::v2::ir::KeywordKind::Dash),
+            ("flashback", crate::v2::ir::KeywordKind::Flashback),
+            ("blitz", crate::v2::ir::KeywordKind::Blitz),
+        ];
+        for (word, kw) in SPELL_KW_COSTS {
+            let ccp = ts.checkpoint();
+            if ts.eat_word(word)
+                && ts.eat_phrase(&["costs", "you", "pay", "cost"])
+                && let Some(delta) = ts.eat_mana_cost()
+            {
+                let less_opt = if ts.eat_word("less") {
+                    Some(true)
+                } else if ts.eat_word("more") {
+                    Some(false)
+                } else {
+                    None
+                };
+                if let Some(less) = less_opt {
+                    let scale = opt(ts, parse_static_scale_expr);
+                    let min_mana = parse_min_mana_floor_sentence(ts);
+                    return Ok(StaticAbility::CostModifier {
+                        subject: ObjectFilter {
+                            any_spell: true,
+                            controller: Some(crate::ast::ControllerRelation::You),
+                            required_keywords: vec![*kw],
+                            ..Default::default()
+                        },
+                        delta,
+                        less,
+                        scale,
+                        min_mana,
+                        condition,
+                    });
+                }
+            }
+            ts.restore(ccp);
+        }
     }
     ts.restore(cp);
 
@@ -669,6 +736,26 @@ pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> 
             continue;
         }
         ts.restore(tcp);
+        if let Some(extra) = global_rules::parse_flash_sacrifice_at_cleanup(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if let Some(extra) = global_rules::parse_same_is_true_for(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if ts.peek_phrase(&["as", "long", "as"])
+            && let Ok(extra) = try_parse(ts, parse_static_ability)
+        {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
         break;
     }
     // Fallback: trailing `unless <cond>` left unconsumed after a valid prefix
@@ -825,7 +912,8 @@ fn ability_preserves_condition(st: &StaticAbility) -> bool {
         | StaticAbility::HandSize { .. }
         | StaticAbility::GlobalFlag(_)
         | StaticAbility::LevelStructure(_)
-        | StaticAbility::FilterRule { .. } => false,
+        | StaticAbility::FilterRule { .. }
+        | StaticAbility::SameIsTrueFor { .. } => false,
     }
 }
 

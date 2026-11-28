@@ -604,7 +604,15 @@ pub(super) fn try_parse_extended_post_modifier(
         }
     }
 
-    // 8. Trailing `and/or <object_filter>` union after post-modifiers (`creatures with power 2 or less and/or Walls`)
+    // 8. `whose coin comes up (heads|tails)`
+    if ts.eat_phrase(&["whose", "coin", "comes", "up"]) && ts.eat_any_word(&["heads", "tails"]) {
+        flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+            PriorActionKind::DieRollResult,
+        ));
+        return Ok(true);
+    }
+
+    // 9. Trailing `and/or <object_filter>` union after post-modifiers (`creatures with power 2 or less and/or Walls`)
     {
         let ucp = ts.checkpoint();
         if ts.eat_word("and/or")
@@ -873,6 +881,119 @@ fn try_parse_extended_with_body(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter
         }
         ts.restore(acp);
     }
+    // `with total power and toughness <cmp>` (`Cut Down`)
+    {
+        let ptcp = ts.checkpoint();
+        if ts.eat_phrase(&["total", "power", "and", "toughness"])
+            && let Ok((op, val)) = try_parse(ts, parse_stat_comparison)
+        {
+            push_stat_bound(
+                flt,
+                StatKind::Power,
+                op,
+                ValueExpr::Sub(
+                    Box::new(val),
+                    Box::new(ValueExpr::ObjectStat {
+                        subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                        stat: StatKind::Toughness,
+                    }),
+                ),
+            );
+            return Ok(true);
+        }
+        ts.restore(ptcp);
+    }
+    // `with total power <cmp>` / `with total toughness <cmp>` (`Mossbridge Troll`, `Slaughter the Strong`)
+    {
+        let tpcp = ts.checkpoint();
+        let total_stat = if ts.eat_phrase(&["total", "power"]) {
+            Some(StatKind::Power)
+        } else if ts.eat_phrase(&["total", "toughness"]) {
+            Some(StatKind::Toughness)
+        } else {
+            None
+        };
+        if let Some(stat) = total_stat
+            && let Ok((op, val)) = try_parse(ts, parse_stat_comparison)
+        {
+            push_stat_bound(
+                flt,
+                stat,
+                op,
+                ValueExpr::Add(
+                    Box::new(val),
+                    Box::new(ValueExpr::AggregateStat {
+                        op: crate::v2::ir::AggregateOp::Sum,
+                        stat,
+                        filter: Box::new(ObjectFilter::default()),
+                    }),
+                ),
+            );
+            return Ok(true);
+        }
+        ts.restore(tpcp);
+    }
+    // `with <N> or more [<color>|colored] mana symbols among their mana costs / in its mana cost`
+    {
+        let mcp = ts.checkpoint();
+        if let Some(n) = ts.next_number(false)
+            && ts.eat_phrase(&["or", "more"])
+        {
+            let color_mask = if let Some(w) = ts.peek_word()
+                && let Some(cm) = crate::vocab::lookup_color(&w.to_ascii_lowercase())
+            {
+                ts.next_word();
+                cm
+            } else {
+                let _ = ts.eat_word("colored");
+                crate::ast::ColorMask::WHITE
+                    .union(crate::ast::ColorMask::BLUE)
+                    .union(crate::ast::ColorMask::BLACK)
+                    .union(crate::ast::ColorMask::RED)
+                    .union(crate::ast::ColorMask::GREEN)
+            };
+            if ts.eat_word("mana")
+                && ts.eat_any_word(&["symbols", "symbol"])
+                && ts.eat_any_phrase(&[
+                    &["among", "their", "mana", "costs"],
+                    &["in", "its", "mana", "cost"],
+                    &["in", "their", "mana", "costs"],
+                ])
+            {
+                push_stat_bound(
+                    flt,
+                    StatKind::ManaValue,
+                    CompareOp::Ge,
+                    ValueExpr::Add(
+                        Box::new(ValueExpr::Devotion(color_mask)),
+                        Box::new(ValueExpr::Const(n)),
+                    ),
+                );
+                return Ok(true);
+            }
+        }
+        ts.restore(mcp);
+    }
+    // `with <N> or more card types among them` (`Nethergoyf` escape cost)
+    {
+        let ctcp = ts.checkpoint();
+        if let Some(n) = ts.next_number(false)
+            && ts.eat_phrase(&["or", "more"])
+            && ts.eat_phrase(&["card", "types", "among", "them"])
+        {
+            push_stat_bound(
+                flt,
+                StatKind::ManaValue,
+                CompareOp::Ge,
+                ValueExpr::Add(
+                    Box::new(ValueExpr::DistinctCardTypesAmong(Box::default())),
+                    Box::new(ValueExpr::Const(n)),
+                ),
+            );
+            return Ok(true);
+        }
+        ts.restore(ctcp);
+    }
     Ok(false)
 }
 
@@ -1132,6 +1253,16 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
                 return Ok(true);
             }
         }
+        if ts.eat_phrase(&["have", "a", "name"]) {
+            push_exclude_filter(
+                flt,
+                ObjectFilter {
+                    predicates: vec![FilterPredicate::Named(String::new())],
+                    ..Default::default()
+                },
+            );
+            return Ok(true);
+        }
         if ts.eat_word("have")
             && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
         {
@@ -1140,6 +1271,21 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
             return Ok(true);
         }
         return Ok(false);
+    }
+
+    // `that crewed (it|~|<subj>) this turn` (`Mindlink Mech`, `Subterranean Schooner`, `Getaway Car`)
+    {
+        let ccp = ts.checkpoint();
+        if ts.eat_word("crewed")
+            && (ts.eat_word("it") || ts.eat_tilde() || try_parse(ts, parse_subject_ref).is_ok())
+            && ts.eat_phrase(&["this", "turn"])
+        {
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::TappedThisWay,
+            ));
+            return Ok(true);
+        }
+        ts.restore(ccp);
     }
 
     if ts.eat_any_phrase(&[

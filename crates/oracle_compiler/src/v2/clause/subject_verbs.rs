@@ -1424,6 +1424,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                 None
             };
             if let Some(less) = less_opt {
+                let _ = ts.eat_phrase(&["this", "way"]);
                 let scale = opt(ts, parse_for_each_expr);
                 let cond = if ts.eat_word("if") {
                     opt(ts, parse_condition)

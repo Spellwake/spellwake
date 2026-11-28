@@ -151,7 +151,14 @@ pub(super) fn try_parse_put_ext(
         if ts.eat_word("all") {
             let _ = ts.eat_word("the");
             let mut from = Vec::new();
-            let subj_opt = if ts.eat_phrase(&["revealed", "cards", "not", "cast", "this", "way"]) {
+            let subj_opt = if ts.eat_phrase(&["cards", "revealed", "this", "way"])
+                && ts.eat_word("that")
+                && ts.eat_phrase(&["weren't", "put"])
+                && ts.eat_word("onto")
+                && ts.eat_phrase(&["the", "battlefield"])
+            {
+                Some(SubjectRef::Anaphora(AnaphoraRef::TheRest))
+            } else if ts.eat_phrase(&["revealed", "cards", "not", "cast", "this", "way"]) {
                 Some(SubjectRef::All(Box::new(ObjectFilter {
                     any_card: true,
                     predicates: vec![FilterPredicate::AffectedByPriorAction(

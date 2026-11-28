@@ -109,14 +109,35 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                 || (ts.eat_phrase(&["transforms", "into"]) && ts.eat_tilde()))
             && ts.eat_comma();
         if matched_as {
-            // `As ~ enters, you may have it become a copy of <flt> [, except ...]`
+            // `As ~ enters, you may have it become a copy of <flt> [, except ...] [. If/When you do, <effs>]`
             {
                 let ccp = ts.checkpoint();
                 if ts.eat_phrase(&["you", "may", "have", "it", "become", "a", "copy", "of"]) {
                     let _ = ts.eat_word("any");
                     if let Ok(filter) = try_parse(ts, parse_object_filter) {
                         let exceptions = crate::v2::clause::tokens::parse_copy_exceptions(ts);
+                        let mut rider = Vec::new();
+                        let rcp = ts.checkpoint();
+                        if ts.eat_period()
+                            && (ts.eat_phrase(&["if", "you", "do"])
+                                || ts.eat_phrase(&["when", "you", "do"]))
+                            && ts.eat_comma()
+                            && let Some(effs) = parse_effect_sentences_commit(ts)
+                            && !effs.is_empty()
+                        {
+                            rider.extend(effs);
+                        } else {
+                            ts.restore(rcp);
+                        }
                         if eat_period_eof(ts) {
+                            if !rider.is_empty() {
+                                return Ok(Replacement::EnterAsCopyWithRider {
+                                    optional: true,
+                                    filter,
+                                    exceptions,
+                                    rider,
+                                });
+                            }
                             return Ok(Replacement::EnterAsCopy {
                                 optional: true,
                                 filter,
@@ -253,16 +274,45 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
         ts.restore(dcp);
     }
 
-    // 0b. `You may have ~ enter [the battlefield] as a copy of <flt> [, except ...]`
+    // 0b. `You may have ~ enter [the battlefield] [tapped] as a copy of <flt> [, except ...] [. If/When you do, <effs>]`
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["you", "may", "have"]) && ts.eat_tilde() && ts.eat_word("enter") {
             let _ = ts.eat_phrase(&["the", "battlefield"]);
+            let enters_tapped = ts.eat_word("tapped");
             if ts.eat_phrase(&["as", "a", "copy", "of"]) {
                 let _ = ts.eat_word("any");
                 if let Ok(filter) = try_parse(ts, parse_object_filter) {
                     let exceptions = crate::v2::clause::tokens::parse_copy_exceptions(ts);
+                    let mut rider = Vec::new();
+                    if enters_tapped {
+                        rider.push(crate::v2::ir::Effect::MutateObject {
+                            subject: SubjectRef::SelfObject,
+                            mutation: crate::v2::ir::ObjectMutation::Tap,
+                            duration: crate::v2::ir::Duration::Instant,
+                        });
+                    }
+                    let rcp = ts.checkpoint();
+                    if ts.eat_period()
+                        && (ts.eat_phrase(&["if", "you", "do"])
+                            || ts.eat_phrase(&["when", "you", "do"]))
+                        && ts.eat_comma()
+                        && let Some(effs) = parse_effect_sentences_commit(ts)
+                        && !effs.is_empty()
+                    {
+                        rider.extend(effs);
+                    } else {
+                        ts.restore(rcp);
+                    }
                     if eat_period_eof(ts) {
+                        if !rider.is_empty() {
+                            return Ok(Replacement::EnterAsCopyWithRider {
+                                optional: true,
+                                filter,
+                                exceptions,
+                                rider,
+                            });
+                        }
                         return Ok(Replacement::EnterAsCopy {
                             optional: true,
                             filter,
@@ -983,6 +1033,9 @@ fn parse_as_enters_choice_item(ts: &mut TokenStream<'_>) -> Option<Vec<crate::v2
     if ts.eat_phrase(&["a", "basic", "land", "type"]) {
         return Some(vec![mk_char(CharacteristicKind::BasicLandType)]);
     }
+    if ts.eat_phrase(&["a", "land", "type"]) {
+        return Some(vec![mk_char(CharacteristicKind::LandType)]);
+    }
     {
         let n_cp = ts.checkpoint();
         if let Some(n) = ts.next_number(false)
@@ -1006,6 +1059,9 @@ fn parse_as_enters_choice_item(ts: &mut TokenStream<'_>) -> Option<Vec<crate::v2
             mk_player(PlayerRef::AnyPlayer),
         ]);
     }
+    if ts.eat_phrase(&["a", "color", "word"]) {
+        return Some(vec![mk_char(CharacteristicKind::ColorWord)]);
+    }
     if ts.eat_phrase(&["a", "color"]) {
         return Some(vec![mk_char(CharacteristicKind::Color)]);
     }
@@ -1015,8 +1071,22 @@ fn parse_as_enters_choice_item(ts: &mut TokenStream<'_>) -> Option<Vec<crate::v2
     if ts.eat_phrase(&["a", "card", "type"]) {
         return Some(vec![mk_char(CharacteristicKind::CardType)]);
     }
+    if ts.eat_phrase(&["a", "nonbasic", "land", "card", "name"]) {
+        return Some(vec![mk_char(CharacteristicKind::NonbasicLandCardName)]);
+    }
     if ts.eat_phrase(&["a", "nonland", "card", "name"]) {
         return Some(vec![mk_char(CharacteristicKind::NonlandCardName)]);
+    }
+    {
+        let bcp = ts.checkpoint();
+        if ts.eat_phrase(&["a", "card", "name", "other"])
+            && ts.eat_word("than")
+            && ts.eat_word("a")
+            && ts.eat_phrase(&["basic", "land", "card", "name"])
+        {
+            return Some(vec![mk_char(CharacteristicKind::NonbasicLandCardName)]);
+        }
+        ts.restore(bcp);
     }
     if ts.eat_phrase(&["a", "card", "name"]) {
         return Some(vec![mk_char(CharacteristicKind::CardName)]);
@@ -1053,8 +1123,15 @@ fn parse_as_enters_choice_item(ts: &mut TokenStream<'_>) -> Option<Vec<crate::v2
 fn parse_as_enters_characteristic_choice(
     ts: &mut TokenStream<'_>,
 ) -> Option<Vec<crate::v2::ir::Effect>> {
-    if !ts.eat_word("choose") {
-        return None;
+    let mut also_opponent = false;
+    let lead_cp = ts.checkpoint();
+    if ts.eat_phrase(&["you", "and", "an", "opponent", "each"]) && ts.eat_word("choose") {
+        also_opponent = true;
+    } else {
+        ts.restore(lead_cp);
+        if !ts.eat_word("choose") {
+            return None;
+        }
     }
     let mut out = parse_as_enters_choice_item(ts)?;
     // Support compound choices such as `choose a color and an opponent` or
@@ -1067,6 +1144,18 @@ fn parse_as_enters_characteristic_choice(
             ts.restore(acp);
             return None;
         }
+    }
+    if also_opponent {
+        let mut opp_effs = Vec::with_capacity(out.len());
+        for eff in &out {
+            if let crate::v2::ir::Effect::PromptChoice { kind, .. } = eff {
+                opp_effs.push(crate::v2::ir::Effect::PromptChoice {
+                    chooser: PlayerRef::AnyOpponent,
+                    kind: kind.clone(),
+                });
+            }
+        }
+        out.extend(opp_effs);
     }
     Some(out)
 }

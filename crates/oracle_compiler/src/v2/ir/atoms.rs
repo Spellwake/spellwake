@@ -983,6 +983,8 @@ pub enum PlayerConditionKind {
     LifeAboveStarting { margin: i32 },
     AttackedWithCount { min_count: u16 },
     AttackedWithTotalPower { min_power: i32 },
+    SurveilledThisTurn,
+    LifeAtMostHalfStarting,
 }
 
 /// Subject-scoped boolean condition predicate.
@@ -1114,6 +1116,10 @@ pub enum ConditionExpr {
         filter: Box<ObjectFilter>,
         zone: ZoneRef,
         min_count: u16,
+    },
+    TopCardMatches {
+        zone: ZoneRef,
+        filter: Box<ObjectFilter>,
     },
     ZoneMetric {
         zone: ZoneRef,

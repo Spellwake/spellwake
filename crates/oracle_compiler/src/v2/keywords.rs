@@ -671,9 +671,26 @@ pub fn parse_keyword_spec(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
             }
         }
         KeywordKind::Craft => {
-            // `Craft with <artifact / a Dinosaur, a Merfolk, a Pirate, and a Vampire> {cost}`
+            // `Craft with [one or more | two | four or more] [<filter>, ...] {cost}`
             if ts.eat_word("with") {
-                let first_flt = opt(ts, parse_object_filter).unwrap_or_default();
+                let count_cp = ts.checkpoint();
+                if ts.next_number(false).is_some() {
+                    let _ = ts.eat_phrase(&["or", "more"]);
+                } else {
+                    ts.restore(count_cp);
+                }
+                let first_flt = if ts.eat_phrase(&["that", "share", "a", "card", "type"]) {
+                    ObjectFilter {
+                        predicates: vec![FilterPredicate::SharesPropertyWith {
+                            property: SharedProperty::CardType,
+                            reference: Box::new(SubjectRef::Each(Box::default())),
+                            negated: false,
+                        }],
+                        ..Default::default()
+                    }
+                } else {
+                    opt(ts, parse_object_filter).unwrap_or_default()
+                };
                 let mut flts = vec![first_flt];
                 loop {
                     let ccp = ts.checkpoint();

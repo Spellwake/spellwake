@@ -1018,6 +1018,9 @@ impl EffectWindow {
                     self.trigger_target_domain(clause, controller, source)?
                 };
                 if domain.is_empty() {
+                    if clause.is_up_to_one_target() {
+                        continue;
+                    }
                     return Ok(None);
                 }
                 per_clause.push(domain);
