@@ -1,0 +1,1664 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/pre-cast-legality-split-jumpstart-and-cascade-layouts",
+  "title": "CR 601.3 pre-cast legality (Master of Keys + Secret Arcade vs Glarb X-spells), Niv-Mizzet Supreme split jump-start, Cascade layout mana values, and Taigam copying/suspending Omens",
+  "category": "casting-and-costs",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "118.6a",
+        "summary": "If an alternative cost (such as Cascade's 'without paying its mana cost') is applied to an unpayable mana cost, the spell can be cast for that alternative cost."
+      },
+      {
+        "rule": "118.8",
+        "summary": "Optional or mandatory additional costs (such as Kicker) may still be paid alongside an alternative cost such as Cascade."
+      },
+      {
+        "rule": "118.9a",
+        "summary": "Only one alternative cost can be applied to any one spell as it is being cast, preventing Overload from combining with Cascade."
+      },
+      {
+        "rule": "202.3a",
+        "summary": "The mana value of an object with no mana cost (such as Glimpse of Tomorrow) is 0."
+      },
+      {
+        "rule": "202.3e",
+        "summary": "When calculating mana value for an object with {X} in its mana cost, X is 0 off the stack and the chosen value of X while on the stack."
+      },
+      {
+        "rule": "601.2",
+        "summary": "Casting a spell consists of proposal (601.2a-d) followed by legality check, cost determination, mana abilities, payment, and completion (601.2e-i)."
+      },
+      {
+        "rule": "601.2a",
+        "summary": "To propose a spell, a player moves the card to the stack only after having a legal permission to begin casting it."
+      },
+      {
+        "rule": "601.2b",
+        "summary": "During proposal, the player announces modes, alternative or additional costs, and the chosen value of X."
+      },
+      {
+        "rule": "601.2e",
+        "summary": "After proposal, the game verifies that the proposed spell can legally be cast; if illegal, the game rewinds under CR 733."
+      },
+      {
+        "rule": "601.3",
+        "summary": "A player can begin to cast a spell only if a rule or effect allows them to cast it and no rule or effect prohibits casting it."
+      },
+      {
+        "rule": "601.3e",
+        "summary": "When a rule or effect evaluates an alternative set or subset of characteristics to cast a card, those characteristics replace the card's normal ones along with continuous effects that would apply to them."
+      },
+      {
+        "rule": "702.33a",
+        "summary": "Kicker is an optional additional cost paid as the spell is cast."
+      },
+      {
+        "rule": "702.62a",
+        "summary": "Suspend exiles a card with time counters; removing the last time counter triggers an ability allowing it to be cast without paying its mana cost (granting haste to creatures)."
+      },
+      {
+        "rule": "702.85a",
+        "summary": "Cascade exiles until hitting a nonland card with lesser mana value, allows casting it without paying its mana cost only if the resulting spell also has lesser mana value, and puts uncast exiled cards on the bottom in a random order."
+      },
+      {
+        "rule": "702.96a",
+        "summary": "Overload is an alternative cost paid instead of the spell's mana cost."
+      },
+      {
+        "rule": "702.102a",
+        "summary": "Fuse functions only while the split card is in a player's hand, so a split card cannot be fused from a graveyard."
+      },
+      {
+        "rule": "702.133a",
+        "summary": "Jump-start functions in the graveyard to cast an instant or sorcery by discarding a card as an additional cost, then exiles it."
+      },
+      {
+        "rule": "702.138a",
+        "summary": "Escape is a static ability functioning in the graveyard that allows casting the card for its escape cost."
+      },
+      {
+        "rule": "704.5e",
+        "summary": "If a copy of a spell is in any zone other than the stack, it ceases to exist as a state-based action."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying a spell copies its copiable values and casting choices, including Omen alternative characteristics."
+      },
+      {
+        "rule": "707.10a",
+        "summary": "A spell copy that leaves the stack (such as an Omen copy shuffled into a library) ceases to exist as a state-based action."
+      },
+      {
+        "rule": "709.3a",
+        "summary": "When casting a split card half, only the chosen half's characteristics are evaluated to determine whether it can be cast."
+      },
+      {
+        "rule": "709.3b",
+        "summary": "While on the stack, a split spell has only the characteristics of the half being cast."
+      },
+      {
+        "rule": "709.4b",
+        "summary": "Off the stack, a split card's mana cost, colors, and mana value are the combined values of both halves."
+      },
+      {
+        "rule": "709.5",
+        "summary": "A Room permanent only has the name, mana cost, and rules text of each half that currently has its unlocked designation on the battlefield."
+      },
+      {
+        "rule": "709.5e",
+        "summary": "A player who controls a Room with a locked half may pay that half's mana cost as a special action during their main phase with an empty stack to give it the unlocked designation."
+      },
+      {
+        "rule": "712.8a",
+        "summary": "In any zone other than the battlefield or stack, a modal double-faced card has only the characteristics of its front face."
+      },
+      {
+        "rule": "712.11b",
+        "summary": "A player casting a modal double-faced card chooses which face to cast before putting it onto the stack."
+      },
+      {
+        "rule": "715.4",
+        "summary": "In every zone except the stack, an adventurer card has only its normal characteristics."
+      },
+      {
+        "rule": "720.3",
+        "summary": "As a player casts an omen card, they choose whether to cast it normally or as an Omen."
+      },
+      {
+        "rule": "720.3a",
+        "summary": "When casting an omen card as an Omen, only the Omen alternative characteristics are evaluated for casting legality."
+      },
+      {
+        "rule": "720.3b",
+        "summary": "While on the stack as an Omen, the spell has only its Omen alternative characteristics."
+      },
+      {
+        "rule": "720.3c",
+        "summary": "A copy of an Omen spell is also an Omen with only the Omen alternative characteristics."
+      },
+      {
+        "rule": "720.3d",
+        "summary": "As an Omen spell resolves, its controller shuffles it into its owner's library instead of putting it into the graveyard."
+      },
+      {
+        "rule": "720.4",
+        "summary": "In every zone except the stack (including exile while suspended), an omen card has only its normal characteristics."
+      },
+      {
+        "rule": "733.1",
+        "summary": "If a player starts to take an action (such as proposing an illegal X-spell) and cannot legally complete it, the entire action is reversed."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 118.8, 118.9a, 202.3a, 202.3e, 601.2-601.3e, 702.33a, 702.62a, 702.85a, 702.96a, 702.102a, 702.133a, 702.138a, 704.5e, 707.2, 707.10a, 709.3a-4b, 712.8a, 712.11b, 715.4, 720.3-720.4, and 733.1 via Keeping It Casual (@keepingitcasualmtg) shorts jg1yGiWaBio, AO44cmKKIrw, ubG__XgexKU, and 7r8vS6AhMeY.",
+    "scope_notes": "Preemptive declarative benchmark covering CR 601.3 pre-cast permissions vs CR 601.2e X-value legality (updated to CR 733.1 for illegal-action reversal), split-card subset legality under Niv-Mizzet Supreme, Cascade mana value checks across split/Adventure/MDFC/Overload/Kicker/no-cost layouts, and Taigam copying and suspending an Omen spell."
+  },
+  "required_capabilities": [
+    "casting.cascade-layout-mv-and-cost-checks-702-85a",
+    "casting.pre-cast-permission-vs-x-lookahead-601-3",
+    "casting.split-subset-jump-start-legality-601-3e",
+    "casting.taigam-omen-copy-and-suspend-720-3"
+  ],
+  "cards": {
+    "master_of_keys": {
+      "name": "The Master of Keys",
+      "oracle_id": "37dc566e-a91a-448c-9967-b178a93ffb62",
+      "mana_cost": "{X}{W}{U}{B}",
+      "type_line": "Legendary Enchantment Creature — Horror",
+      "oracle_text": "Flying\nWhen The Master of Keys enters, put X +1/+1 counters on it and mill twice X cards.\nEach enchantment card in your graveyard has escape. The escape cost is equal to the card's mana cost plus exile three other cards from your graveyard. (You may cast cards from your graveyard for their escape cost.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "secret_arcade": {
+      "name": "Secret Arcade // Dusty Parlor",
+      "oracle_id": "c8abde48-a07a-42a0-a43b-c357e6d9cad4",
+      "mana_cost": "{4}{W} // {2}{W}",
+      "type_line": "Enchantment — Room // Enchantment — Room",
+      "oracle_text": "Secret Arcade ({4}{W}, Enchantment — Room): Nonland permanents you control and permanent spells you control are enchantments in addition to their other types.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)\n//\nDusty Parlor ({2}{W}, Enchantment — Room): Whenever you cast an enchantment spell, put a number of +1/+1 counters equal to that spell's mana value on up to one target creature.\n(You may cast either half. That door unlocks on the battlefield. As a sorcery, you may pay the mana cost of a locked door to unlock it.)"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "glarb": {
+      "name": "Glarb, Calamity's Augur",
+      "oracle_id": "df9409e6-bd6d-4b5b-b807-fcf347ee940a",
+      "mana_cost": "{B}{G}{U}",
+      "type_line": "Legendary Creature — Frog Wizard Noble",
+      "oracle_text": "Deathtouch\nYou may look at the top card of your library any time.\nYou may play lands and cast spells with mana value 4 or greater from the top of your library.\n{T}: Surveil 2.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "rolling_thunder": {
+      "name": "Rolling Thunder",
+      "oracle_id": "9c47888b-28a5-4c43-9ee4-a9059e3c367d",
+      "mana_cost": "{X}{R}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Rolling Thunder deals X damage divided as you choose among any number of targets."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "niv_mizzet": {
+      "name": "Niv-Mizzet, Supreme",
+      "oracle_id": "4c3a865a-88b1-43e0-b326-17c45670da54",
+      "mana_cost": "{W}{U}{B}{R}{G}",
+      "type_line": "Legendary Creature — Dragon Avatar",
+      "oracle_text": "Flying, hexproof from monocolored\nEach instant and sorcery card in your graveyard that's exactly two colors has jump-start. (You may cast that card from your graveyard by discarding a card in addition to paying its other costs. Then exile it.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "leave_chance": {
+      "name": "Leave // Chance",
+      "oracle_id": "dff5d16f-3a41-4873-8188-076e77f18c75",
+      "mana_cost": "{1}{W} // {3}{R}",
+      "type_line": "Instant // Sorcery",
+      "oracle_text": "Leave ({1}{W}, Instant): Return any number of target permanents you own to your hand.\n//\nChance ({3}{R}, Sorcery): Aftermath (Cast this spell only from your graveyard. Then exile it.)\nDiscard any number of cards, then draw that many cards."
+    },
+    "catch_release": {
+      "name": "Catch // Release",
+      "oracle_id": "a7df5dc0-2564-4288-bc53-59affd896f79",
+      "mana_cost": "{1}{U}{R} // {4}{R}{W}",
+      "type_line": "Sorcery // Sorcery",
+      "oracle_text": "Catch ({1}{U}{R}, Sorcery): Gain control of target permanent until end of turn. Untap it. It gains haste until end of turn.\nFuse (You may cast one or both halves of this card from your hand.)\n//\nRelease ({4}{R}{W}, Sorcery): Each player sacrifices an artifact, a creature, an enchantment, a land, and a planeswalker of their choice.\nFuse (You may cast one or both halves of this card from your hand.)"
+    },
+    "maelstrom_wanderer": {
+      "name": "Maelstrom Wanderer",
+      "oracle_id": "ad9b7fbc-61c8-43ee-a65c-99206fd1e4df",
+      "mana_cost": "{5}{G}{U}{R}",
+      "type_line": "Legendary Creature — Elemental",
+      "oracle_text": "Creatures you control have haste.\nCascade, cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order. Then do it again.)",
+      "power": "7",
+      "toughness": "5"
+    },
+    "commit_memory": {
+      "name": "Commit // Memory",
+      "oracle_id": "56fd8895-3be2-4591-86fa-87567d9cdc14",
+      "mana_cost": "{3}{U} // {4}{U}{U}",
+      "type_line": "Instant // Sorcery",
+      "oracle_text": "Commit ({3}{U}, Instant): Put target spell or nonland permanent into its owner's library second from the top.\n//\nMemory ({4}{U}{U}, Sorcery): Aftermath (Cast this spell only from your graveyard. Then exile it.)\nEach player shuffles their hand and graveyard into their library, then draws seven cards."
+    },
+    "bloodbraid_elf": {
+      "name": "Bloodbraid Elf",
+      "oracle_id": "3f0c9466-5ab9-4205-a84f-b4b27b5a678e",
+      "mana_cost": "{2}{R}{G}",
+      "type_line": "Creature — Elf Berserker",
+      "oracle_text": "Haste (This creature can attack and {T} as soon as it comes under your control.)\nCascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)",
+      "power": "3",
+      "toughness": "2"
+    },
+    "beanstalk_giant": {
+      "name": "Beanstalk Giant // Fertile Footsteps",
+      "oracle_id": "22c75ad5-237c-4dbd-bbc4-3058a3db408f",
+      "mana_cost": "{6}{G} // {2}{G}",
+      "type_line": "Creature — Giant // Sorcery — Adventure",
+      "oracle_text": "Beanstalk Giant ({6}{G}, Creature — Giant): Beanstalk Giant's power and toughness are each equal to the number of lands you control.\n//\nFertile Footsteps ({2}{G}, Sorcery — Adventure): Search your library for a basic land card, put it onto the battlefield, then shuffle. (Then exile this card. You may cast the creature later from exile.)",
+      "power": "*",
+      "toughness": "*"
+    },
+    "kianne_imbraham": {
+      "name": "Kianne, Dean of Substance // Imbraham, Dean of Theory",
+      "oracle_id": "9eab65ee-e8be-4fa6-9634-fb03582bd745",
+      "mana_cost": "{2}{G} // {2}{U}{U}",
+      "type_line": "Legendary Creature — Elf Druid // Legendary Creature — Bird Wizard",
+      "oracle_text": "Kianne, Dean of Substance ({2}{G}, Legendary Creature — Elf Druid): {T}: Exile the top card of your library. If it's a land card, put it into your hand. Otherwise, put a study counter on it.\n{4}{G}: Create a 0/0 green and blue Fractal creature token. Put a +1/+1 counter on it for each different mana value among nonland cards you own in exile with study counters on them.\n//\nImbraham, Dean of Theory ({2}{U}{U}, Legendary Creature — Bird Wizard): Flying\n{X}{U}{U}, {T}: Exile the top X cards of your library and put a study counter on each of them. Then you may put a card you own in exile with a study counter on it into your hand.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "shardless_agent": {
+      "name": "Shardless Agent",
+      "oracle_id": "2afbaa9a-c171-4a8b-90f3-5250d8498356",
+      "mana_cost": "{1}{G}{U}",
+      "type_line": "Artifact Creature — Human Rogue",
+      "oracle_text": "Cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "cyclonic_rift": {
+      "name": "Cyclonic Rift",
+      "oracle_id": "d75b9c82-1b49-4c3e-a1b5-aeef57d6644b",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target nonland permanent you don't control to its owner's hand.\nOverload {6}{U} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")"
+    },
+    "into_the_roil": {
+      "name": "Into the Roil",
+      "oracle_id": "c2898bbd-82a4-4d26-b6ee-169b0ebe71b4",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Kicker {1}{U} (You may pay an additional {1}{U} as you cast this spell.)\nReturn target nonland permanent to its owner's hand. If this spell was kicked, draw a card."
+    },
+    "glimpse_of_tomorrow": {
+      "name": "Glimpse of Tomorrow",
+      "oracle_id": "12778951-7b11-400b-98ed-06434d7ecc11",
+      "mana_cost": "",
+      "type_line": "Sorcery",
+      "oracle_text": "Suspend 3—{R}{R}\nShuffle all permanents you own into your library, then reveal that many cards from the top of your library. Put all non-Aura permanent cards revealed this way onto the battlefield, then do the same for Aura cards, then put the rest on the bottom of your library in a random order."
+    },
+    "taigam": {
+      "name": "Taigam, Master Opportunist",
+      "oracle_id": "49f2cbc3-bd03-48e6-b1c4-d7f315b8579d",
+      "mana_cost": "{1}{U}",
+      "type_line": "Legendary Creature — Human Monk",
+      "oracle_text": "Flurry — Whenever you cast your second spell each turn, copy it, then exile the spell you cast with four time counters on it. If it doesn't have suspend, it gains suspend. (At the beginning of its owner's upkeep, they remove a time counter. When the last is removed, they may play it without paying its mana cost. If it's a creature, it has haste.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "marang_regent": {
+      "name": "Marang River Regent // Coil and Catch",
+      "oracle_id": "099b8d2c-b482-48dd-b6bc-dedf546d66c5",
+      "mana_cost": "{4}{U}{U} // {3}{U}",
+      "type_line": "Creature — Dragon // Instant — Omen",
+      "oracle_text": "Marang River Regent ({4}{U}{U}, Creature — Dragon): Flying\nWhen this creature enters, return up to two other target nonland permanents to their owners' hands.\n//\nCoil and Catch ({3}{U}, Instant — Omen): Draw three cards, then discard a card. (Then shuffle this card into its owner's library.)",
+      "power": "6",
+      "toughness": "7"
+    },
+    "consider": {
+      "name": "Consider",
+      "oracle_id": "4c9bcba6-87b5-4fb3-97ee-6fe5b739337d",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Surveil 1. (Look at the top card of your library. You may put it into your graveyard.)\nDraw a card."
+    }
+  },
+  "cases": [
+    {
+      "id": "pre-cast-legality-master-of-keys-secret-arcade-vs-glarb-x-spell",
+      "name": "Secret Arcade does not grant Grizzly Bears Escape in graveyard via Master of Keys, while Glarb legally casts an X-spell when chosen X yields MV 4+",
+      "summary": "Under CR 601.2 and CR 601.3, a legal permission must exist before casting begins. Secret Arcade applies only to permanents and permanent spells, not cards in graveyards, so The Master of Keys never gives Grizzly Bears Escape in the graveyard. By contrast, Glarb, Calamity's Augur permits casting spells with mana value 4 or greater from the top of the library; proposing Rolling Thunder ({X}{R}{R}) with X=1 fails CR 601.2e and rewinds under CR 733.1, whereas choosing X=2 gives stack mana value 4 (CR 202.3e) and legally casts it.",
+      "rules": [
+        "202.3e",
+        "601.2",
+        "601.2a",
+        "601.2b",
+        "601.2e",
+        "601.3",
+        "702.138a",
+        "709.5",
+        "709.5e",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "G": 2,
+              "R": 4,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "master_of_keys",
+            "card": "master_of_keys",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "secret_arcade",
+            "card": "secret_arcade",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "glarb",
+            "card": "glarb",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gy_bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_fodder1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_fodder2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_fodder3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "rolling_thunder",
+            "card": "rolling_thunder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "secret_arcade",
+            "ability": "unlock-left-door",
+            "description": "Player A pays the unlock cost {4}{W} as a special action (CR 709.5, 709.5e) to give Secret Arcade // Dusty Parlor the 'left half unlocked' designation, activating Secret Arcade's static ability."
+          },
+          "checkpoint": {
+            "id": "secret-arcade-left-door-unlocked",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "secret_arcade",
+                "abilities": [
+                  "nonland-permanents-and-permanent-spells-are-enchantments"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "gy_bears",
+            "from_zone": "GRAVEYARD",
+            "description": "With Secret Arcade unlocked, Player A attempts to begin casting Grizzly Bears from the graveyard via The Master of Keys's Escape, claiming Secret Arcade will make it an enchantment on the stack."
+          },
+          "checkpoint": {
+            "id": "bears-lacks-escape-in-graveyard",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "no-escape-permission-in-graveyard"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gy_bears",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "rolling_thunder",
+            "from_zone": "LIBRARY",
+            "target": "B",
+            "description": "Player A attempts to cast Rolling Thunder from the top of the library via Glarb choosing X=1 (stack mana value 3 < 4), which fails CR 601.2e and reverses under CR 733.1."
+          },
+          "checkpoint": {
+            "id": "glarb-x1-rewound-below-mv-4",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "stack-mana-value-less-than-4"
+              },
+              {
+                "kind": "object-zone",
+                "object": "rolling_thunder",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-from-library",
+            "actor": "A",
+            "source": "rolling_thunder",
+            "from_zone": "LIBRARY",
+            "target": "B",
+            "description": "Player A casts Rolling Thunder from the top of the library via Glarb choosing X=2 (total cost {2}{R}{R}, stack mana value 4) targeting Player B."
+          },
+          "checkpoint": {
+            "id": "glarb-x2-legally-on-stack-at-mv-4",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "rolling_thunder"
+                ]
+              },
+              {
+                "kind": "spell-mana-value",
+                "object": "rolling_thunder",
+                "mana_value": 4
+              },
+              {
+                "kind": "spell-total-cost",
+                "object": "rolling_thunder",
+                "cost": "{2}{R}{R}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rolling Thunder resolves dealing 2 damage to Player B."
+          },
+          "checkpoint": {
+            "id": "rolling-thunder-deals-2-to-player-b",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "rolling_thunder",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "graveyard-card-type-permission-checked-before-stack-type-change",
+          "rules": [
+            "601.2",
+            "601.3",
+            "702.138a"
+          ],
+          "description": "An effect that changes permanent spells on the stack to enchantments does not apply to cards in graveyards and cannot enable graveyard Escape permissions."
+        },
+        {
+          "id": "spell-mv-permission-uses-chosen-x-on-stack-with-733-1-rewind",
+          "rules": [
+            "202.3e",
+            "601.2b",
+            "601.2e",
+            "733.1"
+          ],
+          "description": "A permission to cast spells with mana value 4 or greater evaluates X as chosen during proposal on the stack and reverses under CR 733.1 if the chosen X is too small."
+        }
+      ]
+    },
+    {
+      "id": "niv-mizzet-supreme-split-card-jump-start-subset-legality",
+      "name": "Niv-Mizzet Supreme denies jump-start to monowhite Leave from two-color Leave // Chance, but grants jump-start to two-color Catch from three-color Catch // Release",
+      "summary": "Off the stack, Leave // Chance is two colors (W/R) and Catch // Release is three colors (U/R/W) under CR 709.4b. When evaluating casting one half from the graveyard via Niv-Mizzet, Supreme, CR 601.3e and CR 709.3a consider only the chosen half's characteristics: monowhite Leave cannot be jump-started, whereas blue-red Catch can (individually, not fused, since CR 702.102a restricts Fuse to hand).",
+      "rules": [
+        "601.3e",
+        "702.102a",
+        "702.133a",
+        "709.3a",
+        "709.3b",
+        "709.4b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "R": 3,
+              "W": 4
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "niv_mizzet",
+            "card": "niv_mizzet",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "leave_chance",
+            "card": "leave_chance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "discard_a",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "catch_release",
+            "card": "catch_release",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "discard_b",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "catch_release",
+            "target": "niv_mizzet",
+            "description": "Player B casts Catch ({1}{U}{R}, blue and red on stack per CR 709.3b) from hand targeting Niv-Mizzet, Supreme (bypassing hexproof from monocolored)."
+          },
+          "checkpoint": {
+            "id": "catch-legally-targets-niv-mizzet",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "catch_release"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "catch_release",
+                "colors": [
+                  "U",
+                  "R"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "leave_chance",
+            "from_zone": "GRAVEYARD",
+            "target": "niv_mizzet",
+            "description": "In response, Player A attempts to cast Leave ({1}{W}, monowhite) from graveyard using jump-start via Niv-Mizzet, Supreme."
+          },
+          "checkpoint": {
+            "id": "leave-rejected-as-monocolored-subset",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "chosen-split-half-not-exactly-two-colors"
+              },
+              {
+                "kind": "object-zone",
+                "object": "leave_chance",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Catch resolves: Player B gains control of Niv-Mizzet, Supreme until end of turn, and Catch // Release goes to Player B's graveyard."
+          },
+          "checkpoint": {
+            "id": "player-b-controls-niv-mizzet",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "niv_mizzet",
+                "controller": "B"
+              },
+              {
+                "kind": "object-zone",
+                "object": "catch_release",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "catch_release",
+            "from_zone": "GRAVEYARD",
+            "description": "Player B attempts to cast fused Catch // Release from graveyard via jump-start; Fuse only functions from hand (CR 702.102a)."
+          },
+          "checkpoint": {
+            "id": "fuse-rejected-from-graveyard",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "fuse-requires-casting-from-hand"
+              },
+              {
+                "kind": "object-zone",
+                "object": "catch_release",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "catch_release",
+            "from_zone": "GRAVEYARD",
+            "target": "niv_mizzet",
+            "description": "Player B discards discard_b and legally casts Catch alone ({1}{U}{R}, exactly two colors under CR 601.3e and 709.3a) from graveyard via jump-start."
+          },
+          "checkpoint": {
+            "id": "catch-legally-jump-started-from-three-color-split",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "catch_release"
+                ]
+              },
+              {
+                "kind": "object-zone",
+                "object": "discard_b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Jump-started Catch resolves and is exiled by jump-start (CR 702.133a)."
+          },
+          "checkpoint": {
+            "id": "jump-started-catch-exiled-after-resolution",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "catch_release",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "split-cast-legality-checks-chosen-half-subset-not-combined-colors",
+          "rules": [
+            "601.3e",
+            "709.3a",
+            "709.4b"
+          ],
+          "description": "Graveyard casting grants conditioned on color count evaluate only the chosen split half's characteristics rather than the card's combined graveyard colors."
+        }
+      ]
+    },
+    {
+      "id": "cascade-mana-value-across-split-adventure-mdfc-overload-kicker-and-suspend",
+      "name": "Cascade evaluates combined Split MV, main Adventure MV, front and cast MDFC face MVs, forbids Overload, allows Kicker, and casts MV-0 Suspend spells",
+      "summary": "Under CR 702.85a, Cascade skips Commit // Memory (combined MV 10, CR 709.4b) and Beanstalk Giant // Fertile Footsteps (creature MV 7 in exile, CR 715.4), stops on Kianne // Imbraham (front MV 3, CR 712.8a) while forbidding casting back face Imbraham (MV 4), forbids Overload alternative cost on Cyclonic Rift (CR 118.9a), allows Kicker additional cost on Into the Roil (CR 118.8), and casts Glimpse of Tomorrow immediately at MV 0 (CR 202.3a).",
+      "rules": [
+        "118.6a",
+        "118.8",
+        "118.9a",
+        "202.3a",
+        "702.33a",
+        "702.85a",
+        "702.96a",
+        "709.4b",
+        "712.8a",
+        "712.11b",
+        "715.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 4,
+              "U": 10,
+              "R": 1,
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "maelstrom",
+            "card": "maelstrom_wanderer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shardless_2",
+            "card": "shardless_agent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shardless_3",
+            "card": "shardless_agent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opp_bears_1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opp_bears_2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "commit_memory",
+            "card": "commit_memory",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "bloodbraid",
+            "card": "bloodbraid_elf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "beanstalk",
+            "card": "beanstalk_giant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "kianne_imbraham",
+            "card": "kianne_imbraham",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "shardless_1",
+            "card": "shardless_agent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "cyclonic_rift",
+            "card": "cyclonic_rift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "into_the_roil",
+            "card": "into_the_roil",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "draw_island",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "glimpse",
+            "card": "glimpse_of_tomorrow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 8
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "maelstrom",
+            "description": "Player A casts Maelstrom Wanderer (MV 8, Cascade, Cascade), stacking two Cascade triggers."
+          },
+          "checkpoint": {
+            "id": "maelstrom-stacks-two-cascades",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "maelstrom",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "First Maelstrom Cascade (MV < 8) skips Commit // Memory (combined MV 10 per CR 709.4b), hits Bloodbraid Elf (MV 4 < 8), casts Bloodbraid Elf for {0} (putting its Cascade MV < 4 on top of stack), and places Commit // Memory on bottom of library."
+          },
+          "checkpoint": {
+            "id": "split-mv-10-skipped-bloodbraid-cast",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "commit_memory",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "bloodbraid"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "kianne_imbraham",
+            "from_zone": "EXILE",
+            "description": "Bloodbraid Elf's Cascade (MV < 4) skips Beanstalk Giant // Fertile Footsteps (creature MV 7 in exile per CR 715.4) and stops on Kianne // Imbraham (front MV 3 per CR 712.8a); Player A attempts to cast back face Imbraham, Dean of Theory (MV 4, not < 4)."
+          },
+          "checkpoint": {
+            "id": "mdfc-back-face-imbraham-rejected-by-cascade",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "resulting-spell-mv-not-less-than-cascade-mv"
+              },
+              {
+                "kind": "object-zone",
+                "object": "kianne_imbraham",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "kianne_imbraham",
+            "from_zone": "EXILE",
+            "description": "Player A instead casts front face Kianne, Dean of Substance (MV 3 < 4) without paying its mana cost and puts Beanstalk Giant on the bottom of library, completing Bloodbraid Elf's Cascade resolution."
+          },
+          "checkpoint": {
+            "id": "kianne-legally-cast-and-beanstalk-skipped",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "kianne_imbraham"
+                ]
+              },
+              {
+                "kind": "object-zone",
+                "object": "beanstalk",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Kianne, Dean of Substance resolves onto the battlefield."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Bloodbraid Elf resolves onto the battlefield."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Second Maelstrom Wanderer Cascade trigger (MV < 8) resolves, hitting and casting Shardless Agent (shardless_1, MV 3 < 8) without paying its mana cost and stacking shardless_1's Cascade trigger (MV < 3)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "cyclonic_rift",
+            "from_zone": "EXILE",
+            "description": "During shardless_1's Cascade (MV < 3), Cyclonic Rift (MV 2 < 3) is exiled; Player A attempts to cast exiled Cyclonic Rift with Overload ({6}{U}), which is rejected because Overload and Cascade are both alternative costs (CR 118.9a)."
+          },
+          "checkpoint": {
+            "id": "overload-rejected-during-cascade",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "cannot-combine-two-alternative-costs"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cyclonic_rift",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cyclonic_rift",
+            "from_zone": "EXILE",
+            "target": "opp_bears_1",
+            "description": "Player A casts un-overloaded Cyclonic Rift for {0} targeting opp_bears_1, completing shardless_1's Cascade resolution."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cyclonic Rift bounces opp_bears_1; shardless_1 and Maelstrom Wanderer enter the battlefield."
+          },
+          "checkpoint": {
+            "id": "normal-cyclonic-rift-bounces-single-target",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "opp_bears_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "opp_bears_2",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shardless_2",
+            "description": "Player A casts shardless_2 ({1}{G}{U}) from hand, placing its Cascade trigger (MV < 3) on top of the stack."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "description": "shardless_2's Cascade trigger resolves, exiling Into the Roil (MV 2 < 3); Player A legally casts Into the Roil for {0} plus Kicker ({1}{U}) as an additional cost alongside Cascade's alternative cost (CR 118.8, 702.33a) targeting opp_bears_2."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Kicked Into the Roil resolves bouncing opp_bears_2 and drawing draw_island; shardless_2 enters the battlefield."
+          },
+          "checkpoint": {
+            "id": "kicker-paid-with-cascade-draws-card",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "opp_bears_2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shardless_3",
+            "description": "Player A casts shardless_3 ({1}{G}{U}) from hand, placing its Cascade trigger (MV < 3) on top of the stack."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "description": "shardless_3's Cascade trigger resolves, exiling Glimpse of Tomorrow (no mana cost, MV 0 per CR 202.3a) and casting it immediately without paying its mana cost (CR 118.6a, 702.85a)."
+          },
+          "checkpoint": {
+            "id": "glimpse-of-tomorrow-cast-immediately-at-mv-0",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "glimpse"
+                ]
+              },
+              {
+                "kind": "spell-mana-value",
+                "object": "glimpse",
+                "mana_value": 0
+              },
+              {
+                "kind": "spell-total-cost",
+                "object": "glimpse",
+                "cost": "{0}"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cascade-checks-zone-mv-in-exile-and-resulting-spell-mv-on-stack",
+          "rules": [
+            "118.6a",
+            "202.3a",
+            "702.85a",
+            "709.4b",
+            "712.8a",
+            "715.4"
+          ],
+          "description": "Cascade evaluates combined MV for split cards, main MV for Adventures, front MV to stop on MDFCs, cast-face MV on the stack, and MV 0 for cards without mana costs (casting them via CR 118.6a alternative cost)."
+        },
+        {
+          "id": "cascade-forbids-other-alternative-costs-but-allows-additional-costs",
+          "rules": [
+            "118.8",
+            "118.9a",
+            "702.33a",
+            "702.96a"
+          ],
+          "description": "Because Cascade applies an alternative cost, other alternative costs like Overload cannot be chosen, while optional additional costs like Kicker remain legal."
+        }
+      ]
+    },
+    {
+      "id": "taigam-flurry-copies-and-suspends-omen-spell",
+      "name": "Taigam copies Coil and Catch as an Omen (shuffling and ceasing to exist) while suspending Marang River Regent so either half can be cast for free later",
+      "summary": "When Taigam, Master Opportunist copies Coil and Catch (the Omen side of Marang River Regent) and exiles the original with four time counters and Suspend, the copy has only Omen characteristics (CR 707.2, 720.3c), shuffles into the library on resolution (CR 720.3d), and ceases to exist via SBA (CR 704.5e, 707.10a). In exile the original is Marang River Regent (CR 720.4); when the last time counter is removed (CR 702.62a), Player A may cast either Marang River Regent (gaining haste) or Coil and Catch without paying its mana cost (CR 720.3).",
+      "rules": [
+        "702.62a",
+        "704.5e",
+        "707.2",
+        "707.10a",
+        "720.3",
+        "720.3a",
+        "720.3b",
+        "720.3c",
+        "720.3d",
+        "720.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "taigam",
+            "card": "taigam",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "consider",
+            "card": "consider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "marang_regent",
+            "card": "marang_regent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "lib7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "lib8",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "lib9",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 8
+          },
+          {
+            "alias": "b_lib1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib5",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "consider",
+            "description": "Player A casts Consider as their first spell of the turn and resolves it (drawing lib1)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Consider resolves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "marang_regent",
+            "description": "Player A casts Coil and Catch (Omen alternative characteristics per CR 720.3a-b, {3}{U}) as their second spell this turn, triggering Taigam's Flurry ability."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Taigam's Flurry resolves: creates an Omen copy of Coil and Catch on the stack (CR 707.2, 720.3c) and exiles Marang River Regent with four time counters and Suspend (normal Dragon characteristics in exile per CR 720.4)."
+          },
+          "checkpoint": {
+            "id": "original-suspended-as-dragon-while-omen-copy-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "marang_regent",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "marang_regent",
+                "counters": {
+                  "time": 4
+                }
+              },
+              {
+                "kind": "object-types",
+                "object": "marang_regent",
+                "types": [
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The copy of Coil and Catch resolves: Player A draws 3 cards, discards 1 card, shuffles the copy into their library (CR 720.3d), and the copy ceases to exist via SBA (CR 704.5e, 707.10a)."
+          },
+          "checkpoint": {
+            "id": "omen-copy-resolves-shuffles-and-ceases-to-exist",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 4
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 6 (Player B draws b_lib1 and passes)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player A's Turn 7 upkeep: Suspend removes time counter 4 -> 3 from Marang River Regent (Player A draws lib5 on Turn 7 draw step and passes)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 8 (Player B draws b_lib2 and passes)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player A's Turn 9 upkeep: Suspend removes time counter 3 -> 2 from Marang River Regent (Player A draws lib6 on Turn 9 draw step and passes)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 10 (Player B draws b_lib3 and passes)."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player A's Turn 11 upkeep: Suspend removes time counter 2 -> 1 from Marang River Regent (Player A draws lib7 on Turn 11 draw step and passes)."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 12 (Player B draws b_lib4 and passes)."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player A's Turn 13 upkeep: Suspend removes the final time counter (1 -> 0) from Marang River Regent and puts Suspend's cast trigger on the stack (CR 702.62a)."
+          },
+          "checkpoint": {
+            "id": "suspend-last-time-counter-removed",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "marang_regent",
+                "counters": {
+                  "time": 0
+                }
+              },
+              {
+                "kind": "trigger-count",
+                "source": "marang_regent",
+                "count": 1
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "description": "Suspend's trigger resolves; Player A may cast either Marang River Regent or Coil and Catch (CR 720.3) without paying its mana cost and chooses Marang River Regent."
+          },
+          "checkpoint": {
+            "id": "suspended-omen-card-casts-either-half-for-free",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "choice": "cast-normal-creature-or-omen-from-suspend"
+              },
+              {
+                "kind": "spell-total-cost",
+                "object": "marang_regent",
+                "cost": "{0}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Marang River Regent enters the battlefield with haste granted by Suspend (CR 702.62a)."
+          },
+          "checkpoint": {
+            "id": "marang-regent-enters-with-haste",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "marang_regent",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "marang_regent",
+                "abilities": [
+                  "Flying",
+                  "Haste"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "omen-copy-shuffles-then-ceases-to-exist",
+          "rules": [
+            "704.5e",
+            "707.2",
+            "707.10a",
+            "720.3c",
+            "720.3d"
+          ],
+          "description": "Copying an Omen spell copies only its Omen characteristics; upon resolution it shuffles into the owner's library and then ceases to exist as a state-based action."
+        },
+        {
+          "id": "suspended-omen-card-allows-choosing-creature-or-omen",
+          "rules": [
+            "702.62a",
+            "720.3",
+            "720.4"
+          ],
+          "description": "Choosing to cast an Omen selects alternative characteristics rather than a second alternative cost, so Suspend's free cast can cast either the creature or the Omen."
+        }
+      ]
+    }
+  ]
+}

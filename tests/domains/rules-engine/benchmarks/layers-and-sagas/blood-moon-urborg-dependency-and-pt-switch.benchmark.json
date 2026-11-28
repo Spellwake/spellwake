@@ -1,0 +1,537 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/blood-moon-urborg-dependency-and-pt-switch",
+  "title": "Layer dependency (Blood Moon + Urborg), ETB lookahead (Highland Lake), Layer 7c/7d P/T switching, and two Opalescences + Humility",
+  "category": "layers-and-sagas",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "305.7",
+        "summary": "Setting a land's subtype to a basic land type removes abilities generated from its rules text and old land subtypes."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing effects."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies effects that set power and/or toughness to a specific number or value."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies effects and counters that modify power and/or toughness without setting them to specific numbers."
+      },
+      {
+        "rule": "613.4d",
+        "summary": "Layer 7d applies effects that switch a creature's power and toughness, strictly after Layer 7b and Layer 7c."
+      },
+      {
+        "rule": "613.7",
+        "summary": "Within a layer or sublayer without dependency, continuous effects apply in timestamp order."
+      },
+      {
+        "rule": "613.8",
+        "summary": "Within a layer or sublayer, a dependency overrides timestamp order."
+      },
+      {
+        "rule": "614.12",
+        "summary": "ETB replacement effects evaluate a permanent's characteristics as it would exist on the battlefield under existing continuous effects."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 305.7, 613.1d, 613.1f, 613.4b-d, 613.7, 613.8, and 614.12 covering Blood Moon + Urborg dependency, Blood Moon + Highland Lake, Wandering Fumarole + Sure Strike, and two Opalescences with Humility.",
+    "scope_notes": "Preemptive declarative benchmark covering Layer 4 dependency overrides, Layer 6/7b interleaved timestamps, Layer 7c-before-7d P/T switching, and CR 614.12 ETB lookahead."
+  },
+  "required_capabilities": [
+    "layers.etb-lookahead-614-12",
+    "layers.layer-4-dependency-613-8",
+    "layers.layer-7b-interleaved-timestamps",
+    "layers.layer-7c-before-7d-pt-switch"
+  ],
+  "cards": {
+    "blood_moon": {
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Nonbasic lands are Mountains."
+    },
+    "urborg": {
+      "name": "Urborg, Tomb of Yawgmoth",
+      "oracle_id": "db6174d7-211d-4817-b8e4-8384594c83f9",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "Each land is a Swamp in addition to its other land types."
+    },
+    "highland_lake": {
+      "name": "Highland Lake",
+      "oracle_id": "c643365a-4255-4d23-adb9-0f8b456f0838",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {U} or {R}."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land \u2014 Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "fumarole": {
+      "name": "Wandering Fumarole",
+      "oracle_id": "741c51f1-cfbe-4c29-ac8f-ca6bcd2652f9",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {U} or {R}.\n{2}{U}{R}: Until end of turn, this land becomes a 1/4 blue and red Elemental creature with \"{0}: Switch this creature's power and toughness until end of turn.\" It's still a land."
+    },
+    "sure_strike": {
+      "name": "Sure Strike",
+      "oracle_id": "fb694e7e-f66e-4958-b6ed-aa74bc9ac43e",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+0 and gains first strike until end of turn. (It deals combat damage before creatures without first strike.)"
+    },
+    "opalescence": {
+      "name": "Opalescence",
+      "oracle_id": "59489b46-9d02-4f3c-bcd0-884e7605e9a5",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Each other non-Aura enchantment is a creature in addition to its other types and has base power and base toughness each equal to its mana value."
+    },
+    "humility": {
+      "name": "Humility",
+      "oracle_id": "ed7bdb3e-5c51-4547-9266-76a791e0b2b0",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "All creatures lose all abilities and have base power and toughness 1/1."
+    }
+  },
+  "cases": [
+    {
+      "id": "blood-moon-beats-urborg-via-dependency-regardless-of-timestamp",
+      "name": "Blood Moon overrides Urborg, Tomb of Yawgmoth via CR 613.8 dependency even when Urborg entered earlier",
+      "summary": "Because applying Blood Moon removes Urborg's Swamp-granting ability in Layer 4, Urborg depends on Blood Moon (CR 613.8). Even when Urborg entered earlier (ts 1) and Blood Moon entered later (ts 3), dependency overrides timestamp order so Blood Moon applies first, leaving Urborg a Mountain and Forest unaffected by Urborg.",
+      "rules": [
+        "305.7",
+        "613.1d",
+        "613.8"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "urborg",
+            "card": "urborg",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "forest",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 2
+          },
+          {
+            "alias": "moon",
+            "card": "blood_moon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Evaluate continuous effects in Layer 4 with Urborg (ts 1), Forest (ts 2), and Blood Moon (ts 3)."
+          },
+          "checkpoint": {
+            "id": "blood-moon-wins-by-dependency",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "urborg",
+                "subtypes": [
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "forest",
+                "subtypes": [
+                  "Forest"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "urborg",
+                "abilities": [
+                  "intrinsic-tap-add-r"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "urborg",
+                "abilities": [
+                  "all-lands-are-swamps"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dependency-beats-newer-timestamp",
+          "rules": [
+            "613.8"
+          ],
+          "description": "Urborg must depend on Blood Moon in Layer 4 so Blood Moon always applies first regardless of entry order."
+        }
+      ]
+    },
+    {
+      "id": "highland-lake-enters-untapped-under-blood-moon",
+      "name": "Highland Lake enters the battlefield untapped while Blood Moon is on the battlefield",
+      "summary": "Under CR 614.12, Highland Lake's ETB replacement effect checks how it would exist on the battlefield. Under Blood Moon it is a Mountain without its printed 'enters tapped' text, so it enters untapped.",
+      "rules": [
+        "305.7",
+        "613.1d",
+        "614.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "moon",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "lake",
+            "card": "highland_lake",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lake",
+            "description": "Player A plays Highland Lake while Blood Moon is active."
+          },
+          "checkpoint": {
+            "id": "lake-enters-untapped-mountain",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lake",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lake",
+                "tapped": false
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lake",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "etb-replacement-evaluates-post-continuous-state",
+          "rules": [
+            "614.12"
+          ],
+          "description": "Self-ETB replacement effects blanked by Blood Moon must not apply as the land enters."
+        }
+      ]
+    },
+    {
+      "id": "wandering-fumarole-plus-sure-strike-is-4-4-not-7-1",
+      "name": "Animated Wandering Fumarole switched and given +3/+0 by Sure Strike becomes 4/4, not 7/1",
+      "summary": "Even when Wandering Fumarole's P/T switch resolves before Sure Strike (+3/+0), Layer 7c (+3/+0 turning 1/4 into 4/4, CR 613.4c) always applies before Layer 7d (switching 4/4 to 4/4, CR 613.4d).",
+      "rules": [
+        "613.4b",
+        "613.4c",
+        "613.4d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "R": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "fumarole",
+            "card": "fumarole",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sure_strike",
+            "card": "sure_strike",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "fumarole",
+            "ability": "animate-1-4",
+            "description": "Player A animates Wandering Fumarole into a 1/4 Elemental creature."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Animation resolves; Fumarole is a 1/4 creature."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "fumarole",
+            "ability": "switch-pt",
+            "description": "Player A activates Fumarole's {0} P/T switch ability."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "P/T switch resolves; Fumarole is currently 4/1."
+          },
+          "checkpoint": {
+            "id": "fumarole-4-1-before-pump",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "fumarole",
+                "power": 4,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sure_strike",
+            "target": "fumarole",
+            "description": "Player A casts Sure Strike (+3/+0) on the switched Fumarole."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sure Strike resolves; Layer 7c applies before Layer 7d resulting in 4/4."
+          },
+          "checkpoint": {
+            "id": "fumarole-is-4-4-not-7-1",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "fumarole",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "pt-switch-always-applies-after-pt-modifiers",
+          "rules": [
+            "613.4c",
+            "613.4d"
+          ],
+          "description": "Layer 7d P/T switching must always run after Layer 7c additive P/T modifications regardless of resolution timestamp."
+        }
+      ]
+    },
+    {
+      "id": "two-opalescences-and-humility-interleaved-timestamps",
+      "name": "Opalescence A (ts 1), Humility (ts 2), and Opalescence B (ts 3) yield 4/4, 4/4, and 1/1",
+      "summary": "In Layer 4 both Opalescences animate all other enchantments (all three become creatures). In Layer 6 Humility removes all abilities. In Layer 7b timestamps (CR 613.7): Opalescence A sets Humility & Opalescence B to 4/4, Humility sets all three to 1/1, and Opalescence B sets only the OTHER two (Opalescence A and Humility) to 4/4, leaving Opalescence B as 1/1.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.4b",
+        "613.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "opal_a",
+            "card": "opalescence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "humility",
+            "card": "humility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 2
+          },
+          {
+            "alias": "opal_b",
+            "card": "opalescence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Evaluate Layer 4, Layer 6, and Layer 7b across Opalescence A (ts 1), Humility (ts 2), and Opalescence B (ts 3)."
+          },
+          "checkpoint": {
+            "id": "interleaved-opalescence-humility-stats",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "opal_a",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-stats",
+                "object": "humility",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-stats",
+                "object": "opal_b",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "opalescence-excludes-itself-in-layer-7b",
+          "rules": [
+            "613.4b",
+            "613.7"
+          ],
+          "description": "Opalescence B applies after Humility in Layer 7b to set every OTHER non-Aura enchantment to 4/4 while leaving itself at Humility's 1/1."
+        }
+      ]
+    }
+  ]
+}

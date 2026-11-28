@@ -342,6 +342,17 @@
                     "face_down": {
                       "type": "boolean"
                     },
+                    "phased_out": {
+                      "type": "boolean"
+                    },
+                    "attached_to": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9_-]+$"
+                    },
+                    "library_index": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
                     "timestamp_order": {
                       "type": "integer",
                       "minimum": 1
@@ -386,12 +397,14 @@
                       "enum": [
                         "play-land",
                         "cast-spell",
+                        "cast-from-library",
                         "attempt-illegal-cast",
                         "resolve-top",
                         "resolve-all",
                         "advance-phase",
                         "advance-to-next-turn",
                         "activate-ability",
+                        "activate-mana-ability",
                         "attempt-illegal-activation",
                         "special-action",
                         "declare-attackers",
@@ -399,7 +412,8 @@
                         "assign-combat-damage",
                         "choose-replacement-order",
                         "pass-priority",
-                        "check-sba"
+                        "check-sba",
+                        "player-leaves-game"
                       ]
                     },
                     "actor": {
@@ -412,6 +426,12 @@
                     "target": {
                       "type": "string"
                     },
+                    "targets": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "ability": {
                       "type": "string"
                     },
@@ -420,6 +440,21 @@
                     },
                     "search_choice": {
                       "type": "string"
+                    },
+                    "sacrifice": {
+                      "type": "string"
+                    },
+                    "from_zone": {
+                      "type": "string"
+                    },
+                    "during_cast": {
+                      "type": "string"
+                    },
+                    "order": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "description": {
                       "type": "string",
@@ -452,10 +487,19 @@
                             "type": "string",
                             "enum": [
                               "object-zone",
+                              "object-controller",
+                              "object-name",
+                              "object-colors",
                               "object-types",
                               "object-subtypes",
                               "object-stats",
                               "object-counters",
+                              "object-tapped",
+                              "object-face-down",
+                              "object-flipped",
+                              "object-attached-to",
+                              "object-phased-out",
+                              "object-damage-marked",
                               "object-abilities-present",
                               "object-abilities-absent",
                               "object-chapter-abilities",
@@ -467,8 +511,16 @@
                               "action-rejected",
                               "choice-accepted",
                               "damage-assigned",
+                              "combat-blocked-status",
+                              "spell-total-cost",
+                              "spell-mana-value",
+                              "mana-pool",
+                              "library-order",
+                              "turn-order",
                               "player-life",
                               "player-alive",
+                              "player-cards-drawn",
+                              "game-result",
                               "token-count",
                               "token-stats",
                               "sba-not-sacrificed",

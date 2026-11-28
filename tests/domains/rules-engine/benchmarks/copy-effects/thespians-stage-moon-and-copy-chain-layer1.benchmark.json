@@ -1,0 +1,333 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/thespians-stage-moon-and-copy-chain-layer1",
+  "title": "Thespian's Stage copying an Imprisoned-in-the-Moon creature and Sculpting Steel copying Phyrexian Metamorph in Layer 1",
+  "category": "copy-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "613.1a",
+        "summary": "Layer 1 applies copy effects before type-changing (Layer 4), color-changing (Layer 5), and ability-removing (Layer 6) effects."
+      },
+      {
+        "rule": "707.2",
+        "summary": "When copying an object, the copy acquires the copiable values as modified by other copy effects, ignoring Layer 4-7 continuous effects like Imprisoned in the Moon."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 613.1a and 707.2 via Keeping It Casual (@keepingitcasualmtg) short 'Copy Mechanisms' covering Thespian's Stage + Imprisoned in the Moon and Sculpting Steel + Phyrexian Metamorph.",
+    "scope_notes": "Preemptive declarative benchmark verifying Layer 1 copiable value isolation from higher layers and copy-chain inheritance."
+  },
+  "required_capabilities": [
+    "layers.copiable-values-isolation",
+    "layers.layer1-copy-chain-inheritance"
+  ],
+  "cards": {
+    "sisay": {
+      "name": "Sisay, Weatherlight Captain",
+      "oracle_id": "fb777610-7562-4d9d-8497-62c562e6d7cb",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Creature \u2014 Human Soldier",
+      "oracle_text": "Sisay gets +1/+1 for each color among other legendary permanents you control.\n{W}{U}{B}{R}{G}: Search your library for a legendary permanent card with mana value less than Sisay's power, put that card onto the battlefield, then shuffle.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "moon": {
+      "name": "Imprisoned in the Moon",
+      "oracle_id": "339a7418-9a29-4eae-a3c2-ea590d175936",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment \u2014 Aura",
+      "oracle_text": "Enchant creature, land, or planeswalker\nEnchanted permanent is a colorless land with \"{T}: Add {C}\" and loses all other card types and abilities."
+    },
+    "stage": {
+      "name": "Thespian's Stage",
+      "oracle_id": "b01e698b-608a-4fc7-8073-b01d044743ec",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{2}, {T}: This land becomes a copy of target land, except it has this ability."
+    },
+    "metamorph": {
+      "name": "Phyrexian Metamorph",
+      "oracle_id": "340bbe8b-e987-4c3e-ab4e-9dee63e57d4f",
+      "mana_cost": "{3}{U/P}",
+      "type_line": "Artifact Creature \u2014 Phyrexian Shapeshifter",
+      "oracle_text": "({U/P} can be paid with either {U} or 2 life.)\nYou may have this creature enter as a copy of any artifact or creature on the battlefield, except it's an artifact in addition to its other types.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "sculpting_steel": {
+      "name": "Sculpting Steel",
+      "oracle_id": "6c85271c-c711-49b0-a72e-9e576c33714d",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "You may have this artifact enter as a copy of any artifact on the battlefield."
+    }
+  },
+  "cases": [
+    {
+      "id": "thespians-stage-copying-mooned-sisay-becomes-unmodified-sisay",
+      "name": "Thespian's Stage copying an Imprisoned-in-the-Moon Sisay becomes an unmodified Sisay, Weatherlight Captain",
+      "summary": "Imprisoned in the Moon turns Sisay into a colorless Land in Layers 4, 5, and 6, allowing Thespian's Stage to target her. Because copy effects inspect Layer 1 copiable values (CR 613.1a, 707.2), Thespian's Stage becomes a 2/2 Legendary Creature Sisay (plus Stage's copy ability), NOT a colorless land.",
+      "rules": [
+        "613.1a",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "sisay",
+            "card": "sisay",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "moon",
+            "card": "moon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "sisay"
+          },
+          {
+            "alias": "stage",
+            "card": "stage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "stage",
+            "target": "sisay",
+            "ability": "become-copy-of-land",
+            "description": "Player A activates Thespian's Stage targeting Sisay (currently a land due to Imprisoned in the Moon)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Thespian's Stage copies Sisay's Layer 1 copiable values, becoming Sisay, Weatherlight Captain."
+          },
+          "checkpoint": {
+            "id": "stage-is-full-sisay-creature",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "stage",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "stage",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "stage",
+                "abilities": [
+                  "sisay-search-legendary",
+                  "thespians-stage-copy"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "copy-ignores-imprisoned-in-the-moon-layers",
+          "rules": [
+            "613.1a",
+            "707.2"
+          ],
+          "description": "Layer 4-6 modifications from Imprisoned in the Moon are not copiable values."
+        }
+      ]
+    },
+    {
+      "id": "sculpting-steel-copying-phyrexian-metamorph-becomes-sol-ring",
+      "name": "Sculpting Steel copying a Phyrexian Metamorph that copied Sol Ring becomes a Sol Ring, not a Metamorph",
+      "summary": "Phyrexian Metamorph's Layer 1 copy effect replaces its copiable values with Sol Ring (CR 707.2). When Sculpting Steel enters as a copy of that Metamorph, it becomes a Sol Ring and cannot choose a different creature like Sisay.",
+      "rules": [
+        "613.1a",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "sol_ring",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sisay",
+            "card": "sisay",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "metamorph",
+            "card": "metamorph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "steel",
+            "card": "sculpting_steel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "metamorph",
+            "target": "sol_ring",
+            "description": "Player A casts Phyrexian Metamorph entering as a copy of Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Phyrexian Metamorph enters as an Artifact Sol Ring."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player B's main phase."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "steel",
+            "target": "metamorph",
+            "description": "Player B casts Sculpting Steel entering as a copy of Player A's Phyrexian Metamorph."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sculpting Steel inherits Metamorph's Layer 1 Sol Ring values and becomes a Sol Ring."
+          },
+          "checkpoint": {
+            "id": "sculpting-steel-is-sol-ring-not-metamorph",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "steel",
+                "types": [
+                  "Artifact"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "steel",
+                "abilities": [
+                  "tap-add-cc"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "steel",
+                "abilities": [
+                  "enter-as-copy-of-creature"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer1-copy-overwrites-copiable-values",
+          "rules": [
+            "613.1a",
+            "707.2"
+          ],
+          "description": "Copying a copy inherits the target's active Layer 1 copiable values rather than its printed card face."
+        }
+      ]
+    }
+  ]
+}

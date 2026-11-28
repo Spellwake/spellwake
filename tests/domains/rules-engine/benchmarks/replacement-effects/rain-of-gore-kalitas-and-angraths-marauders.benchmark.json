@@ -1,0 +1,628 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/rain-of-gore-kalitas-and-angraths-marauders",
+  "title": "Replacement effect ordering (Torbran + Angrath's Marauders, Kalitas + Rest in Peace) and Rain of Gore vs Lifelink",
+  "category": "replacement-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' are replacement effects, not triggered abilities."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When two or more replacement effects would apply to the same event, the affected player or the controller of the affected object chooses the order in which to apply them."
+      },
+      {
+        "rule": "702.15b",
+        "summary": "Damage dealt by a source with lifelink causes that source's controller to gain that much life as a result of the damage, not as the effect of a spell or ability."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 614.1a, 616.1, and 702.15b covering Torbran + Angrath's Marauders + Lightning Bolt, Rain of Gore vs Tainted Remedy on combat lifelink, and Kalitas + Rest in Peace.",
+    "scope_notes": "Preemptive declarative benchmark verifying affected-player choice authority under CR 616.1 and lifelink damage-source attribution under CR 702.15b."
+  },
+  "required_capabilities": [
+    "combat.lifelink-damage-source-702-15b",
+    "replacement.affected-controller-choice-616-1",
+    "replacement.damage-addition-and-doubling",
+    "replacement.life-gain-inversion"
+  ],
+  "cards": {
+    "torbran": {
+      "name": "Torbran, Thane of Red Fell",
+      "oracle_id": "8c3495bf-02e7-4ad9-949d-92eb3d2b662a",
+      "mana_cost": "{1}{R}{R}{R}",
+      "type_line": "Legendary Creature \u2014 Dwarf Noble",
+      "oracle_text": "If a red source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus 2 instead.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "marauders": {
+      "name": "Angrath's Marauders",
+      "oracle_id": "2d4976d4-649c-4d42-ac5a-ada4b46a480c",
+      "mana_cost": "{5}{R}{R}",
+      "type_line": "Creature \u2014 Human Pirate",
+      "oracle_text": "If a source you control would deal damage to a permanent or player, it deals double that damage to that permanent or player instead.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "rain_of_gore": {
+      "name": "Rain of Gore",
+      "oracle_id": "d12b4b66-9453-4494-9547-c737f48277ed",
+      "mana_cost": "{B}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "If a spell or ability would cause its controller to gain life, that player loses that much life instead."
+    },
+    "tainted_remedy": {
+      "name": "Tainted Remedy",
+      "oracle_id": "51b114cd-c174-4d74-a854-07c68b41fc9d",
+      "mana_cost": "{2}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an opponent would gain life, that player loses that much life instead."
+    },
+    "baneslayer": {
+      "name": "Baneslayer Angel",
+      "oracle_id": "0e11792b-7fe5-4208-aa0b-e5d09b2b65fe",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature \u2014 Angel",
+      "oracle_text": "Flying, first strike, lifelink, protection from Demons and from Dragons",
+      "power": "5",
+      "toughness": "5"
+    },
+    "kalitas": {
+      "name": "Kalitas, Traitor of Ghet",
+      "oracle_id": "e1cfd1cb-44a5-429f-a5c1-e6d29bad1c71",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Legendary Creature \u2014 Vampire Warrior",
+      "oracle_text": "Lifelink\nIf a nontoken creature an opponent controls would die, instead exile that card and create a 2/2 black Zombie creature token.\n{2}{B}, Sacrifice another Vampire or Zombie: Put two +1/+1 counters on Kalitas.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "rip": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "lyra": {
+      "name": "Lyra Dawnbringer",
+      "oracle_id": "592c91fc-6430-4c76-9460-65f047350f67",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Legendary Creature \u2014 Angel",
+      "oracle_text": "Flying\nFirst strike (This creature deals combat damage before creatures without first strike.)\nLifelink (Damage dealt by this creature also causes you to gain that much life.)\nOther Angels you control get +1/+1 and have lifelink.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "fall_of_hammer": {
+      "name": "Fall of the Hammer",
+      "oracle_id": "7e3fe8e4-e56a-4109-a314-96c44bbe7d22",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature you control deals damage equal to its power to another target creature."
+    }
+  },
+  "cases": [
+    {
+      "id": "torbran-angraths-marauders-opponent-chooses-8-damage",
+      "name": "Opponent chooses Marauders before Torbran so Lightning Bolt deals 8 instead of 10",
+      "summary": "Torbran (+2) and Angrath's Marauders (double) are replacement effects (CR 614.1a). Under CR 616.1, affected player B chooses Marauders first (3*2 = 6), then Torbran (+2 = 8), dropping from 20 to 12 life.",
+      "rules": [
+        "614.1a",
+        "616.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "torbran",
+            "card": "torbran",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "marauders",
+            "card": "marauders",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "Player A casts Lightning Bolt targeting Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "B",
+            "order": [
+              "marauders",
+              "torbran"
+            ],
+            "description": "Affected player B chooses Angrath's Marauders before Torbran (3 * 2 + 2 = 8)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lightning Bolt resolves dealing 8 damage to Player B."
+          },
+          "checkpoint": {
+            "id": "opponent-takes-8-not-10",
+            "assertions": [
+              {
+                "kind": "damage-assigned",
+                "source": "bolt",
+                "target": "B",
+                "amount": 8
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 12
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "affected-player-orders-damage-replacements",
+          "rules": [
+            "614.1a",
+            "616.1"
+          ],
+          "description": "Damage-modifying replacement effects are ordered by the affected player, not the damage source's controller."
+        }
+      ]
+    },
+    {
+      "id": "rain-of-gore-ignores-combat-lifelink-while-tainted-remedy-inverts-it",
+      "name": "Rain of Gore does not invert combat lifelink while Tainted Remedy does",
+      "summary": "Under CR 702.15b, combat lifelink is caused by damage from a creature rather than a spell or ability, so Rain of Gore does not apply (Player A gains 5). Tainted Remedy replaces all opponent life gain regardless of source (Player A loses 5).",
+      "rules": [
+        "614.1a",
+        "702.15b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "angel",
+            "card": "baneslayer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gore",
+            "card": "rain_of_gore",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "remedy",
+            "card": "tainted_remedy",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "angel",
+            "description": "Player A attacks with Baneslayer Angel while Rain of Gore is on the battlefield."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "angel",
+            "target": "B",
+            "description": "Unblocked Baneslayer Angel deals 5 combat damage to B; lifelink causes A to gain 5 life unaffected by Rain of Gore."
+          },
+          "checkpoint": {
+            "id": "rain-of-gore-does-not-replace-lifelink",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 25
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 15
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "B",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player B's main phase."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "remedy",
+            "description": "Player B casts Tainted Remedy."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Tainted Remedy enters the battlefield."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "A",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Player A's combat step."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "angel",
+            "description": "Player A attacks with Baneslayer Angel under Tainted Remedy."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "angel",
+            "target": "B",
+            "description": "Unblocked Baneslayer Angel deals 5 damage; Tainted Remedy inverts Player A's lifelink gain into 5 life lost."
+          },
+          "checkpoint": {
+            "id": "tainted-remedy-inverts-combat-lifelink",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 10
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "lifelink-not-spell-or-ability-life-gain",
+          "rules": [
+            "702.15b"
+          ],
+          "description": "Combat lifelink must be attributed to combat damage, not a spell or ability, so Rain of Gore does not apply."
+        }
+      ]
+    },
+    {
+      "id": "kalitas-and-rest-in-peace-affected-controller-denies-zombie",
+      "name": "Opponent chooses Rest in Peace before Kalitas so dying creature creates zero Zombie tokens",
+      "summary": "When Player B's Grizzly Bears would die with both Kalitas and Rest in Peace active, CR 616.1 gives Grizzly Bears's controller (Player B) the choice. Applying Rest in Peace first exiles Bears with no Zombie token for Kalitas.",
+      "rules": [
+        "614.1a",
+        "616.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "kalitas",
+            "card": "kalitas",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rip",
+            "card": "rip",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder",
+            "target": "bears",
+            "description": "Player A casts Murder targeting Player B's Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "B",
+            "order": [
+              "rip",
+              "kalitas"
+            ],
+            "description": "Affected object's controller (Player B) chooses Rest in Peace before Kalitas."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder destroys Grizzly Bears; Rest in Peace exiles it first so Kalitas creates no Zombie."
+          },
+          "checkpoint": {
+            "id": "bears-exiled-zero-zombies",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "token_name": "Zombie",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dying-creatures-controller-orders-kalitas-vs-rip",
+          "rules": [
+            "616.1"
+          ],
+          "description": "The dying creature's controller chooses which death-replacement effect applies first."
+        }
+      ]
+    },
+    {
+      "id": "rain-of-gore-inverts-spell-mediated-lifelink-damage",
+      "name": "Rain of Gore DOES invert lifelink life gain when Fall of the Hammer (a spell) causes Lyra Dawnbringer to deal noncombat damage",
+      "summary": "Unlike combat damage (a turn-based action, CR 702.15b), when Fall of the Hammer resolves and causes Lyra Dawnbringer (5/5 lifelink) to deal 5 noncombat damage to another creature, the spell itself causes the life gain, so Rain of Gore replaces that 5 life gain with 5 life loss.",
+      "rules": [
+        "614.1a",
+        "702.15b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lyra",
+            "card": "lyra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gore",
+            "card": "rain_of_gore",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hammer",
+            "card": "fall_of_hammer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hammer",
+            "targets": [
+              "lyra",
+              "bears"
+            ],
+            "description": "Player A casts Fall of the Hammer having Lyra Dawnbringer deal 5 damage to Grizzly Bears while Rain of Gore is active."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Fall of the Hammer resolves: Lyra deals 5 spell-mediated lifelink damage, and Rain of Gore inverts Player A's 5 life gain into 5 life loss."
+          },
+          "checkpoint": {
+            "id": "spell-mediated-lifelink-inverted-by-rain-of-gore",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 15
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spell-caused-lifelink-counts-as-spell-life-gain",
+          "rules": [
+            "614.1a",
+            "702.15b"
+          ],
+          "description": "Rain of Gore ignores combat lifelink damage but must replace noncombat lifelink life gain caused by a resolving spell or ability."
+        }
+      ]
+    }
+  ]
+}

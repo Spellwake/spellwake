@@ -1,0 +1,644 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/manifest-priority-reset-deflecting-swat-redirect-and-beating-split-second",
+  "title": "Turning manifested permanent face up resets priority, Deflecting Swat redirects Arcane Denial to itself (fizzling it), and beating Split Second with Morph/Triggers/Ashnod's Altar",
+  "category": "stack-and-priority",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "113.3c",
+        "summary": "Triggered abilities are neither spells nor activated abilities and still trigger while Split Second is on the stack."
+      },
+      {
+        "rule": "115.5",
+        "summary": "A spell or ability on the stack is an illegal target for itself."
+      },
+      {
+        "rule": "115.7d",
+        "summary": "If an effect allows a player to 'choose new targets' for a spell or ability, the player may leave any targets unchanged or choose new legal targets for any of them."
+      },
+      {
+        "rule": "116.1",
+        "summary": "Special actions are actions a player may take with priority that do not use the stack."
+      },
+      {
+        "rule": "116.2b",
+        "summary": "Turning a face-down creature face up is a special action."
+      },
+      {
+        "rule": "117.3c",
+        "summary": "If a player has priority when they cast a spell, activate an ability, or take a special action, that player receives priority afterward."
+      },
+      {
+        "rule": "117.4",
+        "summary": "The top stack object resolves only if all players pass priority in succession without taking any action; special actions reset the pass round."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability is a mana ability if it does not target, could add mana on resolution, and is not a loyalty ability."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a resolving spell are illegal, it fails to resolve (fizzles) and none of its effects occur."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "A resolving spell executes its instructions in written order while still on the stack."
+      },
+      {
+        "rule": "608.2n",
+        "summary": "As the final part of an instant or sorcery's resolution, it leaves the stack and moves to its owner's graveyard."
+      },
+      {
+        "rule": "701.40b",
+        "summary": "Turning a manifested creature card face up for its mana cost is a special action."
+      },
+      {
+        "rule": "702.61a",
+        "summary": "Split second stops players from casting spells or activating non-mana abilities while it is on the stack."
+      },
+      {
+        "rule": "702.61b",
+        "summary": "Players may still activate mana abilities and take special actions, and triggered abilities still trigger and go onto the stack while Split Second is on the stack."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 113.3c, 115.5, 115.7d, 116.1, 116.2b, 117.3c, 117.4, 605.1a, 608.2b, 608.2c, 608.2n, 701.40b, 702.61a, and 702.61b via Keeping It Casual (@keepingitcasualmtg) shorts TmG9YG84XpE, iR71ZWwakBE, and oBIvHurxfnM.",
+    "scope_notes": "Preemptive declarative benchmark covering special-action priority resets (unmanifesting Opposition Agent), redirecting counterspells to the resolving redirect spell itself, and legal responses under Split Second via Morph special actions, triggers, and sacrifice mana abilities."
+  },
+  "required_capabilities": [
+    "priority.special-action-resets-priority-round-117-4",
+    "stack.redirect-counterspell-to-resolving-swat-608-2n",
+    "stack.split-second-allows-morph-triggers-and-mana-sac-702-61b"
+  ],
+  "cards": {
+    "flooded_strand": {
+      "name": "Flooded Strand",
+      "oracle_id": "f3c7af78-a77d-4134-82a2-a5ce84285a84",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Plains or Island card, put it onto the battlefield, then shuffle."
+    },
+    "opp_agent": {
+      "name": "Opposition Agent",
+      "oracle_id": "1f438b8f-fe23-4f3b-ab2e-f6c33676c462",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Human Rogue",
+      "oracle_text": "Flash\nYou control your opponents while they're searching their libraries.\nWhile an opponent is searching their library, they exile each card they find. You may play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any color to cast them.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "swords": {
+      "name": "Swords to Plowshares",
+      "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller gains life equal to its power."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "giant_growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "arcane_denial": {
+      "name": "Arcane Denial",
+      "oracle_id": "ab1cc360-b9de-48d9-9983-4dfe4a7d2a37",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell. Its controller may draw up to two cards at the beginning of the next turn's upkeep.\nYou draw a card at the beginning of the next turn's upkeep."
+    },
+    "deflecting_swat": {
+      "name": "Deflecting Swat",
+      "oracle_id": "ae120613-97d6-4393-b39d-c3e6c076f5d6",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "If you control a commander, you may cast this spell without paying its mana cost.\nYou may choose new targets for target spell or ability."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "krosan_grip": {
+      "name": "Krosan Grip",
+      "oracle_id": "3e39224c-72ce-4ecc-aa17-12c071ea1f3e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nDestroy target artifact or enchantment."
+    },
+    "pyromancer": {
+      "name": "Prodigal Pyromancer",
+      "oracle_id": "29b3cb3e-aeb1-43eb-8095-9f7881aa34bd",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "{T}: This creature deals 1 damage to any target.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "voidmage": {
+      "name": "Voidmage Apprentice",
+      "oracle_id": "980939db-d867-4c16-a288-52f6528f2376",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Morph {2}{U}{U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, counter target spell.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "ashnods": {
+      "name": "Ashnod's Altar",
+      "oracle_id": "4d18bcba-a346-445e-a182-6cc30b7e066d",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Sacrifice a creature: Add {C}{C}."
+    },
+    "zulaport": {
+      "name": "Zulaport Cutthroat",
+      "oracle_id": "76b003e0-15af-4f22-bdf2-1ade5430964a",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Human Rogue Ally",
+      "oracle_text": "Whenever this creature or another creature you control dies, each opponent loses 1 life and you gain 1 life.",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "unmanifest-special-action-and-mana-ability-reset-priority-round",
+      "name": "Turning manifested Opposition Agent face up is a special action resetting priority, letting active player Swords it before fetch resolves",
+      "summary": "With Flooded Strand's fetch ability on the stack, Player A passes priority; Player B takes the special action of turning manifested Opposition Agent face up (CR 701.40b, 116.1, 116.2b) and receives priority afterward before passing (CR 117.3c). Because taking any action resets the consecutive pass requirement (CR 117.4), Player A receives priority again and casts Swords to Plowshares on Opposition Agent before Flooded Strand resolves.",
+      "rules": [
+        "116.1",
+        "116.2b",
+        "117.3c",
+        "117.4",
+        "701.40b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "strand",
+            "card": "flooded_strand",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_island",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "swords",
+            "card": "swords",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "manifest_agent",
+            "card": "opp_agent",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "strand",
+            "sacrifice": "strand",
+            "description": "Player A cracks Flooded Strand and passes priority."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "special-action",
+            "actor": "B",
+            "source": "manifest_agent",
+            "description": "Player B pays {2}{B} to turn manifested Opposition Agent face up (special action 701.40b) and passes, resetting priority under CR 117.4."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "swords",
+            "target": "manifest_agent",
+            "description": "Player A receives fresh priority and casts Swords to Plowshares exiling Opposition Agent before Flooded Strand resolves."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Swords exiles Opposition Agent (Player B gains 3 life), then Player A searches normally for Island onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "swords-exiles-agent-and-player-a-searches-island",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "manifest_agent",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_island",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 23
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "special-actions-reset-priority-round-before-stack-resolves",
+          "rules": [
+            "116.1",
+            "116.2b",
+            "117.3c",
+            "117.4",
+            "701.40b"
+          ],
+          "description": "Even though turning a manifested permanent face up does not use the stack, it is a special action under CR 116.2b and CR 117.3c that resets the consecutive priority pass requirement under CR 117.4."
+        }
+      ]
+    },
+    {
+      "id": "deflecting-swat-redirects-arcane-denial-to-swat-itself-fizzling-counter",
+      "name": "Deflecting Swat legally redirects Arcane Denial to Deflecting Swat while resolving, causing Arcane Denial to fizzle with 0 upkeep draws",
+      "summary": "Arcane Denial cannot be redirected to itself (CR 115.5), but while Deflecting Swat executes its 'choose new targets' instruction (CR 115.7d, CR 608.2c) it is still a legal spell on the stack until CR 608.2n moves it to the graveyard. Redirecting Arcane Denial to Deflecting Swat leaves Arcane Denial with no legal target when it tries to resolve, so it fizzles (CR 608.2b, no upkeep draws) and Giant Growth resolves.",
+      "rules": [
+        "115.5",
+        "115.7d",
+        "608.2b",
+        "608.2c",
+        "608.2n"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "R": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "giant_growth",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "deflecting_swat",
+            "card": "deflecting_swat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "arcane_denial",
+            "card": "arcane_denial",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "giant_growth",
+            "target": "bears",
+            "description": "Player A casts Giant Growth targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "arcane_denial",
+            "target": "giant_growth",
+            "description": "Player B casts Arcane Denial targeting Giant Growth."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "deflecting_swat",
+            "target": "arcane_denial",
+            "description": "Player A casts Deflecting Swat targeting Arcane Denial."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Deflecting Swat redirects Arcane Denial to Deflecting Swat then goes to graveyard; Arcane Denial fizzles (0 delayed draw triggers) and Giant Growth buffs Bears to 5/5."
+          },
+          "checkpoint": {
+            "id": "arcane-denial-fizzles-and-giant-growth-resolves",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "deflecting_swat",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "arcane_denial",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "arcane_denial"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "resolving-redirect-spell-is-legal-target-until-608-2n",
+          "rules": [
+            "115.5",
+            "115.7d",
+            "608.2b",
+            "608.2c",
+            "608.2n"
+          ],
+          "description": "A resolving redirect spell remains on the stack as a legal target for another counterspell, causing that counterspell to fizzle completely afterward."
+        }
+      ]
+    },
+    {
+      "id": "beating-split-second-with-morph-trigger-counterbalance-and-ashnods-altar",
+      "name": "Under Krosan Grip Split Second, Prodigal Pyromancer is blocked while Ashnod's Altar triggers Zulaport Cutthroat and Morph Voidmage Apprentice counters Krosan Grip",
+      "summary": "While Krosan Grip is on the stack, Split Second blocks activating Prodigal Pyromancer (CR 702.61a). However, CR 702.61b permits mana abilities (Ashnod's Altar sacrificing a creature as cost, triggering Zulaport Cutthroat onto the stack under CR 113.3c) and special actions (turning face-down Voidmage Apprentice face up under CR 116.2b, whose triggered ability counters Krosan Grip).",
+      "rules": [
+        "113.3c",
+        "116.2b",
+        "605.1a",
+        "702.61a",
+        "702.61b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 4
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "krosan_grip",
+            "card": "krosan_grip",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ashnods",
+            "card": "ashnods",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "zulaport",
+            "card": "zulaport",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "pyromancer",
+            "card": "pyromancer",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "voidmage",
+            "card": "voidmage",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "krosan_grip",
+            "target": "ashnods",
+            "description": "Player A casts Krosan Grip (Split Second) targeting Player B's Ashnod's Altar."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "B",
+            "source": "pyromancer",
+            "target": "A",
+            "description": "Player B attempts to activate Prodigal Pyromancer; rejected by Split Second (CR 702.61a)."
+          },
+          "checkpoint": {
+            "id": "split-second-rejects-non-mana-activated-ability",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "split-second-active"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "ashnods",
+            "sacrifice": "bears",
+            "description": "Player B activates Ashnod's Altar (mana ability 605.1a) sacrificing Grizzly Bears, adding {C}{C} and triggering Zulaport Cutthroat."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "special-action",
+            "actor": "B",
+            "source": "voidmage",
+            "target": "krosan_grip",
+            "description": "Player B pays {2}{U}{U} turning Voidmage Apprentice face up (special action 116.2b), triggering its ability targeting Krosan Grip."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Voidmage Apprentice's trigger counters Krosan Grip and Zulaport Cutthroat drains Player A for 1; Ashnod's Altar survives."
+          },
+          "checkpoint": {
+            "id": "morph-counter-and-mana-sac-trigger-beat-split-second",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "krosan_grip",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ashnods",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "voidmage",
+                "face_down": false
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 21
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "split-second-never-blocks-mana-abilities-special-actions-or-triggers",
+          "rules": [
+            "113.3c",
+            "116.2b",
+            "605.1a",
+            "702.61a",
+            "702.61b"
+          ],
+          "description": "Split Second strictly restricts spells and non-mana activated abilities, leaving mana abilities, face-up special actions, and resulting triggered abilities legal."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1465 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/zone-change-triggers-leaves-graveyard-same-zone-shufflers-and-mayhem-devil",
+  "title": "Leaves-graveyard triggers vs ETB modifiers, same-zone non-triggers, Dress Down plus Wrath shufflers, Animate Dead on Karmic Guide, and Mayhem Devil sacrifice boundaries",
+  "category": "triggers-and-timing",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "113.6",
+        "summary": "Protection abilities on permanents function only on the battlefield, not in a graveyard."
+      },
+      {
+        "rule": "401.6",
+        "summary": "When a continuously revealed top card of a library stops being revealed it becomes a new object, but it does not change zones."
+      },
+      {
+        "rule": "603.2d",
+        "summary": "Additional-trigger effects apply only to abilities whose trigger event directly matches the specified event."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "Multiple simultaneous waiting triggers controlled by the same player are placed on the stack in that player's chosen order."
+      },
+      {
+        "rule": "603.3d",
+        "summary": "Targets for triggered abilities are chosen when the triggers are put onto the stack."
+      },
+      {
+        "rule": "603.6",
+        "summary": "Zone-change triggers fire only when an object actually moves from one zone into another."
+      },
+      {
+        "rule": "603.6a",
+        "summary": "Enters-the-battlefield triggers watch permanents entering the battlefield, distinct from leaves-graveyard triggers."
+      },
+      {
+        "rule": "603.6c",
+        "summary": "An ability triggering when a card is put into a graveyard 'from anywhere' is never treated as a leaves-the-battlefield ability and is checked in the graveyard."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Leaves-the-battlefield triggers (including 'dies' triggers) look back in time to the battlefield state immediately before the event."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-removing effects such as Dress Down, removing creature abilities including CDAs, replacement effects, and dies triggers while on the battlefield."
+      },
+      {
+        "rule": "614.4",
+        "summary": "A replacement effect must exist before the event it would replace occurs."
+      },
+      {
+        "rule": "614.6",
+        "summary": "Replacing an event modifies what occurs, but an already-executed sacrifice action still counts as a sacrifice even if going to the graveyard is replaced by exile."
+      },
+      {
+        "rule": "700.4",
+        "summary": "'Dies' specifically means 'is put into a graveyard from the battlefield'."
+      },
+      {
+        "rule": "701.3b",
+        "summary": "If an effect tries to attach an Aura to an object it cannot legally be attached to, the Aura does not attach."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "Sacrificing a permanent moves it from the battlefield to its owner's graveyard (or exile if replaced); Legend Rule and 0-toughness SBAs are not sacrifices."
+      },
+      {
+        "rule": "701.22a",
+        "summary": "Scry N looks at the top N cards of a library and puts any number on the bottom and the rest on top without changing zones."
+      },
+      {
+        "rule": "702.16c",
+        "summary": "A permanent with protection cannot be enchanted by Auras with the stated quality."
+      },
+      {
+        "rule": "704.5d",
+        "summary": "If a token is in a zone other than the battlefield, it ceases to exist as a state-based action."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action (not a sacrifice)."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "Under the Legend Rule SBA, excess legendary permanents are put into their owners' graveyards without being sacrificed."
+      },
+      {
+        "rule": "704.5m",
+        "summary": "An unattached Aura on the battlefield is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "704.5s",
+        "summary": "When a Saga has lore counters >= its final chapter number and is not the source of a chapter ability on the stack, its controller sacrifices it as an SBA."
+      },
+      {
+        "rule": "714.4",
+        "summary": "A Saga's final-chapter completion SBA explicitly instructs its controller to sacrifice the Saga."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 113.6, 401.6, 603.2d, 603.3b, 603.3d, 603.6, 603.6a, 603.6c, 603.10a, 613.1f, 614.4, 614.6, 700.4, 701.3b, 701.21a, 701.22a, 702.16c, 704.5d, 704.5f, 704.5j, 704.5m, 704.5s, and 714.4 via Keeping It Casual (@keepingitcasualmtg) shorts E2_2QF1kz0I, os2NHf6yg-M, jcvATEA7kds (Q1 and Q3), and eqySNZJPuw8.",
+    "scope_notes": "Preemptive declarative benchmark covering leaves-graveyard triggers unaffected by ETB doublers or Hushbringer, same-zone library/graveyard moves not firing 'from anywhere' zone-change triggers, Dress Down killing Serra Avatar via 0/0 SBA before Wrath of God while still shuffling via CR 603.6c (unlike Blightsteel Colossus and Cavalier of Gales), Animate Dead failing to attach to protection-from-black Karmic Guide and still triggering its sacrifice, and Mayhem Devil triggering on Saga final-chapter SBA and Rest in Peace Treasure sacrifice but not Legend Rule or 0-toughness SBA."
+  },
+  "required_capabilities": [
+    "auras.protection-blocks-attach-triggers-delayed-sacrifice-701-3b",
+    "layers.dress-down-removes-cda-replacement-and-dies-613-1f",
+    "sagas.final-chapter-sba-counts-as-sacrifice-704-5s",
+    "triggers.from-anywhere-ignores-same-zone-moves-603-6",
+    "triggers.graveyard-from-anywhere-not-ltb-603-6c",
+    "triggers.leaves-graveyard-unaffected-by-etb-modifiers-603-6a",
+    "triggers.sacrifice-still-triggers-under-rip-exile-701-21a"
+  ],
+  "cards": {
+    "teval": {
+      "name": "Teval, the Balanced Scale",
+      "oracle_id": "c8cbf0ec-ec98-4cb3-8068-60e92bbd740d",
+      "mana_cost": "{1}{B}{G}{U}",
+      "type_line": "Legendary Creature — Spirit Dragon",
+      "oracle_text": "Flying\nWhenever Teval attacks, mill three cards. Then you may return a land card from your graveyard to the battlefield tapped.\nWhenever one or more cards leave your graveyard, create a 2/2 black Zombie Druid creature token.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "traveling_chocobo": {
+      "name": "Traveling Chocobo",
+      "oracle_id": "2e5675d3-3fb0-43b5-a65c-95aacbe48bf9",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "You may look at the top card of your library any time.\nYou may play lands and cast Bird spells from the top of your library.\nIf a land or Bird you control entering the battlefield causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "hushbringer": {
+      "name": "Hushbringer",
+      "oracle_id": "3d21f710-6bbc-41ae-a8e5-02debe3e02bd",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Faerie",
+      "oracle_text": "Flying, lifelink\nCreatures entering or dying don't cause abilities to trigger.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "syr_konrad": {
+      "name": "Syr Konrad, the Grim",
+      "oracle_id": "14c3ff84-1e82-4606-a433-869fc52cc382",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Legendary Creature — Human Knight",
+      "oracle_text": "Whenever another creature dies, or a creature card is put into a graveyard from anywhere other than the battlefield, or a creature card leaves your graveyard, Syr Konrad deals 1 damage to each opponent.\n{1}{B}: Each player mills a card. (They each put the top card of their library into their graveyard.)",
+      "power": "5",
+      "toughness": "4"
+    },
+    "reanimate": {
+      "name": "Reanimate",
+      "oracle_id": "a044474a-cd72-4e9d-bd8d-a08f2de9cdc0",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "wan_shi_tong": {
+      "name": "Wan Shi Tong, All-Knowing",
+      "oracle_id": "6927bd2e-cb05-487a-af86-89ede6e8dabd",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Legendary Creature — Bird Spirit",
+      "oracle_text": "Flying\nWhen Wan Shi Tong enters, target nonland permanent's owner puts it into their library second from the top or on the bottom.\nWhenever one or more cards are put into a library from anywhere, create two 1/1 colorless Spirit creature tokens with \"This token can't block or be blocked by non-Spirit creatures.\"",
+      "power": "4",
+      "toughness": "4"
+    },
+    "descendants_path": {
+      "name": "Descendants' Path",
+      "oracle_id": "ba13cbdb-8043-4c1b-8a85-084c86886ac8",
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of your upkeep, reveal the top card of your library. If it's a creature card that shares a creature type with a creature you control, you may cast it without paying its mana cost. If you don't cast it, put it on the bottom of your library."
+    },
+    "courser": {
+      "name": "Courser of Kruphix",
+      "oracle_id": "46779609-4fa7-4fd2-b5b4-7d4d749339e6",
+      "mana_cost": "{1}{G}{G}",
+      "type_line": "Enchantment Creature — Centaur",
+      "oracle_text": "Play with the top card of your library revealed.\nYou may play lands from the top of your library.\nLandfall — Whenever a land you control enters, you gain 1 life.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "kozilek": {
+      "name": "Kozilek, Butcher of Truth",
+      "oracle_id": "7b8528b0-71eb-4c9e-bed9-aa2d2e84038f",
+      "mana_cost": "{10}",
+      "type_line": "Legendary Creature — Eldrazi",
+      "oracle_text": "When you cast this spell, draw four cards.\nAnnihilator 4 (Whenever this creature attacks, defending player sacrifices four permanents of their choice.)\nWhen Kozilek is put into a graveyard from anywhere, its owner shuffles their graveyard into their library.",
+      "power": "12",
+      "toughness": "12"
+    },
+    "fossil_find": {
+      "name": "Fossil Find",
+      "oracle_id": "97b97728-bfe6-483a-a323-c758f41ff9dc",
+      "mana_cost": "{R/G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return a card at random from your graveyard to your hand, then reorder your graveyard as you choose."
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "wrath_of_god": {
+      "name": "Wrath of God",
+      "oracle_id": "34515b16-c9a4-4f98-8c77-416a7a523407",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures. They can't be regenerated."
+    },
+    "serra_avatar": {
+      "name": "Serra Avatar",
+      "oracle_id": "c363725f-15cf-4955-aaf1-536b1f8daaed",
+      "mana_cost": "{4}{W}{W}{W}",
+      "type_line": "Creature — Avatar",
+      "oracle_text": "Serra Avatar's power and toughness are each equal to your life total.\nWhen Serra Avatar is put into a graveyard from anywhere, shuffle it into its owner's library.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "blightsteel": {
+      "name": "Blightsteel Colossus",
+      "oracle_id": "e80772e2-8623-4094-81a2-70828b2b151c",
+      "mana_cost": "{12}",
+      "type_line": "Artifact Creature — Phyrexian Golem",
+      "oracle_text": "Trample, infect, indestructible\nIf Blightsteel Colossus would be put into a graveyard from anywhere, reveal Blightsteel Colossus and shuffle it into its owner's library instead.",
+      "power": "11",
+      "toughness": "11"
+    },
+    "cavalier_of_gales": {
+      "name": "Cavalier of Gales",
+      "oracle_id": "08e2fead-53e9-445b-8fd1-c108bb09d81c",
+      "mana_cost": "{2}{U}{U}{U}",
+      "type_line": "Creature — Elemental Knight",
+      "oracle_text": "Flying\nWhen this creature enters, draw three cards, then put two cards from your hand on top of your library in any order.\nWhen this creature dies, shuffle it into its owner's library, then scry 2. (Look at the top two cards of your library, then put any number of them on the bottom and the rest on top in any order.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "animate_dead": {
+      "name": "Animate Dead",
+      "oracle_id": "c0d8fef4-65f4-4769-982d-b397d2b7e977",
+      "mana_cost": "{1}{B}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature card in a graveyard\nWhen this Aura enters, if it's on the battlefield, it loses \"enchant creature card in a graveyard\" and gains \"enchant creature put onto the battlefield with this Aura.\" Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.\nEnchanted creature gets -1/-0."
+    },
+    "karmic_guide": {
+      "name": "Karmic Guide",
+      "oracle_id": "8c31fec9-e4b3-4761-990e-7be38eb05604",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel Spirit",
+      "oracle_text": "Flying, protection from black\nEcho {3}{W}{W} (At the beginning of your upkeep, if this came under your control since the beginning of your last upkeep, sacrifice it unless you pay its echo cost.)\nWhen this creature enters, return target creature card from your graveyard to the battlefield.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "mayhem_devil": {
+      "name": "Mayhem Devil",
+      "oracle_id": "4709f11c-aef8-45ac-b2bf-e640c568dfac",
+      "mana_cost": "{1}{B}{R}",
+      "type_line": "Creature — Devil",
+      "oracle_text": "Whenever a player sacrifices a permanent, this creature deals 1 damage to any target.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "urzas_saga": {
+      "name": "Urza's Saga",
+      "oracle_id": "4c6a0c30-b547-4eff-8ff4-0ca25803c076",
+      "mana_cost": "",
+      "type_line": "Enchantment Land — Urza's Saga",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — This Saga gains \"{T}: Add {C}.\"\nII — This Saga gains \"{2}, {T}: Create a 0/0 colorless Construct artifact creature token with 'This token gets +1/+1 for each artifact you control.'\"\nIII — Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle."
+    },
+    "yargle_multani": {
+      "name": "Yargle and Multani",
+      "oracle_id": "980e1721-3717-4425-95a4-938dbf2ac661",
+      "mana_cost": "{3}{B}{B}{G}",
+      "type_line": "Legendary Creature — Frog Spirit Elemental",
+      "oracle_text": "",
+      "power": "18",
+      "toughness": "6"
+    },
+    "last_gasp": {
+      "name": "Last Gasp",
+      "oracle_id": "a82c3860-4dd6-4ffd-aa8f-ab8df687db6c",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets -3/-3 until end of turn."
+    },
+    "rest_in_peace": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    },
+    "treasure_token": {
+      "name": "Treasure",
+      "oracle_id": null,
+      "mana_cost": "",
+      "type_line": "Token Artifact — Treasure",
+      "oracle_text": "{T}, Sacrifice this token: Add one mana of any color."
+    }
+  },
+  "cases": [
+    {
+      "id": "leaves-graveyard-triggers-unaffected-by-etb-doublers-and-hushbringer",
+      "name": "Traveling Chocobo does not double Teval's leaves-graveyard trigger, and Hushbringer does not stop Syr Konrad or Teval when a creature reanimates",
+      "summary": "A trigger watching cards leave a graveyard is not an ETB trigger (CR 603.6, 603.6a), even when the card enters the battlefield from the graveyard. Returning a Forest with Teval's attack trigger while controlling Traveling Chocobo triggers Teval only ONCE (not twice under CR 603.2d), and reanimating Grizzly Bears while Player B controls Hushbringer still triggers both Syr Konrad, the Grim and Teval.",
+      "rules": [
+        "603.2d",
+        "603.6",
+        "603.6a",
+        "700.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "teval",
+            "card": "teval",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "chocobo",
+            "card": "traveling_chocobo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "konrad",
+            "card": "syr_konrad",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_a",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hushbringer",
+            "card": "hushbringer",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gy_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_bear",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "reanimate",
+            "card": "reanimate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "teval"
+            ],
+            "description": "Player A attacks with Teval; Teval's attack trigger mills 3 Forests and returns gy_forest from graveyard to battlefield tapped."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "gy_forest leaves the graveyard and enters the battlefield; Traveling Chocobo does NOT double Teval's leaves-graveyard trigger, so only 1 Zombie Druid token is created."
+          },
+          "checkpoint": {
+            "id": "teval-triggers-only-once-under-traveling-chocobo",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gy_forest",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "gy_forest",
+                "tapped": true
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Zombie Druid",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to Postcombat Main."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "reanimate",
+            "target": "gy_bear",
+            "description": "Player A taps swamp_a for {B} and casts Reanimate targeting gy_bear while Player B's Hushbringer is on the battlefield."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "gy_bear returns to battlefield (A loses 2 life); Hushbringer does NOT suppress leaves-graveyard triggers, so Syr Konrad deals 1 damage to Player B and Teval creates a 2nd Zombie Druid token."
+          },
+          "checkpoint": {
+            "id": "hushbringer-does-not-stop-konrad-or-teval",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gy_bear",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Zombie Druid",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "etb-trigger-modifiers-do-not-affect-leaves-graveyard-triggers",
+          "rules": [
+            "603.2d",
+            "603.6",
+            "603.6a"
+          ],
+          "description": "Triggers watching cards leave a graveyard are unaffected by ETB doublers like Traveling Chocobo and ETB preventers like Hushbringer."
+        }
+      ]
+    },
+    {
+      "id": "same-zone-library-and-graveyard-moves-do-not-trigger-from-anywhere",
+      "name": "Descendants' Path, Scry under Courser of Kruphix, and Fossil Find keep cards within the same zone and do not trigger Wan Shi Tong or Kozilek",
+      "summary": "Zone-change triggers worded 'put into a library from anywhere' (Wan Shi Tong, All-Knowing) or 'put into a graveyard from anywhere' (Kozilek, Butcher of Truth) require moving from a different zone into that zone (CR 603.6). Moving the top library card to the bottom via Descendants' Path or Opt's Scry 1 (CR 701.22a, even when Courser of Kruphix triggers CR 401.6 object renewal) and reordering the graveyard via Fossil Find do not change zones and trigger neither ability.",
+      "rules": [
+        "401.6",
+        "603.6",
+        "701.22a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "UPKEEP",
+        "objects": [
+          {
+            "alias": "wan_shi_tong",
+            "card": "wan_shi_tong",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "descendants_path",
+            "card": "descendants_path",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "courser",
+            "card": "courser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_a",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_a",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fossil_find",
+            "card": "fossil_find",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "kozilek",
+            "card": "kozilek",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "lib_top",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_second",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_third",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Upkeep: Descendants' Path reveals lib_top (Forest, not a matching creature) and puts it on the bottom of Player A's library; Wan Shi Tong does not trigger."
+          },
+          "checkpoint": {
+            "id": "descendants-path-bottom-does-not-trigger-wan-shi-tong",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "wan_shi_tong",
+                "ability": "card-put-into-library"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Spirit",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Precombat Main (drawing lib_second; lib_third is now revealed on top by Courser of Kruphix)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt",
+            "description": "Player A taps island_a for {U} to cast Opt, scrying the Courser-revealed lib_third to the bottom of the library (CR 701.22a, 401.6) and drawing lib_top."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt resolves; moving lib_third from top to bottom of library does not change zones, so Wan Shi Tong does not trigger."
+          },
+          "checkpoint": {
+            "id": "scry-under-courser-does-not-trigger-wan-shi-tong",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "wan_shi_tong",
+                "ability": "card-put-into-library"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Spirit",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fossil_find",
+            "description": "Player A taps forest_a for {G} to cast Fossil Find, returning gy_forest at random to hand and reordering the graveyard (leaving Kozilek in the graveyard)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Fossil Find resolves; reordering the graveyard is not a zone change, so Kozilek does not trigger and remains in the graveyard."
+          },
+          "checkpoint": {
+            "id": "fossil-find-reorder-does-not-trigger-kozilek",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "kozilek",
+                "ability": "shuffle-graveyard"
+              },
+              {
+                "kind": "object-zone",
+                "object": "kozilek",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "same-zone-repositioning-never-fires-zone-change-triggers",
+          "rules": [
+            "401.6",
+            "603.6",
+            "701.22a"
+          ],
+          "description": "Top-to-bottom library movement and graveyard reordering keep cards in the same zone and never trigger 'from anywhere' zone-change abilities."
+        }
+      ]
+    },
+    {
+      "id": "dress-down-kills-serra-avatar-before-wrath-while-blightsteel-and-cavalier-stay-in-graveyard",
+      "name": "Dress Down kills Serra Avatar immediately via 0/0 SBA (still shuffling via CR 603.6c), then Wrath of God leaves Blightsteel Colossus and Cavalier of Gales in graveyard",
+      "summary": "Under Dress Down (Layer 6, CR 613.1f), Serra Avatar loses its P/T CDA and dies immediately to 0-toughness SBA (CR 704.5f) BEFORE Wrath of God is cast, yet still shuffles into library because its 'put into a graveyard from anywhere' trigger is checked in the graveyard (CR 603.6c). Wrath of God then destroys Blightsteel Colossus (which lost indestructible and its CR 614.4/614.6 replacement effect) and Cavalier of Gales (whose LTB 'dies' trigger looks back to the ability-stripped battlefield under CR 603.10a), leaving both in the graveyard.",
+      "rules": [
+        "603.6c",
+        "603.10a",
+        "613.1f",
+        "614.4",
+        "614.6",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "W": 2,
+              "C": 3
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "serra",
+            "card": "serra_avatar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "blightsteel",
+            "card": "blightsteel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cavalier",
+            "card": "cavalier_of_gales",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "dress_down",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "wrath",
+            "card": "wrath_of_god",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_b",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dress_down",
+            "description": "Player B casts Dress Down."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dress Down enters: Serra Avatar loses its CDA, becomes 0/0, dies immediately to SBA (CR 704.5f), and triggers in the graveyard (CR 603.6c) to shuffle into Player A's library BEFORE Wrath of God is cast."
+          },
+          "checkpoint": {
+            "id": "serra-avatar-dies-to-sba-and-shuffles-before-wrath",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "serra",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "blightsteel",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cavalier",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "wrath",
+            "description": "Player B casts Wrath of God while Dress Down is still on the battlefield."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wrath of God destroys Blightsteel Colossus (lost indestructible and graveyard replacement effect) and Cavalier of Gales (LTB dies trigger looks back under CR 603.10a and sees no ability); both remain in Player A's graveyard."
+          },
+          "checkpoint": {
+            "id": "blightsteel-and-cavalier-remain-in-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "serra",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "blightsteel",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cavalier",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "cavalier",
+                "ability": "dies-shuffle-scry"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "from-anywhere-graveyard-trigger-survives-dress-down-unlike-ltb-and-replacement",
+          "rules": [
+            "603.6c",
+            "603.10a",
+            "613.1f",
+            "614.4",
+            "704.5f"
+          ],
+          "description": "Under Dress Down, Serra Avatar dies immediately to 0/0 SBA and still shuffles via its graveyard-checked trigger, while Blightsteel's replacement effect and Cavalier's LTB dies trigger are both suppressed."
+        }
+      ]
+    },
+    {
+      "id": "animate-dead-reanimates-protection-from-black-karmic-guide-then-sacrifices-it",
+      "name": "Animate Dead legally targets Karmic Guide in graveyard, fails to attach due to protection from black, dies to SBA, and still sacrifices Karmic Guide alongside its ETB trigger",
+      "summary": "Protection from black functions only on the battlefield (CR 113.6), so Animate Dead legally targets Karmic Guide in the graveyard. When Karmic Guide enters, Animate Dead cannot attach (CR 701.3b, 702.16c) and dies to unattached-Aura SBA (CR 704.5m). Both Karmic Guide's ETB trigger (which cannot target itself under CR 603.3d because it is still on the battlefield) and Animate Dead's delayed 'that creature's controller sacrifices it' trigger stack simultaneously (CR 603.3b), returning Grizzly Bears and sacrificing Karmic Guide.",
+      "rules": [
+        "113.6",
+        "603.3b",
+        "603.3d",
+        "701.3b",
+        "702.16c",
+        "704.5m"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "animate_dead",
+            "card": "animate_dead",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "karmic_guide",
+            "card": "karmic_guide",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_bear",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "animate_dead",
+            "target": "karmic_guide",
+            "description": "Player A casts Animate Dead legally targeting Karmic Guide in the graveyard (protection does not function in graveyard under CR 113.6)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Animate Dead enters enchanting Karmic Guide in the graveyard and puts its ETB reanimation trigger on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Animate Dead's ETB resolves: Karmic Guide enters the battlefield, Animate Dead fails to attach due to protection from black (CR 701.3b, 702.16c), unattached-Aura SBA (CR 704.5m) sends Animate Dead to graveyard, and both Karmic Guide's ETB (targeting gy_bear, not itself under CR 603.3d) and Animate Dead's delayed sacrifice trigger go on the stack."
+          },
+          "checkpoint": {
+            "id": "animate-dead-sba-dead-both-triggers-stacked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "animate_dead",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "karmic_guide",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "karmic_guide",
+                  "animate_dead"
+                ]
+              },
+              {
+                "kind": "action-rejected",
+                "reason": "karmic-guide-cannot-target-self-while-on-battlefield"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both triggers resolve: gy_bear returns to the battlefield and Player A sacrifices Karmic Guide (Animate Dead refers to 'that creature', not 'enchanted creature')."
+          },
+          "checkpoint": {
+            "id": "bear-returned-and-karmic-guide-sacrificed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gy_bear",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "karmic_guide",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "unattached-animate-dead-still-triggers-delayed-sacrifice-for-that-creature",
+          "rules": [
+            "113.6",
+            "603.3d",
+            "701.3b",
+            "702.16c",
+            "704.5m"
+          ],
+          "description": "Protection from black blocks Animate Dead from attaching once Karmic Guide enters, triggering unattached-Aura SBA and still forcing Karmic Guide's sacrifice via 'that creature'."
+        }
+      ]
+    },
+    {
+      "id": "mayhem-devil-triggers-on-saga-sba-and-rip-treasure-but-not-legend-rule-or-zero-toughness",
+      "name": "Mayhem Devil triggers on Urza's Saga final-chapter SBA and Treasure sacrifice under Rest in Peace, but not on Legend Rule or Last Gasp 0-toughness SBA",
+      "summary": "Distinguishes true sacrifice events from non-sacrifice graveyard SBAs: Urza's Saga final-chapter SBA explicitly sacrifices the Saga (CR 704.5s, 714.4 -> triggers Mayhem Devil); the Legend Rule SBA (CR 704.5j) does not sacrifice (-> no trigger); sacrificing a Treasure token under Rest in Peace still executes the sacrifice action even though exile replaces the graveyard move and the token then ceases to exist as an SBA in exile (CR 614.6, 701.21a, 704.5d -> triggers Mayhem Devil); dying to 0 toughness from Last Gasp (CR 704.5f) is not a sacrifice (-> no trigger).",
+      "rules": [
+        "614.6",
+        "701.21a",
+        "704.5d",
+        "704.5f",
+        "704.5j",
+        "704.5s",
+        "714.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "DRAW",
+        "objects": [
+          {
+            "alias": "devil",
+            "card": "mayhem_devil",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "saga",
+            "card": "urzas_saga",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "lore": 2
+            }
+          },
+          {
+            "alias": "yargle1",
+            "card": "yargle_multani",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_a1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_a2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_a3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_a4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_a5",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_a1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "plains_b1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "plains_b2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_b1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_b2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "yargle2",
+            "card": "yargle_multani",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "treasure",
+            "card": "treasure_token",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "last_gasp",
+            "card": "last_gasp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_b",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Precombat Main: Urza's Saga gets its 3rd lore counter; Chapter III resolves (fail to find), and the Saga SBA (CR 704.5s, 714.4) sacrifices Urza's Saga, triggering Mayhem Devil targeting Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Chapter III resolves, Urza's Saga is sacrificed via SBA, and Mayhem Devil deals 1 damage to Player B (20 -> 19)."
+          },
+          "checkpoint": {
+            "id": "saga-sba-triggers-mayhem-devil",
+            "assertions": [
+              {
+                "kind": "sba-sacrificed",
+                "object": "saga"
+              },
+              {
+                "kind": "object-zone",
+                "object": "saga",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "yargle2",
+            "description": "Player A taps five Swamps and one Forest to cast a second Yargle and Multani; Legend Rule SBA (CR 704.5j) puts yargle2 into the graveyard without sacrificing."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "yargle2 enters and goes to graveyard under Legend Rule; Mayhem Devil does NOT trigger (Player B stays at 19)."
+          },
+          "checkpoint": {
+            "id": "legend-rule-does-not-trigger-mayhem-devil",
+            "assertions": [
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "yargle2"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "devil",
+                "ability": "sacrifice-ping"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's turn (Precombat Main; Player B draws lib_b); Player B prepares to cast Rest in Peace."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "rip",
+            "description": "Player B taps two Plains to cast Rest in Peace."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rest in Peace enters and exiles all graveyards."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "treasure",
+            "sacrifice": "treasure",
+            "description": "Player A taps and sacrifices the Treasure token for mana while Rest in Peace is on the battlefield; exile replaces the graveyard move (CR 614.6) and the token ceases to exist in exile as an SBA (CR 704.5d), yet the sacrifice still occurred (CR 701.21a), triggering Mayhem Devil targeting Player B."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mayhem Devil's trigger resolves, dealing 1 damage to Player B (19 -> 18) while the sacrificed Treasure token has ceased to exist under CR 704.5d."
+          },
+          "checkpoint": {
+            "id": "rip-replaced-treasure-sacrifice-still-triggers-mayhem-devil",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "last_gasp",
+            "target": "devil",
+            "description": "Player B taps two Swamps to cast Last Gasp targeting Mayhem Devil (-3/-3 -> 0/0); 0-toughness SBA (CR 704.5f) is not a sacrifice, so Mayhem Devil does not trigger."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mayhem Devil leaves via 0-toughness SBA (exiled by Rest in Peace) without triggering; Player B remains at 18 life."
+          },
+          "checkpoint": {
+            "id": "zero-toughness-sba-does-not-trigger-mayhem-devil",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "devil",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "devil",
+                "ability": "sacrifice-ping"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mayhem-devil-tracks-true-sacrifices-even-when-graveyard-replaced-by-exile",
+          "rules": [
+            "614.6",
+            "701.21a",
+            "704.5d",
+            "704.5f",
+            "704.5j",
+            "704.5s",
+            "714.4"
+          ],
+          "description": "Saga final-chapter SBA and Rest-in-Peace-replaced Treasure activations are true sacrifices that trigger Mayhem Devil (even as the exiled token ceases to exist under CR 704.5d), whereas Legend Rule and 0-toughness SBAs are not sacrifices."
+        }
+      ]
+    }
+  ]
+}

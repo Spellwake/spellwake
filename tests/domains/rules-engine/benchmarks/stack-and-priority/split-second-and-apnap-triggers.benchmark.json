@@ -5,7 +5,7 @@
   "category": "stack-and-priority",
   "execution_status": "pending-engine",
   "execution_receipt": null,
-  "review_status": "pending-independent-review",
+  "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
     "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
@@ -20,7 +20,11 @@
       },
       {
         "rule": "603.3b",
-        "summary": "Simultaneous triggered abilities are placed on the stack in APNAP order, so the non-active player's trigger resolves first."
+        "summary": "Simultaneous triggered abilities are placed on the stack in APNAP order, so the non-active player's triggers resolve first."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Leaves-the-battlefield triggers (including dies triggers) look back in time, so two Blood Artists dying simultaneously each trigger twice for four total triggers."
       },
       {
         "rule": "702.37e",
@@ -171,8 +175,8 @@
     {
       "id": "apnap-blood-artist-nap-wins-at-1-life",
       "name": "APNAP simultaneous dies triggers let Non-Active Player win first",
-      "summary": "Both players are at 1 life and control a Blood Artist; Active Player casts Wrath of God. AP's triggers go on the stack first, NAP's triggers go on top, so NAP's Blood Artist trigger resolves first and reduces AP to 0 life.",
-      "rules": ["101.4", "603.3b"],
+      "summary": "Both players are at 1 life and control a Blood Artist; Active Player casts Wrath of God, destroying both Blood Artists simultaneously. Under CR 603.10a, each Blood Artist triggers twice (4 triggers total). Under CR 603.3b, AP's two triggers go on the stack first (bottom) and NAP's two triggers go on top, so NAP's top Blood Artist trigger resolves first and reduces AP to 0 life.",
+      "rules": ["101.4", "603.3b", "603.10a"],
       "initial_state": {
         "players": [
           { "id": "p1", "life": 1, "mana_pool": { "W": 4 } },
@@ -202,12 +206,12 @@
           "action": {
             "kind": "resolve-top",
             "actor": "p1",
-            "description": "Wrath of God destroys both Blood Artists; APNAP stacks P1 triggers below P2 triggers."
+            "description": "Wrath of God destroys both Blood Artists simultaneously; under CR 603.10a each triggers twice (4 total triggers), and APNAP stacks P1's two triggers below P2's two triggers."
           },
           "checkpoint": {
             "id": "nap-triggers-on-top",
             "assertions": [
-              { "kind": "stack-order", "bottom_to_top": ["artist_p1-trigger", "artist_p2-trigger"] }
+              { "kind": "stack-order", "bottom_to_top": ["artist_p1-trigger-1", "artist_p1-trigger-2", "artist_p2-trigger-1", "artist_p2-trigger-2"] }
             ]
           }
         },
@@ -231,8 +235,8 @@
       "invariants": [
         {
           "id": "apnap-lifo-resolves-nap-first",
-          "rules": ["101.4", "603.3b"],
-          "description": "Because triggers are stacked in APNAP order and the stack resolves LIFO, the non-active player's simultaneous triggers always resolve first."
+          "rules": ["101.4", "603.3b", "603.10a"],
+          "description": "Both dying Blood Artists look back in time to generate four simultaneous dies triggers; stacked in APNAP order and resolved LIFO, the non-active player's triggers always resolve first."
         }
       ]
     }

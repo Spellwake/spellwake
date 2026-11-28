@@ -1,0 +1,1215 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/quantum-riddler-alms-collector-pariah-sivvi-and-chains-sylvan-library",
+  "title": "Single-application draw and damage replacements, sequential Chains + Sylvan Library draws, and mid-resolution Laboratory Maniac wins (Quantum Riddler, Alms Collector, Pariah, Sivvi's Valor, Chains of Mephistopheles, Sylvan Library, Requiem Monolith)",
+  "category": "replacement-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "104.1",
+        "summary": "A game ends immediately when a player wins, when the game is a draw, or when the game is restarted."
+      },
+      {
+        "rule": "104.2b",
+        "summary": "An effect may state that a player wins the game."
+      },
+      {
+        "rule": "113.7a",
+        "summary": "Once activated or triggered, an ability exists on the stack independently of its source; destruction or removal of the source does not affect the ability."
+      },
+      {
+        "rule": "117.5",
+        "summary": "Each time a player would receive priority, the game performs all applicable state-based actions first, then puts waiting triggered abilities on the stack."
+      },
+      {
+        "rule": "120.3a",
+        "summary": "Damage dealt to a player by a source without infect causes that player to lose that much life."
+      },
+      {
+        "rule": "120.3e",
+        "summary": "Damage dealt to a creature by a source with neither wither nor infect causes that much damage to be marked on that creature."
+      },
+      {
+        "rule": "121.1",
+        "summary": "A player draws a card by putting the top card of their library into their hand, including as a turn-based action during their draw step."
+      },
+      {
+        "rule": "121.2",
+        "summary": "Cards may only be drawn one at a time; an instruction to draw multiple cards performs that many individual card draws."
+      },
+      {
+        "rule": "121.2a",
+        "summary": "An instruction to draw multiple cards can be modified by replacement effects that refer to the number of cards drawn before considering individual draws."
+      },
+      {
+        "rule": "121.6a",
+        "summary": "An effect that replaces a card draw applies even if no cards could be drawn because the affected player's library is empty."
+      },
+      {
+        "rule": "121.6b",
+        "summary": "If an effect replaces a draw within a sequence of card draws, the replacement effect is completed before resuming the sequence."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of a resolving spell or ability follows its instructions in the order written, subject to replacement effects."
+      },
+      {
+        "rule": "609.3",
+        "summary": "If an effect attempts to do something impossible, it does only as much as possible."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' are replacement effects."
+      },
+      {
+        "rule": "614.5",
+        "summary": "A replacement effect does not invoke itself repeatedly; it gets only one opportunity to affect an event or any modified event replacing it."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, the original event never happens and the modified event occurs instead."
+      },
+      {
+        "rule": "614.11",
+        "summary": "Effects that replace card draws apply even if no cards could be drawn because there are no cards in the affected player's library."
+      },
+      {
+        "rule": "614.11a",
+        "summary": "If an effect replaces a draw within a sequence of card draws, all actions required by the replacement are completed before resuming the sequence."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When two or more replacement and/or prevention effects attempt to modify an event, the affected player or controller of the affected object chooses their application order."
+      },
+      {
+        "rule": "616.1e",
+        "summary": "Any applicable non-prioritized replacement or prevention effect may be chosen by the affected player."
+      },
+      {
+        "rule": "616.1f",
+        "summary": "Once a chosen replacement effect has been applied, the ordering process repeats for any remaining applicable replacement effects on the modified event."
+      },
+      {
+        "rule": "616.1g",
+        "summary": "When one replacement effect applies to an outer multi-card event and another applies to an inner event, the outer effect is chosen before the inner effect."
+      },
+      {
+        "rule": "701.9a",
+        "summary": "To discard a card, move it from its owner's hand to that player's graveyard."
+      },
+      {
+        "rule": "701.17a",
+        "summary": "To mill a number of cards, a player puts that many cards from the top of their library into their graveyard."
+      },
+      {
+        "rule": "704.3",
+        "summary": "State-based actions are checked whenever a player would receive priority, never in the middle of resolving a spell or ability."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "A player with 0 or less life loses the game as a state-based action."
+      },
+      {
+        "rule": "704.5b",
+        "summary": "A player who attempted to draw a card from an empty library since the last SBA check loses the game as a state-based action."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "A creature with toughness greater than 0 and marked damage greater than or equal to its toughness is destroyed as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 104.1, 104.2b, 121.2, 121.2a, 608.2c, 609.3, 614.5, 614.6, 614.11, 616.1, 616.1f, 704.3, and 704.5a via Keeping It Casual (@keepingitcasualmtg) shorts 9BEMxeAz_tw, UZ7krjXKubI, e6a4xr9c0eg, and OVBi_01w7pg.",
+    "scope_notes": "Preemptive declarative benchmark verifying CR 616.1 ordering + CR 614.5 single-application across Quantum Riddler + Alms Collector + Wheel of Fortune, Pariah + Sivvi's Valor bidirectional damage redirection without looping, Chains of Mephistopheles + Sylvan Library sequential one-at-a-time draw replacements (both discard-draw and empty-hand mill branches), and Laboratory Maniac replacing an empty-library draw mid-resolution of Requiem Monolith's granted trigger before CR 704.3 state-based actions check lethal life loss."
+  },
+  "required_capabilities": [
+    "replacement.bidirectional-damage-redirection-614-5",
+    "replacement.chains-sylvan-library-sequential-draws-121-2",
+    "replacement.mid-resolution-win-beats-sba-704-3",
+    "replacement.multi-draw-ordering-single-application-616-1"
+  ],
+  "cards": {
+    "quantum_riddler": {
+      "name": "Quantum Riddler",
+      "oracle_id": "58582fac-4c42-4a1c-9ab1-4a892b500da4",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Creature — Sphinx",
+      "oracle_text": "Flying\nWhen this creature enters, draw a card.\nAs long as you have one or fewer cards in hand, if you would draw one or more cards, you draw that many cards plus one instead.\nWarp {1}{U}",
+      "power": "4",
+      "toughness": "6"
+    },
+    "wheel_of_fortune": {
+      "name": "Wheel of Fortune",
+      "oracle_id": "a8abd966-de7b-46a3-8ac7-8747ab35653a",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Each player discards their hand, then draws seven cards."
+    },
+    "alms_collector": {
+      "name": "Alms Collector",
+      "oracle_id": "278e51fe-3cd9-4c82-bd81-2164771f8611",
+      "mana_cost": "{3}{W}",
+      "type_line": "Creature — Cat Cleric",
+      "oracle_text": "Flash\nIf an opponent would draw two or more cards, instead you and that player each draw a card.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "pariah": {
+      "name": "Pariah",
+      "oracle_id": "2c5c8250-1860-42a1-a335-071f54830d37",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nAll damage that would be dealt to you is dealt to enchanted creature instead."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sivvis_valor": {
+      "name": "Sivvi's Valor",
+      "oracle_id": "e02164ba-34f8-4a5f-a05b-dd3ef3f8ceae",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "If you control a Plains, you may tap an untapped creature you control rather than pay this spell's mana cost.\nAll damage that would be dealt to target creature this turn is dealt to you instead."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "chains": {
+      "name": "Chains of Mephistopheles",
+      "oracle_id": "eae87919-6322-4bd2-ae9c-b1ce25d686da",
+      "mana_cost": "{1}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "If a player would draw a card except the first one they draw in each of their draw steps, that player discards a card instead. If the player discards a card this way, they draw a card. If the player doesn't discard a card this way, they mill a card."
+    },
+    "sylvan_library": {
+      "name": "Sylvan Library",
+      "oracle_id": "92eed395-62ca-4293-882b-8565c40daab5",
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of your draw step, you may draw two additional cards. If you do, choose two cards in your hand drawn this turn. For each of those cards, pay 4 life or put the card on top of your library."
+    },
+    "requiem_monolith": {
+      "name": "Requiem Monolith",
+      "oracle_id": "13a8b19b-23bd-4e45-81ff-23371665e4fc",
+      "mana_cost": "{2}{B}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Until end of turn, target creature gains \"Whenever this creature is dealt damage, you draw that many cards and lose that much life.\" That creature's controller may have this artifact deal 1 damage to it. Activate only as a sorcery."
+    },
+    "lab_maniac": {
+      "name": "Laboratory Maniac",
+      "oracle_id": "aa286dd5-aa19-446d-9003-684d81eb57ca",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "If you would draw a card while your library has no cards in it, you win the game instead.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "quantum-riddler-alms-collector-wheel-616-1-614-5",
+      "name": "Quantum Riddler + Alms Collector on Wheel of Fortune lets Player A order Alms Collector first and draw 2 without Alms Collector re-applying",
+      "summary": "Player A controls Quantum Riddler and casts Wheel of Fortune; Player B flashes in Alms Collector. After Wheel of Fortune instructs each player to discard their hand (leaving Player A with 0 cards in hand, satisfying Quantum Riddler's 'one or fewer cards in hand'), both Alms Collector and Quantum Riddler apply to Player A's 7-card draw instruction (CR 121.2a, 616.1g). Under CR 616.1 and 616.1e, Player A chooses Alms Collector first (changing 'A draws 7' into 'B draws 1 and A draws 1'), then CR 616.1f applies Quantum Riddler to A's 1-card draw (changing it into 'B draws 1 and A draws 2'). Under CR 614.5, Alms Collector cannot re-apply to A's modified 2-card draw, so Player A draws 2 cards and Player B draws 8 cards (1 from Alms Collector plus 7 from Wheel of Fortune).",
+      "rules": [
+        "121.2a",
+        "608.2c",
+        "614.1a",
+        "614.5",
+        "614.6",
+        "616.1",
+        "616.1e",
+        "616.1f",
+        "616.1g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "riddler",
+            "card": "quantum_riddler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wheel",
+            "card": "wheel_of_fortune",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_hand_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_hand_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "alms",
+            "card": "alms_collector",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_4",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib_5",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "b_lib_6",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "b_lib_7",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "b_lib_8",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 7
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wheel",
+            "description": "Player A casts Wheel of Fortune paying {2}{R} while still holding a_hand_1 and a_hand_2."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority after casting Wheel of Fortune (CR 117.3c, 117.3d), giving Player B priority to respond."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "alms",
+            "description": "In response to Wheel of Fortune, Player B casts Alms Collector with flash paying {3}{W}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Alms Collector resolves and enters the battlefield under Player B's control before Wheel of Fortune resolves."
+          },
+          "checkpoint": {
+            "id": "alms-collector-on-battlefield-before-wheel",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "alms",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "wheel"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "source": "wheel",
+            "order": [
+              "alms",
+              "riddler"
+            ],
+            "description": "As Wheel of Fortune resolves, both players discard their hands (CR 608.2c), leaving Player A with 0 cards in hand. For Player A's 7-card draw instruction (CR 121.2a), Player A (affected player, CR 616.1) chooses Alms Collector first (changing A draws 7 into B draws 1 and A draws 1), then Quantum Riddler applies to A's draw (changing it into B draws 1 and A draws 2), and Alms Collector cannot re-apply under CR 614.5."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Wheel of Fortune finishes resolving: Player A draws a_lib_1 and a_lib_2 (2 cards total), leaving a_lib_3 in library, while Player B draws 1 card from Alms Collector plus 7 cards from Wheel of Fortune (8 cards total)."
+          },
+          "checkpoint": {
+            "id": "player-a-draws-2-without-alms-reapplying",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_hand_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_hand_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_3",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 8
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "alms-collector-cannot-reapply-after-quantum-riddler-614-5",
+          "rules": [
+            "121.2a",
+            "614.5",
+            "616.1",
+            "616.1f"
+          ],
+          "description": "When Player A orders Alms Collector before Quantum Riddler on a 7-card draw at 0 cards in hand, Quantum Riddler modifies A's 1-card draw into a 2-card draw and CR 614.5 forbids Alms Collector from applying a second time to the modified event."
+        }
+      ]
+    },
+    {
+      "id": "pariah-sivvis-valor-bidirectional-redirection-614-5",
+      "name": "Pariah + Sivvi's Valor redirects damage once in each direction and terminates without an infinite loop under CR 614.5",
+      "summary": "Player A controls Pariah enchanting Grizzly Bears and resolves Sivvi's Valor targeting Grizzly Bears. When Player B's Lightning Bolt would deal 3 damage to Player A, Pariah redirects the damage to Grizzly Bears (CR 614.1a, 614.6), then Sivvi's Valor redirects that modified damage event back to Player A (CR 616.1f). Under CR 614.5, Pariah has already affected this event and cannot apply a second time, so no infinite loop or game draw occurs: Player A takes 3 damage (life 17) and Grizzly Bears takes 0 damage.",
+      "rules": [
+        "120.3a",
+        "120.3e",
+        "614.1a",
+        "614.5",
+        "614.6",
+        "616.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "pariah",
+            "card": "pariah",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bears"
+          },
+          {
+            "alias": "valor",
+            "card": "sivvis_valor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "valor",
+            "target": "bears",
+            "description": "Player A casts Sivvi's Valor paying {2}{W} targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Sivvi's Valor resolves, creating a replacement effect that redirects all damage that would be dealt to bears this turn to Player A instead."
+          },
+          "checkpoint": {
+            "id": "sivvis-valor-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "valor",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "pariah",
+                "target": "bears"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority after Sivvi's Valor resolves (CR 117.3b, 117.3d), giving Player B priority."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "A",
+            "description": "Player B casts Lightning Bolt targeting Player A for 3 damage."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Lightning Bolt resolves: Pariah redirects the 3 damage from Player A to bears, Sivvi's Valor redirects it back from bears to Player A, and under CR 614.5 Pariah cannot apply a second time. Player A takes 3 damage and bears takes 0."
+          },
+          "checkpoint": {
+            "id": "bidirectional-redirection-terminates-on-player-a",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 17
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bears",
+                "damage": 0
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "bidirectional-damage-redirection-never-loops-614-5",
+          "rules": [
+            "614.5",
+            "614.6",
+            "616.1f"
+          ],
+          "description": "Because CR 614.5 gives each replacement effect only one opportunity to modify an event or any modified event replacing it, Pariah and Sivvi's Valor redirect once each and never create an infinite loop or draw the game."
+        }
+      ]
+    },
+    {
+      "id": "chains-of-mephistopheles-sylvan-library-sequential-draws-121-2-614-5",
+      "name": "Chains of Mephistopheles + Sylvan Library processes additional draws one at a time across both discard-draw and empty-hand mill branches",
+      "summary": "During Player A's draw step with Chains of Mephistopheles on the battlefield, the turn-based first draw of the draw step is exempt from Chains. Sylvan Library's trigger then offers two additional draws processed sequentially one at a time (CR 121.2, 121.6b, 614.11a). On Turn 4 (non-empty hand after normal draw), each additional draw is replaced by Chains (discard 1 then draw 1, not re-replaced by Chains per CR 614.5), leaving only 1 card in hand drawn this turn for Sylvan Library's put-back/pay-4-life step (CR 609.3). On Turn 6, after casting the first-drawn Lightning Bolt in response to Sylvan Library's trigger to empty Player A's hand, Chains replaces each additional draw with milling 1 card and drawing 0 cards, leaving 0 cards in hand drawn this turn.",
+      "rules": [
+        "120.3a",
+        "121.1",
+        "121.2",
+        "121.6b",
+        "609.3",
+        "614.1a",
+        "614.5",
+        "614.6",
+        "614.11a",
+        "701.9a",
+        "701.17a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "UPKEEP",
+        "objects": [
+          {
+            "alias": "sylvan",
+            "card": "sylvan_library",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mountain_a",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "chains",
+            "card": "chains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lib_forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_forest_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_bolt",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_forest_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_forest_4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DRAW",
+            "description": "Turn 4 draw step begins. Player A performs the exempt first draw of the draw step (CR 121.1), drawing lib_forest_1 without Chains replacing it, and Sylvan Library's trigger goes on the stack."
+          },
+          "checkpoint": {
+            "id": "exempt-first-draw-and-sylvan-trigger-stacked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib_forest_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "sylvan"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Sylvan Library resolves and Player A chooses to draw 2 additional cards (CR 121.2). Draw 1: Chains replaces it by discarding lib_forest_1 then drawing lib_forest_2 (not re-replaced per CR 614.5). Draw 2: Chains replaces it by discarding lib_forest_2 then drawing lib_bolt (CR 614.5). Only 1 card in hand was drawn this turn (lib_bolt), so under CR 609.3 Player A chooses lib_bolt and puts it on top of library (paying 0 life)."
+          },
+          "checkpoint": {
+            "id": "discard-draw-branch-and-partial-sylvan-putback",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib_forest_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_forest_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_bolt",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "library-order",
+                "player": "A",
+                "order": [
+                  "lib_bolt",
+                  "lib_forest_3",
+                  "lib_forest_4"
+                ]
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Turn 5 (Player B's turn; Player B draws b_lib_1 and passes the turn)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Turn 6 (Player A's turn; mountain_a untaps)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DRAW",
+            "description": "Turn 6 draw step begins. Player A performs the exempt first draw of the draw step, drawing lib_bolt, and Sylvan Library's trigger goes on the stack."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mountain_a",
+            "ability": "tap-for-red",
+            "description": "Player A taps mountain_a to add {R}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lib_bolt",
+            "target": "B",
+            "description": "In response to Sylvan Library's trigger, Player A casts lib_bolt targeting Player B, leaving Player A with 0 cards in hand."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "lib_bolt resolves, dealing 3 damage to Player B (life 17) and moving to Player A's graveyard while Sylvan Library's trigger remains on the stack."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Sylvan Library's trigger resolves while Player A has 0 cards in hand. Player A chooses 2 additional draws (CR 121.2): Chains replaces Draw 1 with milling lib_forest_3 (no draw) and replaces Draw 2 with milling lib_forest_4 (no draw). With 0 cards in hand drawn this turn, Sylvan Library requires 0 put-backs and 0 life paid."
+          },
+          "checkpoint": {
+            "id": "empty-hand-chains-mills-without-drawing-or-life-payment",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib_bolt",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_forest_3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_forest_4",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "chains-sylvan-library-sequential-draws-and-drawn-this-turn-tracking",
+          "rules": [
+            "121.2",
+            "121.6b",
+            "609.3",
+            "614.5",
+            "614.11a"
+          ],
+          "description": "Chains of Mephistopheles exempts the first draw of the draw step, replaces each sequential Sylvan Library draw independently (discard-then-draw without re-applying under CR 614.5, or mill 1 with no draw if hand is empty), and Sylvan Library only requires choices for cards still in hand that were drawn this turn."
+        }
+      ]
+    },
+    {
+      "id": "requiem-monolith-laboratory-maniac-mid-resolution-win-beats-sba-704-3",
+      "name": "Laboratory Maniac replaces an empty-library draw mid-resolution of Requiem Monolith's trigger and wins immediately before CR 704.3 SBAs check lethal life loss",
+      "summary": "Player A has 2 life, 2 cards in library, Laboratory Maniac, Requiem Monolith, and Grizzly Bears on the battlefield. After Requiem Monolith grants Grizzly Bears 'Whenever this creature is dealt damage, you draw that many cards and lose that much life', Player B's Lightning Bolt deals 3 damage to Grizzly Bears (which would cause 3 life loss, taking Player A to -1 life). Although CR 704.5g destroys Grizzly Bears, the triggered ability exists independently on the stack (CR 113.7a). While resolving that single trigger (CR 608.2c), Player A draws the 2 remaining library cards and then attempts the 3rd draw from an empty library; Laboratory Maniac replaces that draw mid-resolution with winning the game immediately (CR 104.2b, 104.1, 614.1a, 614.11, 121.6a) before life loss completes and before CR 704.3 state-based actions can ever check CR 704.5a or 704.5b.",
+      "rules": [
+        "104.1",
+        "104.2b",
+        "113.7a",
+        "117.5",
+        "120.3e",
+        "121.2",
+        "121.6a",
+        "608.2c",
+        "614.1a",
+        "614.6",
+        "614.11",
+        "704.3",
+        "704.5a",
+        "704.5b",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 2
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "monolith",
+            "card": "requiem_monolith",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "maniac",
+            "card": "lab_maniac",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "monolith",
+            "target": "bears",
+            "ability": "grant-damage-draw-life-loss",
+            "description": "Player A activates Requiem Monolith as a sorcery targeting bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Requiem Monolith's ability resolves: bears gains 'Whenever this creature is dealt damage, you draw that many cards and lose that much life' until end of turn; Player A declines the optional 1 damage."
+          },
+          "checkpoint": {
+            "id": "bears-gains-requiem-monolith-trigger",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "monolith",
+                "tapped": true
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bears",
+                "abilities": [
+                  "Whenever this creature is dealt damage, you draw that many cards and lose that much life."
+                ]
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority after Requiem Monolith's ability resolves (CR 117.3b, 117.3d), giving Player B priority."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "bears",
+            "description": "Player B casts Lightning Bolt targeting bears for 3 damage (which exceeds both Player A's 2 life and Player A's 2 library cards)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Lightning Bolt resolves and deals 3 damage to bears (CR 120.3e), triggering bears's granted ability. Before priority, CR 704.5g destroys bears, and the granted triggered ability is placed on the stack independently of its source (CR 113.7a, 117.5)."
+          },
+          "checkpoint": {
+            "id": "granted-trigger-stacked-after-bears-dies-to-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "bears"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "The granted trigger resolves (CR 608.2c): Player A draws a_lib_1 and a_lib_2 (CR 121.2), then attempts the 3rd draw from an empty library. Laboratory Maniac replaces that draw mid-resolution with Player A winning the game immediately (CR 104.2b, 104.1, 614.1a, 614.11, 121.6a), ending the game before life loss finishes and before CR 704.3 state-based actions check CR 704.5a or 704.5b."
+          },
+          "checkpoint": {
+            "id": "laboratory-maniac-wins-mid-resolution-before-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_lib_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "game-result",
+                "result": "A-wins",
+                "reason": "Laboratory Maniac replaced the 3rd draw from an empty library mid-resolution under CR 614.1a, 614.11, and 104.2b, ending the game immediately under CR 104.1 before CR 704.3 state-based actions could check lethal life loss (CR 704.5a)"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mid-resolution-replacement-win-beats-sba-704-3",
+          "rules": [
+            "104.1",
+            "104.2b",
+            "608.2c",
+            "614.1a",
+            "614.11",
+            "704.3",
+            "704.5a"
+          ],
+          "description": "A win-the-game replacement effect such as Laboratory Maniac ends the game immediately mid-resolution under CR 104.1 and 104.2b before state-based actions (CR 704.3, 704.5a) can check lethal life loss from the same resolving ability."
+        }
+      ]
+    }
+  ]
+}

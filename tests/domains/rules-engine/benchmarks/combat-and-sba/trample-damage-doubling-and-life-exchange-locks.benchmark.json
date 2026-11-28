@@ -1,0 +1,611 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/trample-damage-doubling-and-life-exchange-locks",
+  "title": "Trample assignment under damage doublers (Overblaze + Body of Knowledge) and life-total exchanges under can't-gain-life locks",
+  "category": "combat-and-sba",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "119.5",
+        "summary": "Setting a player's life total to a specific number (including via an exchange) causes that player to gain or lose the difference."
+      },
+      {
+        "rule": "119.7",
+        "summary": "If an effect says a player can't gain life, that player can't make an exchange that would raise their life total; the exchange does not happen."
+      },
+      {
+        "rule": "510.3a",
+        "summary": "Any abilities that triggered on combat damage being dealt are put onto the stack before the active player gets priority and must resolve before their effects occur."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Damage-doubling effects using 'instead' are replacement effects applied when damage is dealt, after assignment."
+      },
+      {
+        "rule": "701.12a",
+        "summary": "If an entire exchange cannot be completed when its spell or ability resolves, no part of the exchange occurs."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "Trample assigns lethal damage using the attacker's actual power without considering damage-doubling replacement effects."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 119.5, 119.7, 510.3a, 614.1a, 701.12a, and 702.19b via Keeping It Casual (@keepingitcasualmtg) shorts on Double Trample (Overblaze + Body of Knowledge) and Swapping Lives (Sunspine Lynx + Mister Negative).",
+    "scope_notes": "Preemptive declarative benchmark verifying separation of combat damage assignment from damage-doubling replacement effects, and atomic cancellation of life exchanges when life gain is prohibited."
+  },
+  "required_capabilities": [
+    "combat.trample-ignores-damage-doublers-702-19b",
+    "life.exchange-blocked-by-cant-gain-life-119-7",
+    "replacement.stacked-damage-doublers"
+  ],
+  "cards": {
+    "dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature \u2014 Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "body_of_knowledge": {
+      "name": "Body of Knowledge",
+      "oracle_id": "7fc6a5c1-f0da-42f6-93d0-6d94467e2ac0",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Creature \u2014 Avatar",
+      "oracle_text": "Body of Knowledge's power and toughness are each equal to the number of cards in your hand.\nYou have no maximum hand size.\nWhenever this creature is dealt damage, draw that many cards.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "desperate_ritual": {
+      "name": "Desperate Ritual",
+      "oracle_id": "3620ab8f-b693-4225-bb96-5ca3cb3fa465",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant \u2014 Arcane",
+      "oracle_text": "Add {R}{R}{R}.\nSplice onto Arcane {1}{R} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
+    },
+    "overblaze": {
+      "name": "Overblaze",
+      "oracle_id": "543599e2-8312-43a6-ab26-0be17e690d4f",
+      "mana_cost": "{3}{R}",
+      "type_line": "Instant \u2014 Arcane",
+      "oracle_text": "Each time target permanent would deal damage to a permanent or player this turn, it deals double that damage to that permanent or player instead.\nSplice onto Arcane {2}{R}{R} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
+    },
+    "command_dreadhorde": {
+      "name": "Command the Dreadhorde",
+      "oracle_id": "198d31e4-1ae1-4bf9-a05a-7fa45c0aeddb",
+      "mana_cost": "{4}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Choose any number of target creature and/or planeswalker cards in graveyards. Command the Dreadhorde deals damage to you equal to the total mana value of those cards. Put them onto the battlefield under your control."
+    },
+    "sunspine_lynx": {
+      "name": "Sunspine Lynx",
+      "oracle_id": "479adf64-f42c-4cb6-bf25-648c044bca8b",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Creature \u2014 Elemental Cat",
+      "oracle_text": "Players can't gain life.\nDamage can't be prevented.\nWhen this creature enters, it deals damage to each player equal to the number of nonbasic lands that player controls.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "mister_negative": {
+      "name": "Mister Negative",
+      "oracle_id": "c8da3262-826d-4ea8-bb22-06374bebefe5",
+      "mana_cost": "{5}{W}{B}",
+      "type_line": "Legendary Creature \u2014 Human Villain",
+      "oracle_text": "Vigilance, lifelink\nDarkforce Inversion \u2014 When Mister Negative enters, you may exchange life totals with target opponent. If you lost life this way, draw that many cards.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land \u2014 Island",
+      "oracle_text": "({T}: Add {U}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "double-overblaze-colossal-dreadmaw-assigns-power-not-doubled-damage",
+      "name": "6/6 Colossal Dreadmaw with two Overblazes blocked by 5/5 Body of Knowledge deals 20 to blocker and only 4 to player",
+      "summary": "Double Overblaze quadruples damage dealt (CR 614.1a) without increasing Colossal Dreadmaw's power (6). Under CR 702.19b, Dreadmaw must assign at least 5 of its 6 power to the 5/5 Body of Knowledge (5 cards in Player B's hand) and at most 1 to Player B. After both Overblazes apply, Body of Knowledge takes 20 damage (its CR 510.3a trigger then resolves drawing Player B 20 cards from their 20-card library) and Player B takes 4 damage, not 19.",
+      "rules": [
+        "510.3a",
+        "614.1a",
+        "702.19b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 9
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "dreadmaw",
+            "card": "dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bok",
+            "card": "body_of_knowledge",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ritual",
+            "card": "desperate_ritual",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "overblaze",
+            "card": "overblaze",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_5",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib_5",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "b_lib_6",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "b_lib_7",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "b_lib_8",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "b_lib_9",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 8
+          },
+          {
+            "alias": "b_lib_10",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 9
+          },
+          {
+            "alias": "b_lib_11",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 10
+          },
+          {
+            "alias": "b_lib_12",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 11
+          },
+          {
+            "alias": "b_lib_13",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 12
+          },
+          {
+            "alias": "b_lib_14",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 13
+          },
+          {
+            "alias": "b_lib_15",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 14
+          },
+          {
+            "alias": "b_lib_16",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 15
+          },
+          {
+            "alias": "b_lib_17",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 16
+          },
+          {
+            "alias": "b_lib_18",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 17
+          },
+          {
+            "alias": "b_lib_19",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 18
+          },
+          {
+            "alias": "b_lib_20",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 19
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "dreadmaw",
+            "description": "Player A attacks with 6/6 trample Colossal Dreadmaw."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "source": "bok",
+            "target": "dreadmaw",
+            "description": "Player B blocks with 5/5 Body of Knowledge (5 cards in hand)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ritual",
+            "target": "dreadmaw",
+            "ability": "splice-overblaze",
+            "description": "Player A casts Desperate Ritual spliced with Overblaze targeting Colossal Dreadmaw."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Desperate Ritual + spliced Overblaze resolves, adding {R}{R}{R} and doubling Dreadmaw's damage."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "overblaze",
+            "target": "dreadmaw",
+            "description": "Player A casts Overblaze from hand targeting Colossal Dreadmaw a second time."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Second Overblaze resolves, quadrupling Dreadmaw's damage dealt this turn."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "dreadmaw",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Dreadmaw assigns 5 combat damage to 5/5 Body of Knowledge and 1 to Player B (CR 702.19b); both Overblazes multiply the dealt damage to 20 and 4 (CR 614.1a), placing Body of Knowledge's draw trigger on the stack (CR 510.3a)."
+          },
+          "checkpoint": {
+            "id": "doubled-damage-applied-after-power-assignment",
+            "assertions": [
+              {
+                "kind": "damage-assigned",
+                "source": "dreadmaw",
+                "target": "bok",
+                "amount": 5
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "dreadmaw",
+                "target": "B",
+                "amount": 1
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bok",
+                "damage": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Body of Knowledge's combat-damage triggered ability resolves, causing Player B to draw 20 cards from their 20-card library."
+          },
+          "checkpoint": {
+            "id": "body-of-knowledge-trigger-draws-twenty-cards",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "bok",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "damage-doublers-do-not-change-trample-lethal-assignment",
+          "rules": [
+            "614.1a",
+            "702.19b"
+          ],
+          "description": "Trample assignment must use base power (6) before damage-doubling replacement effects multiply the dealt damage."
+        }
+      ]
+    },
+    {
+      "id": "sunspine-lynx-prevents-mister-negative-life-exchange-completely",
+      "name": "Sunspine Lynx's 'players can't gain life' cancels Mister Negative's life-total exchange completely",
+      "summary": "Player A at 1 life and Player B at 25 life have Sunspine Lynx on the battlefield. When Mister Negative's ETB attempts to exchange life totals, Player A would gain 24 life (CR 119.5). Because Sunspine Lynx prohibits life gain (CR 119.7, 701.12a), no part of the exchange occurs: Player A stays at 1 and Player B stays at 25.",
+      "rules": [
+        "119.5",
+        "119.7",
+        "701.12a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 12,
+            "mana_pool": {
+              "B": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 25
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "command",
+            "card": "command_dreadhorde",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lynx",
+            "card": "sunspine_lynx",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "negative",
+            "card": "mister_negative",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "command",
+            "targets": [
+              "lynx",
+              "negative"
+            ],
+            "description": "Player A casts Command the Dreadhorde targeting Sunspine Lynx (MV 4) and Mister Negative (MV 7), taking 11 damage (12 -> 1 life)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Command the Dreadhorde puts both creatures onto the battlefield under A's control; A stacks Mister Negative's ETB on top of Sunspine Lynx's ETB."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "target": "B",
+            "description": "Mister Negative's life-exchange trigger resolves while Sunspine Lynx is on the battlefield; exchange fails completely under CR 119.7 and 701.12a."
+          },
+          "checkpoint": {
+            "id": "exchange-cancelled-both-life-totals-unchanged",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 25
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "partial-life-exchange-is-illegal",
+          "rules": [
+            "119.5",
+            "119.7",
+            "701.12a"
+          ],
+          "description": "If either player cannot gain or lose the life required for an exchange, neither player's life total changes."
+        }
+      ]
+    }
+  ]
+}

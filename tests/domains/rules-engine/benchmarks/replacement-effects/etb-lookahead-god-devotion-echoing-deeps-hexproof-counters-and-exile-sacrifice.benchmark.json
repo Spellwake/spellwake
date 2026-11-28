@@ -1,0 +1,983 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/etb-lookahead-god-devotion-echoing-deeps-hexproof-counters-and-exile-sacrifice",
+  "title": "ETB look-ahead and zone-change tracking: Lumra + Echoing Deeps vs Vesuva, Erebos devotion 4-to-5, Indominus Rex hexproof-variant counters, and It That Betrays + Rest in Peace",
+  "category": "replacement-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen and another effect states it cannot happen, the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "122.1b",
+        "summary": "A keyword counter on a permanent causes that permanent to gain that keyword, including keyword variants."
+      },
+      {
+        "rule": "400.7e",
+        "summary": "Abilities that trigger when an object moves from one zone to another can find the new object in the destination zone if it is a public zone."
+      },
+      {
+        "rule": "603.6a",
+        "summary": "Enters-the-battlefield abilities check all permanents on the battlefield (including newcomers) immediately after the permanents enter."
+      },
+      {
+        "rule": "603.6b",
+        "summary": "Continuous effects modifying a permanent's characteristics apply the moment the permanent is on the battlefield and not before."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' are replacement effects."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects reading 'As [this permanent] enters...' or 'You may have [this permanent] enter as...' are ETB replacement effects."
+      },
+      {
+        "rule": "614.1d",
+        "summary": "Continuous effects that read '[This permanent] enters ...' or '[Objects] enter [the battlefield] ...' (such as Authority of the Consuls) are replacement effects."
+      },
+      {
+        "rule": "614.4",
+        "summary": "Replacement effects must exist before the event occurs and evaluate the game state immediately before the zone change."
+      },
+      {
+        "rule": "614.5",
+        "summary": "A replacement effect does not invoke itself repeatedly; it gets only one opportunity to affect an event."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, the original event never happens and the modified event occurs directly instead."
+      },
+      {
+        "rule": "614.12",
+        "summary": "To determine which ETB replacement effects apply, the game checks the entering permanent's characteristics as it would exist on the battlefield using existing continuous effects and its own static abilities evaluated against the current board."
+      },
+      {
+        "rule": "700.5",
+        "summary": "A player's devotion to a color equals the number of mana symbols of that color among the mana costs of permanents that player controls on the battlefield."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "To sacrifice a permanent, its controller moves it from the battlefield directly to its owner's graveyard."
+      },
+      {
+        "rule": "702.1c",
+        "summary": "An effect stating 'the same is true for' a list of keywords grants each appropriate variant of any keyword that has variants."
+      },
+      {
+        "rule": "702.11d",
+        "summary": "'Hexproof from [quality]' is a variant of hexproof and counts as a hexproof ability."
+      },
+      {
+        "rule": "702.11e",
+        "summary": "Any effect that looks for a card with hexproof finds a card with a 'hexproof from [quality]' ability."
+      },
+      {
+        "rule": "702.11g",
+        "summary": "'Hexproof from each [characteristic]' is shorthand for multiple separate hexproof variant abilities, one for each possible quality."
+      },
+      {
+        "rule": "707.9b",
+        "summary": "Copy effects that modify characteristics as part of copying incorporate those modifications into the copy's copiable values."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 400.7e, 603.6a, 614.1c, 614.1d, 614.4, 614.12, 700.5, 701.21a, 702.1c, and 702.11d-g via Keeping It Casual (@keepingitcasualmtg) shorts zvcWj22nLrU, LGRCmRy0XQ4, eUzttB9_otQ, and 5uF884QYkV0.",
+    "scope_notes": "Preemptive declarative benchmark verifying pre-event zone visibility during simultaneous land reanimation, Theros God devotion 4-to-5 splitting CR 614.12 untapped entry from ETB creature triggers (including Erebos's opponent life-gain prohibition), hexproof-variant counter expansion and library search matching, and sacrifice-to-exile zone tracking under Rest in Peace."
+  },
+  "required_capabilities": [
+    "replacement.etb-copy-pre-event-zone-state-614-4",
+    "replacement.etb-keyword-variant-counters-702-1c",
+    "replacement.etb-lookahead-god-devotion-614-12",
+    "replacement.sacrifice-exile-public-zone-tracking-400-7e",
+    "triggers.simultaneous-etb-land-count-603-6a"
+  ],
+  "cards": {
+    "lumra": {
+      "name": "Lumra, Bellow of the Woods",
+      "oracle_id": "97a84e9d-bfc4-4ca2-b1e8-908dba56ccdb",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Legendary Creature — Elemental Bear",
+      "oracle_text": "Reach, vigilance\nLumra's power and toughness are each equal to the number of lands you control.\nWhen Lumra enters, mill four cards. Then return all land cards from your graveyard to the battlefield tapped.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "field_of_the_dead": {
+      "name": "Field of the Dead",
+      "oracle_id": "aa959340-c869-4caa-92c7-572bd8d23eef",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {C}.\nWhenever this land or another land you control enters, if you control seven or more lands with different names, create a 2/2 black Zombie creature token."
+    },
+    "vesuva": {
+      "name": "Vesuva",
+      "oracle_id": "4001b868-ada1-43f4-92e2-27ab0e80c913",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "You may have this land enter tapped as a copy of any land on the battlefield."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "yavimaya": {
+      "name": "Yavimaya, Cradle of Growth",
+      "oracle_id": "8dd5f5af-d2d8-4356-8617-8381081b930c",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "Each land is a Forest in addition to its other land types."
+    },
+    "echoing_deeps": {
+      "name": "Echoing Deeps",
+      "oracle_id": "2ef88214-f46d-473e-a55b-795a647e2f03",
+      "mana_cost": "",
+      "type_line": "Land — Cave",
+      "oracle_text": "You may have this land enter tapped as a copy of any land card in a graveyard, except it's a Cave in addition to its other types.\n{T}: Add {C}."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "authority": {
+      "name": "Authority of the Consuls",
+      "oracle_id": "55f3c721-e13a-406e-bc8e-d6cdc91ac477",
+      "mana_cost": "{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures your opponents control enter tapped.\nWhenever a creature an opponent controls enters, you gain 1 life."
+    },
+    "obliterator": {
+      "name": "Phyrexian Obliterator",
+      "oracle_id": "41820f91-27cf-41c0-bb5e-9adf6845a6a4",
+      "mana_cost": "{B}{B}{B}{B}",
+      "type_line": "Creature — Phyrexian Horror",
+      "oracle_text": "Trample\nWhenever a source deals damage to this creature, that source's controller sacrifices that many permanents of their choice.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "erebos": {
+      "name": "Erebos, God of the Dead",
+      "oracle_id": "1cfc7b12-a595-492d-81ee-bd100ba7de6a",
+      "mana_cost": "{3}{B}",
+      "type_line": "Legendary Enchantment Creature — God",
+      "oracle_text": "Indestructible\nAs long as your devotion to black is less than five, Erebos isn't a creature. (Each {B} in the mana costs of permanents you control counts toward your devotion to black.)\nYour opponents can't gain life.\n{1}{B}, Pay 2 life: Draw a card.",
+      "power": "5",
+      "toughness": "7"
+    },
+    "indominus_rex": {
+      "name": "Indominus Rex, Alpha",
+      "oracle_id": "723a66c3-2c2c-411c-bba5-922e8601981b",
+      "mana_cost": "{1}{U/B}{U/B}{G}{G}",
+      "type_line": "Legendary Creature — Dinosaur Mutant",
+      "oracle_text": "As Indominus Rex enters, discard any number of creature cards. It enters with a flying counter on it if a card discarded this way has flying. The same is true for first strike, double strike, deathtouch, hexproof, haste, indestructible, lifelink, menace, reach, trample, and vigilance.\nWhen Indominus Rex enters, draw a card for each counter on it.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "breaker_of_creation": {
+      "name": "Breaker of Creation",
+      "oracle_id": "785026c5-3f26-489c-8e26-96dd3ca6bc98",
+      "mana_cost": "{6}{C}{C}",
+      "type_line": "Creature — Eldrazi",
+      "oracle_text": "When you cast this spell, you gain 1 life for each colorless permanent you control.\nHexproof from each color\nAnnihilator 2 (Whenever this creature attacks, defending player sacrifices two permanents of their choice.)",
+      "power": "8",
+      "toughness": "4"
+    },
+    "beast_tracker": {
+      "name": "Mwonvuli Beast Tracker",
+      "oracle_id": "b6265654-84c3-469b-9afa-f752fd64abe0",
+      "mana_cost": "{1}{G}{G}",
+      "type_line": "Creature — Human Scout",
+      "oracle_text": "When this creature enters, search your library for a creature card with deathtouch, hexproof, reach, or trample and reveal it. Shuffle and put that card on top.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "niv_mizzet": {
+      "name": "Niv-Mizzet, Supreme",
+      "oracle_id": "4c3a865a-88b1-43e0-b326-17c45670da54",
+      "mana_cost": "{W}{U}{B}{R}{G}",
+      "type_line": "Legendary Creature — Dragon Avatar",
+      "oracle_text": "Flying, hexproof from monocolored\nEach instant and sorcery card in your graveyard that's exactly two colors has jump-start. (You may cast that card from your graveyard by discarding a card in addition to paying its other costs. Then exile it.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "rest_in_peace": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    },
+    "it_that_betrays": {
+      "name": "It That Betrays",
+      "oracle_id": "b11187ab-f8a8-422b-b550-4495f96de0f2",
+      "mana_cost": "{12}",
+      "type_line": "Creature — Eldrazi",
+      "oracle_text": "Annihilator 2 (Whenever this creature attacks, defending player sacrifices two permanents of their choice.)\nWhenever an opponent sacrifices a nontoken permanent, put that card onto the battlefield under your control.",
+      "power": "11",
+      "toughness": "11"
+    },
+    "ashnods_altar": {
+      "name": "Ashnod's Altar",
+      "oracle_id": "4d18bcba-a346-445e-a182-6cc30b7e066d",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Sacrifice a creature: Add {C}{C}."
+    }
+  },
+  "cases": [
+    {
+      "id": "lumra-simultaneous-reanimation-echoing-deeps-copies-field-while-vesuva-cannot",
+      "name": "Lumra simultaneous reanimation: Echoing Deeps copies co-returning Field of the Dead while Vesuva cannot, producing 10 Zombies",
+      "summary": "When Lumra, Bellow of the Woods returns five lands from the graveyard simultaneously, ETB copy replacement effects evaluate the pre-event game state (CR 614.1c, 614.4). Vesuva cannot copy co-entering Field of the Dead because Field is not yet on the battlefield; Echoing Deeps CAN copy Field of the Dead because Field is still in the graveyard right before the move. All five lands enter simultaneously alongside three existing lands (7+ distinct names), so both Field of the Dead and Echoing Deeps trigger 5 times each under CR 603.6a for 10 Zombie tokens.",
+      "rules": [
+        "603.6a",
+        "614.1c",
+        "614.4",
+        "614.5",
+        "614.12",
+        "707.9b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "plains",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lumra",
+            "card": "lumra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gy_field",
+            "card": "field_of_the_dead",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_vesuva",
+            "card": "vesuva",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_yavimaya",
+            "card": "yavimaya",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_deeps",
+            "card": "echoing_deeps",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "lib_1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_3",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_4",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "lumra",
+            "description": "Player A casts Lumra, Bellow of the Woods while controlling 3 differently named lands and having 5 lands in graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lumra enters, mills 4 nonland cards, and returns all 5 graveyard lands tapped simultaneously: Echoing Deeps enters as a Cave copy of co-returning Field of the Dead, while Vesuva cannot copy co-returning lands and enters as Vesuva. Both Field of the Dead permanents see all 5 entering lands with 7 distinct land names and create 10 total 2/2 Zombies."
+          },
+          "checkpoint": {
+            "id": "echoing-deeps-copies-field-vesuva-cannot-ten-zombies",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gy_field",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gy_deeps",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gy_vesuva",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "gy_deeps",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "gy_vesuva",
+                "tapped": true
+              },
+              {
+                "kind": "object-name",
+                "object": "gy_deeps",
+                "name": "Field of the Dead"
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "gy_deeps",
+                "subtypes": [
+                  "Cave",
+                  "Forest"
+                ]
+              },
+              {
+                "kind": "object-name",
+                "object": "gy_vesuva",
+                "name": "Vesuva"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "token_name": "Zombie",
+                "count": 10
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "pre-event-zone-state-for-etb-copy-replacements",
+          "rules": [
+            "603.6a",
+            "614.1c",
+            "614.4",
+            "707.9b"
+          ],
+          "description": "Simultaneous reanimation evaluates ETB copy targets immediately before the move: graveyard-copying Echoing Deeps sees co-returning graveyard lands while battlefield-copying Vesuva does not."
+        }
+      ]
+    },
+    {
+      "id": "erebos-devotion-four-to-five-enters-untapped-triggers-authority-gains-zero",
+      "name": "Erebos entering at devotion 4-to-5 enters untapped under CR 614.12, triggers Authority of the Consuls as a creature, and prevents opponent life gain",
+      "summary": "With Phyrexian Obliterator providing 4 black devotion, CR 614.12 look-ahead evaluates Erebos, God of the Dead before Erebos is on the battlefield (devotion 4 < 5 under CR 700.5), so Erebos is treated as a noncreature enchantment and enters untapped despite Authority of the Consuls. Immediately upon entering (CR 603.6a, 603.6b), Erebos's own {B} brings devotion to 5, making it a creature and triggering Authority of the Consuls; when that trigger resolves, Erebos's static 'Your opponents can't gain life' ability (CR 101.2) keeps Player B at 20 life.",
+      "rules": [
+        "101.2",
+        "603.6a",
+        "603.6b",
+        "614.1d",
+        "614.12",
+        "700.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "authority",
+            "card": "authority",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "obliterator",
+            "card": "obliterator",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "erebos",
+            "card": "erebos",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "erebos",
+            "description": "Player A casts Erebos, God of the Dead with 4 existing black devotion from Phyrexian Obliterator."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Erebos enters untapped because CR 614.12 sees 4 devotion (< 5), then immediately becomes a creature at 5 devotion and triggers Authority of the Consuls."
+          },
+          "checkpoint": {
+            "id": "erebos-enters-untapped-yet-triggers-authority",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "erebos",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "erebos",
+                "tapped": false
+              },
+              {
+                "kind": "object-types",
+                "object": "erebos",
+                "types": [
+                  "Enchantment",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "trigger-count",
+                "source": "authority",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "authority"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Authority of the Consuls's trigger resolves, but Erebos's 'Your opponents can't gain life' static ability (CR 101.2) prevents Player B from gaining 1 life."
+          },
+          "checkpoint": {
+            "id": "authority-resolves-with-zero-life-gained-under-erebos",
+            "assertions": [
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "devotion-4-to-5-splits-etb-replacement-from-etb-trigger",
+          "rules": [
+            "101.2",
+            "603.6a",
+            "603.6b",
+            "614.1d",
+            "614.12",
+            "700.5"
+          ],
+          "description": "A Theros God going from 4 to 5 devotion does not count its own mana symbols during CR 614.12 look-ahead (entering untapped), counts them for ETB triggers (triggering Authority of the Consuls), and enforces Erebos's opponent life-gain prevention on resolution."
+        }
+      ]
+    },
+    {
+      "id": "indominus-rex-breaker-of-creation-five-hexproof-counters-and-beast-tracker",
+      "name": "Indominus Rex discarding Breaker of Creation gains 5 separate hexproof-variant counters (draws 5) and Mwonvuli Beast Tracker finds Niv-Mizzet, Supreme",
+      "summary": "Under CR 702.11g, 'hexproof from each color' is shorthand for five separate hexproof variant abilities (white, blue, black, red, green). Under CR 702.1c and CR 122.1b, discarding Breaker of Creation to Indominus Rex, Alpha's ETB replacement puts five distinct hexproof-variant counters on Indominus Rex and draws 5 cards. Under CR 702.11d and CR 702.11e, Mwonvuli Beast Tracker searching for a card with hexproof legally finds Niv-Mizzet, Supreme ('Hexproof from monocolored').",
+      "rules": [
+        "122.1b",
+        "614.1c",
+        "702.1c",
+        "702.11d",
+        "702.11e",
+        "702.11g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "G": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "indominus",
+            "card": "indominus_rex",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "breaker",
+            "card": "breaker_of_creation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "tracker",
+            "card": "beast_tracker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "niv",
+            "card": "niv_mizzet",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "indominus",
+            "description": "Player A casts Indominus Rex, Alpha."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "As Indominus Rex enters (CR 614.1c), Player A discards Breaker of Creation ('Hexproof from each color'); Indominus enters with 5 separate color hexproof counters under CR 702.1c and CR 702.11g."
+          },
+          "checkpoint": {
+            "id": "indominus-enters-with-five-hexproof-variant-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "indominus",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "breaker",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "indominus",
+                "counters": {
+                  "hexproof-from-white": 1,
+                  "hexproof-from-blue": 1,
+                  "hexproof-from-black": 1,
+                  "hexproof-from-red": 1,
+                  "hexproof-from-green": 1
+                }
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "indominus",
+                "abilities": [
+                  "hexproof-from-white",
+                  "hexproof-from-blue",
+                  "hexproof-from-black",
+                  "hexproof-from-red",
+                  "hexproof-from-green"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Indominus Rex's ETB trigger resolves and draws 5 cards (one for each of the 5 hexproof-variant counters)."
+          },
+          "checkpoint": {
+            "id": "indominus-etb-draws-five-cards",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 5
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_5",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "niv",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tracker",
+            "description": "Player A casts Mwonvuli Beast Tracker."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "A",
+            "search_choice": "niv",
+            "description": "Mwonvuli Beast Tracker's ETB trigger searches for a creature card with hexproof and legally selects Niv-Mizzet, Supreme ('Hexproof from monocolored') under CR 702.11d-e."
+          },
+          "checkpoint": {
+            "id": "beast-tracker-legally-finds-niv-mizzet-supreme",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "A"
+              },
+              {
+                "kind": "library-order",
+                "player": "A",
+                "order": [
+                  "niv"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "hexproof-variants-expand-separately-and-match-hexproof-queries",
+          "rules": [
+            "122.1b",
+            "702.1c",
+            "702.11d",
+            "702.11e",
+            "702.11g"
+          ],
+          "description": "Hexproof from each color expands into five distinct hexproof variant counters on Indominus Rex, and any hexproof search matches hexproof-from-[quality] variants."
+        }
+      ]
+    },
+    {
+      "id": "it-that-betrays-returns-sacrificed-card-from-exile-under-rest-in-peace",
+      "name": "It That Betrays tracks a sacrificed nontoken permanent into exile under Rest in Peace and returns it onto the battlefield",
+      "summary": "When Player A sacrifices Grizzly Bears to Ashnod's Altar while Rest in Peace is on the battlefield, Rest in Peace replaces the move to the graveyard directly with moving Grizzly Bears to exile (CR 614.6, 701.21a). Because the permanent was still sacrificed and changed zones only once into a public zone (exile), It That Betrays triggers and tracks the card in exile under CR 400.7e to put it onto the battlefield under Player B's control.",
+      "rules": [
+        "400.7e",
+        "614.1a",
+        "614.6",
+        "701.21a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "it_that_betrays",
+            "card": "it_that_betrays",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "altar",
+            "card": "ashnods_altar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "altar",
+            "sacrifice": "bears",
+            "ability": "sacrifice-creature-add-cc",
+            "description": "Player A activates Ashnod's Altar by sacrificing Grizzly Bears (CR 701.21a). Rest in Peace replaces going to the graveyard with going directly to exile (CR 614.6), and It That Betrays triggers."
+          },
+          "checkpoint": {
+            "id": "sacrificed-bears-in-exile-triggers-it-that-betrays",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 2
+                }
+              },
+              {
+                "kind": "trigger-count",
+                "source": "it_that_betrays",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "it_that_betrays"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "It That Betrays's trigger tracks bears across the single zone change into exile (a public zone, CR 400.7e) and puts bears onto the battlefield under Player B's control."
+          },
+          "checkpoint": {
+            "id": "bears-returned-from-exile-under-player-b-control",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "bears",
+                "controller": "B"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "sacrifice-trigger-tracks-exile-replaced-card-400-7e",
+          "rules": [
+            "400.7e",
+            "614.6",
+            "701.21a"
+          ],
+          "description": "Rest in Peace replaces a sacrifice destination directly with exile in one zone change, allowing It That Betrays to track and return the card from exile."
+        }
+      ]
+    }
+  ]
+}

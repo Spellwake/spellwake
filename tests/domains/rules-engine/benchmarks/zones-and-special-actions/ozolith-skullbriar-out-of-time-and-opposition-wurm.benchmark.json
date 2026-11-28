@@ -1,0 +1,609 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/ozolith-skullbriar-out-of-time-and-opposition-wurm",
+  "title": "The Ozolith + Skullbriar counter duplication (CR 122.8), Out of Time permanent self-phasing, and Opposition Agent + Panglacial Wurm",
+  "category": "zones-and-special-actions",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "122.8",
+        "summary": "When a leaves-the-battlefield trigger instructs putting an object's counters onto another object (The Ozolith), it creates duplicate counters on the destination without removing counters from the leaving object."
+      },
+      {
+        "rule": "601.2a",
+        "summary": "To propose casting a spell, a player first moves that card from its current zone (including a library for Panglacial Wurm) onto the stack before activating mana abilities in CR 601.2g."
+      },
+      {
+        "rule": "601.2g",
+        "summary": "While casting a spell with a mana cost, the player (or whoever controls that player) may activate mana abilities."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability is a mana ability if it does not target, could add mana, is not a loyalty ability, and neither its cost nor its effect moves any card to or from a library (so Ashnod's Altar remains a valid mana ability)."
+      },
+      {
+        "rule": "605.3a",
+        "summary": "Activated mana abilities such as Ashnod's Altar do not use the stack and may be activated during spell casting."
+      },
+      {
+        "rule": "610.4",
+        "summary": "Some one-shot effects cause a permanent to phase out 'until' a specified event occurs, creating a second one-shot effect immediately after that event."
+      },
+      {
+        "rule": "610.4a",
+        "summary": "A permanent phased out by an 'until' one-shot effect does not phase in as a result of the turn-based action during a player's untap step (CR 502.1)."
+      },
+      {
+        "rule": "701.23a",
+        "summary": "Searching a library inspects all cards in the library."
+      },
+      {
+        "rule": "702.26b",
+        "summary": "Except for rules and effects that specifically mention phased-out permanents, a phased-out permanent is treated as though it does not exist (so Out of Time receives 0 time counters after phasing itself out)."
+      },
+      {
+        "rule": "702.26d",
+        "summary": "Phasing out is not leaving the battlefield and does not change zones."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "704.6d",
+        "summary": "In a Commander game, if a commander is in a graveyard or in exile and was put there since the last time SBAs were checked, its owner may put it into the command zone as an SBA."
+      },
+      {
+        "rule": "723.2",
+        "summary": "Opposition Agent allows a player to control another player for a limited duration (while that opponent is searching their library)."
+      },
+      {
+        "rule": "723.4",
+        "summary": "The controlling player sees all hidden information (including hand) visible to the controlled player."
+      },
+      {
+        "rule": "723.5",
+        "summary": "While controlling another player during a search (Opposition Agent), the controller makes all decisions allowed during that search."
+      },
+      {
+        "rule": "723.5a",
+        "summary": "The controller of another player can use only that controlled player's resources (cards, mana, and permanents) to pay costs for that player."
+      },
+      {
+        "rule": "903.9a",
+        "summary": "If a commander is in a graveyard or in exile and was put into that zone since the last time SBAs were checked, its owner may put it into the command zone as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 122.8, 601.2a, 601.2g, 605.1a, 605.3a, 610.4, 610.4a, 701.23a, 702.26b, 702.26d, 704.5f, 704.6d, 723.2, 723.4, 723.5, 723.5a, and 903.9a via Keeping It Casual (@keepingitcasualmtg) shorts on Keeping Counters, Out of Time, and Operation Opposition.",
+    "scope_notes": "Preemptive declarative benchmark verifying non-destructive counter copying (Ozolith/Skullbriar, with Skullbriar designated as Player A's commander in prose under the v1 object schema), permanent self-phasing locks (Abuelo's Awakening + Out of Time under CR 610.4/610.4a/702.26b), and limited-duration player-control search hijacking (Opposition Agent + Panglacial Wurm + Ashnod's Altar under CR 723.2/723.5a/605.1a)."
+  },
+  "required_capabilities": [
+    "counters.ozolith-duplicates-without-removing-122-8",
+    "keywords.phasing-self-lock-out-of-time",
+    "player-control.opposition-agent-search-and-mana-abilities"
+  ],
+  "cards": {
+    "skullbriar": {
+      "name": "Skullbriar, the Walking Grave",
+      "oracle_id": "088ac883-6f44-4046-bf19-81c7fd952e55",
+      "mana_cost": "{B}{G}",
+      "type_line": "Legendary Creature — Zombie Elemental",
+      "oracle_text": "Haste\nWhenever Skullbriar deals combat damage to a player, put a +1/+1 counter on it.\nCounters remain on Skullbriar as it moves to any zone other than a player's hand or library.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "bsz": {
+      "name": "Black Sun's Zenith",
+      "oracle_id": "038c0165-32b6-4e81-8180-604b49905207",
+      "mana_cost": "{X}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put X -1/-1 counters on each creature. Shuffle Black Sun's Zenith into its owner's library."
+    },
+    "ozolith": {
+      "name": "The Ozolith",
+      "oracle_id": "1946ded1-5f53-409f-b0a6-5433bb0357d2",
+      "mana_cost": "{1}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "Whenever a creature you control leaves the battlefield, if it had counters on it, put those counters on The Ozolith.\nAt the beginning of combat on your turn, if The Ozolith has counters on it, you may move all counters from The Ozolith onto target creature."
+    },
+    "out_of_time": {
+      "name": "Out of Time",
+      "oracle_id": "8491de1e-dc37-4a89-b4f7-56a2c668f0fc",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, untap all creatures, then those creatures phase out until this enchantment leaves the battlefield. Put a time counter on this enchantment for each creature that phased out this way.\nVanishing (At the beginning of your upkeep, remove a time counter from this enchantment. When the last is removed, sacrifice it.)"
+    },
+    "abuelo": {
+      "name": "Abuelo's Awakening",
+      "oracle_id": "2b22cf44-7b03-4919-9812-6796bf193484",
+      "mana_cost": "{X}{3}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return target artifact or non-Aura enchantment card from your graveyard to the battlefield with X additional +1/+1 counters on it. It's a 1/1 Spirit creature with flying in addition to its other types."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "opp_agent": {
+      "name": "Opposition Agent",
+      "oracle_id": "1f438b8f-fe23-4f3b-ab2e-f6c33676c462",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Human Rogue",
+      "oracle_text": "Flash\nYou control your opponents while they're searching their libraries.\nWhile an opponent is searching their library, they exile each card they find. You may play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any color to cast them.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "foothills": {
+      "name": "Wooded Foothills",
+      "oracle_id": "6587a463-a108-4854-b6d1-944e89b8c8a4",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Mountain or Forest card, put it onto the battlefield, then shuffle."
+    },
+    "wurm": {
+      "name": "Panglacial Wurm",
+      "oracle_id": "49d4aef7-d2d1-4f66-bc2a-79ec8cc96565",
+      "mana_cost": "{5}{G}{G}",
+      "type_line": "Creature — Wurm",
+      "oracle_text": "Trample\nWhile you're searching your library, you may cast this card from your library.",
+      "power": "9",
+      "toughness": "5"
+    },
+    "altar": {
+      "name": "Ashnod's Altar",
+      "oracle_id": "4d18bcba-a346-445e-a182-6cc30b7e066d",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Sacrifice a creature: Add {C}{C}."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "ozolith-copies-counters-without-clearing-skullbriar",
+      "name": "The Ozolith duplicates -1/-1 counters off dying Skullbriar without removing them, so Skullbriar stays -4/-4 in command zone",
+      "summary": "Skullbriar, the Walking Grave is Player A's designated commander. After Black Sun's Zenith (X=5) kills Skullbriar with five -1/-1 counters (CR 704.5f), Player A moves commander Skullbriar from the graveyard to the command zone as a Commander SBA (CR 704.6d, 903.9a), and The Ozolith triggers to put five -1/-1 counters on itself. Under CR 122.8, counters are duplicated rather than moved, so Skullbriar keeps all five -1/-1 counters in the command zone and dies immediately to SBA 704.5f if recast.",
+      "rules": [
+        "122.8",
+        "704.5f",
+        "704.6d",
+        "903.9a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 7
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "skullbriar",
+            "card": "skullbriar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ozolith",
+            "card": "ozolith",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bsz",
+            "card": "bsz",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bsz",
+            "description": "Player B casts Black Sun's Zenith for X=5, placing five -1/-1 counters on Player A's commander Skullbriar."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A's commander Skullbriar dies to SBA 704.5f and moves to COMMAND via Commander SBA (CR 704.6d, 903.9a) keeping its five -1/-1 counters; The Ozolith also receives five duplicate -1/-1 counters (CR 122.8)."
+          },
+          "checkpoint": {
+            "id": "counters-duplicated-not-removed-from-skullbriar",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "skullbriar",
+                "zone": "COMMAND"
+              },
+              {
+                "kind": "object-counters",
+                "object": "skullbriar",
+                "counter": "-1/-1",
+                "count": 5
+              },
+              {
+                "kind": "object-counters",
+                "object": "ozolith",
+                "counter": "-1/-1",
+                "count": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ozolith-never-clears-source-counters",
+          "rules": [
+            "122.8",
+            "704.5f",
+            "704.6d",
+            "903.9a"
+          ],
+          "description": "The Ozolith copies counters from leaving permanents onto itself without removing them from the original card."
+        }
+      ]
+    },
+    {
+      "id": "abuelos-awakening-out-of-time-phases-itself-out-permanently",
+      "name": "Abuelo's Awakening returning Out of Time as a creature phases out Out of Time and all other creatures permanently",
+      "summary": "Abuelo's Awakening returns Out of Time as a 1/1 Spirit creature. Out of Time's ETB phases out all creatures (including itself) until Out of Time leaves the battlefield (CR 610.4). Because a phased-out permanent is treated as though it does not exist (CR 702.26b), Out of Time receives 0 time counters; because phasing out is not leaving the battlefield (CR 702.26d) and 'until' phase-out effects do not phase in during untap (CR 610.4a), Out of Time and every other creature remain phased out indefinitely.",
+      "rules": [
+        "610.4",
+        "610.4a",
+        "702.26b",
+        "702.26d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "abuelo",
+            "card": "abuelo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "oot",
+            "card": "out_of_time",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "abuelo",
+            "target": "oot",
+            "description": "Player A casts Abuelo's Awakening (X=0) returning Out of Time as a 1/1 Spirit creature."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Out of Time enters as a 1/1 Spirit creature and its ETB phases out both Grizzly Bears and Out of Time itself under CR 610.4; because phased-out Out of Time is treated as though it does not exist (CR 702.26b), it receives 0 time counters."
+          },
+          "checkpoint": {
+            "id": "out-of-time-and-bears-phased-out-together",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "oot",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "oot",
+                "phased_out": true
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "bears",
+                "phased_out": true
+              },
+              {
+                "kind": "object-counters",
+                "object": "oot",
+                "counter": "time",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 6 (Player B draws b_lib_1 and passes; neither phased-out creature phases in under CR 610.4a)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance through Player A's Turn 7 untap step into precombat main phase (Player A draws a_lib_1); under CR 610.4a and CR 702.26d, neither Out of Time nor Grizzly Bears phases back in."
+          },
+          "checkpoint": {
+            "id": "permanent-phase-out-lock-persists",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "oot",
+                "phased_out": true
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "bears",
+                "phased_out": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "custom-phase-in-condition-blocks-untap-phase-in",
+          "rules": [
+            "610.4",
+            "610.4a",
+            "702.26b",
+            "702.26d"
+          ],
+          "description": "Permanents phased out 'until Out of Time leaves the battlefield' cannot phase back in during untap while Out of Time itself is phased out."
+        }
+      ]
+    },
+    {
+      "id": "opposition-agent-forces-panglacial-wurm-and-ashnods-altar",
+      "name": "Opposition Agent controlling a searching player can force Panglacial Wurm cast and sacrifice their board to Ashnod's Altar",
+      "summary": "While controlling Player A for a limited duration during Wooded Foothills's search via Opposition Agent (CR 723.2, 723.4, 723.5), Player B may choose for Player A to propose casting Panglacial Wurm from A's library (CR 601.2a) and activate A's valid mana abilities (including Ashnod's Altar, which remains a valid mana ability under CR 605.1a because neither its cost nor effect moves any library card) during step 601.2g, paying costs solely from Player A's resources (CR 723.5a).",
+      "rules": [
+        "601.2a",
+        "601.2g",
+        "605.1a",
+        "605.3a",
+        "701.23a",
+        "723.2",
+        "723.4",
+        "723.5",
+        "723.5a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "foothills",
+            "card": "foothills",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "altar",
+            "card": "altar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wurm",
+            "card": "wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "agent",
+            "card": "opp_agent",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "foothills",
+            "ability": "fetch-land",
+            "description": "Player A activates Wooded Foothills."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "agent",
+            "description": "In response, Player B flashes in Opposition Agent."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Opposition Agent enters the battlefield; Player B now controls Player A while A searches."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-from-library",
+            "actor": "B",
+            "source": "wurm",
+            "from_zone": "LIBRARY",
+            "description": "Controlling Player A during Wooded Foothills's search (CR 723.2, 723.5), Player B begins casting Panglacial Wurm from Player A's library, moving it onto the stack in step 601.2a."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "altar",
+            "sacrifice": "bears",
+            "during_cast": "wurm",
+            "description": "During step 601.2g of casting Panglacial Wurm, Player B activates Player A's Ashnod's Altar (a valid mana ability under CR 605.1a and 605.3a since it moves no library cards), sacrificing Player A's Grizzly Bears for {C}{C} and paying {5}{G}{G} solely from Player A's resources (CR 723.5a)."
+          },
+          "checkpoint": {
+            "id": "controlled-search-casts-wurm-and-sacs-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "wurm"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "player-control-during-search-allows-library-cast-and-mana-abilities",
+          "rules": [
+            "601.2a",
+            "601.2g",
+            "605.1a",
+            "723.2",
+            "723.5",
+            "723.5a"
+          ],
+          "description": "Opposition Agent grants decision authority for the controlled player during a search (CR 723.2, 723.5), including mid-search library casts (CR 601.2a) and activating non-library-moving mana abilities like Ashnod's Altar (CR 605.1a) using only the controlled player's resources (CR 723.5a)."
+        }
+      ]
+    }
+  ]
+}

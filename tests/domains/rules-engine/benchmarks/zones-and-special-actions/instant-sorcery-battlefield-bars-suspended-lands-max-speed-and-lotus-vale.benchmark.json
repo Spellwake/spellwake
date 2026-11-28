@@ -1,0 +1,1595 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/instant-sorcery-battlefield-bars-suspended-lands-max-speed-and-lotus-vale",
+  "title": "Instant/sorcery battlefield entry and turn-face-up prohibitions, suspended lands without haste, Max Speed zone rules, and Lotus Vale graveyard replacement",
+  "category": "zones-and-special-actions",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "110.4",
+        "summary": "Instant and sorcery cards are not permanent types and can never enter or exist face up on the battlefield."
+      },
+      {
+        "rule": "113.6",
+        "summary": "Abilities of permanent cards generally function only on the battlefield unless a rule or the ability text states otherwise."
+      },
+      {
+        "rule": "205.1a",
+        "summary": "Effects setting an object's card type cannot remove the instant or sorcery card type from an object that has it."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature cannot attack or activate {T}/{Q} abilities unless it has been under its controller's control continuously since their most recent turn began, unless it has haste."
+      },
+      {
+        "rule": "304.4",
+        "summary": "Instants cannot enter the battlefield; if an instant would enter the battlefield, it remains in its previous zone instead."
+      },
+      {
+        "rule": "305.1",
+        "summary": "Playing a land is a special action that does not use the stack; CR 305.1 is permissive rather than barring effects that instruct a player to play a land outside a main phase."
+      },
+      {
+        "rule": "305.2",
+        "summary": "A player can normally play one land during each of their turns unless continuous effects increase that number."
+      },
+      {
+        "rule": "305.2a",
+        "summary": "Whether a player can play a land is determined by comparing lands playable this turn with lands already played this turn."
+      },
+      {
+        "rule": "305.2b",
+        "summary": "A player cannot play a land for any reason if they have already played as many lands as they are allowed this turn."
+      },
+      {
+        "rule": "305.3",
+        "summary": "A player cannot play a land for any reason if it is not their turn."
+      },
+      {
+        "rule": "305.9",
+        "summary": "If an object is both a land and another card type (such as Dryad Arbor), it can be played only as a land and cannot be cast as a spell."
+      },
+      {
+        "rule": "307.4",
+        "summary": "Sorceries cannot enter the battlefield; if a sorcery would enter the battlefield, it remains in its previous zone instead."
+      },
+      {
+        "rule": "400.4a",
+        "summary": "If an instant or sorcery card would enter the battlefield, it remains in its previous zone."
+      },
+      {
+        "rule": "400.8",
+        "summary": "If an object in the exile zone is exiled, it does not change zones, but becomes a new object that has just been exiled."
+      },
+      {
+        "rule": "400.10",
+        "summary": "If an object in the command zone is put into the command zone, it does not change zones, but becomes a new object that has just been put into the command zone."
+      },
+      {
+        "rule": "603.6",
+        "summary": "Zone-change triggers fire when an object actually moves from one zone to another; remaining in the same zone without a special re-entry rule does not trigger them."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "If an object has an activated or triggered ability that exiles cards and another ability referring to 'cards exiled with' it, those abilities are linked."
+      },
+      {
+        "rule": "608.3e",
+        "summary": "If a permanent spell resolves but its controller cannot put it onto the battlefield, that player puts it into its owner's graveyard."
+      },
+      {
+        "rule": "613.2a",
+        "summary": "Layer 1a applies copiable effects, including copy effects and merge characteristics."
+      },
+      {
+        "rule": "613.2b",
+        "summary": "Layer 1b applies face-down status modifications on top of Layer 1a copiable effects."
+      },
+      {
+        "rule": "701.40g",
+        "summary": "If a manifested permanent represented by an instant or sorcery card would turn face up, its controller reveals it and it remains face down."
+      },
+      {
+        "rule": "701.58g",
+        "summary": "If a cloaked permanent represented by an instant or sorcery card would turn face up, its controller reveals it and it remains face down."
+      },
+      {
+        "rule": "702.37e",
+        "summary": "Any time a player has priority, they may turn a face-down permanent they control with a morph ability face up as a special action by paying its morph cost, except an underlying instant or sorcery card cannot be turned face up."
+      },
+      {
+        "rule": "702.62a",
+        "summary": "When the last time counter is removed from a suspended card, you may play it without paying its mana cost if able; haste is granted only if you cast a creature spell this way."
+      },
+      {
+        "rule": "702.73a",
+        "summary": "Changeling is a characteristic-defining ability granting all creature types in all zones, including graveyards and libraries."
+      },
+      {
+        "rule": "702.139a",
+        "summary": "Companion allows revealing one card from outside the game before the game if your starting deck meets its condition, then paying {3} at sorcery speed once to put it into your hand."
+      },
+      {
+        "rule": "702.178a",
+        "summary": "A max speed ability is a static ability granting the listed ability only while its controller's speed is 4."
+      },
+      {
+        "rule": "702.178b",
+        "summary": "If an ability granted by a max speed ability states which zones it functions from, the max speed ability that grants it functions from those zones."
+      },
+      {
+        "rule": "702.179e",
+        "summary": "A player has max speed if their speed is 4."
+      },
+      {
+        "rule": "708.2",
+        "summary": "Face-down permanents have only the characteristics defined by the effect that turned them face down."
+      },
+      {
+        "rule": "708.10",
+        "summary": "If a face-down permanent becomes a copy of another permanent, its copiable values become the copiable values of that permanent, as modified by its face-down status."
+      },
+      {
+        "rule": "712.8a",
+        "summary": "While a double-faced card is in hand or another zone other than the stack or battlefield, it has only the characteristics of its front face."
+      },
+      {
+        "rule": "712.12",
+        "summary": "A player playing a modal double-faced card as a land chooses one of its land faces before putting it onto the battlefield."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 110.4, 113.6, 205.1a, 302.6, 304.4, 305.1, 305.2, 305.2a, 305.2b, 305.3, 305.9, 307.4, 400.4a, 400.8, 400.10, 603.6, 607.2a, 608.3e, 613.2a, 613.2b, 701.40g, 701.58g, 702.37e, 702.62a, 702.73a, 702.139a, 702.178a, 702.178b, 702.179e, 708.2, 708.10, 712.8a, and 712.12 via Keeping It Casual shorts wx8cZO0QNJ0, 2lrhSpDtC1c, fALBHTJ5YEI, ixnFKkFcd5U, and CZxaf6N8XKc.",
+    "scope_notes": "Preemptive declarative benchmark covering CR 400.4a/608.3e instant/sorcery battlefield bars, face-down instant/sorcery turn-face-up prohibitions, suspended lands played in upkeep without haste, updated CR 702.178b Max Speed graveyard functionality (fixing the pre-update Aetherdrift gap in ixnFKkFcd5U; Player A's speed 4 state is tracked declaratively in case prose since the v1 player schema models only id, life, and mana_pool), and the authoritative CR 603.6 non-trigger ruling for Crucible + Lotus Vale + The Gitrog Monster (correcting the hesitant guess in CZxaf6N8XKc)."
+  },
+  "required_capabilities": [
+    "keywords.max-speed-zone-scoping-702-178b",
+    "keywords.suspend-lands-in-upkeep-no-haste-702-62a",
+    "zones.face-down-instant-sorcery-cannot-turn-face-up-701-40g",
+    "zones.instant-sorcery-battlefield-bar-and-stack-to-graveyard-608-3e",
+    "zones.same-zone-graveyard-replacement-no-trigger-603-6"
+  ],
+  "cards": {
+    "rot_hulk": {
+      "name": "Rot Hulk",
+      "oracle_id": "36117e99-a2bc-46f9-8e17-bd2e2a9c31f4",
+      "mana_cost": "{5}{B}{B}",
+      "type_line": "Creature — Zombie",
+      "oracle_text": "Menace\nWhen this creature enters, return up to X target Zombie cards from your graveyard to the battlefield, where X is the number of opponents you have.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "crib_swap": {
+      "name": "Crib Swap",
+      "oracle_id": "2987c385-011a-4032-a516-a46d1e9dc9e8",
+      "mana_cost": "{2}{W}",
+      "type_line": "Kindred Instant — Shapeshifter",
+      "oracle_text": "Changeling (This card is every creature type.)\nExile target creature. Its controller creates a 1/1 colorless Shapeshifter creature token with changeling."
+    },
+    "midnight_reaper": {
+      "name": "Midnight Reaper",
+      "oracle_id": "e8c7566d-7cc0-48af-a986-83223ec7e06c",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Zombie Knight",
+      "oracle_text": "Whenever a nontoken creature you control dies, this creature deals 1 damage to you and you draw a card.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "fourteenth_doctor": {
+      "name": "The Fourteenth Doctor",
+      "oracle_id": "0afcf1eb-ac2c-4bb0-8823-9fe45968c2d9",
+      "mana_cost": "{R/G}{W}{U}",
+      "type_line": "Legendary Creature — Time Lord Doctor",
+      "oracle_text": "When you cast this spell, reveal the top fourteen cards of your library. Put all Doctor cards revealed this way into your graveyard and the rest on the bottom of your library in a random order.\nYou may have The Fourteenth Doctor enter as a copy of a Doctor card in your graveyard that was put there from your library this turn. If you do, it gains haste until end of turn.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "worms_of_the_earth": {
+      "name": "Worms of the Earth",
+      "oracle_id": "9638ec0c-c8bf-4aa5-a7ca-8677e4b9f241",
+      "mana_cost": "{2}{B}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Players can't play lands.\nLands can't enter the battlefield.\nAt the beginning of each upkeep, any player may sacrifice two lands of their choice or have this enchantment deal 5 damage to that player. If a player does either, destroy this enchantment."
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "dryad_arbor": {
+      "name": "Dryad Arbor",
+      "oracle_id": "e996cd67-739c-40f4-b276-0042acf26c71",
+      "mana_cost": "",
+      "type_line": "Land Creature — Forest Dryad",
+      "oracle_text": "(This land isn't a spell, it's affected by summoning sickness, and it has \"{T}: Add {G}.\")",
+      "power": "1",
+      "toughness": "1"
+    },
+    "cloudform": {
+      "name": "Cloudform",
+      "oracle_id": "2b9384a0-db2d-49e2-b121-6b81a0d77722",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, it becomes an Aura with enchant creature. Manifest the top card of your library and attach this enchantment to it. (To manifest a card, put it onto the battlefield face down as a 2/2 creature. Turn it face up any time for its mana cost if it's a creature card.)\nEnchanted creature has flying and hexproof."
+    },
+    "ixidor": {
+      "name": "Ixidor, Reality Sculptor",
+      "oracle_id": "90b98aa7-c8d0-4853-887c-164f8160c3f3",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "Face-down creatures get +1/+1.\n{2}{U}: Turn target face-down creature face up.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "cryptic_coat": {
+      "name": "Cryptic Coat",
+      "oracle_id": "73b8adea-1786-44fc-b190-bf240b07f5b6",
+      "mana_cost": "{2}{U}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "When this Equipment enters, cloak the top card of your library, then attach this Equipment to it. (To cloak a card, put it onto the battlefield face down as a 2/2 creature with ward {2}. Turn it face up any time for its mana cost if it's a creature card.)\nEquipped creature gets +1/+0 and can't be blocked.\n{1}{U}: Return this Equipment to its owner's hand."
+    },
+    "darksteel_mutation": {
+      "name": "Darksteel Mutation",
+      "oracle_id": "05a4f8ff-49da-42af-add5-6248c4b0644b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature is an Insect artifact creature with base power and toughness 0/1 and has indestructible, and it loses all other abilities, card types, and creature types."
+    },
+    "scornful_egotist": {
+      "name": "Scornful Egotist",
+      "oracle_id": "455cbf35-f340-4f1f-a331-5b082c9034ec",
+      "mana_cost": "{7}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Morph {U} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "blade_of_shared_souls": {
+      "name": "Blade of Shared Souls",
+      "oracle_id": "bfecd486-8326-426b-ac2b-54946f6ae707",
+      "mana_cost": "{2}{U}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "For Mirrodin! (When this Equipment enters, create a 2/2 red Rebel creature token, then attach this to it.)\nWhenever this Equipment becomes attached to a creature, for as long as this Equipment remains attached to it, you may have that creature become a copy of another target creature you control.\nEquip {2}"
+    },
+    "magar": {
+      "name": "Magar of the Magic Strings",
+      "oracle_id": "f6fee76b-5c34-4e95-962d-d2b38fcef540",
+      "mana_cost": "{1}{B}{R}",
+      "type_line": "Legendary Creature — Minotaur Performer",
+      "oracle_text": "{1}{B}{R}: Note the name of target instant or sorcery card in your graveyard and put it onto the battlefield face down. It's a 3/3 creature with \"Whenever this creature deals combat damage to a player, you may create a copy of the card with the noted name. You may cast the copy without paying its mana cost\" and \"If this creature would leave the battlefield, exile it instead of putting it anywhere else.\"",
+      "power": "3",
+      "toughness": "3"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "swords": {
+      "name": "Swords to Plowshares",
+      "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller gains life equal to its power."
+    },
+    "recall": {
+      "name": "Recall",
+      "oracle_id": "4158f397-4ee4-4f53-90f2-3b64bfe4f9b8",
+      "mana_cost": "{X}{X}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Discard X cards, then return a card from your graveyard to your hand for each card discarded this way. Exile Recall."
+    },
+    "jhoira": {
+      "name": "Jhoira of the Ghitu",
+      "oracle_id": "ad3f4ec9-9905-421b-98ed-78bb6fc9b450",
+      "mana_cost": "{1}{U}{R}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "{2}, Exile a nonland card from your hand: Put four time counters on the exiled card. If it doesn't have suspend, it gains suspend. (At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost. If it's a creature, it has haste.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "suspend_spell": {
+      "name": "Suspend",
+      "oracle_id": "fef9425d-82d5-470b-9cbc-8c03a001099e",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature and put two time counters on it. If it doesn't have suspend, it gains suspend. (At the beginning of its owner's upkeep, they remove a time counter. When the last is removed, they may play it without paying its mana cost. If it's a creature, it has haste.)"
+    },
+    "boggart_trawler": {
+      "name": "Boggart Trawler // Boggart Bog",
+      "oracle_id": "727f3201-1cfc-4ab2-9dfe-be4f7251f42f",
+      "mana_cost": "{2}{B} // ",
+      "type_line": "Creature — Goblin // Land",
+      "oracle_text": "Boggart Trawler ({2}{B}, Creature — Goblin): When this creature enters, exile target player's graveyard.\n//\nBoggart Bog (, Land): As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {B}.",
+      "power": "3",
+      "toughness": "1"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "howlsquad_heavy": {
+      "name": "Howlsquad Heavy",
+      "oracle_id": "cd45a29f-73bc-435c-9d50-09a4ecaa77be",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Goblin Mercenary",
+      "oracle_text": "Start your engines!\nOther Goblins you control have haste.\nAt the beginning of combat on your turn, create a 1/1 red Goblin creature token. That token attacks this combat if able.\nMax speed — {T}: Add {R} for each Goblin you control.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "zirda": {
+      "name": "Zirda, the Dawnwaker",
+      "oracle_id": "7b515c56-7b1e-42a8-82b0-1b30201fb162",
+      "mana_cost": "{1}{R/W}{R/W}",
+      "type_line": "Legendary Creature — Elemental Fox",
+      "oracle_text": "Companion — Each permanent card in your starting deck has an activated ability. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\nAbilities you activate that aren't mana abilities cost {2} less to activate. This effect can't reduce the mana in that cost to less than one mana.\n{1}, {T}: Target creature can't block this turn.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "soul_cauldron": {
+      "name": "Agatha's Soul Cauldron",
+      "oracle_id": "c259e16f-2a44-4552-8678-815f757a02e8",
+      "mana_cost": "{2}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "You may spend mana as though it were mana of any color to activate abilities of creatures you control.\nCreatures you control with +1/+1 counters on them have all activated abilities of all creature cards exiled with Agatha's Soul Cauldron.\n{T}: Exile target card from a graveyard. When a creature card is exiled this way, put a +1/+1 counter on target creature you control."
+    },
+    "goblin_surveyor": {
+      "name": "Goblin Surveyor",
+      "oracle_id": "237758f3-84b2-4e5b-a2c7-b28c893e2790",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Goblin Scout",
+      "oracle_text": "Trample\nStart your engines! (If you have no speed, it starts at 1. It increases once on each of your turns when an opponent loses life. Max speed is 4.)\nMax speed — {3}, Exile this card from your graveyard: Draw a card.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "gitrog_monster": {
+      "name": "The Gitrog Monster",
+      "oracle_id": "a5e54d2b-aad8-4ddd-af4b-13668913762b",
+      "mana_cost": "{3}{B}{G}",
+      "type_line": "Legendary Creature — Frog Horror",
+      "oracle_text": "Deathtouch\nAt the beginning of your upkeep, sacrifice The Gitrog Monster unless you sacrifice a land.\nYou may play an additional land on each of your turns.\nWhenever one or more land cards are put into your graveyard from anywhere, draw a card.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "crucible_of_worlds": {
+      "name": "Crucible of Worlds",
+      "oracle_id": "33c722cf-b4bf-431f-aefd-ee96241a7fbf",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "You may play lands from your graveyard."
+    },
+    "lotus_vale": {
+      "name": "Lotus Vale",
+      "oracle_id": "01fc5bb3-ebd7-4ab4-8aef-2ece1e1d9b7c",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "If this land would enter, sacrifice two untapped lands instead. If you do, put this land onto the battlefield. If you don't, put it into its owner's graveyard.\n{T}: Add three mana of any one color."
+    }
+  },
+  "cases": [
+    {
+      "id": "kindred-instant-crib-swap-stays-in-graveyard-and-blocked-clone-spells-go-stack-to-graveyard",
+      "name": "Crib Swap stays in graveyard under Rot Hulk (CR 400.4a), while Fourteenth Doctor copying Crib Swap and Clone copying Dryad Arbor under Worms of the Earth go stack-to-graveyard (CR 608.3e)",
+      "summary": "Changeling (CR 702.73a) makes Kindred Instant Crib Swap a legal Zombie/Doctor target in the graveyard and library, but instants cannot enter the battlefield (CR 304.4, 400.4a). Rot Hulk leaves Crib Swap in the graveyard while returning Midnight Reaper. When resolving permanent spells cannot enter the battlefield (The Fourteenth Doctor choosing to enter as Crib Swap, or Clone choosing Dryad Arbor while Worms of the Earth bars lands from entering), CR 608.3e moves them directly from the stack into their owner's graveyard.",
+      "rules": [
+        "304.4",
+        "400.4a",
+        "608.3e",
+        "702.73a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "U": 6,
+              "B": 7,
+              "R": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "crib_swap_gy",
+            "card": "crib_swap",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "midnight_reaper",
+            "card": "midnight_reaper",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "crib_swap_lib",
+            "card": "crib_swap",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "rot_hulk",
+            "card": "rot_hulk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "fourteenth_doctor",
+            "card": "fourteenth_doctor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "worms",
+            "card": "worms_of_the_earth",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "dryad_arbor",
+            "card": "dryad_arbor",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rot_hulk",
+            "description": "Player A casts Rot Hulk; in a 3-player game (2 opponents), its ETB targets both crib_swap_gy and midnight_reaper."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rot Hulk's ETB returns midnight_reaper to the battlefield, while crib_swap_gy stays in the graveyard under CR 400.4a and CR 304.4."
+          },
+          "checkpoint": {
+            "id": "rot-hulk-leaves-crib-swap-in-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "midnight_reaper",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "crib_swap_gy",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fourteenth_doctor",
+            "description": "Player A casts The Fourteenth Doctor; its cast trigger reveals and puts Doctor card crib_swap_lib into Player A's graveyard (Changeling, CR 702.73a)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "crib_swap_lib",
+            "description": "As The Fourteenth Doctor resolves, Player A chooses to enter as a copy of crib_swap_lib; because an instant cannot enter the battlefield (CR 400.4a), CR 608.3e puts The Fourteenth Doctor directly from the stack into Player A's graveyard."
+          },
+          "checkpoint": {
+            "id": "fourteenth-doctor-copying-crib-swap-goes-stack-to-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "fourteenth_doctor",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "crib_swap_lib",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "description": "Player A casts Clone choosing to enter as a copy of Dryad Arbor while Worms of the Earth ('Lands can't enter the battlefield') is active."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "dryad_arbor",
+            "description": "Clone cannot enter the battlefield as a land under Worms of the Earth, so CR 608.3e puts Clone directly from the stack into Player A's graveyard."
+          },
+          "checkpoint": {
+            "id": "clone-copying-dryad-arbor-under-worms-goes-stack-to-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "blocked-permanent-entry-stays-or-goes-stack-to-graveyard",
+          "rules": [
+            "304.4",
+            "400.4a",
+            "608.3e",
+            "702.73a"
+          ],
+          "description": "Instant and sorcery cards stay in their previous zone rather than entering the battlefield (CR 400.4a), and resolving permanent spells barred from entering move directly from stack to graveyard (CR 608.3e)."
+        }
+      ]
+    },
+    {
+      "id": "face-down-instant-or-sorcery-cannot-turn-face-up-under-ixidor-darksteel-mutation-or-morph-copy",
+      "name": "Face-down instant or sorcery permanents cannot turn face up via Ixidor, Darksteel Mutation, or Morph copy effects (CR 701.40g, 701.58g, 205.1a)",
+      "summary": "Manifested (CR 701.40g), cloaked (CR 701.58g), or Magar-animated (CR 110.4, 307.4) instant and sorcery cards on the battlefield cannot be turned face up by Ixidor, Reality Sculptor, by stripping types with Darksteel Mutation (CR 205.1a preserves instant/sorcery types), or by copying a Morph creature in Layer 1a (CR 613.2a, 708.10) with Blade of Shared Souls beneath Layer 1b face-down status (CR 613.2b) and taking the Morph special action (CR 702.37e). In every case the card is revealed and remains face down.",
+      "rules": [
+        "110.4",
+        "205.1a",
+        "304.4",
+        "307.4",
+        "613.2a",
+        "613.2b",
+        "701.40g",
+        "701.58g",
+        "702.37e",
+        "708.2",
+        "708.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "U": 12,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ixidor",
+            "card": "ixidor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "manifested_bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "cloudform",
+            "card": "cloudform",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "manifested_bolt"
+          },
+          {
+            "alias": "cloaked_swords",
+            "card": "swords",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "cryptic_coat",
+            "card": "cryptic_coat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "cloaked_swords"
+          },
+          {
+            "alias": "magar",
+            "card": "magar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "magar_recall",
+            "card": "recall",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "scornful_egotist",
+            "card": "scornful_egotist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "blade",
+            "card": "blade_of_shared_souls",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "darksteel_mutation",
+            "card": "darksteel_mutation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ixidor",
+            "target": "manifested_bolt",
+            "ability": "turn-face-up",
+            "description": "Player A activates Ixidor targeting manifested Lightning Bolt."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Under CR 701.40g, manifested Lightning Bolt is revealed and remains face down on the battlefield."
+          },
+          "checkpoint": {
+            "id": "manifested-instant-stays-face-down-under-ixidor",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "manifested_bolt",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "manifested_bolt",
+                "face_down": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ixidor",
+            "target": "cloaked_swords",
+            "ability": "turn-face-up",
+            "description": "Player A activates Ixidor targeting cloaked Swords to Plowshares."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Under CR 701.58g, cloaked Swords to Plowshares is revealed and remains face down."
+          },
+          "checkpoint": {
+            "id": "cloaked-instant-stays-face-down-under-ixidor",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cloaked_swords",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "cloaked_swords",
+                "face_down": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "darksteel_mutation",
+            "target": "manifested_bolt",
+            "description": "Player A casts Darksteel Mutation targeting manifested_bolt."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Darksteel Mutation resolves and attaches to manifested_bolt before Ixidor is activated."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ixidor",
+            "target": "manifested_bolt",
+            "ability": "turn-face-up",
+            "description": "Player A activates Ixidor on Darksteel-Mutated manifested_bolt."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Because CR 205.1a cannot strip the instant card type, manifested_bolt is revealed and remains face down."
+          },
+          "checkpoint": {
+            "id": "darksteel-mutation-cannot-enable-turning-instant-face-up",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "manifested_bolt",
+                "face_down": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "blade",
+            "target": "magar_recall",
+            "ability": "equip-and-copy-scornful-egotist",
+            "description": "Player A activates Blade of Shared Souls's Equip {2} targeting face-down Magar Recall."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Blade of Shared Souls attaches to face-down magar_recall and its triggered ability resolves, making magar_recall a copy of Scornful Egotist in Layer 1a (CR 613.2a, 708.10) beneath Layer 1b face-down status (CR 613.2b)."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "magar_recall",
+            "ability": "morph-turn-face-up",
+            "description": "Player A attempts to pay Morph {U} (CR 702.37e) to turn face-down Magar Recall face up; because the underlying card is a sorcery card (CR 110.4, 307.4), it is revealed and remains face down."
+          },
+          "checkpoint": {
+            "id": "morph-copy-of-magar-sorcery-stays-face-down",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "magar_recall",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "magar_recall",
+                "face_down": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "face-down-instant-sorcery-never-turns-face-up",
+          "rules": [
+            "110.4",
+            "205.1a",
+            "304.4",
+            "307.4",
+            "701.40g",
+            "701.58g",
+            "702.37e",
+            "708.10"
+          ],
+          "description": "No turn-face-up ability, type-stripping Aura, or Layer 1a Morph copy can turn a face-down permanent represented by an instant or sorcery card face up."
+        }
+      ]
+    },
+    {
+      "id": "suspended-dryad-arbor-and-mdfc-boggart-bog-played-in-upkeep-consume-land-play-without-haste",
+      "name": "Suspended Dryad Arbor and MDFC Boggart Bog can be played in upkeep (CR 702.62a), consume the turn's land play (CR 305.2), and Dryad Arbor does not gain haste",
+      "summary": "CR 702.62a lets a player 'play' a suspended card when its last time counter is removed during upkeep, and CR 305.1 is permissive rather than restrictive. Dryad Arbor can be played only as a land and never cast as a spell (CR 305.9), while Boggart Trawler // Boggart Bog has only its front-face nonland characteristics in hand (CR 712.8a, allowing Jhoira to exile it) and can be played on its back-face land Boggart Bog (CR 712.12). Both can be played as lands during your upkeep (CR 305.3), consuming your one land play for the turn (CR 305.2a/b). Because Dryad Arbor is played as a land rather than cast as a creature spell, CR 702.62a does not grant it haste, so it has summoning sickness (CR 302.6).",
+      "rules": [
+        "302.6",
+        "305.1",
+        "305.2",
+        "305.2a",
+        "305.2b",
+        "305.3",
+        "305.9",
+        "702.62a",
+        "712.8a",
+        "712.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "dryad_arbor",
+            "card": "dryad_arbor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "jhoira",
+            "card": "jhoira",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "suspend_spell",
+            "card": "suspend_spell",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "boggart_trawler",
+            "card": "boggart_trawler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_hand",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_3",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_4",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib_5",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "suspend_spell",
+            "target": "dryad_arbor",
+            "description": "Player A casts Suspend exiling Dryad Arbor with 2 time counters and suspend."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "jhoira",
+            "ability": "suspend-from-hand",
+            "target": "boggart_trawler",
+            "description": "Player A activates Jhoira exiling Boggart Trawler // Boggart Bog (which is a nonland creature card in hand under CR 712.8a) with 4 time counters and suspend."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both cards are suspended in EXILE (Dryad Arbor with 2 time counters, Boggart Trawler with 4)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 5 (Player B draws b_lib_1 and passes)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 6 upkeep (Dryad Arbor ticks 2->1, Boggart Trawler 4->3; Player A draws a_lib_1 and passes)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 7 (Player B draws b_lib_2 and passes)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 8 upkeep; Dryad Arbor removes its last time counter (1->0, Boggart Trawler ticks 3->2), triggering CR 702.62a so Player A plays Dryad Arbor as a land (CR 305.9) during upkeep without haste."
+          },
+          "checkpoint": {
+            "id": "dryad-arbor-played-in-upkeep-without-haste",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dryad_arbor",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "dryad_arbor",
+                "abilities": [
+                  "Haste"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "dryad_arbor",
+            "ability": "tap-add-g",
+            "description": "Player A attempts to tap Dryad Arbor for {G} during the same turn; rejected for summoning sickness (CR 302.6) because CR 702.62a grants haste only to cast creature spells, and Dryad Arbor is played only as a land (CR 305.9)."
+          },
+          "checkpoint": {
+            "id": "suspended-dryad-arbor-has-summoning-sickness",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "summoning-sickness"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's Turn 8 precombat main phase (Player A draws a_lib_2 during draw step)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "forest_hand",
+            "description": "Player A attempts to play Forest from hand as a land special action; rejected under CR 305.2a/305.2b because playing Dryad Arbor in upkeep already consumed Player A's land play for the turn."
+          },
+          "checkpoint": {
+            "id": "upkeep-suspended-land-consumes-land-play-limit",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "land-play-limit-reached"
+              },
+              {
+                "kind": "object-zone",
+                "object": "forest_hand",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 9 (Player B draws b_lib_3 and passes)."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 10 upkeep (Boggart Trawler ticks 2->1; Player A draws a_lib_3 and passes)."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 11 (Player B draws b_lib_4 and passes)."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 12 upkeep; Boggart Trawler // Boggart Bog removes its last time counter (1->0), triggering CR 702.62a."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "boggart_trawler",
+            "from_zone": "EXILE",
+            "description": "On resolving Boggart Trawler // Boggart Bog's suspend play trigger during upkeep, Player A legally plays its back face Boggart Bog as a land (CR 702.62a, 305.1, 712.12)."
+          },
+          "checkpoint": {
+            "id": "suspended-mdfc-back-face-land-played-in-upkeep",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "boggart_trawler",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-types",
+                "object": "boggart_trawler",
+                "types": [
+                  "Land"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "suspended-lands-playable-in-upkeep-no-haste-consume-land-drop",
+          "rules": [
+            "302.6",
+            "305.1",
+            "305.2a",
+            "305.2b",
+            "305.3",
+            "305.9",
+            "702.62a",
+            "712.8a",
+            "712.12"
+          ],
+          "description": "Suspend allows playing land cards and MDFC land back faces during your upkeep, consuming your turn's land play and never granting haste because lands are not cast as creature spells."
+        }
+      ]
+    },
+    {
+      "id": "max-speed-static-ability-zone-rules-with-zirda-soul-cauldron-and-goblin-surveyor",
+      "name": "Max Speed static ability zone rules (CR 702.178a/b): Howlsquad Heavy fails Zirda and Agatha's Soul Cauldron, while Goblin Surveyor works from graveyard",
+      "summary": "Applies current CR 702.178a and CR 702.178b (resolving the post-Aetherdrift rules gap noted in the source video) with Player A at speed 4 (max speed under CR 702.179e, achieved on earlier turns via Start your engines!). Because 'Max speed - [Ability]' is a static ability that only grants the inner ability while speed is 4 and only in zones where it functions (CR 113.6, 702.178a), Howlsquad Heavy does not have an activated ability outside the game (illegal in a Zirda companion deck) or in exile after being exiled by Agatha's Soul Cauldron (CR 607.2a linked abilities; not granted to bears even at speed 4). However, under current CR 702.178b, because Goblin Surveyor's granted ability explicitly states it functions from the graveyard, Player A can legally activate Goblin Surveyor from the graveyard at max speed.",
+      "rules": [
+        "113.6",
+        "607.2a",
+        "702.139a",
+        "702.178a",
+        "702.178b",
+        "702.179e"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "soul_cauldron",
+            "card": "soul_cauldron",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "howlsquad_exiled",
+            "card": "howlsquad_heavy",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "goblin_surveyor",
+            "card": "goblin_surveyor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "zirda",
+            "card": "zirda",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "a_top_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "zirda",
+            "description": "Deck-construction companion check: Player A attempts to reveal Zirda with Howlsquad Heavy in the starting deck; rejected because Howlsquad Heavy's Max speed line is a static ability (CR 702.178a) and grants no activated ability outside the game."
+          },
+          "checkpoint": {
+            "id": "howlsquad-heavy-fails-zirda-companion-condition",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "companion-condition-not-met"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "soul_cauldron",
+            "target": "howlsquad_exiled",
+            "ability": "exile-card-from-graveyard",
+            "description": "With Player A at speed 4 (max speed, CR 702.179e), Player A activates Agatha's Soul Cauldron targeting howlsquad_exiled in the graveyard."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Agatha's Soul Cauldron exiles howlsquad_exiled (establishing CR 607.2a linked exile) and its reflexive trigger puts a +1/+1 counter on bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "bears",
+            "ability": "howlsquad-tap-add-r",
+            "description": "With Player A at speed 4 (max speed, CR 702.179e) and howlsquad_exiled linked to Agatha's Soul Cauldron (CR 607.2a), Player A attempts to activate Howlsquad Heavy's tap-for-mana ability on +1/+1-countered bears; rejected under CR 113.6 and CR 702.178a because Howlsquad Heavy's max speed static ability does not function in exile."
+          },
+          "checkpoint": {
+            "id": "soul-cauldron-does-not-grant-exiled-max-speed-ability",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "ability-not-present-on-exiled-card"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "goblin_surveyor",
+            "from_zone": "GRAVEYARD",
+            "ability": "max-speed-exile-draw",
+            "description": "With Player A at speed 4 (max speed), Player A pays {3} and exiles Goblin Surveyor from the graveyard to draw a card; legal under current CR 702.178b."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Goblin Surveyor's graveyard max-speed activated ability resolves and Player A draws a card."
+          },
+          "checkpoint": {
+            "id": "goblin-surveyor-max-speed-works-from-graveyard-702-178b",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "goblin_surveyor",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "max-speed-static-ability-zone-scoping-702-178a-b",
+          "rules": [
+            "113.6",
+            "607.2a",
+            "702.139a",
+            "702.178a",
+            "702.178b",
+            "702.179e"
+          ],
+          "description": "Battlefield-scoped Max speed abilities never count as activated abilities outside the game or in exile, whereas zone-scoped Max speed abilities like Goblin Surveyor function in their named zone under CR 702.178b."
+        }
+      ]
+    },
+    {
+      "id": "crucible-of-worlds-lotus-vale-graveyard-replacement-does-not-trigger-gitrog-monster",
+      "name": "Playing Lotus Vale from graveyard via Crucible of Worlds without sacrificing two untapped lands stays in graveyard and does NOT trigger The Gitrog Monster (CR 603.6)",
+      "summary": "Fixes the source video's hesitant guess with the authoritative CR 603.6 ruling. Playing Lotus Vale from a graveyard via Crucible of Worlds is a land-play special action (CR 305.1) that consumes a land play (CR 305.2). When the player does not sacrifice two untapped lands, Lotus Vale's Oracle replacement effect puts it into its owner's graveyard while it is already in its owner's graveyard. Unlike exile (CR 400.8) and command zone (CR 400.10), no rule creates a new object for graveyard-to-graveyard replacement; Lotus Vale never changes zones and does NOT trigger The Gitrog Monster.",
+      "rules": [
+        "305.1",
+        "305.2",
+        "400.8",
+        "400.10",
+        "603.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "gitrog",
+            "card": "gitrog_monster",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "crucible",
+            "card": "crucible_of_worlds",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "forest_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "forest_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "lotus_vale",
+            "card": "lotus_vale",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "hand_forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hand_forest_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "lotus_vale",
+            "from_zone": "GRAVEYARD",
+            "description": "Player A uses one of their two land plays (via The Gitrog Monster) to play Lotus Vale from the graveyard with Crucible of Worlds; unable to sacrifice two untapped lands, Lotus Vale's replacement effect leaves it in the graveyard."
+          },
+          "checkpoint": {
+            "id": "lotus-vale-same-zone-replacement-no-gitrog-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lotus_vale",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "gitrog",
+                "ability": "land-put-into-graveyard-draw"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "hand_forest_1",
+            "description": "Player A uses their second land play for the turn to play hand_forest_1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "hand_forest_2",
+            "description": "Player A attempts to play a third land; rejected because playing Lotus Vale from the graveyard already consumed one land play (CR 305.2)."
+          },
+          "checkpoint": {
+            "id": "failed-lotus-vale-still-consumed-land-play",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "land-play-limit-reached"
+              },
+              {
+                "kind": "object-zone",
+                "object": "hand_forest_2",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "graveyard-to-graveyard-lotus-vale-does-not-change-zones",
+          "rules": [
+            "305.1",
+            "305.2",
+            "400.8",
+            "400.10",
+            "603.6"
+          ],
+          "description": "Playing Lotus Vale from a graveyard without sacrificing two untapped lands consumes a land play but performs no zone change and does not trigger The Gitrog Monster."
+        }
+      ]
+    }
+  ]
+}

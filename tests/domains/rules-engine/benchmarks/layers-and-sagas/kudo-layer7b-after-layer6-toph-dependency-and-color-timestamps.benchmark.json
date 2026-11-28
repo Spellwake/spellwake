@@ -1,0 +1,645 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/kudo-layer7b-after-layer6-toph-dependency-and-color-timestamps",
+  "title": "Kudo Layer 7b surviving Layer 6 Kenrith's Transformation, Layer 5 color timestamps driving Layer 7c buffs, and Toph + Mycosynth Lattice + Blood Moon Layer 4 dependency",
+  "category": "layers-and-sagas",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects."
+      },
+      {
+        "rule": "613.1e",
+        "summary": "Layer 5 applies color-changing effects."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing effects."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies effects that set base power and/or toughness to specific values."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies effects and counters that modify power and/or toughness without setting base values."
+      },
+      {
+        "rule": "613.6",
+        "summary": "If an effect starts applying in an earlier layer, it continues to apply in later layers even if the ability generating it is removed in an intermediate layer."
+      },
+      {
+        "rule": "613.7",
+        "summary": "Within a layer or sublayer without dependency, continuous effects apply in timestamp order."
+      },
+      {
+        "rule": "613.8",
+        "summary": "Within a layer or sublayer, dependency overrides timestamp order."
+      },
+      {
+        "rule": "613.8a",
+        "summary": "An effect depends on another in the same layer if applying the other changes the first effect's text, existence, what it applies to, or what it does."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 613.1d, 613.1e, 613.1f, 613.4b, 613.4c, 613.6, 613.7, 613.8, and 613.8a via Keeping It Casual (@keepingitcasualmtg) shorts TLpLa2G2n9M, rx0agfJFO78, and kZdMoh-PQK0.",
+    "scope_notes": "Preemptive declarative benchmark covering multi-layer continuous effects starting in Layer 4 and persisting into Layer 7b despite Layer 6 ability removal, Layer 5 color timestamps feeding Layer 7c static buffs, and single-step and chained Layer 4 dependency resolution."
+  },
+  "required_capabilities": [
+    "layers.layer-4-to-7b-survives-layer-6-wipe-613-6",
+    "layers.layer-4-toph-lattice-blood-moon-dependency-613-8a",
+    "layers.layer-5-color-timestamp-feeds-layer-7c"
+  ],
+  "cards": {
+    "kudo": {
+      "name": "Kudo, King Among Bears",
+      "oracle_id": "070d22cf-2eed-4d04-b932-4b8339ea9b7a",
+      "mana_cost": "{G}{W}",
+      "type_line": "Legendary Creature — Bear",
+      "oracle_text": "Other creatures have base power and toughness 2/2 and are Bears in addition to their other types.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "kenrith": {
+      "name": "Kenrith's Transformation",
+      "oracle_id": "a492a323-df8a-40fd-bff0-50091baa7700",
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nWhen this Aura enters, draw a card.\nEnchanted creature loses all abilities and is a green Elk creature with base power and toughness 3/3. (It loses all other card types and creature types.)"
+    },
+    "dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "paragon": {
+      "name": "Paragon of Gathering Mists",
+      "oracle_id": "38212d24-40fd-404f-a8bb-24ed0d023fe8",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Other blue creatures you control get +1/+1.\n{U}, {T}: Another target blue creature you control gains flying until end of turn.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "cerulean": {
+      "name": "Cerulean Wisps",
+      "oracle_id": "a6605c50-558e-417c-8c75-6c45b06d6e13",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature becomes blue until end of turn. Untap that creature.\nDraw a card."
+    },
+    "crimson": {
+      "name": "Crimson Wisps",
+      "oracle_id": "e699d140-eb13-4f15-aecb-85c76e8b1b14",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature becomes red and gains haste until end of turn. (It can attack and {T} this turn.)\nDraw a card."
+    },
+    "toph": {
+      "name": "Toph, the First Metalbender",
+      "oracle_id": "fbfef028-b10c-4ade-9503-d9af5b0c211b",
+      "mana_cost": "{1}{R}{G}{W}",
+      "type_line": "Legendary Creature — Human Warrior Ally",
+      "oracle_text": "Nontoken artifacts you control are lands in addition to their other types. (They don't gain the ability to {T} for mana.)\nAt the beginning of your end step, earthbend 2. (Target land you control becomes a 0/0 creature with haste that's still a land. Put two +1/+1 counters on it. When it dies or is exiled, return it to the battlefield tapped.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "lattice": {
+      "name": "Mycosynth Lattice",
+      "oracle_id": "ae1f2ab5-c6a5-4d49-a746-3cb4668bf805",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "All permanents are artifacts in addition to their other types.\nAll cards that aren't on the battlefield, spells, and permanents are colorless.\nPlayers may spend mana as though it were mana of any color."
+    },
+    "blood_moon": {
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Nonbasic lands are Mountains."
+    }
+  },
+  "cases": [
+    {
+      "id": "kudo-layer7b-pt-persists-after-kenrith-layer6-wipe",
+      "name": "Kudo's base 2/2 in Layer 7b still applies to other creatures even after Kenrith's Transformation wipes Kudo in Layer 6",
+      "summary": "Kudo, King Among Bears has one continuous effect spanning Layer 4 ('are Bears') and Layer 7b ('have base power and toughness 2/2'). Under CR 613.6, because the effect starts applying in Layer 4, removing Kudo's abilities in Layer 6 with Kenrith's Transformation does not stop Layer 7b from making Colossal Dreadmaw a 2/2 Bear Dinosaur.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.4b",
+        "613.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "kudo",
+            "card": "kudo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "dreadmaw",
+            "card": "dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "kenrith",
+            "card": "kenrith",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "attached_to": "kudo",
+            "timestamp_order": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Evaluate continuous effects across Layers 4, 6, and 7b while Kudo is enchanted by Kenrith's Transformation."
+          },
+          "checkpoint": {
+            "id": "kudo-is-3-3-elk-while-dreadmaw-stays-2-2-bear",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "kudo",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "kudo",
+                "subtypes": [
+                  "Elk"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "dreadmaw",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "dreadmaw",
+                "subtypes": [
+                  "Dinosaur",
+                  "Bear"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "multi-layer-effect-starting-in-layer4-completes-layer7b",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "613.4b",
+            "613.6"
+          ],
+          "description": "Removing a permanent's abilities in Layer 6 never cancels the Layer 7b portion of an ability that already began applying in Layer 4."
+        }
+      ]
+    },
+    {
+      "id": "paragon-color-layer5-to-layer7c-overridden-by-crimson-wisps",
+      "name": "Cerulean Wisps grants Paragon's +1/+1 via Layer 5 -> 7c, then later Crimson Wisps overrides Layer 5 to Red removing the buff",
+      "summary": "Cerulean Wisps turns Grizzly Bears blue in Layer 5 (CR 613.1e), so Paragon of Gathering Mists buffs it to 3/3 in Layer 7c (CR 613.4c). Resolving Crimson Wisps afterward creates a newer Layer 5 timestamp (CR 613.7) changing Bears to red, so Paragon no longer buffs it and Bears returns to 2/2.",
+      "rules": [
+        "613.1e",
+        "613.4c",
+        "613.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "paragon",
+            "card": "paragon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cerulean",
+            "card": "cerulean",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "crimson",
+            "card": "crimson",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cerulean",
+            "target": "bears",
+            "description": "Player A casts Cerulean Wisps targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cerulean Wisps makes Grizzly Bears blue in Layer 5, enabling Paragon's +1/+1 in Layer 7c."
+          },
+          "checkpoint": {
+            "id": "bears-is-blue-3-3",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "bears",
+                "colors": [
+                  "blue"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "crimson",
+            "target": "bears",
+            "description": "Player A casts Crimson Wisps targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Crimson Wisps overrides Layer 5 to red with a newer timestamp, turning off Paragon's Layer 7c buff."
+          },
+          "checkpoint": {
+            "id": "bears-is-red-2-2",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "bears",
+                "colors": [
+                  "red"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer-5-timestamp-determines-layer-7c-color-condition",
+          "rules": [
+            "613.1e",
+            "613.4c",
+            "613.7"
+          ],
+          "description": "Layer 5 color-changing effects apply in timestamp order before Layer 7c static buffs evaluate creature color."
+        }
+      ]
+    },
+    {
+      "id": "toph-depends-on-mycosynth-lattice-regardless-of-timestamp",
+      "name": "Toph (earlier timestamp) depends on Mycosynth Lattice (later timestamp) in Layer 4, turning all nontoken permanents into Artifact Lands",
+      "summary": "Even when Toph, the First Metalbender entered before Mycosynth Lattice, Toph's Layer 4 effect ('Nontoken artifacts you control are lands') depends on Mycosynth Lattice's Layer 4 effect ('All permanents are artifacts') under CR 613.8a. Dependency overrides timestamps (CR 613.8), so Lattice applies first and Toph makes Grizzly Bears and itself Artifact Lands.",
+      "rules": [
+        "613.1d",
+        "613.7",
+        "613.8",
+        "613.8a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "toph",
+            "card": "toph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "lattice",
+            "card": "lattice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Evaluate Layer 4 dependency between earlier Toph and later Mycosynth Lattice."
+          },
+          "checkpoint": {
+            "id": "all-nontoken-permanents-are-artifact-lands",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "bears",
+                "types": [
+                  "Artifact",
+                  "Creature",
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "toph",
+                "types": [
+                  "Artifact",
+                  "Creature",
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "lattice",
+                "types": [
+                  "Artifact",
+                  "Land"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "toph-depends-on-lattice-in-layer4",
+          "rules": [
+            "613.1d",
+            "613.8",
+            "613.8a"
+          ],
+          "description": "Because Mycosynth Lattice changes what Toph's Layer 4 effect applies to, Lattice always applies before Toph regardless of entry order."
+        }
+      ]
+    },
+    {
+      "id": "lattice-toph-blood-moon-one-way-layer4-dependency-chain",
+      "name": "Mycosynth Lattice -> Toph -> Blood Moon resolves as a one-way Layer 4 dependency chain regardless of timestamps",
+      "summary": "With Blood Moon (ts 1), Toph (ts 2), and Mycosynth Lattice (ts 3), Lattice applies first because Toph depends on it. Next, Blood Moon depends on Toph (Toph creates nonbasic lands), while Toph does NOT depend on Blood Moon because Toph is not a land before Toph applies (CR 613.8a). Thus Lattice -> Toph -> Blood Moon applies strictly in order, turning every nontoken permanent Player A controls into a nonbasic Artifact Land Mountain without abilities.",
+      "rules": [
+        "613.1d",
+        "613.6",
+        "613.8",
+        "613.8a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "blood_moon",
+            "card": "blood_moon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "toph",
+            "card": "toph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 2
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 2
+          },
+          {
+            "alias": "lattice",
+            "card": "lattice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Evaluate three-effect Layer 4 dependency chain Lattice -> Toph -> Blood Moon."
+          },
+          "checkpoint": {
+            "id": "lattice-toph-blood-moon-all-become-artifact-land-mountains",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "bears",
+                "types": [
+                  "Artifact",
+                  "Creature",
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "bears",
+                "subtypes": [
+                  "Bear",
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "toph",
+                "types": [
+                  "Artifact",
+                  "Creature",
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "toph",
+                "subtypes": [
+                  "Human",
+                  "Warrior",
+                  "Ally",
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "blood_moon",
+                "subtypes": [
+                  "Mountain"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "chained-one-way-layer4-dependencies-ignore-reverse-timestamps",
+          "rules": [
+            "613.1d",
+            "613.6",
+            "613.8",
+            "613.8a"
+          ],
+          "description": "Dependency is evaluated independently before applying the other effect, yielding Lattice -> Toph -> Blood Moon even when timestamps are reversed."
+        }
+      ]
+    }
+  ]
+}

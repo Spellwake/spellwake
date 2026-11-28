@@ -1,0 +1,918 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/lier-adventures-flashback-x-mv-and-life-payment-locks",
+  "title": "Lier + Adventure Flashback exile choice, X mana value on stack vs Prohibit, life-cost vs life-loss under Flare of Fortitude, and Kinnan non-mana taps",
+  "category": "casting-and-costs",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "106.12",
+        "summary": "To 'tap [a permanent] for mana' is to activate a mana ability of that permanent that includes the {T} symbol in its activation cost."
+      },
+      {
+        "rule": "106.12a",
+        "summary": "An ability that triggers whenever a permanent 'is tapped for mana' or is tapped for mana of a specified type triggers whenever such a mana ability resolves and produces mana or the specified type of mana."
+      },
+      {
+        "rule": "118.3",
+        "summary": "A player cannot pay a cost without having the necessary resources to pay it fully."
+      },
+      {
+        "rule": "119.4",
+        "summary": "If a cost or effect allows a player to pay an amount of life greater than 0, they may do so only if their life total is greater than or equal to the payment; paying life causes the player to lose that much life."
+      },
+      {
+        "rule": "119.8",
+        "summary": "If an effect says a player can't lose life (including 'your life total can't change'), a cost involving paying life can't be paid, while effects causing life loss still resolve with 0 life lost."
+      },
+      {
+        "rule": "202.3",
+        "summary": "The mana value of an object is determined solely by its mana cost, regardless of alternative or additional costs paid."
+      },
+      {
+        "rule": "202.3e",
+        "summary": "When calculating the mana value of an object with an {X} in its mana cost while it is on the stack, X is treated as the value chosen for it."
+      },
+      {
+        "rule": "601.3e",
+        "summary": "Some rules and effects state that an alternative set of characteristics may be used to determine whether a card can be cast from a zone."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability is a mana ability only if it does not require a target, could add mana to a player's mana pool when it resolves, is not a loyalty ability, and its cost and effect do not move any card to or from a library."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of a resolving spell or ability follows its instructions in order; a conditional clause like 'if its mana value is 4 or less' is evaluated on resolution, not targeting."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When multiple replacement or self-replacement effects apply to the same event, the affected player or affected object's controller chooses which applies first."
+      },
+      {
+        "rule": "715.4",
+        "summary": "In every zone except the stack, and while on the stack not as an Adventure, an adventurer card has only its normal characteristics; casting as an Adventure uses alternative characteristics under 601.3e."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 106.12, 106.12a, 118.3, 119.4, 119.8, 202.3, 202.3e, 601.3e, 605.1a, 608.2c, 616.1, and 715.4 via Keeping It Casual (@keepingitcasualmtg) shorts TLpLa2G2n9M, NQpTZfCKu2A, HgL6a74rohs, and ep0QOKCHVOg.",
+    "scope_notes": "Preemptive declarative benchmark covering Adventure flashback exile replacement ordering, stack mana value calculation for Flashback and X spells against conditional counterspells, life-payment prohibition versus life-loss effects under life-total locks, and Kinnan's strict tap-for-mana trigger boundary."
+  },
+  "required_capabilities": [
+    "casting.adventure-alternative-characteristics-601-3e",
+    "casting.flashback-vs-adventure-exile-choice-616-1",
+    "casting.life-cost-blocked-under-life-lock-119-8",
+    "casting.stack-mana-value-with-x-and-flashback-202-3e",
+    "mana-abilities.tap-symbol-and-non-targeting-check-605-1a"
+  ],
+  "cards": {
+    "lier": {
+      "name": "Lier, Disciple of the Drowned",
+      "oracle_id": "f224db3d-cdd2-43f2-b625-4b861efa6449",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "Spells can't be countered.\nEach instant and sorcery card in your graveyard has flashback. The flashback cost is equal to that card's mana cost.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "borrower": {
+      "name": "Brazen Borrower // Petty Theft",
+      "oracle_id": "c7b044c3-3cfa-407e-bf20-2875e8e04b7b",
+      "mana_cost": "{1}{U}{U} // {1}{U}",
+      "type_line": "Creature — Faerie Rogue // Instant — Adventure",
+      "oracle_text": "Brazen Borrower ({1}{U}{U}, Creature — Faerie Rogue): Flash\nFlying\nThis creature can block only creatures with flying.\n//\nPetty Theft ({1}{U}, Instant — Adventure): Return target nonland permanent an opponent controls to its owner's hand.",
+      "power": "3",
+      "toughness": "1"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "looting": {
+      "name": "Faithless Looting",
+      "oracle_id": "3d6fa57a-aa53-4b5c-b8af-a7612c823117",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards, then discard two cards.\nFlashback {2}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "flash_insight": {
+      "name": "Flash of Insight",
+      "oracle_id": "9196c8dc-bca6-4c35-949e-8c14a699a41d",
+      "mana_cost": "{X}{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Look at the top X cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order.\nFlashback—{1}{U}, Exile X blue cards from your graveyard. (You may cast this card from your graveyard for its flashback cost, then exile it. You can't exile Flash of Insight to pay for its own flashback cost.)"
+    },
+    "prohibit": {
+      "name": "Prohibit",
+      "oracle_id": "d95f1797-56f9-41be-a5fe-8398961f4b8b",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Kicker {2} (You may pay an additional {2} as you cast this spell.)\nCounter target spell if its mana value is 2 or less. If this spell was kicked, counter that spell if its mana value is 4 or less instead."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "citadel": {
+      "name": "Bolas's Citadel",
+      "oracle_id": "2bd111bb-ce02-414c-b5b7-e0e037d8d96b",
+      "mana_cost": "{3}{B}{B}{B}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "You may look at the top card of your library any time.\nYou may play lands and cast spells from the top of your library. If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost.\n{T}, Sacrifice ten nonland permanents: Each opponent loses 10 life."
+    },
+    "flare": {
+      "name": "Flare of Fortitude",
+      "oracle_id": "4ff07b7c-e97a-4b57-bcf1-2f22c37a8bd6",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Instant",
+      "oracle_text": "You may sacrifice a nontoken white creature rather than pay this spell's mana cost.\nUntil end of turn, your life total can't change, and permanents you control gain hexproof and indestructible."
+    },
+    "ad_naus": {
+      "name": "Ad Nauseam",
+      "oracle_id": "981b0e21-e5e6-4a1e-bfde-679d56623f7f",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Reveal the top card of your library and put that card into your hand. You lose life equal to its mana value. You may repeat this process any number of times."
+    },
+    "kinnan": {
+      "name": "Kinnan, Bonder Prodigy",
+      "oracle_id": "8d11aa49-d4cd-48b1-aa0f-8548fa733416",
+      "mana_cost": "{G}{U}",
+      "type_line": "Legendary Creature — Human Druid",
+      "oracle_text": "Whenever you tap a nonland permanent for mana, add one mana of any type that permanent produced.\n{5}{G}{U}: Look at the top five cards of your library. You may put a non-Human creature card from among them onto the battlefield. Put the rest on the bottom of your library in a random order.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "cabbage": {
+      "name": "The Cabbage Merchant",
+      "oracle_id": "e31808bb-fb6e-487b-a973-db44961c84ee",
+      "mana_cost": "{2}{G}",
+      "type_line": "Legendary Creature — Human Citizen",
+      "oracle_text": "Whenever an opponent casts a noncreature spell, create a Food token. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\nWhenever a creature deals combat damage to you, sacrifice a Food token.\nTap two untapped Foods you control: Add one mana of any color.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "deathrite": {
+      "name": "Deathrite Shaman",
+      "oracle_id": "22f1a4a4-c423-4d1c-8775-0ed604a9fa51",
+      "mana_cost": "{B/G}",
+      "type_line": "Creature — Elf Shaman",
+      "oracle_text": "{T}: Exile target land card from a graveyard. Add one mana of any color. (Activate only as an instant.)\n{B}, {T}: Exile target instant or sorcery card from a graveyard. Each opponent loses 2 life.\n{G}, {T}: Exile target creature card from a graveyard. You gain 2 life.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "food_token": {
+      "name": "Food",
+      "oracle_id": null,
+      "mana_cost": "",
+      "type_line": "Token Artifact — Food",
+      "oracle_text": "{2}, {T}, Sacrifice this token: You gain 3 life."
+    }
+  },
+  "cases": [
+    {
+      "id": "lier-flashback-adventure-choice-exiles-on-adventure",
+      "name": "Lier grants Flashback to Petty Theft in graveyard and controller chooses Adventure exile over Flashback exile",
+      "summary": "Under CR 601.3e and 715.4, Lier allows casting Brazen Borrower's Petty Theft Adventure from the graveyard using Flashback. As Petty Theft resolves, both Flashback's exile replacement and Adventure's exile replacement apply; under CR 616.1 its controller chooses Adventure exile, enabling Brazen Borrower to be cast from exile afterward.",
+      "rules": [
+        "601.3e",
+        "616.1",
+        "715.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lier",
+            "card": "lier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "borrower",
+            "card": "borrower",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "opp_bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "borrower",
+            "from_zone": "GRAVEYARD",
+            "target": "opp_bears",
+            "description": "Player A casts Petty Theft (Adventure half of Brazen Borrower) from graveyard via Lier's Flashback targeting opponent's Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "adventure-exile",
+              "flashback-exile"
+            ],
+            "description": "As Petty Theft resolves, Player A chooses Adventure exile before Flashback exile under CR 616.1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Petty Theft bounces Grizzly Bears and exiles Brazen Borrower on an Adventure."
+          },
+          "checkpoint": {
+            "id": "borrower-exiled-on-adventure-castable",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "opp_bears",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "borrower",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "choice-accepted",
+                "choice": "castable-from-exile-as-creature"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "borrower",
+            "from_zone": "EXILE",
+            "description": "Player A casts Brazen Borrower (creature half) from exile."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Brazen Borrower resolves onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "borrower-resolves-from-adventure-exile",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "borrower",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "adventure-exile-beats-flashback-exile-by-controller-choice",
+          "rules": [
+            "601.3e",
+            "616.1",
+            "715.4"
+          ],
+          "description": "Casting an Adventure via Flashback still exiles the card on an Adventure if the controller applies Adventure exile first."
+        }
+      ]
+    },
+    {
+      "id": "flashback-mana-value-with-x-on-stack-vs-prohibit",
+      "name": "Flashback preserves Faithless Looting MV 1, while Flash of Insight X=4 has MV 6 on stack and Prohibit resolves without countering",
+      "summary": "Paying Flashback {2}{R} for Faithless Looting does not change its mana value from 1 (CR 202.3), so unkicked Prohibit counters it. Flashing back Flash of Insight with X=4 exiled blue cards sets X=4 on the stack for mana value 6 (CR 202.3e). Kicked Prohibit still legally targets it ('target spell'), resolves harmlessly without countering (CR 608.2c), and Flash of Insight resolves.",
+      "rules": [
+        "202.3",
+        "202.3e",
+        "608.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 3,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 6
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "looting",
+            "card": "looting",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "flash_insight",
+            "card": "flash_insight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "blue1",
+            "card": "borrower",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "blue2",
+            "card": "borrower",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "blue3",
+            "card": "borrower",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "blue4",
+            "card": "borrower",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "prohibit1",
+            "card": "prohibit",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "prohibit2",
+            "card": "prohibit",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "looting",
+            "from_zone": "GRAVEYARD",
+            "description": "Player A flashes back Faithless Looting for {2}{R}; its mana value remains 1."
+          },
+          "checkpoint": {
+            "id": "faithless-looting-mv-stays-1",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "looting",
+                "mana_value": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "prohibit1",
+            "target": "looting",
+            "description": "Player B casts unkicked Prohibit targeting Faithless Looting."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Unkicked Prohibit counters Faithless Looting (MV 1 <= 2), exiling it via Flashback."
+          },
+          "checkpoint": {
+            "id": "looting-countered-and-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "looting",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "prohibit1",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "flash_insight",
+            "from_zone": "GRAVEYARD",
+            "description": "Player A flashes back Flash of Insight paying {1}{U} and exiling 4 blue cards (X=4), giving mana value 6 on the stack."
+          },
+          "checkpoint": {
+            "id": "flash-of-insight-mv-is-6-on-stack",
+            "assertions": [
+              {
+                "kind": "spell-mana-value",
+                "object": "flash_insight",
+                "mana_value": 6
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "prohibit2",
+            "target": "flash_insight",
+            "description": "Player B casts kicked Prohibit targeting Flash of Insight; target is legal because Prohibit targets any spell."
+          },
+          "checkpoint": {
+            "id": "prohibit-legally-targets-mv6-spell",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "flash_insight",
+                  "prohibit2"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Kicked Prohibit resolves, sees MV 6 > 4, does not counter Flash of Insight, and goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "prohibit-fails-condition-without-countering",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "prohibit2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "flash_insight"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "flashback-x-counts-toward-stack-mv-and-prohibit-checks-on-resolution",
+          "rules": [
+            "202.3",
+            "202.3e",
+            "608.2c"
+          ],
+          "description": "Alternative costs never alter printed mana value, chosen X values paid via flashback count on the stack, and conditional counterspells target any spell and check MV on resolution."
+        }
+      ]
+    },
+    {
+      "id": "flare-of-fortitude-blocks-citadel-life-cost-but-allows-ad-nauseam",
+      "name": "Under Flare of Fortitude, Bolas's Citadel life payment is illegal while Ad Nauseam still draws cards with 0 life lost",
+      "summary": "While Flare of Fortitude prevents Player A's life total from changing (CR 119.8), casting a spell with mana value > 0 via Bolas's Citadel requires paying non-zero life as a cost and is illegal (CR 118.3, 119.4). Ad Nauseam instructs Player A to lose life as an effect rather than a cost, so it still puts cards into hand while life stays at 20.",
+      "rules": [
+        "118.3",
+        "119.4",
+        "119.8"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 4,
+              "B": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "citadel",
+            "card": "citadel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "flare",
+            "card": "flare",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ad_naus",
+            "card": "ad_naus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "top_bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "flare",
+            "description": "Player A casts Flare of Fortitude."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Flare of Fortitude resolves; Player A's life total cannot change this turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "top_bears",
+            "from_zone": "LIBRARY",
+            "description": "Player A attempts to cast Grizzly Bears (MV 2) from top of library paying 2 life via Bolas's Citadel."
+          },
+          "checkpoint": {
+            "id": "citadel-life-cost-rejected-under-life-lock",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "cannot-pay-life-cost"
+              },
+              {
+                "kind": "object-zone",
+                "object": "top_bears",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ad_naus",
+            "description": "Player A casts Ad Nauseam paying mana."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ad Nauseam reveals Grizzly Bears, puts it into Player A's hand, and attempts to cause 2 life loss (prevented to 0 by Flare of Fortitude)."
+          },
+          "checkpoint": {
+            "id": "ad-nauseam-resolves-with-zero-life-lost",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "top_bears",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "life-lock-forbids-life-costs-not-life-loss-effects",
+          "rules": [
+            "118.3",
+            "119.4",
+            "119.8"
+          ],
+          "description": "Preventing life total changes blocks non-zero life payments as costs while allowing life-loss effects to proceed with 0 life lost."
+        }
+      ]
+    },
+    {
+      "id": "kinnan-ignores-cabbage-merchant-food-tap-and-deathrite-shaman",
+      "name": "Neither tapping Foods via The Cabbage Merchant nor activating Deathrite Shaman triggers Kinnan, Bonder Prodigy",
+      "summary": "Under CR 106.12 and 106.12a, tapping a permanent for mana requires activating a mana ability of that permanent with the {T} symbol in its cost; The Cabbage Merchant's 'Tap two untapped Foods you control' does not use {T}, so Kinnan does not trigger. Deathrite Shaman's first ability targets a land card in a graveyard, so it is not a mana ability under CR 605.1a and also fails to trigger Kinnan.",
+      "rules": [
+        "106.12",
+        "106.12a",
+        "605.1a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "kinnan",
+            "card": "kinnan",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cabbage",
+            "card": "cabbage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "food_1",
+            "card": "food_token",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "food_2",
+            "card": "food_token",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "deathrite",
+            "card": "deathrite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gy_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "cabbage",
+            "ability": "tap-two-foods-for-mana",
+            "description": "Player A activates The Cabbage Merchant tapping untapped food_1 and food_2 to add {G}; no {T} symbol is paid (CR 106.12, 106.12a)."
+          },
+          "checkpoint": {
+            "id": "kinnan-does-not-trigger-on-cabbage-merchant",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "food_1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "food_2",
+                "tapped": true
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "kinnan"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "deathrite",
+            "target": "gy_forest",
+            "ability": "exile-land-add-mana",
+            "description": "Player A activates Deathrite Shaman targeting Forest in graveyard; because it targets, it uses the stack and is not a mana ability (CR 605.1a)."
+          },
+          "checkpoint": {
+            "id": "deathrite-uses-stack-not-mana-ability",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "deathrite"
+                ]
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "kinnan"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Deathrite Shaman's ability resolves adding 1 {U} without triggering Kinnan."
+          },
+          "checkpoint": {
+            "id": "kinnan-does-not-trigger-on-deathrite-shaman",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gy_forest",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "kinnan"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1,
+                  "U": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tap-for-mana-requires-tap-symbol-and-true-mana-ability",
+          "rules": [
+            "106.12",
+            "106.12a",
+            "605.1a"
+          ],
+          "description": "Triggered abilities watching 'taps a nonland permanent for mana' require both a true mana ability (non-targeting) and the {T} symbol in that permanent's activation cost."
+        }
+      ]
+    }
+  ]
+}
