@@ -321,6 +321,7 @@ const cases: Case[] = [
       "closure-unconfirmed",
       "closed",
       "invite-link",
+      "invite-both",
     ].map((probe): Case => ({
       viewport: named(name),
       art: "dark",
@@ -2449,12 +2450,12 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
     const none = test.path.includes("updates=none");
     // Something new: the header's Messages button says so.
     const header = page.getByRole("button", {
-      name: none ? "Messages" : "Messages, 2 new updates",
+      name: none ? "Messages" : "Messages, 3 new updates",
       exact: true,
     });
     await header.click();
     const thread = page.getByRole("button", {
-      name: none ? "Updates" : "Updates, 2 new",
+      name: none ? "Updates" : "Updates, 3 new",
       exact: true,
     });
     await thread.click();
@@ -2463,12 +2464,18 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
       await page.getByText("No updates", { exact: true }).waitFor();
     } else {
       await page.getByText("Trade offer received").waitFor();
+      // A game invitation says who sent it and that it can be joined.
+      await page
+        .getByRole("button", {
+          name: /^Mira invited you to a game.*Join the game/,
+        })
+        .waitFor();
       // Opening the thread marks what it shows as seen; each stays marked
       // new for this visit.
       await page
         .getByRole("button", { name: "Updates", exact: true })
         .waitFor();
-      await expect(page.getByLabel("New", { exact: true })).toHaveCount(2);
+      await expect(page.getByLabel("New", { exact: true })).toHaveCount(3);
       if (state === "updates-open") {
         await page
           .getByRole("button", { name: /^Marketplace listing sold/ })

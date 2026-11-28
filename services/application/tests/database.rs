@@ -858,6 +858,9 @@ mod room_configuration;
 #[path = "database/room_invitations.rs"]
 mod room_invitations;
 
+#[path = "database/named_room_invitations.rs"]
+mod named_room_invitations;
+
 #[path = "database/auth_after_wait.rs"]
 mod auth_after_wait;
 
