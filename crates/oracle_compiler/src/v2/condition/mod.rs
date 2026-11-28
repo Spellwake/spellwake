@@ -297,8 +297,33 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
             PlayerConditionKind::IsMonarch,
         ));
     }
-    if ts.eat_phrase(&["excess", "damage", "was", "dealt", "this", "way"]) {
-        return Ok(prior_event(PriorActionKind::ExcessDamageThisWay));
+    // `a library has <N> or fewer cards in it`
+    {
+        let lcp = ts.checkpoint();
+        if ts.eat_phrase(&["a", "library", "has"])
+            && let Some(n) = ts.next_number(false)
+            && ts.eat_phrase(&["or", "fewer", "cards", "in", "it"])
+        {
+            return Ok(ConditionExpr::LibraryHasAtMost {
+                count: u16::try_from(n.max(0)).unwrap_or(u16::MAX),
+            });
+        }
+        ts.restore(lcp);
+    }
+    // `excess damage was dealt [to <subj>] this way`
+    {
+        let ecp = ts.checkpoint();
+        if ts.eat_phrase(&["excess", "damage", "was", "dealt"]) {
+            let ok = if ts.eat_word("to") {
+                try_parse(ts, parse_subject_ref).is_ok()
+            } else {
+                true
+            };
+            if ok && ts.eat_phrase(&["this", "way"]) {
+                return Ok(ConditionExpr::DealtExcessDamageThisWay);
+            }
+        }
+        ts.restore(ecp);
     }
     {
         let fcp = ts.checkpoint();
@@ -2145,6 +2170,50 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
             });
         }
         ts.restore(zcp);
+    }
+    // `<N> or more of those creatures are attacking [<player> [and/or planeswalkers you control]]`
+    {
+        let acp = ts.checkpoint();
+        if let Some(n) = ts.next_number(false)
+            && ts.eat_phrase(&["or", "more", "of", "those"])
+            && ts.eat_any_word(&["creatures", "creature"])
+            && ts.eat_phrase(&["are", "attacking"])
+        {
+            let mut flt = ObjectFilter {
+                any_types: CardTypeMask::CREATURE,
+                combat: Some(CombatState::Attacking),
+                ..Default::default()
+            };
+            let pcp = ts.checkpoint();
+            if let Ok(defender) = try_parse(ts, parse_player_ref) {
+                if ts.eat_phrase(&["and/or", "planeswalkers", "you", "control"]) {
+                    flt.predicates
+                        .push(FilterPredicate::TargetsSubject(Box::new(
+                            SubjectRef::Compound(vec![
+                                SubjectRef::Player(defender),
+                                SubjectRef::Group(Box::new(ObjectFilter {
+                                    any_types: CardTypeMask::PLANESWALKER,
+                                    controller: Some(ControllerRelation::You),
+                                    ..Default::default()
+                                })),
+                            ]),
+                        )));
+                } else if !ts.peek_word().is_some_and(|w| {
+                    w.eq_ignore_ascii_case("and/or") || w.eq_ignore_ascii_case("or")
+                }) {
+                    flt.predicates
+                        .push(FilterPredicate::AttackedPlayerThisTurn(defender));
+                } else {
+                    ts.restore(pcp);
+                }
+            }
+            return Ok(cmp_cond(
+                ValueExpr::Count(Box::new(flt)),
+                CompareOp::Ge,
+                ValueExpr::Const(n),
+            ));
+        }
+        ts.restore(acp);
     }
     // `<N> or more creatures are attacking`
     {

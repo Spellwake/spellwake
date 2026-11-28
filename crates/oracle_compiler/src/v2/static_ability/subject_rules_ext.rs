@@ -572,6 +572,19 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
     if ts.eat_phrase(&["become", "untapped"]) {
         return Ok(RuleRestrictionKind::CantBecomeUntapped);
     }
+    if ts.eat_word("cause") {
+        let ccp = ts.checkpoint();
+        if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && ts.eat_word("to")
+            && ts.eat_word("sacrifice")
+        {
+            let _ = ts.eat_phrase(&["or", "exile"]);
+            if try_parse(ts, parse_object_filter).is_ok() {
+                return Ok(RuleRestrictionKind::CantCauseSacrificeOrExile { player });
+            }
+        }
+        ts.restore(ccp);
+    }
     if ts.eat_phrase(&["have", "counters", "put", "on"])
         && (ts.eat_any_word(&["it", "them"]) || ts.eat_tilde())
     {

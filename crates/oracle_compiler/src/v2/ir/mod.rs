@@ -647,6 +647,7 @@ pub enum StepOwner {
     The,
     EachPlayer,
     EachOpponent,
+    EachOtherPlayer,
     ThatPlayer,
     DefendingPlayer,
     EnchantedController,
@@ -830,6 +831,7 @@ pub enum RuleRestrictionKind {
     CantEnterBattlefield { from_zones: Vec<ZoneKind> },
     CantHaveCountersPutOn,
     CanBeTargetedWithoutHexproof,
+    CantCauseSacrificeOrExile { player: PlayerRef },
 }
 
 /// Typed player-level static restriction kind.
@@ -849,6 +851,7 @@ pub enum PlayerRestrictionKind {
     CantPlayFromHand,
     DontLoseUnspentMana(ColorMask),
     ConvertUnspentMana(ColorMask),
+    CantCastDuringEarlyTurns { max_turn: u8 },
 }
 
 /// Category of keyworded or named activated abilities for [`ActivationCostScope`].
@@ -1184,6 +1187,10 @@ pub enum StaticAbility {
     SameIsTrueFor {
         keywords: Vec<KeywordSpec>,
     },
+    KeywordCostFormula {
+        keyword: KeywordKind,
+        extra_cost: Option<Vec<Cost>>,
+    },
     Compound(Vec<StaticAbility>),
 }
 
@@ -1254,6 +1261,17 @@ pub enum DamageReplacement {
         source: Option<ObjectFilter>,
         target: Option<SubjectRef>,
     },
+    PreventSourceWithRider {
+        source: ObjectFilter,
+        target: Option<SubjectRef>,
+        combat_only: bool,
+        rider: Vec<Effect>,
+    },
+    PreventCombatFixed {
+        source: Option<ObjectFilter>,
+        target: Option<SubjectRef>,
+        amount: ValueExpr,
+    },
 }
 
 /// Player-targeted replacement rule kind.
@@ -1282,6 +1300,14 @@ pub enum PlayerReplacementKind {
     },
     SplitOpponentsMultipleDraw,
     ExileDrawnCardsFaceUp,
+    DrawExceptFirstInstead {
+        instead: Vec<Effect>,
+    },
+    TapLandManaMultiply {
+        basic_only: bool,
+        factor: u8,
+    },
+    RollDicePlusOneIgnoreLowest,
 }
 
 /// Miscellaneous typed replacement rules.
@@ -1420,6 +1446,9 @@ pub enum SubjectTriggerKind {
     Trains,
     IsMilled,
     IsSacrificedOrDestroyed,
+    BecomesRenowned,
+    EnlistsCreature,
+    BecomesSaddledFirstTime,
 }
 
 /// Player + filtered-object trigger kind.
@@ -1596,6 +1625,15 @@ pub enum TriggerEvent {
     },
     TargetsOnlySelf {
         source: ObjectFilter,
+    },
+    StateTrigger {
+        condition: Box<ConditionExpr>,
+    },
+    KeywordCostPaid {
+        keyword: KeywordKind,
+    },
+    PlayerShufflesLibrary {
+        player: PlayerRef,
     },
     Global(GlobalTriggerKind),
 }

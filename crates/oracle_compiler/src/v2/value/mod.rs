@@ -864,6 +864,17 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             if let Some(stat) = stat
                 && ts.eat_any_word(&["among", "of"])
             {
+                if ts.eat_word("them") {
+                    return Ok(ValueExpr::AggregateStat {
+                        op,
+                        stat,
+                        filter: Box::new(ObjectFilter {
+                            any_permanent: true,
+                            predicates: vec![FilterPredicate::AmongPriorCards],
+                            ..Default::default()
+                        }),
+                    });
+                }
                 let _ = ts.eat_any_word(&["those", "the", "a", "an"]);
                 if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
                     let zcp = ts.checkpoint();

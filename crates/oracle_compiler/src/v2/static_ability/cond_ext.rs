@@ -345,6 +345,16 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
     }
     ts.restore(cp);
 
+    // `a library has <N> or fewer cards [in it]`
+    if ts.eat_phrase(&["a", "library", "has"])
+        && let Some(n) = ts.next_number(false).and_then(|v| u16::try_from(v).ok())
+        && ts.eat_phrase(&["or", "fewer", "cards"])
+    {
+        let _ = ts.eat_phrase(&["in", "it"]);
+        return Ok(ConditionExpr::LibraryHasAtMost { count: n });
+    }
+    ts.restore(cp);
+
     // `you control a permanent/creature named <Name> [or a permanent/creature named <Name2>]`
     if ts.eat_any_phrase(&[
         &["you", "control", "a", "permanent", "named"],

@@ -402,6 +402,24 @@ fn try_parse_licid_body(
     }
 }
 
+fn try_parse_count_the_number_sentence(
+    slice: &[Token<'_>],
+    source: &str,
+    vocab: &Vocabulary,
+) -> Option<crate::v2::ir::ValueExpr> {
+    let end_trim = if matches!(slice.last().map(|t| &t.kind), Some(TokenKind::Period)) {
+        slice.len() - 1
+    } else {
+        slice.len()
+    };
+    let mut ts = TokenStream::new(source, &slice[..end_trim], vocab, ParseStage::Effect);
+    if !ts.eat_word("count") || !ts.peek_phrase(&["the", "number", "of"]) {
+        return None;
+    }
+    let expr = parse_value_expr(&mut ts).ok()?;
+    ts.is_eof().then_some(expr)
+}
+
 /// Parse a multi-sentence effect body into strictly-typed `Vec<Effect>` (fail-closed).
 pub fn parse_effect_body_str(
     body: &str,
@@ -414,7 +432,21 @@ pub fn parse_effect_body_str(
     let mut out = Vec::new();
     let mut errors = Vec::new();
     let mut prev_sentence_start = 0usize;
+    let mut pending_count_x: Option<(crate::v2::ir::ValueExpr, crate::v2::ir::Span)> = None;
     let mut parse_slice = |slice: &[Token<'_>]| {
+        if pending_count_x.is_none()
+            && let Some(expr) = try_parse_count_the_number_sentence(slice, body, vocab)
+        {
+            let span = match (slice.first(), slice.last()) {
+                (Some(f), Some(l)) => crate::v2::ir::Span {
+                    start: f.span.start,
+                    end: l.span.end,
+                },
+                _ => crate::v2::ir::Span::default(),
+            };
+            pending_count_x = Some((expr, span));
+            return;
+        }
         if try_merge_still_type_sentence(&mut out[prev_sentence_start..], slice, body, vocab) {
             return;
         }
@@ -436,7 +468,19 @@ pub fn parse_effect_body_str(
         }) {
             Ok(effs) => {
                 prev_sentence_start = out.len();
-                out.extend(effs);
+                if let Some((expr, _)) = pending_count_x.take() {
+                    if effs.is_empty() {
+                        out.extend(effs);
+                    } else {
+                        out.push(Effect::BindVariable {
+                            var: VarName::X,
+                            expr,
+                            body: effs,
+                        });
+                    }
+                } else {
+                    out.extend(effs);
+                }
             }
             Err(e) => errors.push(e),
         }
@@ -463,6 +507,14 @@ pub fn parse_effect_body_str(
     }
     if cur_start < toks.len() {
         parse_slice(&toks[cur_start..]);
+    }
+    if let Some((_, span)) = pending_count_x {
+        errors.push(ParseError {
+            span,
+            stage: ParseStage::Effect,
+            message: "dangling `count the number of` sentence".to_string(),
+            text: body.get(span.start..span.end).unwrap_or(body).to_string(),
+        });
     }
     if errors.is_empty() {
         Ok(out)
@@ -1727,44 +1779,44 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         let body_slice = &ts.tokens[ts.pos..at_idx];
         let step_slice = &ts.tokens[at_idx + 4..];
         let mut step_ts = ts.sub_stream(step_slice, ParseStage::Effect);
-        if let Ok((step, owner)) = try_parse(&mut step_ts, parse_step_with_owner).or_else(|e| {
-            const EXTRA_STEPS: &[(&[&str], crate::ast::TurnStepAst, crate::v2::ir::StepOwner)] = &[
-                (
-                    &["that", "player's", "next", "declare", "attackers", "step"],
-                    crate::ast::TurnStepAst::BeginningOfCombat,
-                    crate::v2::ir::StepOwner::ThatPlayer,
-                ),
-                (
-                    &["their", "next", "declare", "attackers", "step"],
-                    crate::ast::TurnStepAst::BeginningOfCombat,
-                    crate::v2::ir::StepOwner::ThatPlayer,
-                ),
-                (
-                    &["your", "next", "main", "phase", "this", "turn"],
-                    crate::ast::TurnStepAst::MainPhase,
-                    crate::v2::ir::StepOwner::YourNext,
-                ),
-                (
-                    &["your", "next", "main", "phase"],
-                    crate::ast::TurnStepAst::MainPhase,
-                    crate::v2::ir::StepOwner::YourNext,
-                ),
-                (
-                    &["that", "player's", "next", "end", "step"],
-                    crate::ast::TurnStepAst::EndStep,
-                    crate::v2::ir::StepOwner::ThatPlayer,
-                ),
-                (
-                    &["their", "next", "end", "step"],
-                    crate::ast::TurnStepAst::EndStep,
-                    crate::v2::ir::StepOwner::ThatPlayer,
-                ),
-            ];
-            EXTRA_STEPS
-                .iter()
-                .find_map(|&(p, s, o)| step_ts.eat_phrase(p).then_some((s, o)))
-                .ok_or(e)
-        }) {
+        const EXTRA_STEPS: &[(&[&str], crate::ast::TurnStepAst, crate::v2::ir::StepOwner)] = &[
+            (
+                &["that", "player's", "next", "declare", "attackers", "step"],
+                crate::ast::TurnStepAst::BeginningOfCombat,
+                crate::v2::ir::StepOwner::ThatPlayer,
+            ),
+            (
+                &["their", "next", "declare", "attackers", "step"],
+                crate::ast::TurnStepAst::BeginningOfCombat,
+                crate::v2::ir::StepOwner::ThatPlayer,
+            ),
+            (
+                &["your", "next", "main", "phase", "this", "turn"],
+                crate::ast::TurnStepAst::MainPhase,
+                crate::v2::ir::StepOwner::YourNext,
+            ),
+            (
+                &["your", "next", "main", "phase"],
+                crate::ast::TurnStepAst::MainPhase,
+                crate::v2::ir::StepOwner::YourNext,
+            ),
+            (
+                &["that", "player's", "next", "end", "step"],
+                crate::ast::TurnStepAst::EndStep,
+                crate::v2::ir::StepOwner::ThatPlayer,
+            ),
+            (
+                &["their", "next", "end", "step"],
+                crate::ast::TurnStepAst::EndStep,
+                crate::v2::ir::StepOwner::ThatPlayer,
+            ),
+        ];
+        if let Ok((step, owner)) = EXTRA_STEPS
+            .iter()
+            .find_map(|&(p, s, o)| step_ts.eat_phrase(p).then_some((s, o)))
+            .ok_or(())
+            .or_else(|()| try_parse(&mut step_ts, parse_step_with_owner))
+        {
             let trailing_cond = if step_ts.eat_word("if") {
                 parse_condition(&mut step_ts).ok()
             } else {

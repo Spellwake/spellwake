@@ -478,6 +478,39 @@ pub(super) fn parse_player_static_ability(
                 ts.restore(mcp);
             }
             {
+                let ecp = ts.checkpoint();
+                if ts.eat_phrase(&["can't", "cast"])
+                    && (ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]))
+                    && ts.eat_phrase(&["during", "your", "first"])
+                {
+                    let max_turn = if ts.eat_comma()
+                        && ts.eat_word("second")
+                        && ts.eat_comma()
+                        && ts.eat_phrase(&["or", "third", "turns"])
+                    {
+                        Some(3u8)
+                    } else if ts.eat_phrase(&["or", "second", "turns"]) {
+                        Some(2u8)
+                    } else if ts.eat_word("turn") {
+                        Some(1u8)
+                    } else {
+                        None
+                    };
+                    if let Some(max_turn) = max_turn
+                        && ts.eat_phrase(&["of", "the", "game"])
+                    {
+                        return Ok(StaticAbility::PlayerRestriction {
+                            player,
+                            restriction: PlayerRestrictionKind::CantCastDuringEarlyTurns {
+                                max_turn,
+                            },
+                            condition,
+                        });
+                    }
+                }
+                ts.restore(ecp);
+            }
+            {
                 let ccp = ts.checkpoint();
                 if ts.eat_phrase(&["can't", "cast"])
                     && let Ok(flt) = try_parse(ts, parse_object_filter)

@@ -1121,6 +1121,10 @@ pub enum ConditionExpr {
         zone: ZoneRef,
         filter: Box<ObjectFilter>,
     },
+    LibraryHasAtMost {
+        count: u16,
+    },
+    DealtExcessDamageThisWay,
     ZoneMetric {
         zone: ZoneRef,
         kind: ZoneMetricKind,

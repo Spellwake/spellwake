@@ -22,9 +22,10 @@ use spellwake_engine::{
     land::LandType,
     program::{
         AffectedPlayers, ArtifactSubtype, BodyTarget, CoinFlipMode, ColorMask as EngineColorMask,
-        CombatUntapGroup, Comparison, CounterSubjectRef, DieRollMode, EnchantmentSubtype,
-        ExecutableBody, Instruction, ObjectFilter as EngineObjectFilter, ProtectionRecipients,
-        ResolvingPlayer, TargetZone, TemporaryRuleKind, ValueExpr as EngineValueExpr,
+        CombatUntapGroup, Comparison, CounterSubjectRef, CreatureTypeSlot, DieRollMode,
+        EnchantmentSubtype, ExecutableBody, Instruction, ObjectFilter as EngineObjectFilter,
+        ProtectionRecipients, ResolvingPlayer, TargetZone, TemporaryRuleKind,
+        ValueExpr as EngineValueExpr,
     },
     token::{TokenCreation, TokenRecipients},
     toolbox::{
@@ -33,9 +34,9 @@ use spellwake_engine::{
         GraveyardSemantics, LibraryTopAction, MutateObjectSpec, MutatePlayerSpec, ObjectCombatOp,
         ObjectMutation as EngineObjectMutation, ObjectQuery, ObjectStateMarkerOp, OrientationOp,
         PlayerDesignationOp, PlayerKeywordAction, PlayerMutation as EnginePlayerMutation,
-        PlayerSelector, QuerySlice, QueryZone, SelectionConstraint, SideDeckKind, SideDeckOpKind,
-        SideDeckOpSpec, StackOpSpec, TapStateOp, ZoneDest as EngineZoneDest, ZoneOpSpec,
-        ZoneSelection,
+        PlayerSelector, PromptChoiceSpec, PromptDomain, QuerySlice, QueryZone, SelectionConstraint,
+        SideDeckKind, SideDeckOpKind, SideDeckOpSpec, StackOpSpec, SubtypeChoiceKind, TapStateOp,
+        ZoneDest as EngineZoneDest, ZoneOpSpec, ZoneSelection,
     },
 };
 use spellwake_oracle_compiler::v2::ir as v2;
@@ -56,6 +57,9 @@ pub(crate) fn lower_object_mutation(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if matches!(subject, v2::SubjectRef::SelfObject) {
+        ctx.self_antecedent = true;
+    }
     match mutation {
         v2::ObjectMutation::Tap => {
             require_instant_duration(duration, "v2:tap-unexpected-duration")?;
@@ -503,7 +507,13 @@ pub(crate) fn lower_object_mutation(
                     ResolvedPartSpec::ChosenBasicLandType { add: false }
                 }
                 v2::CharacteristicKind::CreatureType => {
-                    return Err(LoweringError::Unsupported("v2:become-chosen-creature-type"));
+                    let slot = resolve_or_emit_creature_type_choice(acc);
+                    ResolvedPartSpec::Type(TypeChangeSpec {
+                        land_subtypes: SubtypeOperation::Keep,
+                        supertypes: TypeOperation::Keep,
+                        types: TypeOperation::Keep,
+                        subtypes: SubtypeOperation::Set(InstructionSubtypeOperand::Chosen(slot)),
+                    })
                 }
                 v2::CharacteristicKind::CardType => {
                     return Err(LoweringError::Unsupported("v2:become-chosen-card-type"));
@@ -982,7 +992,7 @@ pub(crate) fn lower_grant_play_permission(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let ps = atoms::lower_player_ref(player, acc, ctx)?;
-    let query = lower_mutation_subject_query(subject, acc, ctx)?;
+    let query = lower_grant_play_subject_query(subject, acc, ctx)?;
     let impulse = atoms::lower_impulse_duration(duration)?;
     acc.push(Instruction::ApplyContinuous(Box::new(
         ApplyContinuousSpec::impulse_play_permission(
@@ -990,6 +1000,94 @@ pub(crate) fn lower_grant_play_permission(
         ),
     )));
     Ok(())
+}
+
+fn lower_grant_play_subject_query(
+    subject: &v2::SubjectRef,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ObjectQuery> {
+    if let v2::SubjectRef::Counted { filter: f, count } = subject
+        && count.any_number
+    {
+        let mut cleaned = (**f).clone();
+        let mut from_prior = false;
+        cleaned.predicates.retain(|p| match p {
+            v2::FilterPredicate::AmongPriorCards => {
+                from_prior = true;
+                false
+            }
+            v2::FilterPredicate::AffectedByPriorAction(
+                v2::PriorActionKind::ExiledThisWay
+                | v2::PriorActionKind::RevealedThisWay
+                | v2::PriorActionKind::MilledThisWay
+                | v2::PriorActionKind::DiscardedThisWay
+                | v2::PriorActionKind::SacrificedThisWay
+                | v2::PriorActionKind::ReturnedThisWay
+                | v2::PriorActionKind::SearchedThisWay,
+            ) => {
+                from_prior = true;
+                false
+            }
+            _ => true,
+        });
+        if from_prior && cleaned.zones.is_empty() {
+            let binding = ctx.last_moved_binding.ok_or(LoweringError::Unsupported(
+                "v2:filter:pred:among-prior-cards",
+            ))?;
+            effect::register_filter_player_targets(&cleaned, acc, ctx)?;
+            let ef = filter::lower_object_filter(&cleaned, ctx)?;
+            return Ok(if ef == EngineObjectFilter::any() {
+                ObjectQuery::Bound(binding)
+            } else {
+                ObjectQuery::BoundFiltered {
+                    binding,
+                    filter: Box::new(ef),
+                }
+            });
+        }
+        if !from_prior && !cleaned.zones.is_empty() {
+            return lower_mutation_subject_query(
+                &v2::SubjectRef::Group(Box::new(cleaned)),
+                acc,
+                ctx,
+            );
+        }
+    }
+    lower_mutation_subject_query(subject, acc, ctx)
+}
+
+fn resolve_or_emit_creature_type_choice(acc: &mut BodyAcc) -> CreatureTypeSlot {
+    if let Some(Instruction::PromptChoice(spec)) = acc.instructions.last()
+        && let PromptDomain::Subtype {
+            kind: SubtypeChoiceKind::Creature,
+            legacy_slot: Some(slot),
+            ..
+        } = &spec.domain
+    {
+        return *slot;
+    }
+    let next_ord = next_free_creature_type_slot_ordinal(acc);
+    let slot = CreatureTypeSlot::new(next_ord);
+    acc.push(Instruction::PromptChoice(Box::new(
+        PromptChoiceSpec::choose_creature_type(slot, BTreeSet::new()),
+    )));
+    slot
+}
+
+pub(crate) fn next_free_creature_type_slot_ordinal(acc: &BodyAcc) -> u16 {
+    let mut max_plus_one: u16 = 0;
+    for ins in &acc.instructions {
+        if let Instruction::PromptChoice(spec) = ins
+            && let PromptDomain::Subtype {
+                legacy_slot: Some(slot),
+                ..
+            } = &spec.domain
+        {
+            max_plus_one = max_plus_one.max(slot.ordinal().saturating_add(1));
+        }
+    }
+    max_plus_one
 }
 
 fn is_player_applicable_keyword(kw: &KeywordAbility) -> bool {
@@ -1559,6 +1657,11 @@ fn lower_apply_rule_mutation(
         v2::RuleRestrictionKind::CanBeTargetedWithoutHexproof => {
             return Err(LoweringError::Unsupported(
                 "v2:rule-can-be-targeted-without-hexproof",
+            ));
+        }
+        v2::RuleRestrictionKind::CantCauseSacrificeOrExile { .. } => {
+            return Err(LoweringError::Unsupported(
+                "v2:mutation-cant-cause-sacrifice",
             ));
         }
     };
@@ -2992,26 +3095,60 @@ fn try_emit_two_target_pair(
     Ok(true)
 }
 
-fn strip_of_chosen_player_local(f: &v2::ObjectFilter) -> (v2::ObjectFilter, Option<v2::PlayerRef>) {
-    let mut found: Option<v2::PlayerRef> = None;
+fn collect_of_chosen_player_local(
+    f: &v2::ObjectFilter,
+    found: &mut Option<v2::PlayerRef>,
+    conflict: &mut bool,
+) {
     for pred in &f.predicates {
-        if let v2::FilterPredicate::OfChosenPlayer(p) = pred {
-            if let Some(prev) = found {
-                if prev != *p {
-                    return (f.clone(), None);
+        match pred {
+            v2::FilterPredicate::OfChosenPlayer(p) => {
+                if let Some(prev) = *found {
+                    if prev != *p {
+                        *conflict = true;
+                        return;
+                    }
+                } else {
+                    *found = Some(*p);
                 }
-            } else {
-                found = Some(*p);
+            }
+            v2::FilterPredicate::AnyOf(subs) => {
+                for sub in subs {
+                    collect_of_chosen_player_local(sub, found, conflict);
+                    if *conflict {
+                        return;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn remove_of_chosen_player_local(f: &mut v2::ObjectFilter) {
+    f.predicates
+        .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenPlayer(_)));
+    for pred in &mut f.predicates {
+        if let v2::FilterPredicate::AnyOf(subs) = pred {
+            for sub in subs {
+                remove_of_chosen_player_local(sub);
             }
         }
+    }
+}
+
+fn strip_of_chosen_player_local(f: &v2::ObjectFilter) -> (v2::ObjectFilter, Option<v2::PlayerRef>) {
+    let mut found: Option<v2::PlayerRef> = None;
+    let mut conflict = false;
+    collect_of_chosen_player_local(f, &mut found, &mut conflict);
+    if conflict {
+        return (f.clone(), None);
     }
     let Some(player) = found else {
         return (f.clone(), None);
     };
     let mut cleaned = f.clone();
-    cleaned
-        .predicates
-        .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenPlayer(_)));
+    remove_of_chosen_player_local(&mut cleaned);
     (cleaned, Some(player))
 }
 

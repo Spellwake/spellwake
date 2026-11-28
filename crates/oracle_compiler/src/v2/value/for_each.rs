@@ -175,6 +175,19 @@ pub fn parse_for_each_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     ]) {
         return Ok(ValueExpr::PriorActionCount(PriorActionKind::ExiledThisWay));
     }
+    // `for each [coin] flip [you win|won|lose|lost]`
+    {
+        let fcp = ts.checkpoint();
+        let _ = ts.eat_word("coin");
+        if ts.eat_word("flip") {
+            let ycp = ts.checkpoint();
+            if ts.eat_word("you") && !ts.eat_any_word(&["win", "won", "lose", "lost"]) {
+                ts.restore(ycp);
+            }
+            return Ok(ValueExpr::PriorActionCount(PriorActionKind::ThatMany));
+        }
+        ts.restore(fcp);
+    }
     {
         let ccp = ts.checkpoint();
         let _ = try_parse(ts, parse_counter_kind).ok();

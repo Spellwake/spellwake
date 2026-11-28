@@ -289,7 +289,8 @@ pub(crate) fn lower_activated_ability(
 
             let mut lowered_modes: Vec<ExecutableBody> = Vec::with_capacity(modes.len());
             for mode in modes {
-                let mb = lower_effect_body(&mode.body, ctx)?;
+                let mut mb = lower_effect_body(&mode.body, ctx)?;
+                crate::v2_lowering::card::patch_missing_add_mana_player_target(&mode.body, &mut mb);
                 if mb.instructions.is_empty() {
                     return Err(LoweringError::Unsupported("v2:activated:modal-empty-mode"));
                 }
@@ -343,7 +344,11 @@ pub(crate) fn lower_activated_ability(
 
     let lowered_body_res = lower_effect_body(&exec_effects, ctx);
     ctx.self_antecedent = prev_self_antecedent;
-    let lowered_body = lowered_body_res?;
+    let mut lowered_body = lowered_body_res?;
+    crate::v2_lowering::card::patch_missing_add_mana_player_target(
+        &exec_effects,
+        &mut lowered_body,
+    );
     let id = ctx.alloc_activated_id();
     if !hybrids.is_empty() {
         program.activation_hybrid_symbols.insert(id, hybrids);
@@ -773,14 +778,20 @@ pub(crate) fn lower_extra_cost_atom(
             let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:remove-counter-count")?;
             match subject {
                 None | Some(v2::SubjectRef::SelfObject) => {
-                    let ck = ck_opt.ok_or(LoweringError::Unsupported(
-                        "v2:cost:remove-any-source-counter",
-                    ))?;
-                    let delta = match opt_count {
-                        Some(nz) => CounterCostDelta::Remove(nz),
-                        None => CounterCostDelta::RemoveX,
-                    };
-                    Ok(ExtraActivationCost::SourceCounter { kind: ck, delta })
+                    if let Some(ck) = ck_opt {
+                        let delta = match opt_count {
+                            Some(nz) => CounterCostDelta::Remove(nz),
+                            None => CounterCostDelta::RemoveX,
+                        };
+                        Ok(ExtraActivationCost::SourceCounter { kind: ck, delta })
+                    } else {
+                        Ok(ExtraActivationCost::RemovePermanentCounters {
+                            kind: None,
+                            count: opt_count,
+                            all: false,
+                            filter: ObjectFilter::self_object(),
+                        })
+                    }
                 }
                 Some(
                     v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f),
@@ -825,13 +836,25 @@ pub(crate) fn lower_extra_cost_atom(
             Ok(ExtraActivationCost::Either(Box::new(left), Box::new(right)))
         }
         v2::Cost::ScaledMana { base, scale } => {
-            let Some(amt) = extract_energy_cost_amount_scaled(base, scale, ctx)? else {
-                return Err(LoweringError::Unsupported("v2:cost:unsupported-atom"));
-            };
-            match amt {
-                EnergyCostAmt::Fixed(n) => Ok(ExtraActivationCost::PayEnergy(n)),
-                EnergyCostAmt::Dynamic(expr) => Ok(ExtraActivationCost::PayEnergyExpr(expr)),
+            if let Some(amt) = extract_energy_cost_amount_scaled(base, scale, ctx)? {
+                return match amt {
+                    EnergyCostAmt::Fixed(n) => Ok(ExtraActivationCost::PayEnergy(n)),
+                    EnergyCostAmt::Dynamic(expr) => Ok(ExtraActivationCost::PayEnergyExpr(expr)),
+                };
             }
+            if let v2::ValueExpr::Const(n) = scale
+                && let Ok(times) = usize::try_from(*n)
+                && (1..=32).contains(&times)
+                && !base.symbols.is_empty()
+            {
+                let mut repeated = Vec::with_capacity(base.symbols.len().saturating_mul(times));
+                for _ in 0..times {
+                    repeated.extend(base.symbols.iter().cloned());
+                }
+                let mc = lower_v2_fixed_mana_cost(&v2::ManaCost { symbols: repeated })?;
+                return Ok(ExtraActivationCost::PayMana(mc));
+            }
+            Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
         }
         v2::Cost::Behold(filter) => {
             if !filter.zones.is_empty() || filter.controller.is_some() {
@@ -844,10 +867,91 @@ pub(crate) fn lower_extra_cost_atom(
                 allow_controlled: true,
             })
         }
-        v2::Cost::PayAnyAmountMana | v2::Cost::PutZone { .. } | v2::Cost::ChooseObject(_) => {
+        v2::Cost::PutZone { subject, dest } => {
+            if is_process_exiled_card_cost(subject, dest) {
+                Ok(ExtraActivationCost::ProcessExiledCard)
+            } else {
+                Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
+            }
+        }
+        v2::Cost::PayAnyAmountMana | v2::Cost::ChooseObject(_) => {
             Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
         }
     }
+}
+
+fn is_process_exiled_card_cost(subject: &v2::SubjectRef, dest: &v2::ZoneDest) -> bool {
+    if dest.zone != v2::ZoneKind::Graveyard
+        || dest.library_position.is_some()
+        || dest.under_control.is_some()
+        || !matches!(
+            dest.owner,
+            v2::ZoneOwner::ThatPlayer
+                | v2::ZoneOwner::ItsOwner
+                | v2::ZoneOwner::Opponent
+                | v2::ZoneOwner::Default
+        )
+    {
+        return false;
+    }
+    let flt = match subject {
+        v2::SubjectRef::Group(f) => f.as_ref(),
+        v2::SubjectRef::Counted { filter, count }
+            if !count.up_to
+                && !count.any_number
+                && matches!(count.count, v2::ValueExpr::Const(1)) =>
+        {
+            filter.as_ref()
+        }
+        _ => return false,
+    };
+    let plain_card = flt.any_card
+        && flt.all_types.is_empty()
+        && flt.any_types.is_empty()
+        && flt.forbidden_types.is_empty()
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.color_arity.is_none()
+        && flt.controller.is_none()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.stat_bounds.is_empty()
+        && flt.flags.is_empty()
+        && flt.predicates.is_empty();
+    if !plain_card {
+        return false;
+    }
+    let [zone] = flt.zones.as_slice() else {
+        return false;
+    };
+    if zone.zone != v2::ZoneKind::Exile {
+        return false;
+    }
+    let opponent_owned = matches!(
+        flt.owner,
+        Some(
+            spellwake_oracle_compiler::ast::ControllerRelation::Opponent
+                | spellwake_oracle_compiler::ast::ControllerRelation::Opponents
+                | spellwake_oracle_compiler::ast::ControllerRelation::OwnerOpponent
+        )
+    );
+    let zone_opponent = matches!(
+        zone.owner,
+        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents
+    );
+    (opponent_owned
+        && matches!(
+            zone.owner,
+            v2::ZoneOwner::Default | v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents
+        ))
+        || (zone_opponent && flt.owner.is_none())
 }
 
 pub(crate) enum EnergyCostAmt {

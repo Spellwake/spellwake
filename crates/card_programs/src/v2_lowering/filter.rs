@@ -514,6 +514,9 @@ fn lower_dynamic_stat_anchor(
         v2::ValueExpr::Add(a, b) if lower_value_const(a) == Some(0) => {
             lower_dynamic_stat_anchor(b, ctx)
         }
+        v2::ValueExpr::Sub(a, b) if lower_value_const(b) == Some(0) => {
+            lower_dynamic_stat_anchor(a, ctx)
+        }
         _ => None,
     }
 }
@@ -1362,10 +1365,29 @@ fn apply_predicates_to_clause(
             v2::FilterPredicate::OfThatColor => {
                 return Err(LoweringError::Unsupported("v2:filter:pred:of-that-color"));
             }
-            v2::FilterPredicate::LesserManaValue { .. } => {
-                return Err(LoweringError::Unsupported(
-                    "v2:filter:pred:lesser-mana-value",
-                ));
+            v2::FilterPredicate::LesserManaValue { or_equal } => {
+                if clause.mana_value != ManaValueFilter::Any {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:multiple-mana-value-bounds",
+                    ));
+                }
+                let anchor = if ctx.has_object_target {
+                    DynamicStatAnchor::TargetManaValue
+                } else if ctx.in_trigger && ctx.last_moved_binding.is_none() {
+                    DynamicStatAnchor::TriggerSubjectManaValue
+                } else if !ctx.in_trigger && ctx.last_moved_binding.is_none() {
+                    DynamicStatAnchor::SourceManaValue
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:lesser-mana-value",
+                    ));
+                };
+                let op = if *or_equal {
+                    Comparison::LessOrEqual
+                } else {
+                    Comparison::Less
+                };
+                clause.mana_value = ManaValueFilter::CompareAnchor { op, anchor };
             }
         }
     }
@@ -2749,6 +2771,21 @@ fn lower_filter_to_permanent_selector(
                 if matches!(subj.as_ref(), v2::SubjectRef::SelfObject) =>
             {
                 sel.exclude_source = true;
+            }
+            v2::FilterPredicate::Exclude(subj)
+                if matches!(
+                    subj.as_ref(),
+                    v2::SubjectRef::Group(ex)
+                        if ex.subtypes.len() == 1
+                            && ex.subtypes[0].eq_ignore_ascii_case("aura")
+                            && ex.all_types.is_empty()
+                            && ex.any_types.is_empty()
+                            && is_plain_anchor_count_filter(ex)
+                            && ex.controller.is_none()
+                            && ex.zones.is_empty()
+                ) =>
+            {
+                sel.exclude_auras = true;
             }
             v2::FilterPredicate::HasCounterKind(ck) => match ck {
                 v2::CounterKind::Any => sel.any_counter = true,

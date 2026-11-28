@@ -615,8 +615,21 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                 )]);
             }
         }
-        let is_choice = ts.eat_phrase(&["your", "choice", "of"]);
-        let (kws, _) = parse_keyword_list(ts)?;
+        let mut is_choice = ts.eat_phrase(&["your", "choice", "of"]);
+        let (mut kws, _) = parse_keyword_list(ts)?;
+        if kws.len() == 1
+            && kws[0].kind == crate::v2::ir::KeywordKind::Protection
+            && ts.eat_any_phrase(&[
+                &["or", "from", "the", "color", "of", "your", "choice"],
+                &["or", "from", "a", "color", "of", "your", "choice"],
+            ])
+        {
+            is_choice = true;
+            kws.push(crate::v2::ir::KeywordSpec {
+                kind: crate::v2::ir::KeywordKind::Protection,
+                param: Some(crate::v2::ir::KeywordParam::ChosenColor),
+            });
+        }
         let mut extra_pt = None;
         let mut extra_pt_scale = None;
         if ts.eat_any_phrase(&[&["and", "gets"], &["and", "get"]])

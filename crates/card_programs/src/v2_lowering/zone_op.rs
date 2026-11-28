@@ -1398,11 +1398,28 @@ fn lower_counter_spell(
     let (selector, default_payer) = match subject {
         v2::SubjectRef::TargetObject {
             count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
-            another: false,
             ..
         } => {
             let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
+            let is_non_ability_spell = matches!(
+                target,
+                BodyTarget::Spell {
+                    include_abilities: false,
+                    ..
+                }
+            );
             acc.register_target(target, t_count)?;
+            if is_non_ability_spell {
+                ctx.has_object_target = true;
+            }
+            (
+                StackTargetSelector::Targeted,
+                Some(ResolvingPlayer::TargetSpellController),
+            )
+        }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::It)
+            if acc.target_set && matches!(acc.target, BodyTarget::Spell { .. }) =>
+        {
             (
                 StackTargetSelector::Targeted,
                 Some(ResolvingPlayer::TargetSpellController),
@@ -1984,26 +2001,68 @@ fn lower_group_with_clean_filter(
     scan_zones_with_filter(&f.zones, ef, acc, ctx)
 }
 
-fn strip_of_chosen_player(f: &v2::ObjectFilter) -> (v2::ObjectFilter, Option<v2::PlayerRef>) {
-    let mut found: Option<v2::PlayerRef> = None;
+fn collect_of_chosen_player(
+    f: &v2::ObjectFilter,
+    found: &mut Option<v2::PlayerRef>,
+    conflict: &mut bool,
+) {
     for pred in &f.predicates {
-        if let v2::FilterPredicate::OfChosenPlayer(p) = pred {
-            if let Some(prev) = found {
-                if prev != *p {
-                    return (f.clone(), None);
+        match pred {
+            v2::FilterPredicate::OfChosenPlayer(p) => {
+                if let Some(prev) = *found {
+                    if prev != *p {
+                        *conflict = true;
+                        return;
+                    }
+                } else {
+                    *found = Some(*p);
                 }
-            } else {
-                found = Some(*p);
+            }
+            v2::FilterPredicate::AnyOf(subs) => {
+                for sub in subs {
+                    collect_of_chosen_player(sub, found, conflict);
+                    if *conflict {
+                        return;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn remove_of_chosen_player(f: &mut v2::ObjectFilter) {
+    f.predicates
+        .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenPlayer(_)));
+    for pred in &mut f.predicates {
+        if let v2::FilterPredicate::AnyOf(subs) = pred {
+            for sub in subs {
+                remove_of_chosen_player(sub);
             }
         }
+    }
+}
+
+fn filter_has_of_chosen_player(f: &v2::ObjectFilter) -> bool {
+    f.predicates.iter().any(|p| match p {
+        v2::FilterPredicate::OfChosenPlayer(_) => true,
+        v2::FilterPredicate::AnyOf(subs) => subs.iter().any(filter_has_of_chosen_player),
+        _ => false,
+    })
+}
+
+fn strip_of_chosen_player(f: &v2::ObjectFilter) -> (v2::ObjectFilter, Option<v2::PlayerRef>) {
+    let mut found: Option<v2::PlayerRef> = None;
+    let mut conflict = false;
+    collect_of_chosen_player(f, &mut found, &mut conflict);
+    if conflict {
+        return (f.clone(), None);
     }
     let Some(player) = found else {
         return (f.clone(), None);
     };
     let mut cleaned = f.clone();
-    cleaned
-        .predicates
-        .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenPlayer(_)));
+    remove_of_chosen_player(&mut cleaned);
     (cleaned, Some(player))
 }
 
@@ -2250,10 +2309,7 @@ fn extract_sacrifice_choice_shape<'a>(
         v2::SubjectRef::Group(f) => {
             if let Some(c) = count {
                 (Some(c), Some((Some(c), Some(f.as_ref()))))
-            } else if f.flags.contains(v2::FilterFlags::AT_RANDOM)
-                || f.predicates
-                    .iter()
-                    .any(|p| matches!(p, v2::FilterPredicate::OfChosenPlayer(_)))
+            } else if f.flags.contains(v2::FilterFlags::AT_RANDOM) || filter_has_of_chosen_player(f)
             {
                 (None, Some((None, Some(f.as_ref()))))
             } else {
@@ -2263,6 +2319,9 @@ fn extract_sacrifice_choice_shape<'a>(
         v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) => {
             if let Some(c) = count {
                 (Some(c), Some((Some(c), Some(f.as_ref()))))
+            } else if f.flags.contains(v2::FilterFlags::AT_RANDOM) || filter_has_of_chosen_player(f)
+            {
+                (None, Some((None, Some(f.as_ref()))))
             } else {
                 (None, None)
             }

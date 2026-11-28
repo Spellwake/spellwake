@@ -800,10 +800,18 @@ fn try_intersect_v2_filters(
     if !a.any_colors.is_empty() && !b.any_colors.is_empty() && a.any_colors != b.any_colors {
         return None;
     }
-    if !a.subtypes.is_empty() && !b.subtypes.is_empty() {
+    if !a.subtypes.is_empty()
+        && !b.subtypes.is_empty()
+        && a.subtypes != b.subtypes
+        && (a.subtypes_match_any || b.subtypes_match_any)
+    {
         return None;
     }
-    if !a.required_keywords.is_empty() && !b.required_keywords.is_empty() {
+    if !a.required_keywords.is_empty()
+        && !b.required_keywords.is_empty()
+        && a.required_keywords != b.required_keywords
+        && (a.keywords_match_any || b.keywords_match_any)
+    {
         return None;
     }
 
@@ -811,6 +819,10 @@ fn try_intersect_v2_filters(
     out.all_types = out.all_types.union(b.all_types);
     if !b.any_types.is_empty() {
         if out.any_types.is_empty() {
+            out.any_types = b.any_types;
+        } else if (out.any_types.0 & b.any_types.0) == out.any_types.0 {
+            // `out.any_types` is already a subset of `b.any_types`.
+        } else if (out.any_types.0 & b.any_types.0) == b.any_types.0 {
             out.any_types = b.any_types;
         } else if out.any_types.0.count_ones() == 1 && b.any_types.0.count_ones() == 1 {
             out.all_types = out.all_types.union(out.any_types).union(b.any_types);
@@ -825,6 +837,16 @@ fn try_intersect_v2_filters(
     if out.subtypes.is_empty() {
         out.subtypes = b.subtypes.clone();
         out.subtypes_match_any = b.subtypes_match_any;
+    } else if !b.subtypes.is_empty() && out.subtypes != b.subtypes {
+        for st in &b.subtypes {
+            if !out
+                .subtypes
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(st))
+            {
+                out.subtypes.push(st.clone());
+            }
+        }
     }
     out.forbidden_subtypes
         .extend(b.forbidden_subtypes.iter().cloned());
@@ -853,6 +875,12 @@ fn try_intersect_v2_filters(
     if out.required_keywords.is_empty() {
         out.required_keywords = b.required_keywords.clone();
         out.keywords_match_any = b.keywords_match_any;
+    } else if !b.required_keywords.is_empty() && out.required_keywords != b.required_keywords {
+        for kw in &b.required_keywords {
+            if !out.required_keywords.contains(kw) {
+                out.required_keywords.push(*kw);
+            }
+        }
     }
     out.forbidden_keywords
         .extend(b.forbidden_keywords.iter().copied());
@@ -864,6 +892,23 @@ fn try_intersect_v2_filters(
     out.any_spell |= b.any_spell;
     out.is_ability |= b.is_ability;
     Some(out)
+}
+
+fn extract_group_or_counted_subject(subject: &v2::SubjectRef) -> Option<(&v2::ObjectFilter, u16)> {
+    match subject {
+        v2::SubjectRef::Group(flt) => Some((flt, 1)),
+        v2::SubjectRef::Counted { filter, count }
+            if !count.up_to
+                && !count.any_number
+                && let v2::ValueExpr::Const(n) = count.count
+                && n >= 1 =>
+        {
+            u16::try_from(n)
+                .ok()
+                .map(|min_count| (filter.as_ref(), min_count))
+        }
+        _ => None,
+    }
 }
 
 /// Lower a [`v2::ConditionExpr`] into a toolbox [`EngineConditionExpr`].
@@ -998,22 +1043,23 @@ pub(crate) fn lower_resolution_condition(
             filter,
         } => lower_controls_more_than_condition(*player, *other, filter, ctx),
         v2::ConditionExpr::HasKeyword { subject, keyword } => {
-            if let v2::SubjectRef::Group(subj_flt) = subject.as_ref() {
-                let mut merged = subj_flt.as_ref().clone();
+            if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
+                let mut merged = subj_flt.clone();
                 let extra_flags = if *keyword == v2::KeywordKind::Toxic {
                     ObjectFilterFlags::HAS_TOXIC
                 } else {
-                    if !merged.required_keywords.is_empty() {
+                    if !merged.required_keywords.is_empty() && merged.keywords_match_any {
                         return Err(LoweringError::Unsupported("v2:cond:match-subject"));
                     }
-                    merged.required_keywords.push(*keyword);
+                    if !merged.required_keywords.contains(keyword) {
+                        merged.required_keywords.push(*keyword);
+                    }
                     ObjectFilterFlags::EMPTY
                 };
-                return Ok(rc_ge_one(lower_group_zone_count_expr(
-                    &merged,
-                    extra_flags,
-                    ctx,
-                )?));
+                return Ok(rc_ge_u16(
+                    lower_group_zone_count_expr(&merged, extra_flags, ctx)?,
+                    min_count,
+                ));
             }
             let subj = lower_match_object_ref(subject, ctx)?;
             let filter = if *keyword == v2::KeywordKind::Toxic {
@@ -1028,14 +1074,13 @@ pub(crate) fn lower_resolution_condition(
             lower_subject_state_condition(subject, *state, ctx)
         }
         v2::ConditionExpr::SubjectMatches { subject, filter } => {
-            if let v2::SubjectRef::Group(subj_flt) = subject.as_ref()
+            if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject)
                 && let Some(merged) = try_intersect_v2_filters(subj_flt, filter)
             {
-                return Ok(rc_ge_one(lower_group_zone_count_expr(
-                    &merged,
-                    ObjectFilterFlags::EMPTY,
-                    ctx,
-                )?));
+                return Ok(rc_ge_u16(
+                    lower_group_zone_count_expr(&merged, ObjectFilterFlags::EMPTY, ctx)?,
+                    min_count,
+                ));
             }
             let subj = lower_match_object_ref(subject, ctx)?;
             let obj_filter = lower_object_filter(filter, ctx)?;
@@ -1225,6 +1270,14 @@ pub(crate) fn lower_resolution_condition(
                 MatchObjectRef::LibraryTop(rp),
                 obj_filter,
             )))
+        }
+        v2::ConditionExpr::LibraryHasAtMost { count } => Ok(ResolutionCondition {
+            left: EngineValueExpr::PlayerStat(PlayerStatExpr::MinLibrarySize),
+            comparison: Comparison::LessOrEqual,
+            right: EngineValueExpr::literal(RulesInteger::from(i64::from(*count))),
+        }),
+        v2::ConditionExpr::DealtExcessDamageThisWay => {
+            Err(LoweringError::Unsupported("v2:cond:dealt-excess-damage"))
         }
         v2::ConditionExpr::ZoneMetric {
             zone,
@@ -1517,7 +1570,17 @@ fn lower_controls_subject_condition(
         v2::PlayerRef::TargetOpponent => ControllerFilter::TargetOpponent,
         v2::PlayerRef::DefendingPlayer => ControllerFilter::DefendingPlayer,
         v2::PlayerRef::ActivePlayer => ControllerFilter::ActivePlayer,
-        v2::PlayerRef::ThatPlayer => ControllerFilter::RelatedPlayer,
+        v2::PlayerRef::ThatPlayer => {
+            if ctx.in_trigger && ctx.trigger_has_participant {
+                ControllerFilter::RelatedPlayer
+            } else if ctx.last_player_target == Some(ResolvingPlayer::TargetPlayer) {
+                ControllerFilter::TargetPlayer
+            } else {
+                return Err(LoweringError::Unsupported(
+                    "v2:cond:controls-subject-player",
+                ));
+            }
+        }
         _ => {
             return Err(LoweringError::Unsupported(
                 "v2:cond:controls-subject-player",
@@ -1623,8 +1686,8 @@ fn lower_subject_state_condition(
         }
     }
 
-    if let v2::SubjectRef::Group(subj_flt) = subject {
-        let mut merged = subj_flt.as_ref().clone();
+    if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
+        let mut merged = subj_flt.clone();
         let mut extra_flags = ObjectFilterFlags::EMPTY;
         match state {
             v2::ObjectStateKind::Tapped if merged.tapped.is_none() => {
@@ -1665,11 +1728,10 @@ fn lower_subject_state_condition(
             }
             _ => return Err(LoweringError::Unsupported("v2:cond:match-subject")),
         }
-        return Ok(rc_ge_one(lower_group_zone_count_expr(
-            &merged,
-            extra_flags,
-            ctx,
-        )?));
+        return Ok(rc_ge_u16(
+            lower_group_zone_count_expr(&merged, extra_flags, ctx)?,
+            min_count,
+        ));
     }
 
     if let v2::SubjectRef::All(subj_flt) | v2::SubjectRef::Each(subj_flt) = subject
@@ -2195,13 +2257,22 @@ fn lower_permanent_entered_this_turn_condition(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ResolutionCondition> {
     let mut normalized = filter.clone();
+    if normalized.zones.len() == 1
+        && normalized.zones[0].zone == v2::ZoneKind::Battlefield
+        && normalized.zones[0].owner == v2::ZoneOwner::Default
+    {
+        normalized.zones.clear();
+    }
     let effective_controller = match (controller, normalized.controller) {
-        (v2::PlayerRef::EachPlayer | v2::PlayerRef::You, Some(ast::ControllerRelation::You)) => {
+        (
+            v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer | v2::PlayerRef::You,
+            Some(ast::ControllerRelation::You),
+        ) => {
             normalized.controller = None;
             v2::PlayerRef::You
         }
         (
-            v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyOpponent,
+            v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent,
             Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents),
         ) => {
             normalized.controller = None;
@@ -2216,9 +2287,9 @@ fn lower_permanent_entered_this_turn_condition(
     }
     let filter = &normalized;
 
-    let is_nonland_only = filter.all_types.is_empty()
+    let forbidden_only_extras = filter.all_types.is_empty()
         && filter.any_types.is_empty()
-        && filter.forbidden_types == ast::CardTypeMask::LAND
+        && !filter.forbidden_types.is_empty()
         && filter.required_supertypes.is_empty()
         && filter.forbidden_supertypes.is_empty()
         && filter.subtypes.is_empty()
@@ -2238,23 +2309,37 @@ fn lower_permanent_entered_this_turn_condition(
         && filter.flags.is_empty()
         && filter.predicates.is_empty();
 
-    if is_nonland_only && effective_controller == v2::PlayerRef::You {
-        // Celebration (CR 700 / WOE): nonland permanents that entered under your control this turn
-        // equals total permanents entered minus lands entered (disjoint, exhaustive partition).
-        let nonland_entered = EngineValueExpr::Sub(
-            Box::new(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::EnteredPermanentThisTurn,
-            )),
-            Box::new(EngineValueExpr::PlayerStat(
+    if forbidden_only_extras && effective_controller == v2::PlayerRef::You {
+        let excluded_opt = if filter.forbidden_types == ast::CardTypeMask::LAND {
+            Some(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::LandsEnteredThisTurn(ResolvingPlayer::Controller),
-            )),
-        );
-        let count_expr = if exclude_self {
-            subtract_self_entered_contribution(nonland_entered, filter, ctx)?
+            ))
         } else {
-            nonland_entered
+            let forb = crate::v2_lowering::atoms::lower_card_type_set(filter.forbidden_types);
+            if forb.len() == 1
+                && let Some(ct) = forb.into_iter().next()
+            {
+                Some(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::EnteredTypeThisTurn(ct),
+                ))
+            } else {
+                None
+            }
         };
-        return Ok(rc_ge_u16(count_expr, min_count));
+        if let Some(excluded) = excluded_opt {
+            let complement_entered = EngineValueExpr::Sub(
+                Box::new(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::EnteredPermanentThisTurn,
+                )),
+                Box::new(excluded),
+            );
+            let count_expr = if exclude_self {
+                subtract_self_entered_contribution(complement_entered, filter, ctx)?
+            } else {
+                complement_entered
+            };
+            return Ok(rc_ge_u16(count_expr, min_count));
+        }
     }
 
     let is_token_only = filter.all_types.is_empty()
@@ -2272,7 +2357,7 @@ fn lower_permanent_entered_this_turn_condition(
         && filter.zones.is_empty()
         && filter.combat.is_none()
         && filter.tapped.is_none()
-        && filter.token == Some(true)
+        && filter.token.is_some()
         && filter.required_keywords.is_empty()
         && filter.forbidden_keywords.is_empty()
         && filter.stat_bounds.is_empty()
@@ -2280,7 +2365,18 @@ fn lower_permanent_entered_this_turn_condition(
         && filter.predicates.is_empty();
 
     if is_token_only && effective_controller == v2::PlayerRef::You {
-        let base = EngineValueExpr::PlayerStat(PlayerStatExpr::CreatedTokensThisTurn);
+        let base = if filter.token == Some(true) {
+            EngineValueExpr::PlayerStat(PlayerStatExpr::CreatedTokensThisTurn)
+        } else {
+            EngineValueExpr::Sub(
+                Box::new(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::EnteredPermanentThisTurn,
+                )),
+                Box::new(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::CreatedTokensThisTurn,
+                )),
+            )
+        };
         let count_expr = if exclude_self {
             subtract_self_entered_contribution(base, filter, ctx)?
         } else {
@@ -2790,14 +2886,13 @@ fn lower_subject_check_condition(
                 Ok(rc_ge_one(EngineValueExpr::SourceState(
                     SourceStateExpr::EnteredThisTurn,
                 )))
-            } else if let v2::SubjectRef::Group(subj_flt) = subject {
-                let mut merged = subj_flt.as_ref().clone();
+            } else if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
+                let mut merged = subj_flt.clone();
                 merged.flags = merged.flags.union(v2::FilterFlags::ENTERED_THIS_TURN);
-                Ok(rc_ge_one(lower_group_zone_count_expr(
-                    &merged,
-                    ObjectFilterFlags::EMPTY,
-                    ctx,
-                )?))
+                Ok(rc_ge_u16(
+                    lower_group_zone_count_expr(&merged, ObjectFilterFlags::EMPTY, ctx)?,
+                    min_count,
+                ))
             } else {
                 let subj = lower_match_object_ref(subject, ctx)?;
                 Ok(rc_ge_one(EngineValueExpr::object_matches(
@@ -2819,8 +2914,8 @@ fn lower_subject_check_condition(
             }
         }
         v2::SubjectConditionKind::HasCounters(opt_ck) => {
-            if let v2::SubjectRef::Group(subj_flt) = subject {
-                let mut merged = subj_flt.as_ref().clone();
+            if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
+                let mut merged = subj_flt.clone();
                 match opt_ck {
                     None | Some(v2::CounterKind::Any) => {
                         merged.flags = merged.flags.union(v2::FilterFlags::WITH_ANY_COUNTER);
@@ -2831,11 +2926,10 @@ fn lower_subject_check_condition(
                             .push(v2::FilterPredicate::HasCounterKind(other.clone()));
                     }
                 }
-                return Ok(rc_ge_one(lower_group_zone_count_expr(
-                    &merged,
-                    ObjectFilterFlags::EMPTY,
-                    ctx,
-                )?));
+                return Ok(rc_ge_u16(
+                    lower_group_zone_count_expr(&merged, ObjectFilterFlags::EMPTY, ctx)?,
+                    min_count,
+                ));
             }
             let ck = match opt_ck {
                 None | Some(v2::CounterKind::Any) => None,
@@ -2848,14 +2942,13 @@ fn lower_subject_check_condition(
             }))
         }
         v2::SubjectConditionKind::HasChosenName => {
-            if let v2::SubjectRef::Group(subj_flt) = subject {
-                let mut merged = subj_flt.as_ref().clone();
+            if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject) {
+                let mut merged = subj_flt.clone();
                 merged.predicates.push(v2::FilterPredicate::OfChosenName);
-                return Ok(rc_ge_one(lower_group_zone_count_expr(
-                    &merged,
-                    ObjectFilterFlags::EMPTY,
-                    ctx,
-                )?));
+                return Ok(rc_ge_u16(
+                    lower_group_zone_count_expr(&merged, ObjectFilterFlags::EMPTY, ctx)?,
+                    min_count,
+                ));
             }
             let subj = lower_match_object_ref(subject, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::object_matches(
@@ -2890,20 +2983,19 @@ fn lower_subject_check_condition(
                     SourceStateExpr::AttackedOrBlockedThisCombat,
                 )));
             }
-            if let v2::SubjectRef::Group(subj_flt) = subject
+            if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject)
                 && subj_flt.combat.is_none()
             {
-                let mut merged = subj_flt.as_ref().clone();
+                let mut merged = subj_flt.clone();
                 merged.combat = Some(if *or_blocked {
                     ast::CombatState::AttackingOrBlocking
                 } else {
                     ast::CombatState::Attacking
                 });
-                return Ok(rc_ge_one(lower_group_zone_count_expr(
-                    &merged,
-                    ObjectFilterFlags::EMPTY,
-                    ctx,
-                )?));
+                return Ok(rc_ge_u16(
+                    lower_group_zone_count_expr(&merged, ObjectFilterFlags::EMPTY, ctx)?,
+                    min_count,
+                ));
             }
             let subj = lower_match_object_ref(subject, ctx)?;
             let filter = if *or_blocked {
@@ -3152,13 +3244,22 @@ fn lower_event_check_condition(kind: &v2::EventCheckKind) -> LowerResult<Resolut
             | v2::KeywordKind::Harmonize
             | v2::KeywordKind::Emerge
             | v2::KeywordKind::Awaken
-            | v2::KeywordKind::Impending => Ok(rc_ge_one(EngineValueExpr::EventValue(
+            | v2::KeywordKind::Impending
+            | v2::KeywordKind::Madness
+            | v2::KeywordKind::Miracle
+            | v2::KeywordKind::Overload
+            | v2::KeywordKind::Prototype
+            | v2::KeywordKind::Disturb
+            | v2::KeywordKind::MoreThanMeetsTheEye => Ok(rc_ge_one(EngineValueExpr::EventValue(
                 EventValueKind::PaidAlternative,
             ))),
             v2::KeywordKind::Foretell | v2::KeywordKind::Plot => Ok(rc_ge_one(
                 EngineValueExpr::EventValue(EventValueKind::CastFromExile),
             )),
-            v2::KeywordKind::Flashback => Ok(rc_ge_one(EngineValueExpr::EventValue(
+            v2::KeywordKind::Flashback
+            | v2::KeywordKind::Aftermath
+            | v2::KeywordKind::JumpStart
+            | v2::KeywordKind::Retrace => Ok(rc_ge_one(EngineValueExpr::EventValue(
                 EventValueKind::CastFromGraveyard,
             ))),
             v2::KeywordKind::Buyback
@@ -3167,8 +3268,13 @@ fn lower_event_check_condition(kind: &v2::EventCheckKind) -> LowerResult<Resolut
             | v2::KeywordKind::Escalate
             | v2::KeywordKind::Offspring
             | v2::KeywordKind::Squad
-            | v2::KeywordKind::Casualty => Ok(rc_ge_one(EngineValueExpr::EventValue(
+            | v2::KeywordKind::Casualty
+            | v2::KeywordKind::Conspire
+            | v2::KeywordKind::Replicate => Ok(rc_ge_one(EngineValueExpr::EventValue(
                 EventValueKind::AdditionalCostPaid,
+            ))),
+            v2::KeywordKind::Tribute => Ok(rc_ge_one(EngineValueExpr::SourceState(
+                SourceStateExpr::TributePaid,
             ))),
             _ => Err(LoweringError::Unsupported(
                 "v2:cond:event:keyword-cost-paid",

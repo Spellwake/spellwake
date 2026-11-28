@@ -156,7 +156,16 @@ pub(crate) fn lower_temporary_replacement(
             source,
             target,
             amount,
+        })
+        | v2::Replacement::DamageRule(v2::DamageReplacement::PreventCombatFixed {
+            source,
+            target,
+            amount,
         }) => {
+            let combat_only = matches!(
+                rep,
+                v2::Replacement::DamageRule(v2::DamageReplacement::PreventCombatFixed { .. })
+            );
             if let Some(t) = target {
                 register_damage_subject_target(t, acc, ctx)?;
             }
@@ -179,7 +188,7 @@ pub(crate) fn lower_temporary_replacement(
                         source_is_target: false,
                         half_round_down: false,
                         recipient,
-                        combat_only: false,
+                        combat_only,
                         one_shot: true,
                     },
                     duration,
@@ -1851,6 +1860,97 @@ fn lower_damage_replacement_rule(
                 op: StaticDamageOp::Multiply(2),
             })
         }
+        v2::DamageReplacement::PreventSourceWithRider {
+            source,
+            target,
+            combat_only,
+            rider,
+        } => {
+            let (src_flt, src_ctrl) = if is_bare_named_self_damage_source(source) {
+                (
+                    Some(ObjectFilter::self_object()),
+                    PlayerRelation::AnyParticipant,
+                )
+            } else if is_attached_to_self_damage_source(source) {
+                let mut clause = ObjectClause {
+                    source_relation: SourceRelation::AttachedToSelf,
+                    ..ObjectClause::any()
+                };
+                if (source.any_types.0 & AstCardTypeMask::CREATURE.0) != 0
+                    || (source.all_types.0 & AstCardTypeMask::CREATURE.0) != 0
+                {
+                    clause.any_types = EngineCardTypeMask::CREATURE;
+                }
+                (
+                    Some(ObjectFilter::Clause(clause)),
+                    PlayerRelation::AnyParticipant,
+                )
+            } else {
+                lower_damage_source_filter(Some(source), ctx)?
+            };
+            let recipient = match target {
+                Some(t) => lower_damage_recipient(t, ctx)?,
+                None => StaticDamageRecipient::Any,
+            };
+            let body = lower_effect_body(rider, ctx)?;
+            if body.target != BodyTarget::None {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-prevent-rider-targeted",
+                ));
+            }
+            let kind = if *combat_only {
+                StaticDamageKind::CombatOnly
+            } else {
+                StaticDamageKind::Any
+            };
+            Ok(StaticDamageRule::ModifyDamage {
+                source: src_flt,
+                source_controller: src_ctrl,
+                recipient,
+                kind,
+                op: StaticDamageOp::PreventAndFollowup {
+                    mode: DamagePreventMode::All,
+                    followup: DamagePreventFollowup::InlineBody(Box::new(body)),
+                },
+            })
+        }
+        v2::DamageReplacement::PreventCombatFixed {
+            source,
+            target,
+            amount,
+        } => {
+            let (src_flt, src_ctrl) = lower_damage_source_filter(source.as_ref(), ctx)?;
+            let recipient = match target {
+                Some(t) => lower_damage_recipient(t, ctx)?,
+                None => StaticDamageRecipient::Any,
+            };
+            let op = if let Some(n) = lower_value_const(amount) {
+                if n <= 0 {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-prevent-fixed-nonpositive",
+                    ));
+                }
+                let n_u8 = u8::try_from(n).map_err(|_| {
+                    LoweringError::Unsupported("v2:replacement-prevent-fixed-overflow")
+                })?;
+                StaticDamageOp::PreventUpTo(n_u8)
+            } else {
+                let expr = lower_value_expr(amount, ctx)?;
+                if !expr.is_world_evaluable() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-prevent-fixed-nonworld",
+                    ));
+                }
+                StaticDamageOp::PreventUpToExpr(Box::new(expr))
+            };
+            Ok(StaticDamageRule::ModifyDamage {
+                source: src_flt,
+                source_controller: src_ctrl,
+                recipient,
+                kind: StaticDamageKind::CombatOnly,
+                op,
+            })
+        }
         v2::DamageReplacement::RedirectNext { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-redirect-next-static",
         )),
@@ -2002,6 +2102,15 @@ fn lower_player_replacement_static(
         },
         v2::PlayerReplacementKind::ExileDrawnCardsFaceUp => Err(LoweringError::Unsupported(
             "v2:replacement-exile-drawn-face-up",
+        )),
+        v2::PlayerReplacementKind::DrawExceptFirstInstead { .. } => Err(
+            LoweringError::Unsupported("v2:replacement-draw-except-first-instead"),
+        ),
+        v2::PlayerReplacementKind::TapLandManaMultiply { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-tap-land-mana-multiply",
+        )),
+        v2::PlayerReplacementKind::RollDicePlusOneIgnoreLowest => Err(LoweringError::Unsupported(
+            "v2:replacement-roll-dice-plus-one",
         )),
     }
 }
@@ -2457,6 +2566,24 @@ fn try_lower_zone_replacement(
         } if matches_replaced(dest_subj) && dest.zone == v2::ZoneKind::Library => {
             (PublicZoneDestination::Library, None, None)
         }
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Move,
+            subject: dest_subj,
+            from,
+            to: Some(dest),
+            modifiers,
+            except,
+            count,
+            ..
+        } if matches_replaced(dest_subj)
+            && from.is_empty()
+            && except.is_none()
+            && count.is_none()
+            && crate::v2_lowering::effect::is_empty_entry_modifiers(modifiers)
+            && dest.zone == v2::ZoneKind::Hand =>
+        {
+            (PublicZoneDestination::Hand, None, None)
+        }
         _ => return Ok(None),
     };
 
@@ -2710,12 +2837,29 @@ pub(super) fn lower_damage_recipient(
                 "v2:replacement-damage-recipient-player",
             )),
         },
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject,
+        ) if ctx.has_object_target => Ok(StaticDamageRecipient::TargetObject),
         v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
             if f.is_empty() {
                 Ok(StaticDamageRecipient::Any)
             } else {
                 Ok(StaticDamageRecipient::MatchingPermanent(
                     lower_object_filter(f, ctx)?,
+                ))
+            }
+        }
+        v2::SubjectRef::Counted { filter, count }
+            if count.any_number || matches!(count.count, v2::ValueExpr::Const(1)) =>
+        {
+            if filter.is_empty() {
+                Ok(StaticDamageRecipient::Any)
+            } else {
+                Ok(StaticDamageRecipient::MatchingPermanent(
+                    lower_object_filter(filter, ctx)?,
                 ))
             }
         }
@@ -2774,21 +2918,35 @@ fn lower_damage_recipient_permanent_clause(
     }
 }
 
+fn unwrap_damage_recipient_filter(subj: &v2::SubjectRef) -> Option<&v2::ObjectFilter> {
+    match subj {
+        v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => Some(f),
+        v2::SubjectRef::Counted { filter, count }
+            if count.any_number || matches!(count.count, v2::ValueExpr::Const(1)) =>
+        {
+            Some(filter)
+        }
+        _ => None,
+    }
+}
+
 fn lower_compound_damage_recipient(
     a: &v2::SubjectRef,
     b: &v2::SubjectRef,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<StaticDamageRecipient> {
-    match (a, b) {
-        (
-            v2::SubjectRef::Player(v2::PlayerRef::You),
-            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-        )
-        | (
-            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-            v2::SubjectRef::Player(v2::PlayerRef::You),
-        ) if matches!(f.controller, Some(ControllerRelation::You))
-            && is_plain_damage_recipient_filter(f) =>
+    if let Some((player, f)) = match (a, b) {
+        (v2::SubjectRef::Player(p), other) => {
+            unwrap_damage_recipient_filter(other).map(|f| (*p, f))
+        }
+        (other, v2::SubjectRef::Player(p)) => {
+            unwrap_damage_recipient_filter(other).map(|f| (*p, f))
+        }
+        _ => None,
+    } {
+        if player == v2::PlayerRef::You
+            && matches!(f.controller, Some(ControllerRelation::You))
+            && is_plain_damage_recipient_filter(f)
         {
             if f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty()) {
                 return Ok(StaticDamageRecipient::ControllerOrControlledPermanent);
@@ -2796,18 +2954,14 @@ fn lower_compound_damage_recipient(
             if f.all_types.union(f.any_types) == AstCardTypeMask::CREATURE {
                 return Ok(StaticDamageRecipient::ControllerOrControlledCreatures);
             }
-            Err(LoweringError::Unsupported(
+            return Err(LoweringError::Unsupported(
                 "v2:replacement-damage-compound-recipient",
-            ))
+            ));
         }
-        (
-            v2::SubjectRef::Player(v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent),
-            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-        )
-        | (
-            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-            v2::SubjectRef::Player(v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent),
-        ) if matches!(
+        if matches!(
+            player,
+            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
+        ) && matches!(
             f.controller,
             Some(
                 ControllerRelation::Opponent
@@ -2816,37 +2970,29 @@ fn lower_compound_damage_recipient(
                     | ControllerRelation::ItsController
             )
         ) && is_plain_damage_recipient_filter(f)
-            && (f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty())) =>
+            && (f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty()))
         {
-            Ok(StaticDamageRecipient::OpponentOrOpponentPermanent)
+            return Ok(StaticDamageRecipient::OpponentOrOpponentPermanent);
         }
-        (
-            v2::SubjectRef::Player(v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer),
-            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-        )
-        | (
-            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-            v2::SubjectRef::Player(v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer),
-        ) if f.controller.is_none()
+        if matches!(player, v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer)
+            && f.controller.is_none()
             && is_plain_damage_recipient_filter(f)
-            && (f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty())) =>
+            && (f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty()))
         {
-            Ok(StaticDamageRecipient::Any)
-        }
-        _ => {
-            if let (Some(c1), Some(c2)) = (
-                lower_damage_recipient_permanent_clause(a, ctx),
-                lower_damage_recipient_permanent_clause(b, ctx),
-            ) {
-                return Ok(StaticDamageRecipient::MatchingPermanent(
-                    ObjectFilter::Either(c1, c2),
-                ));
-            }
-            Err(LoweringError::Unsupported(
-                "v2:replacement-damage-compound-recipient",
-            ))
+            return Ok(StaticDamageRecipient::Any);
         }
     }
+    if let (Some(c1), Some(c2)) = (
+        lower_damage_recipient_permanent_clause(a, ctx),
+        lower_damage_recipient_permanent_clause(b, ctx),
+    ) {
+        return Ok(StaticDamageRecipient::MatchingPermanent(
+            ObjectFilter::Either(c1, c2),
+        ));
+    }
+    Err(LoweringError::Unsupported(
+        "v2:replacement-damage-compound-recipient",
+    ))
 }
 
 fn register_damage_subject_target(

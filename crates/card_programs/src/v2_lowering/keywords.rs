@@ -3293,7 +3293,6 @@ fn lower_protection_filter(
     if !flt.forbidden_types.is_empty()
         || !flt.required_supertypes.is_empty()
         || !flt.forbidden_supertypes.is_empty()
-        || !flt.forbidden_subtypes.is_empty()
         || !flt.forbidden_colors.is_empty()
         || flt.controller.is_some()
         || flt.owner.is_some()
@@ -3306,6 +3305,7 @@ fn lower_protection_filter(
         || !flt.stat_bounds.is_empty()
         || !flt.flags.is_empty()
         || !flt.predicates.is_empty()
+        || (!flt.subtypes.is_empty() && !flt.forbidden_subtypes.is_empty())
     {
         return Err(LoweringError::Unsupported(
             "v2:kw:complex-protection-filter",
@@ -3316,6 +3316,7 @@ fn lower_protection_filter(
         && flt.all_types.is_empty()
         && flt.any_types.is_empty()
         && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
         && flt.color_arity.is_none()
     {
         return lower_color_mask_to_protections(flt.any_colors);
@@ -3325,6 +3326,7 @@ fn lower_protection_filter(
         && flt.all_types.is_empty()
         && flt.any_types.is_empty()
         && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
         && flt.any_colors.is_empty()
     {
         return match arity {
@@ -3345,7 +3347,11 @@ fn lower_protection_filter(
         };
     }
 
-    if flt.subtypes.is_empty() && flt.any_colors.is_empty() && flt.color_arity.is_none() {
+    if flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.color_arity.is_none()
+    {
         let mask = flt.all_types.union(flt.any_types);
         if !mask.is_empty() && flt.all_types.is_empty() {
             let mut out = Vec::new();
@@ -3389,6 +3395,28 @@ fn lower_protection_filter(
         if !out.is_empty() {
             return Ok(out);
         }
+    }
+
+    if flt.forbidden_subtypes.len() == 1
+        && flt.subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.color_arity.is_none()
+    {
+        let types = flt.all_types.union(flt.any_types);
+        let creatures_only = types == AstCardTypeMask::CREATURE;
+        if !types.is_empty() && !creatures_only {
+            return Err(LoweringError::Unsupported("v2:kw:protection-subtype-type"));
+        }
+        let subtype = ctx.lookup_creature_type(&flt.forbidden_subtypes[0]).ok_or(
+            LoweringError::Unsupported("v2:kw:protection-unknown-subtype"),
+        )?;
+        return Ok(vec![KeywordAbility::ProtectionFromSubtype(
+            SubtypeProtection {
+                subtype,
+                creatures_only,
+                exclude_subtype: true,
+            },
+        )]);
     }
 
     Err(LoweringError::Unsupported("v2:kw:unsupported-protection"))

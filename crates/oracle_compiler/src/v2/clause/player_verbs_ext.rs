@@ -324,6 +324,32 @@ pub(super) fn try_parse_choose_ext(
         ts.restore(cp);
     }
 
+    // 11b. `choose(s) a land [they control | you control] of each basic land type`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["a", "land"]) {
+            let ctrl = if ts.eat_phrase(&["they", "control"]) {
+                Some(crate::ast::ControllerRelation::ThatPlayer)
+            } else if ts.eat_phrase(&["you", "control"]) {
+                Some(crate::ast::ControllerRelation::You)
+            } else {
+                None
+            };
+            if ts.eat_word("of") && ts.eat_word("each") && ts.eat_phrase(&["basic", "land", "type"])
+            {
+                return choose(ChoiceKind::ChooseObject(SubjectRef::All(Box::new(
+                    ObjectFilter {
+                        any_types: CardTypeMask::LAND,
+                        controller: ctrl,
+                        predicates: vec![crate::v2::ir::FilterPredicate::HasBasicLandType],
+                        ..Default::default()
+                    },
+                ))));
+            }
+        }
+        ts.restore(cp);
+    }
+
     // 12. `choose(s) from [among] <subj|it|them> <obj1> [, <obj2>, and <objN>]`
     {
         let cp = ts.checkpoint();

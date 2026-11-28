@@ -748,6 +748,18 @@ pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> 
             continue;
         }
         ts.restore(tcp);
+        if let Some(extra) = parse_keyword_cost_formula(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if let Some(extra) = parse_mana_of_any_type_clause(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
         if ts.peek_phrase(&["as", "long", "as"])
             && let Ok(extra) = try_parse(ts, parse_static_ability)
         {
@@ -913,8 +925,116 @@ fn ability_preserves_condition(st: &StaticAbility) -> bool {
         | StaticAbility::GlobalFlag(_)
         | StaticAbility::LevelStructure(_)
         | StaticAbility::FilterRule { .. }
-        | StaticAbility::SameIsTrueFor { .. } => false,
+        | StaticAbility::SameIsTrueFor { .. }
+        | StaticAbility::KeywordCostFormula { .. } => false,
     }
+}
+
+fn lookup_cost_formula_keyword(word: &str) -> Option<crate::v2::ir::KeywordKind> {
+    use crate::v2::ir::KeywordKind;
+    match word {
+        "escape" => Some(KeywordKind::Escape),
+        "replicate" => Some(KeywordKind::Replicate),
+        "blitz" => Some(KeywordKind::Blitz),
+        "dash" => Some(KeywordKind::Dash),
+        "flashback" => Some(KeywordKind::Flashback),
+        "encore" => Some(KeywordKind::Encore),
+        "madness" => Some(KeywordKind::Madness),
+        "emerge" => Some(KeywordKind::Emerge),
+        "plot" => Some(KeywordKind::Plot),
+        "mayhem" => Some(KeywordKind::Mayhem),
+        "scavenge" => Some(KeywordKind::Scavenge),
+        "foretell" => Some(KeywordKind::Foretell),
+        "miracle" => Some(KeywordKind::Miracle),
+        "unearth" => Some(KeywordKind::Unearth),
+        "harmonize" => Some(KeywordKind::Harmonize),
+        "sneak" => Some(KeywordKind::Sneak),
+        "warp" => Some(KeywordKind::Warp),
+        _ => None,
+    }
+}
+
+fn parse_keyword_cost_formula(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_any_word(&["the", "its"])
+        && let Some(kw_word) = ts.next_word()
+        && let Some(keyword) = lookup_cost_formula_keyword(&kw_word.to_ascii_lowercase())
+        && ts.eat_phrase(&["cost", "is", "equal", "to"])
+    {
+        let owner_ok =
+            ts.eat_word("its") || (ts.eat_any_word(&["the", "that"]) && ts.eat_word("card's"));
+        if owner_ok && ts.eat_word("mana") && ts.eat_word("cost") {
+            if ts.peek_word().is_some_and(|w| {
+                matches!(
+                    w.to_ascii_lowercase().as_str(),
+                    "reduced" | "minus" | "less"
+                )
+            }) {
+                ts.restore(cp);
+                return None;
+            }
+            let extra_cost = if ts.eat_word("plus") {
+                match try_parse(ts, parse_cost_list) {
+                    Ok(costs) if !costs.is_empty() => Some(costs),
+                    _ => {
+                        ts.restore(cp);
+                        return None;
+                    }
+                }
+            } else {
+                None
+            };
+            return Some(StaticAbility::KeywordCostFormula {
+                keyword,
+                extra_cost,
+            });
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_mana_of_any_type_clause(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["mana", "of", "any"])
+        && ts.eat_any_word(&["type", "color"])
+        && ts.eat_phrase(&["can", "be", "spent", "to"])
+    {
+        if ts.eat_word("cast")
+            && (ts.eat_word("it")
+                || ts.eat_phrase(&["that", "spell"])
+                || ts.eat_phrase(&["those", "spells"]))
+        {
+            return Some(StaticAbility::FilterRule {
+                filter: ObjectFilter {
+                    any_spell: true,
+                    ..Default::default()
+                },
+                kind: FilterStaticKind::SpendManaAsAnyColor,
+            });
+        }
+        if ts.eat_word("activate") {
+            if ts.eat_tilde() && ts.eat_word("'s") && ts.eat_word("abilities") {
+                return Some(StaticAbility::FilterRule {
+                    filter: ObjectFilter {
+                        predicates: vec![crate::v2::ir::FilterPredicate::NamedSelf],
+                        ..Default::default()
+                    },
+                    kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
+                });
+            }
+            if ts.eat_phrase(&["abilities", "of"])
+                && let Ok(filter) = try_parse(ts, parse_object_filter)
+            {
+                return Some(StaticAbility::FilterRule {
+                    filter,
+                    kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
+                });
+            }
+        }
+    }
+    ts.restore(cp);
+    None
 }
 
 fn parse_static_core(
@@ -1059,6 +1179,16 @@ fn parse_static_core_inner(
 
     // 0aa0b. `If you cast a spell this way, [you] [may] ...`
     if let Some(st) = parse_if_you_cast_a_spell_this_way(ts, condition.clone()) {
+        return Ok(st);
+    }
+
+    // 0aa0b2. `The/Its <kw> cost is equal to its/the card's mana cost [plus <cost>]`
+    if let Some(st) = parse_keyword_cost_formula(ts) {
+        return Ok(st);
+    }
+
+    // 0aa0b3. `Mana of any type/color can be spent to cast ... / activate ...`
+    if let Some(st) = parse_mana_of_any_type_clause(ts) {
         return Ok(st);
     }
 

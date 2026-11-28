@@ -17,8 +17,9 @@ use spellwake_engine::{
     activated::{ActivatedAbility, ActivatedAbilityId, ActivationRestriction, SourceCost},
     characteristics::{
         AbilityChange, KeywordAbility, NumericExpression, NumericPair, PermanentSelector,
-        PrintedPowerToughness, PrintedStat, StaticContinuousAbility, StaticPart, StaticParts,
-        StaticSourceCondition, StaticTypeChange, SubtypeOperation, TypeOperation,
+        PrintedPowerToughness, PrintedStat, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec,
+        StaticContinuousAbility, StaticPart, StaticParts, StaticSourceCondition, StaticTypeChange,
+        SubtypeOperation, TypeOperation,
     },
     effects::CounterKind as EngineCounterKind,
     land::EntryTap,
@@ -26,10 +27,14 @@ use spellwake_engine::{
     program::{
         BodyTarget, CardType, CastTimingRestriction, CounterTriggerKind, DieRollBand, Disturb,
         EnchantmentSubtype, ExecutableBody, GrowthKeyword, Instruction, ModalUniqueness,
-        ObjectFilter, Program, ProgramKind, SpellModes, SpellSubtype, SplitCard, StatusTriggerKind,
-        TriggerCondition, TriggerEvent, TriggerGrouping, TriggerSpec, TriggeredAbility,
+        ObjectClause, ObjectFilter, Program, ProgramKind, SourceRelation, SpellModes, SpellSubtype,
+        SplitCard, StatusTriggerKind, TriggerCondition, TriggerEvent, TriggerGrouping, TriggerSpec,
+        TriggeredAbility, ValueExpr as EngineValueExpr,
     },
-    toolbox::{MutateObjectSpec, PlayerMutation, RandomEventOp, StackOpSpec},
+    toolbox::{
+        ApplyContinuousSpec, CounterOp, MutateObjectSpec, ObjectMutation, ObjectQuery,
+        PlayerMutation, RandomEventOp, StackOpSpec,
+    },
     turn::Step,
 };
 use spellwake_oracle_compiler::{
@@ -466,8 +471,7 @@ fn lower_face_v2_inner(
             continue;
         }
         if kw.kind == v2::KeywordKind::Backup {
-            if !compiled.abilities.is_empty()
-                || !compiled.statics.is_empty()
+            if !compiled.statics.is_empty()
                 || !compiled.replacements.is_empty()
                 || !compiled.spell_effects.is_empty()
             {
@@ -479,25 +483,94 @@ fn lower_face_v2_inner(
             if n == 0 {
                 return Err(LoweringError::Unsupported("v2:kw:backup-zero"));
             }
-            let mut printed_below = BTreeSet::new();
-            for next_kw in &compiled.keywords[kw_idx + 1..] {
-                if next_kw.kind == v2::KeywordKind::Backup {
-                    continue;
+            if compiled.abilities.is_empty() {
+                let mut printed_below = BTreeSet::new();
+                for next_kw in &compiled.keywords[kw_idx + 1..] {
+                    if next_kw.kind == v2::KeywordKind::Backup {
+                        continue;
+                    }
+                    if next_kw.param.is_some() {
+                        return Err(LoweringError::Unsupported("v2:kw:backup-param-below"));
+                    }
+                    let ka = simple_keyword_ability(next_kw.kind)
+                        .ok_or(LoweringError::Unsupported("v2:kw:backup-unsupported-below"))?;
+                    printed_below.insert(ka);
                 }
-                if next_kw.param.is_some() {
-                    return Err(LoweringError::Unsupported("v2:kw:backup-param-below"));
+                program.triggered.push(
+                    GrowthKeyword::Backup {
+                        amount: i64::from(n).into(),
+                        printed_below,
+                    }
+                    .ability(ctx.alloc_triggered_id()),
+                );
+            } else {
+                let granted_face = CompiledFaceV2 {
+                    name: compiled.name.clone(),
+                    type_line: compiled.type_line.clone(),
+                    keywords: compiled.keywords[kw_idx + 1..]
+                        .iter()
+                        .filter(|k| k.kind != v2::KeywordKind::Backup)
+                        .cloned()
+                        .collect(),
+                    abilities: compiled.abilities.clone(),
+                    ..CompiledFaceV2::default()
+                };
+                let (granted, activated_restricted) =
+                    lower_granted_face_with_restrictions(&granted_face, &mut ctx)?;
+                if !granted.statics.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:kw:backup-complex-face"));
                 }
-                let ka = simple_keyword_ability(next_kw.kind)
-                    .ok_or(LoweringError::Unsupported("v2:kw:backup-unsupported-below"))?;
-                printed_below.insert(ka);
+                let mut parts: Vec<ResolvedPartSpec> = Vec::new();
+                if !granted.keywords.is_empty() {
+                    parts.push(ResolvedPartSpec::Abilities(AbilityChange::grant_keywords(
+                        granted.keywords,
+                    )));
+                }
+                for tr in granted.triggered {
+                    parts.push(ResolvedPartSpec::GrantTrigger(Box::new(tr)));
+                }
+                for mut ab in granted.activated {
+                    ab.id = ActivatedAbilityId(0);
+                    parts.push(ResolvedPartSpec::GrantActivated(Box::new(ab)));
+                }
+                for (mut ab, res) in activated_restricted {
+                    ab.id = ActivatedAbilityId(0);
+                    parts.push(ResolvedPartSpec::GrantActivatedRestricted {
+                        ability: Box::new(ab),
+                        restriction: Box::new(res),
+                    });
+                }
+                for ma in granted.mana {
+                    parts.push(ResolvedPartSpec::GrantMana(Box::new(ma.output)));
+                }
+                let mut instructions =
+                    vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                        ObjectQuery::Targets,
+                        ObjectMutation::Counters(CounterOp::Add {
+                            kind: EngineCounterKind::PlusOne,
+                            amount: EngineValueExpr::literal(i64::from(n)),
+                        }),
+                    )))];
+                if !parts.is_empty() {
+                    let not_self = ObjectFilter::Clause(ObjectClause {
+                        source_relation: SourceRelation::OtherThanAbilitySource,
+                        ..ObjectClause::any()
+                    });
+                    instructions.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::resolved_parts(
+                            ObjectQuery::filtered(ObjectQuery::Targets, not_self),
+                            ResolvedPartsSpec(parts),
+                            ResolvedDuration::UntilEndOfTurn,
+                        ),
+                    )));
+                }
+                program.triggered.push(TriggeredAbility {
+                    id: ctx.alloc_triggered_id(),
+                    condition: TriggerSpec::self_enters(),
+                    grouping: TriggerGrouping::EachOccurrence,
+                    body: ExecutableBody::new(BodyTarget::SINGLE_CREATURE, instructions),
+                });
             }
-            program.triggered.push(
-                GrowthKeyword::Backup {
-                    amount: i64::from(n).into(),
-                    printed_below,
-                }
-                .ability(ctx.alloc_triggered_id()),
-            );
             continue;
         }
         apply_face_keyword(kw, &mut program, &mut ctx)?;
@@ -1257,6 +1330,86 @@ fn run_v2_compiler(
     Ok(compiled)
 }
 
+fn scan_mana_spec_player_target(spec: &v2::ManaSpec) -> Option<BodyTarget> {
+    use crate::v2_lowering::value::scan_value_expr_player_target;
+    match spec {
+        v2::ManaSpec::Exact(_) | v2::ManaSpec::Choice(_) | v2::ManaSpec::ThatColor(_) => None,
+        v2::ManaSpec::AnyColor { amount, .. }
+        | v2::ManaSpec::ColorFromDomain { amount, .. }
+        | v2::ManaSpec::AnyCombination { amount, .. }
+        | v2::ManaSpec::DifferentColors(amount)
+        | v2::ManaSpec::ChosenColor(amount) => scan_value_expr_player_target(amount),
+        v2::ManaSpec::Either(a, b) => {
+            scan_mana_spec_player_target(a).or_else(|| scan_mana_spec_player_target(b))
+        }
+        v2::ManaSpec::Scaled { base, scale } => {
+            scan_value_expr_player_target(scale).or_else(|| scan_mana_spec_player_target(base))
+        }
+    }
+}
+
+fn scan_effects_add_mana_player_target(
+    effects: &[v2::Effect],
+    found: &mut Option<BodyTarget>,
+) -> bool {
+    for eff in effects {
+        match eff {
+            v2::Effect::MutatePlayer {
+                mutation: v2::PlayerMutation::AddMana(spec),
+                ..
+            } => {
+                if let Some(t) = scan_mana_spec_player_target(spec) {
+                    if let Some(prev) = *found {
+                        if prev != t {
+                            return false;
+                        }
+                    } else {
+                        *found = Some(t);
+                    }
+                }
+            }
+            v2::Effect::Optional { body, .. }
+            | v2::Effect::ScopedDuration { body, .. }
+            | v2::Effect::IfPrevious { body, .. }
+            | v2::Effect::BindVariable { body, .. }
+            | v2::Effect::ForEach { body, .. } => {
+                if !scan_effects_add_mana_player_target(body, found) {
+                    return false;
+                }
+            }
+            v2::Effect::BranchCondition {
+                then_body,
+                else_body,
+                ..
+            } if !scan_effects_add_mana_player_target(then_body, found)
+                || !scan_effects_add_mana_player_target(else_body, found) =>
+            {
+                return false;
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+/// Register a player target referenced inside an `AddMana` value expression when
+/// `mutation.rs` did not register it on the body accumulator (for example,
+/// *Jeska's Will* counting cards in target opponent's hand).
+pub(crate) fn patch_missing_add_mana_player_target(
+    effects: &[v2::Effect],
+    body: &mut ExecutableBody,
+) {
+    if body.target != BodyTarget::None {
+        return;
+    }
+    let mut found = None;
+    if scan_effects_add_mana_player_target(effects, &mut found)
+        && let Some(target) = found
+    {
+        body.target = target;
+    }
+}
+
 fn lower_spell_effects_v2(
     effects: &[v2::Effect],
     ctx: &mut LowerCtx<'_>,
@@ -1279,7 +1432,9 @@ fn lower_spell_effects_v2(
                 return Err(LoweringError::Unsupported("v2:spell:spree-non-mana-cost"));
             };
             mode_costs.push(lower_v2_fixed_mana_cost(mc)?);
-            bodies.push(lower_effect_body(&mode.body, ctx)?);
+            let mut mb = lower_effect_body(&mode.body, ctx)?;
+            patch_missing_add_mana_player_target(&mode.body, &mut mb);
+            bodies.push(mb);
         }
         let max = u8::try_from(bodies.len())
             .map_err(|_| LoweringError::Unsupported("v2:spell:spree-too-many"))?;
@@ -1338,7 +1493,8 @@ fn lower_spell_effects_v2(
         };
         let mut lowered_modes = Vec::with_capacity(modes.len());
         for m in modes {
-            let mb = lower_effect_body(&m.body, ctx)?;
+            let mut mb = lower_effect_body(&m.body, ctx)?;
+            patch_missing_add_mana_player_target(&m.body, &mut mb);
             if mb.instructions.is_empty() {
                 return Err(LoweringError::Unsupported("v2:spell:modal-empty-mode"));
             }
@@ -1364,7 +1520,8 @@ fn lower_spell_effects_v2(
     }
 
     // 3. Straight-line spell body.
-    let body = lower_effect_body(effects, ctx)?;
+    let mut body = lower_effect_body(effects, ctx)?;
+    patch_missing_add_mana_player_target(effects, &mut body);
     Ok((body, None))
 }
 
@@ -1411,7 +1568,9 @@ fn lower_loyalty_ability(
         };
         let mut lowered = Vec::with_capacity(m_list.len());
         for m in m_list {
-            lowered.push(lower_effect_body(&m.body, ctx)?);
+            let mut mb = lower_effect_body(&m.body, ctx)?;
+            patch_missing_add_mana_player_target(&m.body, &mut mb);
+            lowered.push(mb);
         }
         let first = lowered.remove(0);
         (
@@ -1431,7 +1590,9 @@ fn lower_loyalty_ability(
             }),
         )
     } else {
-        (lower_effect_body(&exec_effects, ctx)?, None)
+        let mut eb = lower_effect_body(&exec_effects, ctx)?;
+        patch_missing_add_mana_player_target(&exec_effects, &mut eb);
+        (eb, None)
     };
 
     let id = ctx.alloc_activated_id();

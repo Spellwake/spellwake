@@ -3104,7 +3104,21 @@ fn v2_wave8_compositional_grammar_deep_ir_assertions() {
         },
         &vocab,
     );
-    assert!(!giver.strictly_compiled);
+    assert!(giver.strictly_compiled);
+    assert!(matches!(
+        giver.faces[0].abilities.as_slice(),
+        [Ability::Activated { body, .. }]
+            if matches!(
+                body.as_slice(),
+                [Effect::PromptChoice {
+                    kind: ChoiceKind::ChooseKeywordAndGrant { keywords, .. },
+                    ..
+                }] if keywords.len() == 2
+                    && keywords[0].kind == KeywordKind::Protection
+                    && keywords[1].param
+                        == Some(spellwake_oracle_compiler::v2::ir::KeywordParam::ChosenColor)
+            )
+    ));
 
     // 8. Forbidden Orchard -> PlayerObjectTriggerKind::TappedForMana
     let orchard = compile_v2_strict(
@@ -3627,7 +3641,16 @@ fn v2_wave9_compositional_grammar_deep_ir_assertions() {
         },
         &vocab,
     );
-    assert!(!blessing.strictly_compiled);
+    assert!(blessing.strictly_compiled);
+    assert!(matches!(
+        blessing.faces[0].spell_effects.as_slice(),
+        [Effect::PromptChoice {
+            kind: ChoiceKind::ChooseKeywordAndGrant { keywords, .. },
+            ..
+        }] if keywords.len() == 2
+            && keywords[0].kind == KeywordKind::Protection
+            && keywords[1].param == Some(KeywordParam::ChosenColor)
+    ));
     let _ = (KeywordParam::ChosenColor, ObjectMutation::Tap);
 }
 
@@ -5383,7 +5406,7 @@ fn v2_wave14_compositional_grammar_deep_ir_assertions() {
         .count();
     assert_eq!(put_count, 3);
 
-    // 8. Psychogenic Probe fails closed honestly (cannot drop `a spell or ability causes` on ShufflesLibrary)
+    // 8. Psychogenic Probe -> dedicated lossless TriggerEvent::PlayerShufflesLibrary
     let probe = compile_card_v2(
         &CardInput {
             oracle_id: "psychogenic-probe",
@@ -5397,7 +5420,15 @@ fn v2_wave14_compositional_grammar_deep_ir_assertions() {
         },
         &vocab,
     );
-    assert!(!probe.strictly_compiled);
+    assert!(probe.strictly_compiled);
+    assert!(matches!(
+        probe.faces[0].abilities.as_slice(),
+        [Ability::Triggered { trigger, .. }]
+            if matches!(
+                trigger.events.as_slice(),
+                [TriggerEvent::PlayerShufflesLibrary { .. }]
+            )
+    ));
     let _ = TriggerEvent::PlayerAction {
         player: PlayerRef::EachPlayer,
         action: PlayerTriggerKind::ShufflesLibrary,

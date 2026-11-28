@@ -148,7 +148,13 @@ pub(crate) fn lower_value_object_ref(
             }
             v2::AnaphoraRef::RevealedCard => Ok(ValueObjectRef::RevealedTop),
             v2::AnaphoraRef::DestroyedObject => Ok(ValueObjectRef::DestructionTarget),
-            v2::AnaphoraRef::ThatSpell => Ok(ValueObjectRef::TriggeringSpell),
+            v2::AnaphoraRef::ThatSpell => {
+                if ctx.has_object_target {
+                    Ok(ValueObjectRef::TargetObject)
+                } else {
+                    Ok(ValueObjectRef::TriggeringSpell)
+                }
+            }
             v2::AnaphoraRef::SameTarget => Ok(ValueObjectRef::TargetObject),
             v2::AnaphoraRef::ThatSource => Ok(ValueObjectRef::AbilitySource),
             v2::AnaphoraRef::It
@@ -263,6 +269,45 @@ pub(crate) fn lower_value_expr(
             {
                 return Ok(EngineValueExpr::BoundStat {
                     binding,
+                    stat: stat_kind,
+                    op: StatAggregate::Sum,
+                });
+            }
+            if let Some(binding) = ctx.last_moved_binding
+                && let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) =
+                    subject.as_ref()
+                && f.zones.is_empty()
+                && f.predicates.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::FilterPredicate::AmongPriorCards
+                            | v2::FilterPredicate::AffectedByPriorAction(
+                                v2::PriorActionKind::ExiledThisWay
+                                    | v2::PriorActionKind::SacrificedThisWay
+                                    | v2::PriorActionKind::DiscardedThisWay
+                                    | v2::PriorActionKind::DestroyedThisWay
+                                    | v2::PriorActionKind::ReturnedThisWay
+                                    | v2::PriorActionKind::MilledThisWay
+                                    | v2::PriorActionKind::RevealedThisWay
+                                    | v2::PriorActionKind::SearchedThisWay
+                            )
+                    )
+                })
+            {
+                let mut stripped = (**f).clone();
+                stripped.predicates.retain(|p| {
+                    !matches!(
+                        p,
+                        v2::FilterPredicate::AmongPriorCards
+                            | v2::FilterPredicate::AffectedByPriorAction(_)
+                    )
+                });
+                let obj_filter = lower_object_filter(&stripped, ctx)?;
+                return Ok(EngineValueExpr::QueryAggregate {
+                    query: Box::new(ObjectQuery::BoundFiltered {
+                        binding,
+                        filter: Box::new(obj_filter),
+                    }),
                     stat: stat_kind,
                     op: StatAggregate::Sum,
                 });
@@ -602,10 +647,29 @@ fn lower_prior_action_count(
     }
 }
 
+fn strip_of_chosen_player_for_count(f: &v2::ObjectFilter) -> v2::ObjectFilter {
+    let mut cleaned = f.clone();
+    fn strip_rec(flt: &mut v2::ObjectFilter) {
+        flt.predicates
+            .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenPlayer(_)));
+        for pred in &mut flt.predicates {
+            if let v2::FilterPredicate::AnyOf(subs) = pred {
+                for sub in subs {
+                    strip_rec(sub);
+                }
+            }
+        }
+    }
+    strip_rec(&mut cleaned);
+    cleaned
+}
+
 fn lower_count_expr(
-    filter: &v2::ObjectFilter,
+    raw_filter: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
+    let stripped_chooser = strip_of_chosen_player_for_count(raw_filter);
+    let filter = &stripped_chooser;
     let (stripped_prior, had_among_prior) = split_among_prior_cards(filter);
     if had_among_prior && stripped_prior.zones.is_empty() {
         let Some(binding) = ctx.last_moved_binding else {
@@ -733,6 +797,9 @@ fn lower_counter_count_expr(
     };
     let subj_ref = match subject {
         v2::SubjectRef::SelfObject => CounterSubjectRef::AbilitySource,
+        v2::SubjectRef::TargetObject { .. } if ctx.has_object_target => {
+            CounterSubjectRef::TargetObject
+        }
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::EquippedCreature
             | v2::AnaphoraRef::EnchantedCreature
@@ -743,6 +810,9 @@ fn lower_counter_count_expr(
             v2::AnaphoraRef::It
             | v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatCard
+            | v2::AnaphoraRef::ThatToken
+            | v2::AnaphoraRef::ThatLand
             | v2::AnaphoraRef::ThatObject
             | v2::AnaphoraRef::ThatSource,
         ) => {
@@ -758,6 +828,14 @@ fn lower_counter_count_expr(
             let concrete =
                 engine_kind.ok_or(LoweringError::Unsupported("v2:value:player-any-counter"))?;
             return lower_player_counter_subject_expr(*player, concrete, ctx);
+        }
+        v2::SubjectRef::TargetPlayer { .. } => {
+            let concrete =
+                engine_kind.ok_or(LoweringError::Unsupported("v2:value:player-any-counter"))?;
+            return Ok(EngineValueExpr::CounterCount {
+                subject: CounterSubjectRef::PlayerCounter(ResolvingPlayer::TargetPlayer, concrete),
+                kind: Some(concrete),
+            });
         }
         _ => {
             return Err(LoweringError::Unsupported("v2:value:counter-count-subject"));

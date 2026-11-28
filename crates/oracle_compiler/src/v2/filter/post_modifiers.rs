@@ -924,6 +924,24 @@ pub(super) fn parse_filter_post_modifiers(
             flt.flags = flt.flags.union(FilterFlags::LKI_PAST_TENSE);
             continue;
         }
+        if ts.eat_any_phrase(&[&["of", "each", "card", "type"]]) {
+            push_shares_property(
+                flt,
+                SharedProperty::CardType,
+                SubjectRef::Each(Box::default()),
+                true,
+            );
+            continue;
+        }
+        if ts.eat_any_phrase(&[&["of", "each", "permanent", "type"]]) {
+            push_shares_property(
+                flt,
+                SharedProperty::PermanentType,
+                SubjectRef::Each(Box::default()),
+                true,
+            );
+            continue;
+        }
         if ts.eat_phrase(&["of", "the", "chosen", "color"]) {
             flt.predicates.push(FilterPredicate::OfChosenColor);
             continue;
@@ -1068,7 +1086,11 @@ pub(super) fn parse_filter_post_modifiers(
                     .push(FilterPredicate::LesserManaValue { or_equal });
                 continue;
             }
-            if ts.eat_any_phrase(&[&["the", "chosen", "name"], &["that", "name"]]) {
+            if ts.eat_any_phrase(&[
+                &["the", "chosen", "names"],
+                &["the", "chosen", "name"],
+                &["that", "name"],
+            ]) {
                 flt.predicates.push(FilterPredicate::OfChosenName);
                 continue;
             }
@@ -1536,6 +1558,65 @@ pub(super) fn parse_filter_post_modifiers(
             {
                 let pcp = ts.checkpoint();
                 if ts.eat_any_word(&["was", "were"])
+                    && ts.eat_phrase(&["put", "into"])
+                    && let Ok(zr) = try_parse(ts, parse_zone_ref)
+                    && ts.eat_phrase(&["from", "the", "battlefield", "this", "turn"])
+                {
+                    flt.zones.push(zr);
+                    flt.flags = flt.flags.union(FilterFlags::DIED_THIS_TURN);
+                    continue;
+                }
+                ts.restore(pcp);
+            }
+            if ts.eat_any_phrase(&[
+                &["was", "put", "there", "this", "turn"],
+                &["were", "put", "there", "this", "turn"],
+                &["was", "put", "there", "from", "anywhere", "this", "turn"],
+                &["were", "put", "there", "from", "anywhere", "this", "turn"],
+                &[
+                    "was", "put", "there", "from", "your", "library", "this", "turn",
+                ],
+                &[
+                    "were", "put", "there", "from", "your", "library", "this", "turn",
+                ],
+                &[
+                    "was", "put", "there", "from", "their", "library", "this", "turn",
+                ],
+                &[
+                    "were", "put", "there", "from", "their", "library", "this", "turn",
+                ],
+                &[
+                    "was", "put", "there", "from", "a", "library", "this", "turn",
+                ],
+                &[
+                    "were", "put", "there", "from", "a", "library", "this", "turn",
+                ],
+                &["was", "put", "there", "from", "libraries", "this", "turn"],
+                &["were", "put", "there", "from", "libraries", "this", "turn"],
+            ]) {
+                flt.flags = flt
+                    .flags
+                    .union(FilterFlags::DIED_THIS_TURN)
+                    .union(FilterFlags::NOT_ON_BATTLEFIELD);
+                continue;
+            }
+            {
+                let dcp = ts.checkpoint();
+                if ts.eat_any_word(&["was", "were"])
+                    && ts.eat_phrase(&["discarded", "or", "put", "there"])
+                    && ts.eat_phrase(&["from", "a", "library", "this", "turn"])
+                {
+                    flt.flags = flt
+                        .flags
+                        .union(FilterFlags::DIED_THIS_TURN)
+                        .union(FilterFlags::NOT_ON_BATTLEFIELD);
+                    continue;
+                }
+                ts.restore(dcp);
+            }
+            {
+                let pcp = ts.checkpoint();
+                if ts.eat_any_word(&["was", "were"])
                     && ts.eat_word("put")
                     && ts.eat_word("there")
                     && ts.eat_word("from")
@@ -1620,6 +1701,10 @@ pub(super) fn parse_filter_post_modifiers(
                 ts,
                 &[
                     (&["share", "a", "card", "type"], SharedProperty::CardType),
+                    (
+                        &["share", "all", "their", "card", "types"],
+                        SharedProperty::CardType,
+                    ),
                     (
                         &["share", "a", "permanent", "type"],
                         SharedProperty::PermanentType,

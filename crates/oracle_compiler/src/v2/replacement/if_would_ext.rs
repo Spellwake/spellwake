@@ -32,7 +32,7 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                 None
             };
             if ts.eat_comma() {
-                if !combat_only && ts.eat_phrase(&["prevent", "that", "damage"]) {
+                if ts.eat_phrase(&["prevent", "that", "damage"]) {
                     let mut rider = Vec::new();
                     if ts.eat_word("and") || ts.eat_comma() {
                         let _ = ts.eat_word("and");
@@ -79,19 +79,34 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                         rider.extend(r2);
                     }
                     if eat_period_eof(ts) {
-                        if rider.is_empty() {
+                        if combat_only {
+                            if !rider.is_empty() {
+                                return Ok(wrap_while_cond(
+                                    cond,
+                                    Replacement::DamageRule(
+                                        DamageReplacement::PreventSourceWithRider {
+                                            source: ObjectFilter::default(),
+                                            target: Some(target),
+                                            combat_only: true,
+                                            rider,
+                                        },
+                                    ),
+                                ));
+                            }
+                        } else if rider.is_empty() {
                             return Ok(wrap_while_cond(
                                 cond,
                                 Replacement::DamageRule(DamageReplacement::PreventAll { target }),
                             ));
+                        } else {
+                            return Ok(Replacement::DamageRule(
+                                DamageReplacement::PreventWithRider {
+                                    target,
+                                    condition: cond,
+                                    rider,
+                                },
+                            ));
                         }
-                        return Ok(Replacement::DamageRule(
-                            DamageReplacement::PreventWithRider {
-                                target,
-                                condition: cond,
-                                rider,
-                            },
-                        ));
                     }
                 } else {
                     // Single or multi-sentence instead clause
@@ -272,19 +287,30 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
         if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
             && ts.eat_phrase(&["would", "draw", "a", "card"])
         {
-            let except_first_draw_step = if player == PlayerRef::You {
+            let except_first_draw_step = {
                 let ecp = ts.checkpoint();
-                if ts.eat_phrase(&["except", "the", "first", "one", "you", "draw"])
-                    && (ts.eat_phrase(&["in", "each", "of", "your", "draw", "steps"])
-                        || ts.eat_phrase(&["during", "each", "of", "your", "draw", "steps"]))
+                if ts.eat_phrase(&["except", "the", "first"])
+                    && ts.eat_any_word(&["one", "card"])
+                    && (if player == PlayerRef::You {
+                        ts.eat_word("you")
+                    } else {
+                        ts.eat_word("they")
+                    })
+                    && ts.eat_word("draw")
+                    && ts.eat_any_word(&["in", "during"])
+                    && ts.eat_phrase(&["each", "of"])
+                    && (if player == PlayerRef::You {
+                        ts.eat_word("your")
+                    } else {
+                        ts.eat_word("their")
+                    })
+                    && ts.eat_phrase(&["draw", "steps"])
                 {
                     true
                 } else {
                     ts.restore(ecp);
                     false
                 }
-            } else {
-                false
             };
             let while_cond = if except_first_draw_step {
                 None
@@ -324,6 +350,27 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                         });
                     }
                     ts.restore(m_cp);
+                }
+                if except_first_draw_step && while_cond.is_none() {
+                    let e_cp = ts.checkpoint();
+                    if let Ok(instead) = parse_instead_clause(ts)
+                        && !instead.is_empty()
+                        && eat_period_eof(ts)
+                    {
+                        return Ok(Replacement::PlayerRule {
+                            player,
+                            rule: PlayerReplacementKind::DrawExceptFirstInstead { instead },
+                        });
+                    }
+                    ts.restore(e_cp);
+                    if let Some(instead) = try_parse_multi_sentence_instead_effects(ts)
+                        && !instead.is_empty()
+                    {
+                        return Ok(Replacement::PlayerRule {
+                            player,
+                            rule: PlayerReplacementKind::DrawExceptFirstInstead { instead },
+                        });
+                    }
                 }
                 if !except_first_draw_step {
                     // Mandatory skip draw (`that player skips that draw instead`, `skip that draw instead`)
@@ -559,10 +606,9 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
     Err(ts.err("not an extended if-would replacement"))
 }
 
-fn try_parse_multi_sentence_instead(
+fn try_parse_multi_sentence_instead_effects(
     ts: &mut TokenStream<'_>,
-    event: TriggerEvent,
-) -> Option<Replacement> {
+) -> Option<Vec<crate::v2::ir::Effect>> {
     let cp = ts.checkpoint();
     let first_dot = (ts.pos..ts.tokens.len())
         .find(|&idx| matches!(ts.tokens[idx].kind, crate::v2::lexer::TokenKind::Period))?;
@@ -579,8 +625,16 @@ fn try_parse_multi_sentence_instead(
     let _ = ts.eat_period();
     if let Some(more) = parse_effect_sentences_commit(ts) {
         instead.extend(more);
-        return Some(Replacement::EventInstead { event, instead });
+        return Some(instead);
     }
     ts.restore(cp);
     None
+}
+
+fn try_parse_multi_sentence_instead(
+    ts: &mut TokenStream<'_>,
+    event: TriggerEvent,
+) -> Option<Replacement> {
+    let instead = try_parse_multi_sentence_instead_effects(ts)?;
+    Some(Replacement::EventInstead { event, instead })
 }

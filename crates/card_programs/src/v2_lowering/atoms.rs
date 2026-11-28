@@ -366,8 +366,46 @@ pub(crate) fn lower_mana_spec(
             let lowered = lower_value_expr(amount, ctx)?;
             lower_mana_color_from_domain(domain, lowered)
         }
-        v2::ManaSpec::AnyCombination { .. } => {
-            Err(LoweringError::Unsupported("v2:mana-spec:any-combination"))
+        v2::ManaSpec::AnyCombination { amount, choices } => {
+            let mut types = Vec::with_capacity(choices.len());
+            for cost in choices {
+                let bundle = lower_mana_bundle(cost)?;
+                if bundle.len() != 1 {
+                    return Err(LoweringError::Unsupported("v2:mana-spec:any-combination"));
+                }
+                let Some((&mt, qty)) = bundle.iter().next() else {
+                    return Err(LoweringError::Unsupported("v2:mana-spec:any-combination"));
+                };
+                if *qty != RulesInteger::from(1) {
+                    return Err(LoweringError::Unsupported("v2:mana-spec:any-combination"));
+                }
+                if !types.contains(&mt) {
+                    types.push(mt);
+                }
+            }
+            if types.is_empty() {
+                return Err(LoweringError::Unsupported("v2:mana-spec:any-combination"));
+            }
+            let lowered = lower_value_expr(amount, ctx)?;
+            if types.len() == 1 {
+                Ok(EffectManaYield::Counted {
+                    kind: types[0],
+                    amount: lowered,
+                })
+            } else if lower_value_const(amount) == Some(1) {
+                Ok(EffectManaYield::Choice {
+                    colors: types.into_iter().collect(),
+                    amount: lowered,
+                })
+            } else if types.len() == 2 {
+                Ok(EffectManaYield::Split {
+                    first: types[0],
+                    second: types[1],
+                    amount: lowered,
+                })
+            } else {
+                Err(LoweringError::Unsupported("v2:mana-spec:any-combination"))
+            }
         }
         v2::ManaSpec::DifferentColors(amount) => {
             let lowered = lower_value_expr(amount, ctx)?;
@@ -1433,9 +1471,23 @@ pub(crate) fn lower_impulse_duration(dur: &v2::Duration) -> LowerResult<ImpulseP
         v2::Duration::UntilSourceLeaves => Err(LoweringError::Unsupported(
             "v2:impulse-duration:until-source-leaves",
         )),
-        v2::Duration::ForAsLongAs(_) => Err(LoweringError::Unsupported(
-            "v2:impulse-duration:for-as-long-as",
-        )),
+        v2::Duration::ForAsLongAs(cond) => match cond.as_ref() {
+            v2::ConditionExpr::SubjectCheck {
+                kind: v2::SubjectConditionKind::RemainsExiled,
+                ..
+            }
+            | v2::ConditionExpr::InZone {
+                zone:
+                    v2::ZoneRef {
+                        zone: v2::ZoneKind::Exile,
+                        ..
+                    },
+                ..
+            } => Ok(ImpulsePlayDuration::WhileExiled),
+            _ => Err(LoweringError::Unsupported(
+                "v2:impulse-duration:for-as-long-as",
+            )),
+        },
     }
 }
 
@@ -2555,6 +2607,10 @@ fn lower_target_object_filter(
         if !only_stack_or_empty {
             return Err(LoweringError::Unsupported("v2:target:ability-non-stack"));
         }
+        let only_non_mana_pred = filter
+            .predicates
+            .iter()
+            .all(|p| matches!(p, v2::FilterPredicate::NotManaAbility));
         if filter.all_types.is_empty()
             && filter.any_types.is_empty()
             && filter.forbidden_types.is_empty()
@@ -2563,19 +2619,60 @@ fn lower_target_object_filter(
             && filter.any_colors.is_empty()
             && filter.forbidden_colors.is_empty()
             && filter.flags.is_empty()
-            && filter.predicates.is_empty()
             && filter.stat_bounds.is_empty()
         {
-            return match (filter.controller, filter.color_arity) {
-                (Some(ast::ControllerRelation::You), None) => {
-                    Ok(BodyTarget::controlled_ability(false))
-                }
-                (Some(ast::ControllerRelation::You), Some(ast::ColorArity::Colorless)) => {
-                    Ok(BodyTarget::controlled_ability(true))
-                }
-                (None, None) => Ok(BodyTarget::SINGLE_STACK_ENTRY),
-                _ => Err(LoweringError::Unsupported("v2:target:filtered-ability")),
-            };
+            if only_non_mana_pred {
+                return match (filter.controller, filter.color_arity) {
+                    (Some(ast::ControllerRelation::You), None) => {
+                        Ok(BodyTarget::controlled_ability(false))
+                    }
+                    (Some(ast::ControllerRelation::You), Some(ast::ColorArity::Colorless)) => {
+                        Ok(BodyTarget::controlled_ability(true))
+                    }
+                    (None, None) => Ok(BodyTarget::SINGLE_STACK_ENTRY),
+                    _ => Err(LoweringError::Unsupported("v2:target:filtered-ability")),
+                };
+            }
+            if filter.controller.is_none()
+                && filter.color_arity.is_none()
+                && let Some(v2::FilterPredicate::TargetsSubject(subj)) = filter
+                    .predicates
+                    .iter()
+                    .find(|p| !matches!(p, v2::FilterPredicate::NotManaAbility))
+                && filter
+                    .predicates
+                    .iter()
+                    .filter(|p| !matches!(p, v2::FilterPredicate::NotManaAbility))
+                    .count()
+                    == 1
+                && let v2::SubjectRef::Group(tf)
+                | v2::SubjectRef::Each(tf)
+                | v2::SubjectRef::All(tf) = subj.as_ref()
+                && tf.any_permanent
+                && tf.controller == Some(ast::ControllerRelation::You)
+                && tf.owner.is_none()
+                && tf.all_types.is_empty()
+                && tf.any_types.is_empty()
+                && tf.forbidden_types.is_empty()
+                && tf.required_supertypes.is_empty()
+                && tf.forbidden_supertypes.is_empty()
+                && tf.subtypes.is_empty()
+                && tf.forbidden_subtypes.is_empty()
+                && tf.any_colors.is_empty()
+                && tf.forbidden_colors.is_empty()
+                && tf.color_arity.is_none()
+                && tf.zones.is_empty()
+                && tf.combat.is_none()
+                && tf.tapped.is_none()
+                && tf.token.is_none()
+                && tf.required_keywords.is_empty()
+                && tf.forbidden_keywords.is_empty()
+                && tf.stat_bounds.is_empty()
+                && tf.flags.is_empty()
+                && tf.predicates.is_empty()
+            {
+                return Ok(BodyTarget::STACK_ENTRY_TARGETING_CONTROLLED_PERMANENT);
+            }
         }
         return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
     }
@@ -2650,6 +2747,12 @@ fn lower_target_object_filter(
     }
 
     if filter.any_card && filter.all_types.is_empty() && filter.any_types.is_empty() {
+        if filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+            || filter.flags.contains(v2::FilterFlags::SUSPENDED)
+        {
+            let obj = lower_object_filter(filter, ctx)?;
+            return Ok(BodyTarget::filtered_exiled(obj));
+        }
         return Err(LoweringError::Unsupported("v2:target:zoneless-card"));
     }
 
@@ -2832,6 +2935,14 @@ pub(crate) fn lower_subject_to_query(
         v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
         v2::SubjectRef::Anaphora(anaph) => lower_anaphora_to_query(*anaph, acc, ctx),
         v2::SubjectRef::AnyTarget => {
+            acc.register_target(BodyTarget::SINGLE_ANY_TARGET, v2::TargetCount::Exact(1))?;
+            ctx.has_object_target = true;
+            Ok(ObjectQuery::Targets)
+        }
+        v2::SubjectRef::AnyTargetCounted {
+            count: v2::TargetCount::Exact(1),
+            another: false,
+        } => {
             acc.register_target(BodyTarget::SINGLE_ANY_TARGET, v2::TargetCount::Exact(1))?;
             ctx.has_object_target = true;
             Ok(ObjectQuery::Targets)

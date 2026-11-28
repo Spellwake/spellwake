@@ -6822,3 +6822,345 @@ fn stage4a_mega_wave_a4_3_optional_fixed_target_colored_tax_repeatable_modal_gy_
         "Alms Collector must replace Bob's draw-2 with draw-1"
     );
 }
+
+#[test]
+fn stage4a_mega_wave_a4_4_syncopate_ground_seal_curse_of_the_swine_favored_hoplite_and_jeskas_will()
+{
+    use spellwake_engine::mana::CastMode;
+
+    let vocab = test_vocab();
+
+    // 1. Syncopate: Unless(CounterSpell) + IfPrevious(Exile) fusion.
+    let syncopate = compile_card(
+        &vocab,
+        "Syncopate",
+        "Instant",
+        Some("{X}{U}"),
+        None,
+        "Counter target spell unless its controller pays {X}. If that spell is countered this way, exile it instead of putting it into its owner's graveyard.",
+    );
+    // 2. Ground Seal: StaticRestriction::PreventGraveyardTargeting.
+    let ground_seal = compile_card(
+        &vocab,
+        "Ground Seal",
+        "Enchantment",
+        Some("{1}{G}"),
+        None,
+        "When Ground Seal enters, draw a card.\nCards in graveyards can't be the targets of spells or abilities.",
+    );
+    let gy_exile = compile_card(
+        &vocab,
+        "Cremate Test",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Exile target card from a graveyard.",
+    );
+    // 3. Curse of the Swine: DestroyedPermanentControllers token creation under exiled creature's controller.
+    let curse_swine = compile_card(
+        &vocab,
+        "Curse of the Swine",
+        "Sorcery",
+        Some("{X}{U}{U}"),
+        None,
+        "Exile X target creatures. For each creature exiled this way, its controller creates a 2/2 green Bear creature token.",
+    );
+    // 4. Favored Hoplite: Heroic puts +1/+1 counter and prevents all damage dealt to it this turn.
+    let hoplite = compile_card(
+        &vocab,
+        "Favored Hoplite",
+        "Creature \u{2014} Elf",
+        Some("{W}"),
+        Some(("1", "2")),
+        "Heroic \u{2014} Whenever you cast a spell that targets Favored Hoplite, put a +1/+1 counter on Favored Hoplite and prevent all damage that would be dealt to it this turn.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    // 5. Jeska's Will: modal AddMana target patching (`Add {R} for each card in target opponent's hand`).
+    let jeskas_will = compile_card(
+        &vocab,
+        "Jeska's Will",
+        "Sorcery",
+        Some("{2}{R}"),
+        None,
+        "Choose one. If you control a commander as you cast this spell, you may choose both instead.\n\
+         \u{2022} Add {R} for each card in target opponent's hand.\n\
+         \u{2022} Exile the top three cards of your library. You may play them this turn.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: syncopate,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: ground_seal,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gy_exile,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: curse_swine,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hoplite,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: jeskas_will,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::Graveyard,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: mountain.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 3),
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Red, 3),
+            (ALICE, ManaType::Colourless, 6),
+        ],
+        6,
+    );
+
+    // 1. Ground Seal rejects targeting Bob's Mountain (#9) in graveyard.
+    let gy_card_id = object(&game, 9).id();
+    let gy_try = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(gy_card_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        gy_try.is_err(),
+        "Ground Seal must reject targeting cards in graveyards"
+    );
+
+    // 2. Curse of the Swine (X=1) exiles Bob's Grizzly Bears (#8) and gives Bob a 2/2 Bear token!
+    let bob_bear_id = object(&game, 8).id();
+    let bob_bf_before = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.controller() == Some(BOB))
+        .count();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                chosen_x: Some(1.into()),
+                permanent_targets: vec![TargetRef::Object(bob_bear_id)],
+                mana: pay_mana(&[(ManaType::Blue, 2), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 8).zone(),
+        ObjectZone::Exile,
+        "Curse of the Swine must exile Bob's Grizzly Bears"
+    );
+    let bob_bf_after = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|o| o.zone() == ObjectZone::Battlefield && o.controller() == Some(BOB))
+        .count();
+    assert_eq!(
+        bob_bf_after, bob_bf_before,
+        "Curse of the Swine must create a 2/2 Bear token under Bob's control to replace his exiled Bear"
+    );
+
+    // 3. Favored Hoplite targeted by Alice's Lightning Bolt -> Heroic resolves FIRST (+1/+1 counter + prevent all damage this turn),
+    //    so Lightning Bolt deals 0 damage and Favored Hoplite survives as a 2/3!
+    let hoplite_id = object(&game, 5).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 6).id(),
+            target: Some(TargetRef::Object(hoplite_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Heroic trigger, then resolve Lightning Bolt.
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 5).zone(),
+        ObjectZone::Battlefield,
+        "Favored Hoplite's Heroic prevention must save it from Lightning Bolt"
+    );
+    assert_eq!(
+        game.execution()
+            .current_characteristics(hoplite_id)
+            .unwrap()
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        2.into(),
+        "Favored Hoplite must be 2/3 after Heroic counter"
+    );
+
+    // 4. Syncopate (X=2) counters Alice's own Lightning Bolt (#12) on the stack when Alice declines to pay {2},
+    //    sending Lightning Bolt to EXILE instead of graveyard!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 12).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let bolt_on_stack = game.execution().window().entries()[0].id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Stack(bolt_on_stack)),
+            payment: CastingPayment {
+                chosen_x: Some(2.into()),
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if game.pending_decision().is_some() {
+        game = reply(
+            &game,
+            DecisionReply::ResolutionPayment(ResolutionPaymentReply::Decline),
+        );
+    }
+    assert_eq!(
+        object(&game, 12).zone(),
+        ObjectZone::Exile,
+        "Syncopate must exile the countered spell instead of putting it into graveyard"
+    );
+
+    // 5. Jeska's Will mode 0 targets Bob (2 cards in hand) -> adds {R}{R} to Alice's mana pool!
+    let red_before = game.execution().mana(ALICE, ManaType::Red);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 7).id(),
+            target: None,
+            payment: CastingPayment {
+                modes: vec![CastMode {
+                    mode: 0,
+                    target: Some(TargetRef::Player(BOB)),
+                    targets: Vec::new(),
+                }],
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution().mana(ALICE, ManaType::Red),
+        red_before.minus(&1.into()).plus(&2.into()),
+        "Jeska's Will mode 0 must add {{R}} for each of Bob's 2 cards in hand"
+    );
+}

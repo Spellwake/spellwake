@@ -24,12 +24,19 @@ pub(super) fn parse_next_spell_modifier(
             &["you", "cast", "each", "turn"],
             &["you", "cast", "during", "each", "of", "your", "turns"],
         ]) {
-            Some((PlayerRef::You, ControllerRelation::You))
+            Some((PlayerRef::You, Some(ControllerRelation::You)))
+        } else if ts.eat_any_phrase(&[
+            &["each", "player", "casts", "each", "turn"],
+            &[
+                "each", "player", "casts", "during", "each", "of", "their", "turns",
+            ],
+        ]) {
+            Some((PlayerRef::EachPlayer, None))
         } else if ts.eat_any_phrase(&[
             &["they", "cast", "this", "turn"],
             &["they", "cast", "each", "turn"],
         ]) {
-            Some((PlayerRef::ThatPlayer, ControllerRelation::ThatPlayer))
+            Some((PlayerRef::ThatPlayer, Some(ControllerRelation::ThatPlayer)))
         } else if flt.controller.is_some()
             && ts.eat_any_phrase(&[
                 &["this", "turn"],
@@ -41,12 +48,12 @@ pub(super) fn parse_next_spell_modifier(
                 Some(ControllerRelation::ThatPlayer) => PlayerRef::ThatPlayer,
                 _ => PlayerRef::You,
             };
-            Some((p, flt.controller.unwrap_or(ControllerRelation::You)))
+            Some((p, flt.controller))
         } else {
             None
         };
         if let Some((player, ctrl)) = caster {
-            flt.controller = Some(ctrl);
+            flt.controller = ctrl;
             if ts.eat_phrase(&["can't", "be", "countered"]) {
                 return Ok(StaticAbility::NextSpellModifier {
                     filter: flt,
@@ -70,8 +77,13 @@ pub(super) fn parse_next_spell_modifier(
                     }),
                 });
             }
-            if ts.eat_phrase(&[
-                "can", "be", "cast", "without", "paying", "its", "mana", "cost",
+            if ts.eat_any_phrase(&[
+                &[
+                    "can", "be", "cast", "without", "paying", "its", "mana", "cost",
+                ],
+                &[
+                    "may", "be", "cast", "without", "paying", "its", "mana", "cost",
+                ],
             ]) {
                 return Ok(StaticAbility::NextSpellModifier {
                     filter: flt.clone(),

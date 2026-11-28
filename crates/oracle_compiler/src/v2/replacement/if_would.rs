@@ -214,11 +214,60 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
         ts.restore(cp);
     }
 
-    // 1a0c3. `If you would scry / get counters / draw ...`
+    // 1a0c2b. `If you tap a [basic] land for mana, it produces (twice|three times) as much of that mana instead.`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["you", "tap", "a"]) {
+            let basic_only = ts.eat_word("basic");
+            if ts.eat_word("land")
+                && ts.eat_phrase(&["for", "mana"])
+                && ts.eat_comma()
+                && ts.eat_phrase(&["it", "produces"])
+            {
+                let factor = if ts.eat_word("twice") {
+                    Some(2u8)
+                } else if ts.eat_phrase(&["three", "times"]) {
+                    Some(3u8)
+                } else {
+                    None
+                };
+                if let Some(factor) = factor
+                    && ts.eat_phrase(&["as", "much", "of", "that", "mana"])
+                    && ts.eat_word("instead")
+                    && eat_period_eof(ts)
+                {
+                    return Ok(Replacement::PlayerRule {
+                        player: PlayerRef::You,
+                        rule: PlayerReplacementKind::TapLandManaMultiply { basic_only, factor },
+                    });
+                }
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 1a0c3. `If you would scry / roll dice / get counters / draw ...`
     {
         let ycp = ts.checkpoint();
         if ts.eat_phrase(&["you", "would"]) {
             let ybody = ts.checkpoint();
+            if ts.eat_word("roll")
+                && ts.eat_phrase(&["one", "or", "more", "dice"])
+                && ts.eat_comma()
+                && ts.eat_word("instead")
+                && ts.eat_word("roll")
+                && ts.eat_phrase(&["that", "many", "dice", "plus"])
+                && ts.next_number(false) == Some(1)
+                && ts.eat_word("and")
+                && ts.eat_phrase(&["ignore", "the", "lowest", "roll"])
+                && eat_period_eof(ts)
+            {
+                return Ok(Replacement::PlayerRule {
+                    player: PlayerRef::You,
+                    rule: PlayerReplacementKind::RollDicePlusOneIgnoreLowest,
+                });
+            }
+            ts.restore(ybody);
             if ts.eat_phrase(&["scry", "a", "number", "of", "cards"]) && ts.eat_comma() {
                 let s_cp = ts.checkpoint();
                 if ts.eat_phrase(&["scry", "that", "many", "cards", "plus"])
@@ -1301,14 +1350,8 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                         }
                         ts.restore(pcp);
                     }
-                    // `prevent that damage [and/, <rider>] [. <rider2>]` (only for unfiltered source with explicit target)
-                    if !combat_only
-                        && !noncombat_only
-                        && min_dmg.is_none()
-                        && !src_is_self
-                        && src_flt == ObjectFilter::default()
-                        && let Some(tgt) = target.clone()
-                    {
+                    // `prevent that damage [and/, <rider>] [. <rider2>]`
+                    if !noncombat_only && min_dmg.is_none() {
                         let pcp = ts.checkpoint();
                         if ts.eat_phrase(&["prevent", "that", "damage"]) {
                             let mut rider = Vec::new();
@@ -1335,44 +1378,57 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                                     ts.commit_substream_eof(end, &sub);
                                 }
                             }
-                            if ts.eat_period() && !ts.is_eof() {
-                                let start = ts.pos;
-                                let mut end = ts.tokens.len();
-                                if end > start
-                                    && matches!(
-                                        ts.tokens[end - 1].kind,
-                                        crate::v2::lexer::TokenKind::Period
-                                    )
-                                {
-                                    end -= 1;
-                                }
-                                let mut sub = ts.sub_stream(
-                                    &ts.tokens[start..end],
-                                    crate::v2::ir::ParseStage::Effect,
-                                );
-                                if let Ok(r) = parse_effect_sentence(&mut sub)
-                                    && sub.is_eof()
-                                {
-                                    rider.extend(r);
-                                    ts.commit_substream_eof(end, &sub);
-                                }
+                            if ts.eat_period()
+                                && !ts.is_eof()
+                                && let Some(r2) = super::parse_effect_sentences_commit(ts)
+                            {
+                                rider.extend(r2);
                             }
                             if eat_period_eof(ts) {
-                                if rider.is_empty() {
-                                    return Ok(wrap_while_cond(
-                                        while_cond,
-                                        Replacement::DamageRule(DamageReplacement::PreventAll {
+                                if !combat_only
+                                    && !src_is_self
+                                    && src_flt == ObjectFilter::default()
+                                    && let Some(tgt) = target.clone()
+                                {
+                                    if rider.is_empty() {
+                                        return Ok(wrap_while_cond(
+                                            while_cond,
+                                            Replacement::DamageRule(
+                                                DamageReplacement::PreventAll { target: tgt },
+                                            ),
+                                        ));
+                                    }
+                                    return Ok(Replacement::DamageRule(
+                                        DamageReplacement::PreventWithRider {
                                             target: tgt,
-                                        }),
+                                            condition: while_cond,
+                                            rider,
+                                        },
                                     ));
                                 }
-                                return Ok(Replacement::DamageRule(
-                                    DamageReplacement::PreventWithRider {
-                                        target: tgt,
-                                        condition: while_cond,
-                                        rider,
-                                    },
-                                ));
+                                if !rider.is_empty() {
+                                    let source = if src_is_self {
+                                        ObjectFilter {
+                                            predicates: vec![
+                                                crate::v2::ir::FilterPredicate::NamedSelf,
+                                            ],
+                                            ..Default::default()
+                                        }
+                                    } else {
+                                        src_flt.clone()
+                                    };
+                                    return Ok(wrap_while_cond(
+                                        while_cond,
+                                        Replacement::DamageRule(
+                                            DamageReplacement::PreventSourceWithRider {
+                                                source,
+                                                target,
+                                                combat_only,
+                                                rider,
+                                            },
+                                        ),
+                                    ));
+                                }
                             }
                         }
                         ts.restore(pcp);
@@ -1416,7 +1472,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             }),
                         ));
                     }
-                    if !combat_only && !noncombat_only && min_dmg.is_none() {
+                    if !noncombat_only && min_dmg.is_none() {
                         let pcp = ts.checkpoint();
                         if ts.eat_word("prevent")
                             && let Ok(amount) = try_parse(ts, parse_value_expr)
@@ -1442,13 +1498,22 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                                     amount
                                 };
                                 if eat_period_eof(ts) {
-                                    return Ok(wrap_while_cond(
-                                        while_cond,
-                                        Replacement::DamageRule(DamageReplacement::PreventFixed {
+                                    let rule = if combat_only {
+                                        DamageReplacement::PreventCombatFixed {
                                             source: dmg_source,
                                             target: resolved_target,
                                             amount: final_amount,
-                                        }),
+                                        }
+                                    } else {
+                                        DamageReplacement::PreventFixed {
+                                            source: dmg_source,
+                                            target: resolved_target,
+                                            amount: final_amount,
+                                        }
+                                    };
+                                    return Ok(wrap_while_cond(
+                                        while_cond,
+                                        Replacement::DamageRule(rule),
                                     ));
                                 }
                             }

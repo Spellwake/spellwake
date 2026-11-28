@@ -188,6 +188,25 @@ pub(super) fn parse_subject_trigger_verb(
                 });
             }
         }
+        if ts.eat_word("transformed") {
+            if let Some(flt) = subject_filter_mut(&mut subject) {
+                flt.flags = flt.flags.union(FilterFlags::TRANSFORMED);
+            } else {
+                let cond_subj = if matches!(subject, SubjectRef::SelfObject) {
+                    SubjectRef::SelfObject
+                } else {
+                    SubjectRef::Anaphora(AnaphoraRef::It)
+                };
+                let tr_cond = ConditionExpr::SubjectMatches {
+                    subject: Box::new(cond_subj),
+                    filter: Box::new(ObjectFilter {
+                        flags: FilterFlags::TRANSFORMED,
+                        ..Default::default()
+                    }),
+                };
+                entry_cond = Some(super::merge_cond(entry_cond, tr_cond));
+            }
+        }
         return Ok((
             TriggerEvent::ZoneChange {
                 from,
@@ -411,10 +430,35 @@ pub(super) fn parse_subject_trigger_verb(
         ts.restore(hcp);
     }
     const SUBJ_STATE_2: &[(&[&str], SubjectTriggerKind)] = &[
+        (
+            &[
+                "becomes", "saddled", "for", "the", "first", "time", "each", "turn",
+            ],
+            SubjectTriggerKind::BecomesSaddledFirstTime,
+        ),
+        (
+            &[
+                "become", "saddled", "for", "the", "first", "time", "each", "turn",
+            ],
+            SubjectTriggerKind::BecomesSaddledFirstTime,
+        ),
         (&["becomes", "crewed"], SubjectTriggerKind::BecomesCrewed),
         (
             &["becomes", "monstrous"],
             SubjectTriggerKind::BecomesMonstrous,
+        ),
+        (
+            &["becomes", "renowned"],
+            SubjectTriggerKind::BecomesRenowned,
+        ),
+        (&["become", "renowned"], SubjectTriggerKind::BecomesRenowned),
+        (
+            &["enlists", "a", "creature"],
+            SubjectTriggerKind::EnlistsCreature,
+        ),
+        (
+            &["enlist", "a", "creature"],
+            SubjectTriggerKind::EnlistsCreature,
         ),
     ];
     if let Some(event) = super::eat_table(ts, SUBJ_STATE_2) {
@@ -427,15 +471,25 @@ pub(super) fn parse_subject_trigger_verb(
     }
     if ts.eat_any_word(&["transforms", "transform"]) {
         let tcp = ts.checkpoint();
-        if !(ts.eat_word("into") && ts.eat_tilde()) {
-            ts.restore(tcp);
+        let mut transform_cond = None;
+        if ts.eat_word("into") {
+            if ts.eat_tilde() {
+                // `transforms into ~`
+            } else if let Ok(into_flt) = try_parse(ts, parse_object_filter) {
+                transform_cond = Some(ConditionExpr::SubjectMatches {
+                    subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                    filter: Box::new(into_flt),
+                });
+            } else {
+                ts.restore(tcp);
+            }
         }
         return Ok((
             TriggerEvent::SubjectState {
                 subject,
                 event: SubjectTriggerKind::Transforms,
             },
-            None,
+            transform_cond,
         ));
     }
     if ts.eat_any_word(&["exploits", "exploit"]) && ts.eat_phrase(&["a", "creature"]) {
@@ -725,10 +779,12 @@ pub(super) fn parse_subject_trigger_verb(
     {
         let dcp = ts.checkpoint();
         if ts.eat_word("deals") || ts.eat_word("deal") {
+            let excess = ts.eat_word("excess");
             let combat_only = ts.eat_word("combat");
             let noncombat_only = !combat_only && ts.eat_word("noncombat");
             if ts.eat_word("damage") {
-                let mut dmg_who_cond: Option<ConditionExpr> = None;
+                let mut dmg_who_cond: Option<ConditionExpr> =
+                    excess.then_some(ConditionExpr::DealtExcessDamageThisWay);
                 let target = if ts.eat_word("to") {
                     let _ = ts.eat_phrase(&["one", "or", "more", "of"])
                         || ts.eat_phrase(&["one", "or", "more"]);
@@ -773,8 +829,9 @@ pub(super) fn parse_subject_trigger_verb(
                             && ts
                                 .peek_word()
                                 .is_some_and(|w| w.eq_ignore_ascii_case("who"))
+                            && let Some(who) = try_parse_player_who_cond(ts, PlayerRef::ThatPlayer)
                         {
-                            dmg_who_cond = try_parse_player_who_cond(ts, PlayerRef::ThatPlayer);
+                            dmg_who_cond = Some(super::merge_cond(dmg_who_cond, who));
                         }
                         Some(tgt)
                     }

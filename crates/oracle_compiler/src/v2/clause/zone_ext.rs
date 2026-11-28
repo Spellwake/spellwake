@@ -719,6 +719,45 @@ pub(super) fn try_parse_put_ext(
         ts.restore(cp);
     }
 
+    // 13b. `put(s) up to <val> of (them | those <flt>) <dest> [and the rest <dest2>]`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["up", "to"])
+            && let Ok(count) = try_parse(ts, parse_value_expr)
+            && ts.eat_word("of")
+        {
+            let subj_opt = if ts.eat_word("them") {
+                Some(SubjectRef::Anaphora(AnaphoraRef::Them))
+            } else if ts.eat_word("those")
+                && let Ok(flt) = try_parse(ts, parse_object_filter)
+            {
+                Some(SubjectRef::Group(Box::new(flt)))
+            } else {
+                None
+            };
+            if let Some(subject) = subj_opt
+                && let Ok((mut dest, modifiers)) = try_parse(ts, parse_zone_dest)
+            {
+                parse_trailing_under_control(ts, &mut dest);
+                let mut out = vec![move_zone_op(
+                    actor,
+                    subject,
+                    Vec::new(),
+                    dest,
+                    modifiers,
+                    Some(CountSpec {
+                        count,
+                        up_to: true,
+                        any_number: false,
+                    }),
+                )];
+                append_optional_and_the_rest(ts, actor, &mut out);
+                return Some(Ok((out, ())));
+            }
+        }
+        ts.restore(cp);
+    }
+
     // 14. `put(s) <val> cards from (among them | the top of <zone>) <dest> [and the rest <dest2>]`
     {
         let cp = ts.checkpoint();
@@ -1755,13 +1794,44 @@ pub(super) fn try_parse_reveal_ext(
     None
 }
 
-/// Extended `search <zone> for a number of <flt> (less than or equal to | equal to) <val>`.
+/// Extended `search <zone> for a number of <flt> (less than or equal to | equal to) <val>`
+/// and `search <zone> for a land card of each basic land type`.
 pub(super) fn try_parse_search_for_ext(
     ts: &mut TokenStream<'_>,
     actor: PlayerRef,
     libs: &[ZoneRef],
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
+    if ts.eat_phrase(&["a", "land", "card", "of"])
+        && ts.eat_word("each")
+        && ts.eat_phrase(&["basic", "land", "type"])
+    {
+        let flt = ObjectFilter {
+            any_types: crate::ast::CardTypeMask::LAND,
+            predicates: vec![FilterPredicate::HasBasicLandType],
+            ..Default::default()
+        };
+        return Some(Ok((
+            vec![counted_zone_op(
+                actor,
+                ZoneOpKind::SearchLibrary {
+                    reveal: false,
+                    shuffle: false,
+                    exact: false,
+                },
+                SubjectRef::Group(Box::new(flt)),
+                libs.to_vec(),
+                None,
+                Some(CountSpec {
+                    count: ValueExpr::Const(5),
+                    up_to: true,
+                    any_number: false,
+                }),
+            )],
+            (),
+        )));
+    }
+    ts.restore(cp);
     if ts.eat_phrase(&["a", "number", "of"])
         && let Ok(flt) = try_parse(ts, parse_object_filter)
     {

@@ -1855,18 +1855,29 @@ pub(super) fn parse_subject_static_ability(
             let per_creature = scaled_per
                 || ts.eat_any_phrase(&[
                     &["for", "each", "of", "those", "creatures"],
-                    &[
-                        "for",
-                        "each",
-                        "creature",
-                        "they",
-                        "control",
-                        "that's",
-                        "attacking",
-                        "you",
-                    ],
                     &["for", "each", "blocking", "creature", "they", "control"],
                 ])
+                || (ts.eat_phrase(&[
+                    "for",
+                    "each",
+                    "creature",
+                    "they",
+                    "control",
+                    "that's",
+                    "attacking",
+                    "you",
+                ]) && {
+                    let ocp = ts.checkpoint();
+                    if ts.eat_word("or") {
+                        let _ = ts.eat_word("a");
+                        if !(ts.eat_any_word(&["planeswalker", "planeswalkers"])
+                            && ts.eat_phrase(&["you", "control"]))
+                        {
+                            ts.restore(ocp);
+                        }
+                    }
+                    true
+                })
                 || opt(ts, parse_static_scale_expr).is_some();
             return Ok(StaticAbility::AttackTax {
                 target,
@@ -1890,6 +1901,27 @@ pub(super) fn parse_subject_static_ability(
             )));
         }
         ts.restore(vcp);
+    }
+
+    // `<subj> lose[s] <keyword_list>` (e.g. `All creatures lose flying and islandwalk`)
+    {
+        let lkw_cp = ts.checkpoint();
+        if ts.eat_any_word(&["lose", "loses"])
+            && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
+            && !kws.is_empty()
+        {
+            return finish_subject_static(
+                ts,
+                &subject,
+                &condition,
+                vec![StaticAbility::SubjectRule {
+                    subject: subject.clone(),
+                    rule: SubjectStaticRule::LoseKeywords(kws),
+                    condition: condition.clone(),
+                }],
+            );
+        }
+        ts.restore(lkw_cp);
     }
 
     // `<subj> can't ... [as long as / if <cond>]`
