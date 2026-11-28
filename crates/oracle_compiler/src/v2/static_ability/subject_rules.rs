@@ -1848,7 +1848,12 @@ pub(super) fn parse_subject_static_ability(
                 && let crate::v2::ir::SubjectRef::Group(ref flt)
                 | crate::v2::ir::SubjectRef::All(ref flt)
                 | crate::v2::ir::SubjectRef::Each(ref flt) = subject
-                && let Some(&kw) = flt.required_keywords.first()
+                && let Some(kw) = flt.required_keywords.first().copied().or_else(|| {
+                    flt.predicates.iter().find_map(|p| match p {
+                        crate::v2::ir::FilterPredicate::HasNamedAbility(kw) => Some(*kw),
+                        _ => None,
+                    })
+                })
             {
                 return Ok(StaticAbility::SubjectRule {
                     subject,

@@ -1214,7 +1214,7 @@ fn parse_die_roll_condition(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
         &["that", "result", "is"],
         &["any", "of", "those", "results", "was"],
         &["any", "of", "those", "results", "is"],
-    ]) || (ts.eat_phrase(&["you", "rolled"]) && {
+    ]) || (ts.eat_any_phrase(&[&["you", "rolled"], &["you", "roll"]]) && {
         let _ = ts.eat_any_word(&["a", "an"]);
         true
     });
@@ -1369,7 +1369,9 @@ fn parse_combat_and_source_damage_condition(ts: &mut TokenStream<'_>) -> Option<
             flt.controller = Some(ControllerRelation::Opponents);
             flt.flags = flt.flags.union(FilterFlags::LKI_PAST_TENSE);
         }
-        if ts.eat_phrase(&["dealt", "damage", "this", "turn"]) {
+        if (flt.flags.contains(FilterFlags::DEALT_DAMAGE_THIS_TURN) && at_cond_boundary(ts))
+            || ts.eat_phrase(&["dealt", "damage", "this", "turn"])
+        {
             flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
             return Some(cmp_cond(
                 ValueExpr::Count(Box::new(flt)),

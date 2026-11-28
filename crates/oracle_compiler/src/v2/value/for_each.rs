@@ -121,27 +121,9 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         ts.restore(cp);
     }
 
-    // `time you've cast your/a commander / it's been cast from the command zone this game`
-    if {
-        let ccp = ts.checkpoint();
-        let ok = ts.eat_phrase(&["time", "you've", "cast"])
-            && ts.eat_any_word(&["your", "a"])
-            && ts.eat_phrase(&[
-                "commander",
-                "from",
-                "the",
-                "command",
-                "zone",
-                "this",
-                "game",
-            ]);
-        if !ok {
-            ts.restore(ccp);
-        }
-        ok
-    } || super::eat_cast_from_command_zone(ts, "time")
-    {
-        return Ok(ValueExpr::CommanderCastCount(PlayerRef::You));
+    // `[previous] time <player> cast your/their/a commander or ~ / it's been cast from the command zone this game`
+    if let Some(val) = super::parse_commander_cast_count(ts, "time") {
+        return Ok(val);
     }
     if ts.eat_phrase(&["mana", "spent", "to", "cast"]) && (ts.eat_tilde() || ts.eat_word("it")) {
         return Ok(ValueExpr::ManaPaidThisWay);

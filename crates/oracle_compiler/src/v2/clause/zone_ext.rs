@@ -1121,8 +1121,20 @@ pub(super) fn try_parse_put_ext(
             return Some(Ok((out, ())));
         }
         ts.restore(cp);
-        // `put(s) <subj> (second|third|fourth|fifth) from the top [of <zone>]` (`Long-Term Plans`)
+        // `put(s) <subj> [into <zone>] (second|third|...|tenth) from the top [of <zone>]` (`Long-Term Plans`, `Gandalf`, `Approach of the Second Sun`)
         if let Ok(subject) = try_parse(ts, parse_subject_ref) {
+            let leading_owner = {
+                let zcp = ts.checkpoint();
+                if ts.eat_word("into")
+                    && let Ok(zr) = try_parse(ts, parse_zone_ref)
+                    && zr.zone == ZoneKind::Library
+                {
+                    Some(zr.owner)
+                } else {
+                    ts.restore(zcp);
+                    None
+                }
+            };
             let pos_opt = if ts.eat_word("second") {
                 Some(2u16)
             } else if ts.eat_word("third") {
@@ -1131,33 +1143,51 @@ pub(super) fn try_parse_put_ext(
                 Some(4u16)
             } else if ts.eat_word("fifth") {
                 Some(5u16)
+            } else if ts.eat_word("sixth") {
+                Some(6u16)
+            } else if ts.eat_word("seventh") {
+                Some(7u16)
+            } else if ts.eat_word("eighth") {
+                Some(8u16)
+            } else if ts.eat_word("ninth") {
+                Some(9u16)
+            } else if ts.eat_word("tenth") {
+                Some(10u16)
             } else {
                 None
             };
             if let Some(n) = pos_opt
                 && ts.eat_phrase(&["from", "the", "top"])
             {
-                let owner = if ts.eat_word("of")
+                let owner = if let Some(o) = leading_owner {
+                    o
+                } else if ts.eat_word("of")
                     && let Ok(zr) = try_parse(ts, parse_zone_ref)
                 {
                     zr.owner
                 } else {
                     ZoneOwner::Default
                 };
+                let lib_pos = if ts.eat_phrase(&["or", "on", "the", "bottom"]) {
+                    crate::v2::ir::LibraryPosition::TopOrBottom
+                } else {
+                    crate::v2::ir::LibraryPosition::FromTop(n)
+                };
+                let first_eff = simple_zone_op(
+                    actor,
+                    ZoneOpKind::Move,
+                    subject.clone(),
+                    Vec::new(),
+                    Some(ZoneDest {
+                        zone: ZoneKind::Library,
+                        owner,
+                        library_position: Some(lib_pos),
+                        library_order: None,
+                        under_control: None,
+                    }),
+                );
                 return Some(Ok((
-                    vec![simple_zone_op(
-                        actor,
-                        ZoneOpKind::Move,
-                        subject,
-                        Vec::new(),
-                        Some(ZoneDest {
-                            zone: ZoneKind::Library,
-                            owner,
-                            library_position: Some(crate::v2::ir::LibraryPosition::FromTop(n)),
-                            library_order: None,
-                            under_control: None,
-                        }),
-                    )],
+                    maybe_wrap_put_or_dest(ts, actor, first_eff, &subject, &[], &None),
                     (),
                 )));
             }
@@ -1431,6 +1461,35 @@ pub(super) fn try_parse_exile_ext(
                     (),
                 )));
             }
+        }
+        ts.restore(cp);
+    }
+
+    // 1b2. `exile(s) <val> of them at random` (`Orcish Librarian`)
+    {
+        let cp = ts.checkpoint();
+        if let Ok(val) = try_parse(ts, parse_value_expr)
+            && ts.eat_phrase(&["of", "them", "at", "random"])
+        {
+            return Some(Ok((
+                vec![exile_zone_op(
+                    actor,
+                    SubjectRef::Counted {
+                        filter: Box::new(ObjectFilter {
+                            any_card: true,
+                            flags: crate::v2::ir::FilterFlags::AT_RANDOM,
+                            predicates: vec![crate::v2::ir::FilterPredicate::AmongPriorCards],
+                            ..Default::default()
+                        }),
+                        count: exact_count(val.clone()),
+                    },
+                    Vec::new(),
+                    false,
+                    None,
+                    Some(exact_count(val)),
+                )],
+                (),
+            )));
         }
         ts.restore(cp);
     }
@@ -1986,6 +2045,36 @@ pub(super) fn try_parse_shuffle_ext(
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
+    if ts.eat_any_phrase(&[&["their", "hand"], &["your", "hand"]])
+        && ts.eat_comma()
+        && ts.eat_word("graveyard")
+        && ts.eat_comma()
+        && ts.eat_word("and")
+        && let Ok(subj) = try_parse(ts, parse_subject_ref)
+        && ts.eat_word("into")
+        && let Ok(zref) = try_parse(ts, parse_zone_ref)
+    {
+        return Some(Ok((
+            vec![simple_zone_op(
+                actor,
+                ZoneOpKind::Shuffle,
+                subj,
+                vec![
+                    ZoneRef {
+                        zone: ZoneKind::Hand,
+                        owner: zref.owner,
+                    },
+                    ZoneRef {
+                        zone: ZoneKind::Graveyard,
+                        owner: zref.owner,
+                    },
+                ],
+                Some(shuffled_zone_dest(zref.zone, zref.owner)),
+            )],
+            (),
+        )));
+    }
+    ts.restore(cp);
     if ts.eat_phrase(&["that", "pile"]) {
         return Some(Ok((
             vec![simple_zone_op(
@@ -2115,6 +2204,34 @@ pub(super) fn try_parse_draw_ext(
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
+    if ts.eat_any_phrase(&[
+        &["cards", "and", "lose", "life", "equal", "to"],
+        &["cards", "and", "loses", "life", "equal", "to"],
+    ]) && let Ok(val) = try_parse(ts, parse_value_expr)
+    {
+        return Some(Ok((
+            vec![
+                counted_zone_op(
+                    actor,
+                    ZoneOpKind::Draw,
+                    SubjectRef::Player(actor),
+                    vec![ZoneRef {
+                        zone: ZoneKind::Library,
+                        owner: ZoneOwner::Default,
+                    }],
+                    Some(simple_zone_dest(ZoneKind::Hand, ZoneOwner::Default)),
+                    Some(exact_count(val.clone())),
+                ),
+                Effect::AdjustLife {
+                    player: actor,
+                    amount: val,
+                    op: crate::v2::ir::LifeOp::Lose,
+                },
+            ],
+            (),
+        )));
+    }
+    ts.restore(cp);
     let (count, up_to) = if ts.eat_phrase(&["up", "to"])
         && let Ok(v) = try_parse(ts, parse_value_expr)
         && ts.eat_any_word(&["cards", "card"])

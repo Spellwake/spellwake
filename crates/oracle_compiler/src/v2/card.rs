@@ -5,7 +5,7 @@
 //! Activated abilities, Triggered abilities, Keyword lines, Replacements, Statics, Spell effects),
 //! and records every unparsed clause as an explicit fail-closed [`ParseError`].
 
-use crate::ast::{CardTypeMask, ColorMask, CompareOp};
+use crate::ast::{CardTypeMask, ColorMask, CompareOp, ControllerRelation};
 use crate::preprocess::{
     BULLET, EM_DASH, normalize_self, split_cost_and_effect, split_loyalty_line, split_saga_line,
     strip_reminder, strip_reminder_multiline,
@@ -14,13 +14,14 @@ use crate::v2::clause::{parse_effect_body_str, parse_effect_sentence};
 use crate::v2::cost::{parse_cost_atom, parse_cost_list};
 use crate::v2::filter::{parse_keyword_list, parse_subject_ref};
 use crate::v2::ir::{
-    Ability, ActivationRestriction, CastPermissionMode, ChoiceCount, ChoiceKind, CompiledCardV2,
-    CompiledFaceV2, ConditionExpr, ConditionFlag, Cost, DelayedTriggerKind, Duration, Effect,
-    EntryModifiers, FilterFlags, FilterPredicate, KeywordKind, LoyaltyDelta, ManaCost, ManaSymbol,
-    ModalMode, ObjectFilter, ObjectMutation, ObjectStateKind, ParseError, ParseStage,
-    PlayerObjectTriggerKind, PlayerRef, Replacement, Span, SpreeMode, StaticAbility,
-    StaticFlagKind, StickerPayload, SubjectRef, SubjectTriggerKind, TableRowPayload, TokenSpec,
-    TriggerEvent, TriggerSpec, ValueExpr, VarName, ZoneKind, ZoneOwner, ZoneRef,
+    Ability, ActivationRestriction, AnaphoraRef, CastPermissionMode, ChoiceCount, ChoiceKind,
+    CompiledCardV2, CompiledFaceV2, ConditionExpr, ConditionFlag, Cost, DelayedTriggerKind,
+    Duration, Effect, EntryModifiers, FilterFlags, FilterPredicate, KeywordKind, KeywordParam,
+    LoyaltyDelta, ManaCost, ManaSymbol, ModalMode, ObjectFilter, ObjectMutation, ObjectStateKind,
+    ParseError, ParseStage, PlayerActionKind, PlayerMutation, PlayerObjectTriggerKind, PlayerRef,
+    Replacement, Span, SpreeMode, StaticAbility, StaticFlagKind, StickerPayload, SubjectRef,
+    SubjectTriggerKind, TableRowPayload, TargetCount, TokenSpec, TriggerEvent, TriggerSpec,
+    ValueExpr, VarName, ZoneKind, ZoneOwner, ZoneRef,
 };
 use crate::v2::lexer::{TokenKind, tokenize};
 use crate::v2::parser::{TokenStream, try_parse};
@@ -76,6 +77,7 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
         .map(|l| normalize_self(&l, face.name, face.type_line))
         .collect();
 
+    let mut pending_spell_bind_x: Option<(ValueExpr, String)> = None;
     let mut i = 0;
     while i < lines.len() {
         let raw_line = &lines[i];
@@ -123,7 +125,9 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                         open_ended,
                         payload: TableRowPayload::Effects(effs),
                     }),
-                    Err(errs) => out.errors.extend(errs),
+                    Err(errs) => {
+                        out.errors.extend(errs);
+                    }
                 }
             } else {
                 let compiled = compile_face_v2(
@@ -397,7 +401,13 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
         if let Some(hdr) = parse_modal_header(line, next_is_bullet, vocab) {
             i += 1;
             let start_i = i;
-            let modes = collect_modal_modes(&lines, &mut i, vocab, &mut out.errors);
+            let modes = collect_modal_modes_with_transform(
+                &lines,
+                &mut i,
+                hdr.bullet_transform.as_ref(),
+                vocab,
+                &mut out.errors,
+            );
             if modes.is_empty() {
                 if i == start_i {
                     out.errors.push(make_parse_error(
@@ -443,10 +453,20 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
             continue;
         }
 
-        // 2b. Tiered block (`Tiered` followed by bullet `<Label> - <Cost> - <Body>` lines)
+        // 2b. Tiered block (`Tiered` followed by bullet `<Label> - <Cost> - <Body>` lines,
+        //     optionally preceded by a shared P/T header line ending in `and has the chosen base power and toughness.`)
         if line.eq_ignore_ascii_case("tiered") {
             push_header_keywords(line, vocab, &mut out);
             i += 1;
+            if let Some(shared_line) = lines.get(i)
+                && split_tiered_bullet(shared_line).is_none()
+                && lines
+                    .get(i + 1)
+                    .is_some_and(|l| split_tiered_bullet(l).is_some())
+                && try_compile_tiered_shared_pt(shared_line, &lines, &mut i, vocab, &mut out)
+            {
+                continue;
+            }
             let tiered_modes = collect_tiered_modes(&lines, &mut i, vocab, &mut out.errors);
             push_spree_choice(&mut out, tiered_modes);
             continue;
@@ -710,6 +730,39 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                             i += 1;
                             continue;
                         }
+                    } else if let Some(ab) =
+                        try_compile_restricted_equip_keyword(&kws, line, &toks[ts.pos..], vocab)
+                    {
+                        out.abilities.push(ab);
+                        i += 1;
+                        continue;
+                    } else if kws.iter().any(|k| {
+                        matches!(
+                            k.kind,
+                            KeywordKind::Suspend | KeywordKind::Kicker | KeywordKind::Multikicker
+                        )
+                    }) {
+                        let mut eff_ts =
+                            TokenStream::new(line, &toks[ts.pos..], vocab, ParseStage::Effect);
+                        if let Ok(effs) = crate::v2::clause::parse_effect_sentence(&mut eff_ts)
+                            && {
+                                let _ = eff_ts.eat_period();
+                                eff_ts.is_eof()
+                            }
+                            && effs.len() == 1
+                            && matches!(
+                                effs[0],
+                                Effect::MutatePlayer {
+                                    mutation: PlayerMutation::Action(PlayerActionKind::XCantBeZero),
+                                    ..
+                                }
+                            )
+                        {
+                            out.keywords.extend(kws);
+                            out.spell_effects.extend(effs);
+                            i += 1;
+                            continue;
+                        }
                     }
                 }
             }
@@ -717,6 +770,13 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
 
         // 8. Spell effects on Instant/Sorcery
         if is_spell {
+            if pending_spell_bind_x.is_none()
+                && let Some(expr) = parse_standalone_x_is_expr(line, vocab)
+            {
+                pending_spell_bind_x = Some((expr, line.to_string()));
+                i += 1;
+                continue;
+            }
             match parse_effect_body_str(line, vocab) {
                 Ok(effs) => out.spell_effects.extend(effs),
                 Err(errs) => out.errors.extend(errs),
@@ -947,6 +1007,24 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
         i += 1;
     }
 
+    if let Some((expr, raw_line)) = pending_spell_bind_x {
+        if out.spell_effects.is_empty() {
+            out.errors.push(make_parse_error(
+                raw_line.len(),
+                ParseStage::Effect,
+                "dangling `X is` line with no spell effects",
+                &raw_line,
+            ));
+        } else {
+            let body = std::mem::take(&mut out.spell_effects);
+            out.spell_effects.push(Effect::BindVariable {
+                var: VarName::X,
+                expr,
+                body,
+            });
+        }
+    }
+
     out
 }
 
@@ -1127,6 +1205,11 @@ fn mark_static_keep_existing(st: &mut StaticAbility) {
     }
 }
 
+struct BulletTransform {
+    subject: SubjectRef,
+    duration: Duration,
+}
+
 struct ModalHeaderInfo {
     chooser: PlayerRef,
     count: ChoiceCount,
@@ -1136,6 +1219,7 @@ struct ModalHeaderInfo {
     at_random: bool,
     bind_x: Option<ValueExpr>,
     conditional_alt: Option<(ConditionExpr, ChoiceCount, bool)>,
+    bullet_transform: Option<BulletTransform>,
 }
 
 const MODAL_CHOOSER_PREFIXES: &[(&str, PlayerRef, bool)] = &[
@@ -1210,7 +1294,56 @@ fn parse_modal_condition(raw: &str, vocab: &Vocabulary) -> Option<ConditionExpr>
     let toks = tokenize(trimmed).ok()?;
     let mut ts = TokenStream::new(trimmed, &toks, vocab, ParseStage::Effect);
     let cond = crate::v2::condition::parse_condition(&mut ts).ok()?;
+    let cp = ts.checkpoint();
+    if !(ts.eat_phrase(&["as", "you", "cast"])
+        && (ts.eat_tilde() || ts.eat_phrase(&["this", "spell"])))
+    {
+        ts.restore(cp);
+    }
     ts.is_eof().then_some(cond)
+}
+
+fn parse_modal_bullet_transform(raw: &str, vocab: &Vocabulary) -> Option<BulletTransform> {
+    let trimmed = raw.trim().trim_end_matches('.').trim();
+    let toks = tokenize(trimmed).ok()?;
+    let mut ts = TokenStream::new(trimmed, &toks, vocab, ParseStage::Effect);
+    let mut duration = None;
+    if ts.eat_phrase(&["until", "end", "of", "turn"]) {
+        let _ = ts.eat_comma();
+        duration = Some(Duration::UntilEndOfTurn);
+    }
+    let subject = parse_subject_ref(&mut ts).ok()?;
+    if !ts.eat_phrase(&["has", "that", "base", "power", "and", "toughness"])
+        || !ts.eat_comma()
+        || !ts.eat_phrase(&["becomes", "that", "creature", "type"])
+        || !ts.eat_comma()
+        || !ts.eat_phrase(&["and", "gains", "that", "ability"])
+    {
+        return None;
+    }
+    if duration.is_none() && ts.eat_phrase(&["until", "end", "of", "turn"]) {
+        duration = Some(Duration::UntilEndOfTurn);
+    }
+    let _ = ts.eat_period();
+    if !ts.is_eof() {
+        return None;
+    }
+    Some(BulletTransform {
+        subject,
+        duration: duration.unwrap_or(Duration::Permanent),
+    })
+}
+
+fn parse_standalone_x_is_expr(raw: &str, vocab: &Vocabulary) -> Option<ValueExpr> {
+    let trimmed = raw.trim().trim_end_matches('.').trim();
+    let toks = tokenize(trimmed).ok()?;
+    let mut ts = TokenStream::new(trimmed, &toks, vocab, ParseStage::Effect);
+    if !ts.eat_phrase(&["x", "is"]) {
+        return None;
+    }
+    let _ = ts.eat_phrase(&["equal", "to"]);
+    let expr = crate::v2::value::parse_value_expr(&mut ts).ok()?;
+    ts.is_eof().then_some(expr)
 }
 
 fn parse_modal_header(
@@ -1257,6 +1390,7 @@ fn parse_modal_header(
                     at_random: false,
                     bind_x: None,
                     conditional_alt: None,
+                    bullet_transform: None,
                 });
             }
             if let Some((chooser, optional, count, at_random)) = parse_simple_modal_core(&first_low)
@@ -1271,6 +1405,7 @@ fn parse_modal_header(
                     at_random,
                     bind_x: None,
                     conditional_alt: None,
+                    bullet_transform: None,
                 });
             }
             return None;
@@ -1290,6 +1425,7 @@ fn parse_modal_header(
                 at_random: false,
                 bind_x: None,
                 conditional_alt: None,
+                bullet_transform: None,
             });
         }
         if second_low == "each mode must target a different player"
@@ -1305,6 +1441,7 @@ fn parse_modal_header(
                 at_random,
                 bind_x: None,
                 conditional_alt: None,
+                bullet_transform: None,
             });
         }
         if second_low.starts_with("activate only") {
@@ -1318,6 +1455,7 @@ fn parse_modal_header(
                 at_random,
                 bind_x: None,
                 conditional_alt: None,
+                bullet_transform: None,
             });
         }
         if second_low.starts_with("x is ")
@@ -1333,16 +1471,21 @@ fn parse_modal_header(
                 at_random,
                 bind_x: Some(val),
                 conditional_alt: None,
+                bullet_transform: None,
             });
         }
         if second_low.starts_with("if ")
             && let Some((chooser, optional, count, at_random)) = parse_simple_modal_core(&first_low)
         {
-            let alt_spec = if let Some(cond_low_end) =
-                second_low.strip_suffix(", you may choose both instead")
+            let alt_spec = if let Some(cond_low_end) = second_low
+                .strip_suffix(", you may choose both instead")
+                .or_else(|| second_low.strip_suffix(", you may choose two instead"))
             {
                 Some((cond_low_end.len(), ChoiceCount::OneOrBoth, false))
-            } else if let Some(cond_low_end) = second_low.strip_suffix(", choose both instead") {
+            } else if let Some(cond_low_end) = second_low
+                .strip_suffix(", choose both instead")
+                .or_else(|| second_low.strip_suffix(", choose two instead"))
+            {
                 Some((cond_low_end.len(), ChoiceCount::Exact(2), false))
             } else {
                 second_low
@@ -1362,6 +1505,7 @@ fn parse_modal_header(
                     at_random,
                     bind_x: None,
                     conditional_alt: Some((cond, alt_count, alt_random)),
+                    bullet_transform: None,
                 });
             }
         }
@@ -1378,6 +1522,20 @@ fn parse_modal_header(
                     at_random,
                     bind_x: None,
                     conditional_alt: None,
+                    bullet_transform: None,
+                });
+            }
+            if let Some(bt) = parse_modal_bullet_transform(second_trimmed, vocab) {
+                return Some(ModalHeaderInfo {
+                    chooser,
+                    count,
+                    optional,
+                    extra_effects: None,
+                    distinct_target_players: false,
+                    at_random,
+                    bind_x: None,
+                    conditional_alt: None,
+                    bullet_transform: Some(bt),
                 });
             }
             if !second_trimmed.is_empty() && parse_effect_body_str(second_trimmed, vocab).is_ok() {
@@ -1390,6 +1548,7 @@ fn parse_modal_header(
                     at_random,
                     bind_x: None,
                     conditional_alt: None,
+                    bullet_transform: None,
                 });
             }
         }
@@ -1417,6 +1576,7 @@ fn parse_modal_header(
             at_random: false,
             bind_x: Some(val),
             conditional_alt: None,
+            bullet_transform: None,
         });
     }
     let (core, extra_effects) = if let Some(and_idx) = rest_low.find(" and ") {
@@ -1446,6 +1606,7 @@ fn parse_modal_header(
         at_random,
         bind_x: None,
         conditional_alt: None,
+        bullet_transform: None,
     })
 }
 
@@ -1991,16 +2152,173 @@ fn collect_modal_modes(
     vocab: &Vocabulary,
     errors: &mut Vec<ParseError>,
 ) -> Vec<ModalMode> {
+    collect_modal_modes_with_transform(lines, i, None, vocab, errors)
+}
+
+fn collect_modal_modes_with_transform(
+    lines: &[String],
+    i: &mut usize,
+    transform: Option<&BulletTransform>,
+    vocab: &Vocabulary,
+    errors: &mut Vec<ParseError>,
+) -> Vec<ModalMode> {
     let mut modes = Vec::new();
     while *i < lines.len() && lines[*i].starts_with(BULLET) {
         let raw_mode = lines[*i].trim_start_matches(BULLET).trim();
-        match parse_modal_mode_body(raw_mode, vocab) {
+        let res = if let Some(bt) = transform {
+            parse_modal_transform_bullet(raw_mode, bt, vocab)
+        } else {
+            parse_modal_mode_body(raw_mode, vocab)
+        };
+        match res {
             Ok(body) => modes.push(ModalMode { body }),
             Err(errs) => errors.extend(errs),
         }
         *i += 1;
     }
     modes
+}
+
+fn parse_modal_transform_bullet(
+    raw_mode: &str,
+    bt: &BulletTransform,
+    vocab: &Vocabulary,
+) -> Result<Vec<Effect>, Vec<ParseError>> {
+    let mode_clean = strip_bullet_label(raw_mode);
+    if let Some(spec) = parse_characteristic_bullet_spec(&mode_clean, vocab)
+        && spec.abilities.is_empty()
+        && spec.colors.is_empty()
+    {
+        return Ok(vec![Effect::MutateObject {
+            subject: bt.subject.clone(),
+            mutation: ObjectMutation::BecomeCreatureTypes {
+                subtypes: spec.subtypes,
+                add_types: CardTypeMask::CREATURE,
+                keep_existing_types: false,
+                base_pt: Some((spec.power, spec.toughness)),
+                keywords: spec.keywords,
+            },
+            duration: bt.duration.clone(),
+        }]);
+    }
+    parse_modal_mode_body(raw_mode, vocab)
+}
+
+fn try_compile_tiered_shared_pt(
+    shared_line: &str,
+    lines: &[String],
+    i: &mut usize,
+    vocab: &Vocabulary,
+    out: &mut CompiledFaceV2,
+) -> bool {
+    const SUFFIX: &str = " and has the chosen base power and toughness.";
+    if shared_line.len() <= SUFFIX.len() {
+        return false;
+    }
+    let split_at = shared_line.len() - SUFFIX.len();
+    if !shared_line.is_char_boundary(split_at)
+        || !shared_line[split_at..].eq_ignore_ascii_case(SUFFIX)
+    {
+        return false;
+    }
+    let mut scan = *i + 1;
+    let mut raw_modes = Vec::new();
+    while scan < lines.len()
+        && let Some((cost_raw, body_raw)) = split_tiered_bullet(&lines[scan])
+    {
+        let Some((p, t)) = parse_bare_base_pt(body_raw.trim_end_matches('.')) else {
+            return false;
+        };
+        raw_modes.push((cost_raw, p, t));
+        scan += 1;
+    }
+    if raw_modes.is_empty() {
+        return false;
+    }
+    let prefix = format!("{}.", shared_line[..split_at].trim_end());
+    let Ok(shared_effs) = parse_effect_body_str(&prefix, vocab) else {
+        return false;
+    };
+    let mut modes = Vec::with_capacity(raw_modes.len());
+    for (cost_raw, p, t) in raw_modes {
+        let Ok(cost) = parse_cost_str(cost_raw, vocab) else {
+            return false;
+        };
+        modes.push(SpreeMode {
+            cost,
+            body: vec![Effect::MutateObject {
+                subject: SubjectRef::Anaphora(AnaphoraRef::It),
+                mutation: ObjectMutation::SetDynamicBasePT {
+                    power: ValueExpr::Const(p),
+                    toughness: ValueExpr::Const(t),
+                    add_types: CardTypeMask::EMPTY,
+                    keep_existing_types: true,
+                },
+                duration: Duration::UntilEndOfTurn,
+            }],
+        });
+    }
+    out.spell_effects.extend(shared_effs);
+    push_spree_choice(out, modes);
+    *i = scan;
+    true
+}
+
+fn try_compile_restricted_equip_keyword(
+    kws: &[crate::v2::ir::KeywordSpec],
+    line: &str,
+    tail_toks: &[crate::v2::lexer::Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<Ability> {
+    if kws.len() != 1 || kws[0].kind != KeywordKind::Equip {
+        return None;
+    }
+    let (cost, target_filter) = match kws[0].param.as_ref()? {
+        KeywordParam::Cost(cost) => (
+            cost.clone(),
+            ObjectFilter {
+                any_types: CardTypeMask::CREATURE,
+                controller: Some(ControllerRelation::You),
+                ..Default::default()
+            },
+        ),
+        KeywordParam::FilterAndCost(flt, cost) => {
+            let mut f = (**flt).clone();
+            if f.controller.is_none() {
+                f.controller = Some(ControllerRelation::You);
+            }
+            (cost.clone(), f)
+        }
+        _ => return None,
+    };
+    let mut eff_ts = TokenStream::new(line, tail_toks, vocab, ParseStage::Effect);
+    let effs = parse_effect_sentence(&mut eff_ts).ok()?;
+    let _ = eff_ts.eat_period();
+    if !eff_ts.is_eof() || effs.len() != 1 {
+        return None;
+    }
+    let Effect::Restriction(extra_rs) = &effs[0] else {
+        return None;
+    };
+    let mut restrictions = vec![ActivationRestriction::AsSorcery];
+    for r in extra_rs {
+        if !restrictions.contains(r) {
+            restrictions.push(r.clone());
+        }
+    }
+    Some(Ability::Activated {
+        cost,
+        body: vec![Effect::MutateObject {
+            subject: SubjectRef::SelfObject,
+            mutation: ObjectMutation::AttachTo(Box::new(SubjectRef::TargetObject {
+                filter: Box::new(target_filter),
+                count: TargetCount::Exact(1),
+                another: false,
+            })),
+            duration: Duration::Permanent,
+        }],
+        restrictions,
+    })
 }
 
 fn split_tiered_bullet(line: &str) -> Option<(&str, &str)> {
@@ -2084,23 +2402,23 @@ fn parse_modal_mode_body(
     }
 }
 
-fn parse_characteristic_bullet(mode: &str, vocab: &Vocabulary) -> Option<Vec<Effect>> {
+struct CharacteristicBulletSpec {
+    power: i32,
+    toughness: i32,
+    colors: ColorMask,
+    subtypes: Vec<String>,
+    keywords: Vec<crate::v2::ir::KeywordSpec>,
+    abilities: Vec<CompiledFaceV2>,
+}
+
+fn parse_characteristic_bullet_spec(
+    mode: &str,
+    vocab: &Vocabulary,
+) -> Option<CharacteristicBulletSpec> {
     let trimmed = mode.trim().trim_end_matches('.');
     let toks = tokenize(trimmed).ok()?;
     let mut ts = TokenStream::new(trimmed, &toks, vocab, ParseStage::Effect);
-    let (p, t) = ts.next_base_pt()?;
-    if ts.is_eof() {
-        return Some(vec![Effect::MutateObject {
-            subject: SubjectRef::SelfObject,
-            mutation: ObjectMutation::SetDynamicBasePT {
-                power: ValueExpr::Const(p),
-                toughness: ValueExpr::Const(t),
-                add_types: CardTypeMask::EMPTY,
-                keep_existing_types: true,
-            },
-            duration: Duration::UntilEndOfTurn,
-        }]);
-    }
+    let (power, toughness) = ts.next_base_pt()?;
     let mut colors = ColorMask::EMPTY;
     let mut subtypes = Vec::new();
     while let Some(w) = ts.peek_word() {
@@ -2138,20 +2456,51 @@ fn parse_characteristic_bullet(mode: &str, vocab: &Vocabulary) -> Option<Vec<Eff
             abilities.push(compiled);
         }
     }
-    if !ts.is_eof() || (subtypes.is_empty() && keywords.is_empty()) {
+    if !ts.is_eof() {
+        return None;
+    }
+    Some(CharacteristicBulletSpec {
+        power,
+        toughness,
+        colors,
+        subtypes,
+        keywords,
+        abilities,
+    })
+}
+
+fn parse_characteristic_bullet(mode: &str, vocab: &Vocabulary) -> Option<Vec<Effect>> {
+    let spec = parse_characteristic_bullet_spec(mode, vocab)?;
+    if spec.colors.is_empty()
+        && spec.subtypes.is_empty()
+        && spec.keywords.is_empty()
+        && spec.abilities.is_empty()
+    {
+        return Some(vec![Effect::MutateObject {
+            subject: SubjectRef::SelfObject,
+            mutation: ObjectMutation::SetDynamicBasePT {
+                power: ValueExpr::Const(spec.power),
+                toughness: ValueExpr::Const(spec.toughness),
+                add_types: CardTypeMask::EMPTY,
+                keep_existing_types: true,
+            },
+            duration: Duration::UntilEndOfTurn,
+        }]);
+    }
+    if spec.subtypes.is_empty() && spec.keywords.is_empty() {
         return None;
     }
     Some(vec![Effect::CreateToken {
         controller: PlayerRef::You,
         count: ValueExpr::Const(1),
         spec: TokenSpec::Creature {
-            power: Some(ValueExpr::Const(p)),
-            toughness: Some(ValueExpr::Const(t)),
-            colors,
+            power: Some(ValueExpr::Const(spec.power)),
+            toughness: Some(ValueExpr::Const(spec.toughness)),
+            colors: spec.colors,
             card_types: CardTypeMask::CREATURE,
-            subtypes,
-            keywords,
-            abilities,
+            subtypes: spec.subtypes,
+            keywords: spec.keywords,
+            abilities: spec.abilities,
         },
         modifiers: EntryModifiers::default(),
     }])
@@ -2306,74 +2655,13 @@ fn parse_triggered_line(line: &str, vocab: &Vocabulary) -> Result<Ability, Vec<P
     if !ts.eat_comma() {
         return Err(vec![ts.err("expected `,` after trigger header")]);
     }
-    // Parse remaining tokens as one or more sentences (split on `.` outside quotes, which are
-    // already tokenized as single `TokenKind::Quoted` tokens!)
-    let mut body = Vec::new();
-    let mut prev_sentence_start = 0usize;
-    let mut cur_start = ts.pos;
-    for idx in ts.pos..toks.len() {
-        let is_period = matches!(toks[idx].kind, TokenKind::Period);
-        let is_sentence_ending_quote = matches!(toks[idx].kind, TokenKind::Quoted(q) if q.trim_end().ends_with('.'))
-            && toks.get(idx + 1).is_some_and(|next| {
-                matches!(
-                    next.kind,
-                    TokenKind::Word(w)
-                        if matches!(
-                            w,
-                            "It's"
-                                | "They're"
-                                | "Activate"
-                                | "Do"
-                                | "This"
-                                | "Exile"
-                                | "Sacrifice"
-                                | "Return"
-                                | "Draw"
-                                | "Put"
-                                | "You"
-                                | "Each"
-                                | "If"
-                                | "When"
-                                | "Whenever"
-                                | "At"
-                                | "Until"
-                                | "Then"
-                                | "Otherwise"
-                                | "The"
-                        )
-                )
-            });
-        if is_period || is_sentence_ending_quote {
-            let end_idx = if is_period { idx } else { idx + 1 };
-            if end_idx > cur_start {
-                let slice = &toks[cur_start..end_idx];
-                if !crate::v2::clause::try_merge_still_type_sentence(
-                    &mut body[prev_sentence_start..],
-                    slice,
-                    line,
-                    vocab,
-                ) {
-                    let mut sub = TokenStream::new(line, slice, vocab, ParseStage::Effect);
-                    let effs = parse_effect_sentence(&mut sub).map_err(|e| vec![e])?;
-                    prev_sentence_start = body.len();
-                    body.extend(effs);
-                }
-            }
-            cur_start = idx + 1;
-        }
+    let body_str = ts
+        .peek()
+        .map_or("", |t| line.get(t.span.start..).unwrap_or(""))
+        .trim();
+    if body_str.is_empty() {
+        return Err(vec![ts.err("expected effect body after trigger header")]);
     }
-    if cur_start < toks.len() {
-        let slice = &toks[cur_start..];
-        if !crate::v2::clause::try_merge_still_type_sentence(
-            &mut body[prev_sentence_start..],
-            slice,
-            line,
-            vocab,
-        ) {
-            let mut sub = TokenStream::new(line, slice, vocab, ParseStage::Effect);
-            let effs = parse_effect_sentence(&mut sub).map_err(|e| vec![e])?;
-            body.extend(effs);
-        }
-    }
+    let body = parse_effect_body_str(body_str, vocab)?;
     Ok(Ability::Triggered { trigger, body })
 }

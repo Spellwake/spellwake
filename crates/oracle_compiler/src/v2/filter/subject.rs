@@ -404,17 +404,11 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     flags: FilterFlags::NOT_COMMANDER,
                     ..Default::default()
                 })
-            } else if let Some(sub) = ts
-                .peek_word()
-                .and_then(|w| ts.vocab.lookup_subtype(&w.to_ascii_lowercase()))
-            {
-                ts.next_word();
-                Some(ObjectFilter {
-                    forbidden_subtypes: vec![sub.to_string()],
+            } else {
+                super::try_eat_subtype(ts).map(|sub| ObjectFilter {
+                    forbidden_subtypes: vec![sub],
                     ..Default::default()
                 })
-            } else {
-                None
             };
             if let Some(flt) = ex_flt {
                 return Ok(SubjectRef::Compound(vec![
@@ -1032,17 +1026,24 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         ts.restore(cp);
     }
 
-    // `one of them` / `<N> of them` / `<N> of those/the [cards|creatures|permanents|copies|tokens]`
+    // `one of them` / `either of them` / `<N> of them` / `<N> of those/the [cards|creatures|permanents|copies|tokens]`
     // and `one of the top <N> cards of <zone>`
     {
         let cp = ts.checkpoint();
-        if let Some(n) = ts.next_number(false) {
+        let is_either = ts.eat_word("either");
+        let n_opt = if is_either {
+            Some(1)
+        } else {
+            ts.next_number(false)
+        };
+        if let Some(n) = n_opt {
             if ts.eat_any_phrase(&[
                 &["of", "them"],
                 &["of", "those", "cards"],
                 &["of", "those", "creatures"],
                 &["of", "those", "permanents"],
                 &["of", "those", "copies"],
+                &["of", "those", "tokens"],
                 &["of", "the", "copies"],
                 &["of", "the", "tokens"],
                 &["of", "the", "chosen", "cards"],
@@ -1052,7 +1053,8 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             ]) {
                 return Ok(SubjectRef::OneOfThem(ValueExpr::Const(n)));
             }
-            if ts.eat_phrase(&["of", "the", "top"])
+            if !is_either
+                && ts.eat_phrase(&["of", "the", "top"])
                 && ts.next_number(false).is_some()
                 && ts.eat_any_word(&["cards", "card"])
                 && ts.eat_word("of")
@@ -1606,18 +1608,19 @@ fn parse_trailing_target_conjunct(ts: &mut TokenStream<'_>) -> PResult<SubjectRe
 fn try_eat_dem_subtype(ts: &mut TokenStream<'_>, dem: &str) -> bool {
     let scp = ts.checkpoint();
     if ts.eat_word(dem)
-        && let Some(w) = ts.peek_word()
-        && w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-        && ts.vocab.lookup_subtype(&w.to_ascii_lowercase()).is_some()
+        && ts
+            .peek_word()
+            .is_some_and(|w| w.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        && super::try_eat_subtype(ts).is_some()
     {
-        ts.next_word();
         let ocp = ts.checkpoint();
         if ts.eat_word("or")
-            && let Some(w2) = ts.peek_word()
-            && w2.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-            && ts.vocab.lookup_subtype(&w2.to_ascii_lowercase()).is_some()
+            && ts
+                .peek_word()
+                .is_some_and(|w| w.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+            && super::try_eat_subtype(ts).is_some()
         {
-            ts.next_word();
+            // consumed second subtype
         } else {
             ts.restore(ocp);
         }
@@ -1819,6 +1822,15 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
         ),
         (
             &[
+                &["the", "first", "permanent"],
+                &["the", "second", "permanent"],
+            ],
+            AnaphoraRef::ThatPermanent,
+        ),
+        (
+            &[
+                &["the", "first", "creature"],
+                &["the", "second", "creature"],
                 &["that", "attacking", "creature"],
                 &["that", "blocking", "creature"],
                 &["that", "blocked", "creature"],
@@ -1860,6 +1872,35 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
     ];
     if let Some(a) = eat_phrase_groups(ts, ANAPHORA_MID_2) {
         return Some(a);
+    }
+    // Event-referring anaphora (`the creature that died`, `the permanent that entered`)
+    // Guarded against `this turn` / `this way` so general object filters keep handling those.
+    {
+        let ecp = ts.checkpoint();
+        let ev_anaph = if ts.eat_any_phrase(&[
+            &["the", "creature", "that", "died"],
+            &["the", "creature", "that", "entered"],
+        ]) {
+            Some(AnaphoraRef::ThatCreature)
+        } else if ts.eat_any_phrase(&[
+            &["the", "permanent", "that", "died"],
+            &["the", "permanent", "that", "entered"],
+        ]) {
+            Some(AnaphoraRef::ThatPermanent)
+        } else {
+            None
+        };
+        if let Some(a) = ev_anaph {
+            if ts.peek_word().is_some_and(|w| {
+                w.eq_ignore_ascii_case("this")
+                    || w.eq_ignore_ascii_case("under")
+                    || w.eq_ignore_ascii_case("the")
+            }) {
+                ts.restore(ecp);
+            } else {
+                return Some(a);
+            }
+        }
     }
     // `that <CapitalizedSubtype> [or <CapitalizedSubtype>]` and `those <CapitalizedSubtype> [or <CapitalizedSubtype>]`
     if try_eat_dem_subtype(ts, "that") {

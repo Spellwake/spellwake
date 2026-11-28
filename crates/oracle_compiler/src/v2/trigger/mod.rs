@@ -2456,6 +2456,18 @@ fn try_parse_player_trigger_event(
         }
         ts.restore(pcp);
     }
+    // `<player> give(s) a gift` (CR 702.174 — paying a Gift keyword cost)
+    {
+        let gcp = ts.checkpoint();
+        if player == PlayerRef::You
+            && ts.eat_any_phrase(&[&["give", "a", "gift"], &["gives", "a", "gift"]])
+        {
+            return Ok(Some(vec![TriggerEvent::KeywordCostPaid {
+                keyword: KeywordKind::Gift,
+            }]));
+        }
+        ts.restore(gcp);
+    }
     // Die roll triggers
     {
         let rcp = ts.checkpoint();

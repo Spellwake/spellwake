@@ -82,7 +82,8 @@ pub(super) fn parse_player_or_subject_condition(
                         (1, false)
                     };
                     if let Ok(mut filter) = try_parse(ts, parse_object_filter) {
-                        // Support `with (greater|lesser) <stat> than <subj>` (e.g. `a Villain with greater mana value than that creature`)
+                        // Support `with (greater|lesser) <stat> than <subj>` (e.g. `a Villain with greater mana value than that creature`),
+                        // including when `parse_object_filter` already consumed `with (greater|lesser|equal or ...) <stat>`.
                         {
                             let wcp = ts.checkpoint();
                             if ts.eat_word("with") {
@@ -106,6 +107,26 @@ pub(super) fn parse_player_or_subject_condition(
                                 } else {
                                     ts.restore(wcp);
                                 }
+                            } else if let Some(last_bound) = filter.stat_bounds.last_mut()
+                                && matches!(*last_bound.value, ValueExpr::ObjectStat { .. })
+                                && ts.eat_word("than")
+                                && let Ok(other) = try_parse(ts, parse_subject_ref)
+                            {
+                                let stat = last_bound.stat;
+                                let scp = ts.checkpoint();
+                                let rhs_stat = if ts.eat_word("'s") {
+                                    if let Some(s) = eat_stat_kind(ts) {
+                                        s
+                                    } else {
+                                        ts.restore(scp);
+                                        stat
+                                    }
+                                } else {
+                                    stat
+                                };
+                                *last_bound.value = obj_stat_val(other, rhs_stat);
+                            } else {
+                                ts.restore(wcp);
                             }
                         }
                         // Support `you control a permanent of each color`
@@ -1194,6 +1215,63 @@ pub(super) fn parse_player_or_subject_condition(
     {
         let cp = ts.checkpoint();
         if let Ok(subj) = try_parse(ts, parse_subject_ref) {
+            // `<subj> shares a color with the most common color among all permanents [or a color tied for most common]`
+            {
+                let mcp = ts.checkpoint();
+                if ts.eat_phrase(&["shares", "a", "color", "with"]) {
+                    if ts.eat_phrase(&[
+                        "the",
+                        "most",
+                        "common",
+                        "color",
+                        "among",
+                        "all",
+                        "permanents",
+                    ]) {
+                        let _ = ts.eat_any_phrase(&[
+                            &["or", "a", "color", "tied", "for", "most", "common"],
+                            &["or", "is", "tied", "for", "most", "common"],
+                        ]);
+                        let colors = [
+                            crate::ast::ColorMask::WHITE,
+                            crate::ast::ColorMask::BLUE,
+                            crate::ast::ColorMask::BLACK,
+                            crate::ast::ColorMask::RED,
+                            crate::ast::ColorMask::GREEN,
+                        ];
+                        let mut iter = colors.into_iter().map(|c| {
+                            ConditionExpr::And(
+                                Box::new(ConditionExpr::SubjectMatches {
+                                    subject: Box::new(subj.clone()),
+                                    filter: Box::new(ObjectFilter {
+                                        any_colors: c,
+                                        ..Default::default()
+                                    }),
+                                }),
+                                Box::new(ConditionExpr::EventCheck(
+                                    EventCheckKind::MostCommonColor(c),
+                                )),
+                            )
+                        });
+                        if let Some(first) = iter.next() {
+                            let expr = iter.fold(first, |acc, item| {
+                                ConditionExpr::Or(Box::new(acc), Box::new(item))
+                            });
+                            return Ok(expr);
+                        }
+                    }
+                    if let Ok(other) = try_parse(ts, parse_subject_ref)
+                        && at_cond_boundary(ts)
+                    {
+                        return Ok(ConditionExpr::SharesTypeWith {
+                            subject: Box::new(subj),
+                            other: Box::new(other),
+                            kind: SharedProperty::Color,
+                        });
+                    }
+                }
+                ts.restore(mcp);
+            }
             if ts.eat_phrase(&["targets", "only"]) {
                 let tcp = ts.checkpoint();
                 if let Ok(filter) = try_parse(ts, parse_object_filter)

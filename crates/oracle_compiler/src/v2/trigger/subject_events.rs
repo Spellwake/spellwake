@@ -752,6 +752,23 @@ pub(super) fn parse_subject_trigger_verb(
         }
         ts.restore(ccp);
     }
+    {
+        let pcp = ts.checkpoint();
+        if ts.eat_any_phrase(&[&["becomes", "plotted"], &["become", "plotted"]]) {
+            return Ok((
+                vec![TriggerEvent::ZoneChange {
+                    from: Some(ZoneKind::Hand),
+                    exclude_from: None,
+                    to: Some(ZoneKind::Exile),
+                    subject,
+                }],
+                Some(ConditionExpr::EventCheck(EventCheckKind::KeywordCostPaid(
+                    KeywordKind::Plot,
+                ))),
+            ));
+        }
+        ts.restore(pcp);
+    }
     if ts.eat_any_phrase(&[
         &["is", "put", "onto", "the", "stack"],
         &["are", "put", "onto", "the", "stack"],

@@ -681,6 +681,12 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
                 || w.eq_ignore_ascii_case("with")
         }) && let Ok(mut tgt) = try_parse(ts, parse_subject_ref)
         {
+            if let SubjectRef::Compound(ref mut items) = tgt
+                && let Some(SubjectRef::Group(flt)) = items.last_mut()
+                && ts.eat_phrase(&["its", "owner", "controls"])
+            {
+                flt.controller = Some(crate::ast::ControllerRelation::OwnerThatPlayer);
+            }
             let or_cp = ts.checkpoint();
             if ts.eat_word("or") {
                 if let Ok(mut tgt2) = try_parse(ts, parse_subject_ref) {

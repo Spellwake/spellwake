@@ -174,6 +174,12 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
                 domain,
             });
         }
+        let _ = ts.eat_any_phrase(&[
+            &["they", "choose"],
+            &["you", "choose"],
+            &["of", "their", "choice"],
+            &["of", "your", "choice"],
+        ]);
         return Ok(ManaSpec::AnyColor {
             amount: ValueExpr::Const(1),
             single_color: true,
@@ -231,6 +237,12 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
                     if let Some(domain) = try_parse_mana_color_domain(ts) {
                         return Ok(ManaSpec::ColorFromDomain { amount, domain });
                     }
+                    let _ = ts.eat_any_phrase(&[
+                        &["they", "choose"],
+                        &["you", "choose"],
+                        &["of", "their", "choice"],
+                        &["of", "your", "choice"],
+                    ]);
                     return Ok(ManaSpec::AnyColor {
                         amount,
                         single_color: true,
@@ -274,13 +286,18 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
     }
     if let Some(first) = ts.eat_mana_cost() {
         let mut choices = vec![first];
+        let mut saw_or = false;
+        let mut saw_and = false;
         loop {
             let cp = ts.checkpoint();
             let had_comma = ts.eat_comma();
             let had_or = ts.eat_word("or");
-            if (had_comma || had_or)
+            let had_and = !had_or && ts.eat_word("and");
+            if (had_comma || had_or || had_and)
                 && let Some(next_mc) = ts.eat_mana_cost()
             {
+                saw_or |= had_or;
+                saw_and |= had_and;
                 choices.push(next_mc);
                 continue;
             }
@@ -289,6 +306,12 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
         }
         let base = if choices.len() == 1 {
             ManaSpec::Exact(choices.remove(0))
+        } else if saw_and && !saw_or {
+            let mut combined = crate::v2::ir::ManaCost::default();
+            for mc in choices {
+                combined.symbols.extend(mc.symbols);
+            }
+            ManaSpec::Exact(combined)
         } else {
             ManaSpec::Choice(choices)
         };
@@ -481,6 +504,14 @@ pub(super) fn parse_keyword_action_verb(
             &["clashes", "with", "an", "opponent"],
             PlayerActionKind::Clash,
         ),
+        (
+            &["clash", "with", "defending", "player"],
+            PlayerActionKind::Clash,
+        ),
+        (
+            &["clashes", "with", "defending", "player"],
+            PlayerActionKind::Clash,
+        ),
         (&["forage"], PlayerActionKind::Forage),
         (&["forages"], PlayerActionKind::Forage),
         (&["manifest", "dread"], PlayerActionKind::ManifestDread),
@@ -567,6 +598,26 @@ pub(super) fn parse_keyword_action_verb(
             PlayerActionKind::KeepManaAcrossSteps,
             Duration::UntilEndOfTurn,
         ));
+    }
+    {
+        let kcp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["don't", "lose", "unspent"],
+            &["doesn't", "lose", "unspent"],
+        ]) && let Some(w) = ts.next_word()
+            && let Some(color) = crate::vocab::lookup_color(&w.to_ascii_lowercase())
+            && ts.eat_any_phrase(&[
+                &["mana", "as", "steps", "and", "phases", "end"],
+                &["mana", "as", "steps", "end"],
+            ])
+        {
+            return Ok(mutate_player(
+                actor,
+                PlayerMutation::ManaRule(crate::v2::ir::ManaRuleKind::KeepColorAcrossSteps(color)),
+                Duration::UntilEndOfTurn,
+            ));
+        }
+        ts.restore(kcp);
     }
     if ts.eat_any_phrase(&[&["end", "the", "turn"], &["ends", "the", "turn"]]) {
         return Ok(mutate_player(
@@ -713,10 +764,11 @@ pub(super) fn parse_keyword_action_verb(
             }
             for &(phrase, step) in SKIP_STEPS {
                 if ts.eat_phrase(phrase) {
+                    let dur = parse_trailing_duration(ts).unwrap_or(Duration::Instant);
                     return Ok(mutate_player(
                         actor,
                         PlayerMutation::SkipNextStep(step),
-                        Duration::Instant,
+                        dur,
                     ));
                 }
             }

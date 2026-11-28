@@ -353,18 +353,22 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
     if ts.eat_phrase(&["that", "spell's", "controller"]) {
         return Ok(PlayerRef::ThatSpellController);
     }
-    if ts.eat_phrase(&["the", "controller", "of"]) {
+    if ts.eat_any_phrase(&[&["the", "controller", "of"], &["the", "controllers", "of"]]) {
         let _ = try_parse(ts, parse_subject_ref);
         return Ok(PlayerRef::ItsController);
     }
-    if ts.eat_phrase(&["its", "controller"]) {
+    if ts.eat_any_phrase(&[
+        &["its", "controller"],
+        &["their", "controller"],
+        &["their", "controllers"],
+    ]) {
         return Ok(PlayerRef::ItsController);
     }
-    if ts.eat_phrase(&["the", "owner", "of"]) {
+    if ts.eat_any_phrase(&[&["the", "owner", "of"], &["the", "owners", "of"]]) {
         let _ = try_parse(ts, parse_subject_ref);
         return Ok(PlayerRef::ItsOwner);
     }
-    if ts.eat_phrase(&["its", "owner"]) {
+    if ts.eat_any_phrase(&[&["its", "owner"], &["their", "owner"], &["their", "owners"]]) {
         return Ok(PlayerRef::ItsOwner);
     }
     if ts.eat_word("you") {
@@ -373,38 +377,52 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
     Err(ts.err("expected player reference"))
 }
 
-/// Match possessive object-owner/controller forms where the lexer fuses `'s` onto the noun
-/// (e.g. `target artifact or creature's owner`, `the Wall's controller`, `that Aura's controller`).
+/// Match possessive object-owner/controller forms where the lexer fuses `'s` or `'` onto the noun
+/// (e.g. `target artifact or creature's owner`, `the Wall's controller`, `those permanents' owners`).
 fn try_parse_possessive_object_player_ref(ts: &mut TokenStream<'_>) -> Option<PlayerRef> {
     let cp = ts.checkpoint();
     if !(ts.eat_word("target")
         || ts.eat_word("that")
+        || ts.eat_word("those")
         || ts.eat_word("the")
         || ts.eat_word("enchanted")
         || ts.eat_word("equipped"))
     {
         return None;
     }
-    // Scan up to 6 object-noun/modifier words until we hit a possessive noun (`...'s`)
+    // Scan up to 6 object-noun/modifier words until we hit a possessive noun (`...'s` or `...'`)
     for _ in 0..6 {
         let Some(w) = ts.peek_word() else {
             break;
         };
         let low = w.to_ascii_lowercase();
-        if let Some(stem) = low.strip_suffix("'s") {
+        if let Some(stem) = low.strip_suffix("'s").or_else(|| low.strip_suffix('\'')) {
             let is_obj_noun = lookup_card_type(stem).is_some()
                 || ts.vocab.lookup_subtype(stem).is_some()
                 || matches!(
                     stem,
-                    "permanent" | "spell" | "ability" | "card" | "source" | "token" | "object"
+                    "permanent"
+                        | "permanents"
+                        | "spell"
+                        | "spells"
+                        | "ability"
+                        | "abilities"
+                        | "card"
+                        | "cards"
+                        | "source"
+                        | "sources"
+                        | "token"
+                        | "tokens"
+                        | "object"
+                        | "objects"
                 );
             if is_obj_noun {
                 ts.next_word();
-                if ts.eat_word("owner") {
+                if ts.eat_any_word(&["owner", "owners"]) {
                     return Some(PlayerRef::ItsOwner);
                 }
-                if ts.eat_word("controller") {
-                    return Some(if stem == "spell" {
+                if ts.eat_any_word(&["controller", "controllers"]) {
+                    return Some(if matches!(stem, "spell" | "spells") {
                         PlayerRef::ThatSpellController
                     } else {
                         PlayerRef::ItsController
@@ -416,16 +434,29 @@ fn try_parse_possessive_object_player_ref(ts: &mut TokenStream<'_>) -> Option<Pl
             ts.restore(cp);
             return None;
         }
+        if let Some((_, len)) = lookup_subtype_at(ts, 0)
+            && len == 2
+        {
+            ts.next_word();
+            ts.next_word();
+            continue;
+        }
         if is_filter_modifier_word(w, ts.vocab)
             || matches!(
                 low.as_str(),
                 "or" | "and/or"
                     | "permanent"
+                    | "permanents"
                     | "card"
+                    | "cards"
                     | "spell"
+                    | "spells"
                     | "ability"
+                    | "abilities"
                     | "source"
+                    | "sources"
                     | "token"
+                    | "tokens"
                     | "exiled"
                     | "sacrificed"
                     | "destroyed"
@@ -1233,34 +1264,35 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
 
         // Conjunctions inside noun phrase (`blue or red`, `artifact or creature`, `spell or ability`, `attacking or blocking`)
         if matches!(low.as_str(), "or" | "and/or") {
-            let next_ok = ts.peek_n(1).is_some_and(|t| match t.kind {
-                TokenKind::Word(nw) => {
-                    let nl = nw.to_ascii_lowercase();
-                    is_filter_modifier_word(nw, ts.vocab)
-                        || matches!(
-                            nl.as_str(),
-                            "a" | "an"
-                                | "activated"
-                                | "triggered"
-                                | "ability"
-                                | "abilities"
-                                | "permanent"
-                                | "permanents"
-                                | "card"
-                                | "cards"
-                                | "token"
-                                | "tokens"
-                                | "spell"
-                                | "spells"
-                                | "goaded"
-                                | "suspected"
-                                | "warped"
-                                | "suspended"
-                                | "kicked"
-                        )
-                }
-                _ => false,
-            });
+            let next_ok = lookup_subtype_at(ts, 1).is_some()
+                || ts.peek_n(1).is_some_and(|t| match t.kind {
+                    TokenKind::Word(nw) => {
+                        let nl = nw.to_ascii_lowercase();
+                        is_filter_modifier_word(nw, ts.vocab)
+                            || matches!(
+                                nl.as_str(),
+                                "a" | "an"
+                                    | "activated"
+                                    | "triggered"
+                                    | "ability"
+                                    | "abilities"
+                                    | "permanent"
+                                    | "permanents"
+                                    | "card"
+                                    | "cards"
+                                    | "token"
+                                    | "tokens"
+                                    | "spell"
+                                    | "spells"
+                                    | "goaded"
+                                    | "suspected"
+                                    | "warped"
+                                    | "suspended"
+                                    | "kicked"
+                            )
+                    }
+                    _ => false,
+                });
             if next_ok {
                 // Guard against eating `or a <noun> <verb>` where `or` joins two condition clauses
                 // (e.g. `you control a land creature or a land entered the battlefield under your control this turn`)!
@@ -1347,15 +1379,16 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
             }
             // Only consume `and` inside a noun phrase if immediately followed by a color, card type
             // ("instant and sorcery spells"), or subtype ("Vampires and Zombies"), NOT a verb!
-            let next_ok = ts.peek_n(1).is_some_and(|t| match t.kind {
-                TokenKind::Word(nw) => {
-                    let nl = nw.to_ascii_lowercase();
-                    lookup_color(&nl).is_some()
-                        || lookup_card_type(&nl).is_some()
-                        || ts.vocab.lookup_subtype(&nl).is_some()
-                }
-                _ => false,
-            });
+            let next_ok = lookup_subtype_at(ts, 1).is_some()
+                || ts.peek_n(1).is_some_and(|t| match t.kind {
+                    TokenKind::Word(nw) => {
+                        let nl = nw.to_ascii_lowercase();
+                        lookup_color(&nl).is_some()
+                            || lookup_card_type(&nl).is_some()
+                            || ts.vocab.lookup_subtype(&nl).is_some()
+                    }
+                    _ => false,
+                });
             // Guard against `"spells and ..."` where `and` joins two clauses/objects rather than two adjectives
             let already_has_head =
                 flt.any_permanent || flt.any_card || flt.any_spell || flt.is_ability;
@@ -1580,18 +1613,20 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
                     }
                     card_types_seen.push(ct);
                 } else if let Some(rest) = low.strip_prefix("non-")
-                    && let Some(sub) = ts.vocab.lookup_subtype(rest)
+                    && let Some(sub) = lookup_non_subtype_at(ts, rest)
                 {
-                    ts.next_word();
-                    flt.forbidden_subtypes.push(sub.to_string());
-                } else if let Some(sub) = ts.vocab.lookup_subtype(&low) {
-                    ts.next_word();
+                    let (sub, len) = sub;
+                    for _ in 0..len {
+                        ts.next_word();
+                    }
+                    flt.forbidden_subtypes.push(sub);
+                } else if let Some(sub) = try_eat_subtype(ts) {
                     if pending_or_subtype {
                         saw_or_between_subtypes = true;
                         pending_or_subtype = false;
                     }
                     saw_subtype = true;
-                    flt.subtypes.push(sub.to_string());
+                    flt.subtypes.push(sub);
                 } else {
                     break;
                 }
@@ -1625,12 +1660,62 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
     Ok(flt)
 }
 
+/// Look up a one-word, two-word (e.g. `Time Lord` / `Time Lords`), or plural hyphenated
+/// (e.g. `Ring-bearers`) canonical subtype starting at `offset` tokens ahead of the cursor.
+pub(super) fn lookup_subtype_at(ts: &TokenStream<'_>, offset: usize) -> Option<(String, usize)> {
+    let TokenKind::Word(w1) = ts.peek_n(offset)?.kind else {
+        return None;
+    };
+    let low1 = w1.to_ascii_lowercase();
+    if let Some(TokenKind::Word(w2)) = ts.peek_n(offset + 1).map(|t| &t.kind) {
+        let two = format!("{low1} {}", w2.to_ascii_lowercase());
+        if let Some(sub) = ts.vocab.lookup_subtype(&two) {
+            return Some((sub.to_string(), 2));
+        }
+    }
+    if let Some(sub) = ts.vocab.lookup_subtype(&low1) {
+        return Some((sub.to_string(), 1));
+    }
+    if low1.contains('-')
+        && let Some(stem) = low1.strip_suffix('s')
+        && let Some(sub) = ts.vocab.lookup_subtype(stem)
+    {
+        return Some((sub.to_string(), 1));
+    }
+    None
+}
+
+fn lookup_non_subtype_at(ts: &TokenStream<'_>, rest: &str) -> Option<(String, usize)> {
+    if let Some(TokenKind::Word(w2)) = ts.peek_n(1).map(|t| &t.kind) {
+        let two = format!("{rest} {}", w2.to_ascii_lowercase());
+        if let Some(sub) = ts.vocab.lookup_subtype(&two) {
+            return Some((sub.to_string(), 2));
+        }
+    }
+    ts.vocab
+        .lookup_subtype(rest)
+        .map(|sub| (sub.to_string(), 1))
+}
+
+/// Consume a one-word, two-word, or plural hyphenated subtype from `ts`.
+pub(super) fn try_eat_subtype(ts: &mut TokenStream<'_>) -> Option<String> {
+    let (sub, len) = lookup_subtype_at(ts, 0)?;
+    for _ in 0..len {
+        ts.next_word();
+    }
+    Some(sub)
+}
+
 fn is_filter_modifier_word(w: &str, vocab: &crate::vocab::Vocabulary) -> bool {
     let low = w.to_ascii_lowercase();
     lookup_color(&low).is_some()
         || lookup_card_type(&low).is_some()
         || lookup_supertype(&low).is_some()
         || vocab.lookup_subtype(&low).is_some()
+        || (low.contains('-')
+            && low
+                .strip_suffix('s')
+                .is_some_and(|stem| vocab.lookup_subtype(stem).is_some()))
         || low
             .strip_prefix("non-")
             .is_some_and(|rest| vocab.lookup_subtype(rest).is_some())

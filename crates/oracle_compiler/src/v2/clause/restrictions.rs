@@ -17,6 +17,7 @@ use crate::vocab::{lookup_card_type, lookup_color};
 
 pub(super) fn parse_additional_combat(ts: &mut TokenStream<'_>) -> PResult<Effect> {
     let _ = ts.eat_any_phrase(&[
+        &["after", "the", "first", "combat", "phase", "this", "turn"],
         &["after", "this", "phase"],
         &["after", "this", "main", "phase"],
         &["after", "this", "combat", "phase"],
@@ -46,8 +47,13 @@ pub(super) fn parse_additional_combat(ts: &mut TokenStream<'_>) -> PResult<Effec
         &["there's", "an", "additional", "combat", "phase"],
     ]) {
         let _ = ts.eat_phrase(&["after", "this", "phase"]);
+        let fcp = ts.checkpoint();
+        let _ = ts.eat_comma();
         let followed_by_main =
             ts.eat_phrase(&["followed", "by", "an", "additional", "main", "phase"]);
+        if !followed_by_main {
+            ts.restore(fcp);
+        }
         return Ok(mutate_player(
             PlayerRef::You,
             PlayerMutation::AdditionalCombat { followed_by_main },
@@ -75,6 +81,8 @@ pub(super) fn try_parse_extra_mana_spend_purpose(
         &["pay", "generic", "mana", "costs"],
         &["turn", "permanents", "face", "up"],
         &["turn", "a", "permanent", "face", "up"],
+        &["turn", "creatures", "face", "up"],
+        &["turn", "a", "creature", "face", "up"],
         &["activate", "power-up", "abilities"],
         &["activate", "equip", "abilities"],
         &["activate", "an", "equip", "ability"],
@@ -82,6 +90,19 @@ pub(super) fn try_parse_extra_mana_spend_purpose(
     if ts.eat_any_phrase(ACTIVATE_PURPOSES) {
         return Some(ManaSpendPurpose::ActivateAbilities(None));
     }
+    if ts.eat_any_phrase(&[
+        &["pay", "a", "cost", "that", "contains"],
+        &["pay", "costs", "that", "contain"],
+    ]) && let Some(mc) = ts.eat_mana_cost()
+    {
+        if mc.symbols == [crate::v2::ir::ManaSymbol::Colorless] {
+            return Some(ManaSpendPurpose::CostsContainingColorless);
+        }
+        if mc.symbols == [crate::v2::ir::ManaSymbol::VariableX] {
+            return Some(ManaSpendPurpose::CostsContainingX);
+        }
+    }
+    ts.restore(cp);
     if ts.eat_phrase(&["cast", "the", "last", "card", "exiled", "with"]) && ts.eat_tilde() {
         return Some(ManaSpendPurpose::CastFromZone(
             crate::v2::ir::ZoneKind::Exile,
@@ -374,15 +395,20 @@ pub(super) fn parse_activation_restrictions(
         {
             out.push(ActivationRestriction::ControlledContinuously);
         } else if ts.eat_word("if") {
-            // Split before trailing `and only ...` (`Activate only if <cond> and only once each turn`)
+            // Split before trailing `[,] and only ...` (`Activate only if <cond>[,] and only once each turn`)
             if let Some(ao_idx) = find_phrase_index(ts.tokens, ts.pos, &["and", "only"])
                 && ao_idx > ts.pos
             {
-                let cond_slice = &ts.tokens[ts.pos..ao_idx];
+                let end_idx = if matches!(ts.tokens[ao_idx - 1].kind, TokenKind::Comma) {
+                    ao_idx - 1
+                } else {
+                    ao_idx
+                };
+                let cond_slice = &ts.tokens[ts.pos..end_idx];
                 let mut cond_ts = ts.sub_stream(cond_slice, ParseStage::Effect);
                 let cond = parse_condition(&mut cond_ts)?;
                 cond_ts.expect_eof()?;
-                ts.commit_substream_eof(ao_idx, &cond_ts);
+                ts.commit_substream_eof(end_idx, &cond_ts);
                 out.push(ActivationRestriction::OnlyIf(Box::new(cond)));
             } else {
                 let mut cond = parse_condition(ts)?;
@@ -395,9 +421,15 @@ pub(super) fn parse_activation_restrictions(
         } else {
             return Err(ts.err("expected timing restriction after `Activate only`"));
         }
-        if ts.eat_phrase(&["and", "only"]) || ts.eat_any_word(&["and", "or"]) {
+        let sep_cp = ts.checkpoint();
+        let had_comma = ts.eat_comma();
+        if ts.eat_phrase(&["and", "only"])
+            || ts.eat_any_word(&["and", "or"])
+            || (had_comma && ts.eat_word("only"))
+        {
             continue;
         }
+        ts.restore(sep_cp);
         break;
     }
     Ok(out)

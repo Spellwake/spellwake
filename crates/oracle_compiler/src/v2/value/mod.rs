@@ -24,16 +24,33 @@ fn eat_table<T: Copy>(ts: &mut TokenStream<'_>, table: &[(&[&str], T)]) -> Optio
         .find_map(|&(phrase, val)| ts.eat_phrase(phrase).then_some(val))
 }
 
-pub(super) fn eat_cast_from_command_zone(ts: &mut TokenStream<'_>, unit: &str) -> bool {
+pub(super) fn parse_commander_cast_count(
+    ts: &mut TokenStream<'_>,
+    unit: &str,
+) -> Option<ValueExpr> {
     let cp = ts.checkpoint();
-    if ts.eat_word(unit)
-        && ts.eat_phrase(&["it's", "been", "cast"])
+    let _ = ts.eat_word("previous");
+    if !ts.eat_word(unit) {
+        ts.restore(cp);
+        return None;
+    }
+    let icp = ts.checkpoint();
+    if ts.eat_phrase(&["it's", "been", "cast"])
         && ts.eat_phrase(&["from", "the", "command", "zone", "this", "game"])
     {
-        return true;
+        return Some(ValueExpr::CommanderCastCount(PlayerRef::You));
+    }
+    ts.restore(icp);
+    if let Some(player) = eat_turn_event_actor(ts)
+        && ts.eat_word("cast")
+        && (ts.eat_tilde()
+            || (ts.eat_any_word(&["your", "their", "a"]) && ts.eat_word("commander")))
+        && ts.eat_phrase(&["from", "the", "command", "zone", "this", "game"])
+    {
+        return Some(ValueExpr::CommanderCastCount(player));
     }
     ts.restore(cp);
-    false
+    None
 }
 
 fn parse_stat_word(ts: &mut TokenStream<'_>) -> Option<StatKind> {
@@ -1232,7 +1249,7 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                     let subj_pos = ts.pos;
                     let subj_end_cp = ts.checkpoint();
                     ts.restore(best_cp);
-                    let flt_res = if ts.eat_any_word(&["the", "all"]) {
+                    let flt_res = if ts.eat_any_word(&["the", "all", "that"]) {
                         try_parse(ts, parse_object_filter).ok().map(|mut flt| {
                             let tcp = ts.checkpoint();
                             if (ts.eat_word("it") || ts.eat_tilde()) && ts.eat_word("targets") {
@@ -1356,10 +1373,18 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             PriorActionKind::DamagePreventedThisWay,
         ));
     }
-    if ts.eat_phrase(&["the", "life", "paid", "as"]) && ts.eat_tilde() && ts.eat_word("entered") {
-        return Ok(ValueExpr::PriorActionCount(
-            PriorActionKind::LifePaidAsEntered,
-        ));
+    {
+        let lcp = ts.checkpoint();
+        if (ts.eat_phrase(&["the", "life", "paid", "as"])
+            || ts.eat_phrase(&["the", "life", "you", "lost", "when"]))
+            && (ts.eat_tilde() || ts.eat_word("it"))
+            && ts.eat_word("entered")
+        {
+            return Ok(ValueExpr::PriorActionCount(
+                PriorActionKind::LifePaidAsEntered,
+            ));
+        }
+        ts.restore(lcp);
     }
     if ts.eat_phrase(&["the", "damage", "dealt", "this", "way"])
         || (!ts.peek_phrase(&["the", "damage", "dealt", "to"])
@@ -2058,8 +2083,8 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                 ..Default::default()
             })));
         }
-        if eat_cast_from_command_zone(ts, "times") {
-            return Ok(ValueExpr::CommanderCastCount(PlayerRef::You));
+        if let Some(val) = parse_commander_cast_count(ts, "times") {
+            return Ok(val);
         }
         if ts.eat_phrase(&["creatures", "in", "your", "party"]) {
             return Ok(ValueExpr::PartySize(PlayerRef::You));
@@ -2411,6 +2436,43 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                         }),
                     });
                 }
+                ts.restore(bcp);
+                let _ = ts.eat_phrase(&["in", "the", "game"]);
+                if !ts.peek_word().is_some_and(|w| {
+                    matches!(
+                        w.to_ascii_lowercase().as_str(),
+                        "who"
+                            | "whose"
+                            | "that"
+                            | "with"
+                            | "without"
+                            | "dealt"
+                            | "being"
+                            | "you"
+                            | "you're"
+                            | "attacking"
+                            | "named"
+                            | "in"
+                            | "other"
+                            | "controls"
+                            | "control"
+                            | "controlling"
+                            | "has"
+                            | "have"
+                            | "eliminated"
+                            | "remaining"
+                            | "still"
+                    )
+                }) {
+                    return Ok(if opponents_only {
+                        ValueExpr::OpponentsCount
+                    } else {
+                        ValueExpr::Add(
+                            Box::new(ValueExpr::OpponentsCount),
+                            Box::new(ValueExpr::Const(1)),
+                        )
+                    });
+                }
             }
             ts.restore(dcp);
         }
@@ -2563,7 +2625,14 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             } else if ts.eat_word("revealed") {
                 AnaphoraRef::RevealedCard
             } else {
-                let _ = ts.eat_any_word(&["tapped", "attacking", "blocking", "chosen"]);
+                let _ = ts.eat_any_word(&[
+                    "tapped",
+                    "attacking",
+                    "blocking",
+                    "blocked",
+                    "unblocked",
+                    "chosen",
+                ]);
                 AnaphoraRef::ThatObject
             };
             let _ = ts.eat_any_word(&["creature", "nonland", "instant", "sorcery"]);
@@ -2838,6 +2907,24 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     ];
     if let Some(stat) = eat_table(ts, PRONOUN_STAT_TABLE) {
         return Ok(obj_stat(SubjectRef::Anaphora(AnaphoraRef::It), stat));
+    }
+    if ts.eat_phrase(&["that", "mana", "value"]) {
+        return Ok(obj_stat(
+            SubjectRef::Anaphora(AnaphoraRef::ThatObject),
+            StatKind::ManaValue,
+        ));
+    }
+    if ts.eat_phrase(&["that", "power"]) {
+        return Ok(obj_stat(
+            SubjectRef::Anaphora(AnaphoraRef::ThatCreature),
+            StatKind::Power,
+        ));
+    }
+    if ts.eat_phrase(&["that", "toughness"]) {
+        return Ok(obj_stat(
+            SubjectRef::Anaphora(AnaphoraRef::ThatCreature),
+            StatKind::Toughness,
+        ));
     }
 
     if ts.eat_phrase(&["the", "life", "lost", "this", "way"]) {

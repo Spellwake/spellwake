@@ -128,7 +128,7 @@ pub(super) fn parse_subject_cant(
         }
         if ts.eat_phrase(&["play", "lands"]) {
             let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
-            return Ok(vec![apply_continuous(
+            let base = apply_continuous(
                 StaticAbility::CantCastSpellsMatching {
                     player,
                     filter: crate::v2::ir::ObjectFilter {
@@ -138,7 +138,31 @@ pub(super) fn parse_subject_cant(
                     condition: None,
                 },
                 duration,
-            )]);
+            );
+            let mut out = {
+                let icp = ts.checkpoint();
+                if ts.eat_word("if")
+                    && let Ok(cond) = try_parse(ts, parse_condition)
+                {
+                    vec![Effect::BranchCondition {
+                        condition: cond,
+                        then_body: vec![base],
+                        else_body: Vec::new(),
+                    }]
+                } else {
+                    ts.restore(icp);
+                    vec![base]
+                }
+            };
+            let acp = ts.checkpoint();
+            if ts.eat_phrase(&["and", "can't"])
+                && let Ok(more) = try_parse(ts, |s| parse_subject_cant(s, subject.clone()))
+            {
+                out.extend(more);
+            } else {
+                ts.restore(acp);
+            }
+            return Ok(out);
         }
         let is_win = ts.eat_phrase(&["win", "the", "game"]);
         if is_win || ts.eat_phrase(&["lose", "the", "game"]) {
@@ -198,14 +222,29 @@ pub(super) fn parse_subject_cant(
             } else {
                 parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn)
             };
-            let mut out = vec![apply_continuous(
+            let base = apply_continuous(
                 StaticAbility::RuleRestriction {
                     subject: Some(SubjectRef::Group(Box::new(flt))),
                     rule: RuleRestrictionKind::CantBeCast,
                     condition: None,
                 },
                 duration,
-            )];
+            );
+            let mut out = {
+                let icp = ts.checkpoint();
+                if ts.eat_word("if")
+                    && let Ok(cond) = try_parse(ts, parse_condition)
+                {
+                    vec![Effect::BranchCondition {
+                        condition: cond,
+                        then_body: vec![base],
+                        else_body: Vec::new(),
+                    }]
+                } else {
+                    ts.restore(icp);
+                    vec![base]
+                }
+            };
             let acp = ts.checkpoint();
             let _ = ts.eat_comma();
             if ts.eat_word("and")
@@ -253,7 +292,13 @@ pub(super) fn parse_subject_cant(
         }
     } else if ts.eat_phrase(&["be", "blocked"]) {
         let _ = ts.eat_phrase(&["this", "turn"]);
-        if ts.eat_phrase(&["except", "by"])
+        if ts.eat_phrase(&["by", "more", "than"])
+            && let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+            && ts.eat_any_word(&["creature", "creatures"])
+        {
+            let _ = ts.eat_phrase(&["each", "combat"]);
+            ObjectMutation::ApplyRule(RuleRestrictionKind::CantBeBlockedByMoreThan(n))
+        } else if ts.eat_phrase(&["except", "by"])
             && let Ok(flt) = try_parse(ts, crate::v2::filter::parse_object_filter)
         {
             ObjectMutation::ApplyRule(RuleRestrictionKind::CantBeBlockedExceptBy(Box::new(flt)))
@@ -327,7 +372,9 @@ pub(super) fn parse_subject_cant(
 pub(super) fn parse_damage_target(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
     let first_tgt = {
         let ocp = ts.checkpoint();
-        if ts.eat_any_phrase(&[&["a", "third", "target"], &["a", "second", "target"]]) {
+        if ts.eat_any_word(&["himself", "herself", "themselves"]) {
+            SubjectRef::SelfObject
+        } else if ts.eat_any_phrase(&[&["a", "third", "target"], &["a", "second", "target"]]) {
             if let Ok(flt) = try_parse(ts, crate::v2::filter::parse_object_filter) {
                 SubjectRef::TargetObject {
                     filter: Box::new(flt),
@@ -390,7 +437,10 @@ pub(super) fn parse_trailing_duration(ts: &mut TokenStream<'_>) -> Option<Durati
     {
         let cp = ts.checkpoint();
         if ts.eat_word("until") && ts.eat_tilde() {
-            if ts.eat_phrase(&["leaves", "the", "battlefield"]) {
+            if ts.eat_any_phrase(&[
+                &["leaves", "the", "battlefield"],
+                &["leave", "the", "battlefield"],
+            ]) {
                 return Some(Duration::UntilSourceLeaves);
             }
             if ts.eat_phrase(&["is", "cast", "from", "exile"]) {
@@ -437,6 +487,10 @@ pub(super) fn parse_trailing_duration(ts: &mut TokenStream<'_>) -> Option<Durati
         ),
         (
             &["until", "your", "next", "turn"],
+            Duration::UntilYourNextTurn,
+        ),
+        (
+            &["until", "that", "player's", "next", "turn"],
             Duration::UntilYourNextTurn,
         ),
         (
@@ -874,6 +928,7 @@ pub(super) fn parse_extra_subject_predicates(
                     super::player_verbs_ext::eat_proper_name_words(ts);
                 }
                 if base_pt.is_some() || !add_types.is_empty() || !subtypes.is_empty() {
+                    let keep_existing_types = super::eat_in_addition_to_other_types_any(ts);
                     let duration = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
                     let mut out = Vec::new();
                     if !colors.is_empty() {
@@ -881,7 +936,7 @@ pub(super) fn parse_extra_subject_predicates(
                             subject.clone(),
                             ObjectMutation::BecomeColors {
                                 colors,
-                                keep_existing_colors: false,
+                                keep_existing_colors: keep_existing_types,
                             },
                             duration.clone(),
                         ));
@@ -891,7 +946,7 @@ pub(super) fn parse_extra_subject_predicates(
                         ObjectMutation::BecomeCreatureTypes {
                             subtypes,
                             add_types,
-                            keep_existing_types: false,
+                            keep_existing_types,
                             base_pt,
                             keywords,
                         },

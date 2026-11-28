@@ -1,7 +1,9 @@
 //! Extended post-nominal relative clauses, choice qualifiers, exclusions, and
 //! stat/characteristic predicates for [`ObjectFilter`].
 
-use crate::ast::{CardTypeMask, ColorArity, CombatState, CompareOp, ControllerRelation, StatKind};
+use crate::ast::{
+    CardTypeMask, ColorArity, ColorMask, CombatState, CompareOp, ControllerRelation, StatKind,
+};
 use crate::v2::ir::{
     AnaphoraRef, FilterFlags, FilterPredicate, ManaSymbol, ObjectFilter, PlayerRef,
     PriorActionKind, SharedProperty, SubjectRef, ValueExpr,
@@ -16,7 +18,16 @@ use super::post_modifiers::{
 use super::{
     eat_phrase_groups, eat_phrase_table, parse_counter_kind, parse_object_filter, parse_player_ref,
     parse_subject_ref, parse_zone_ref, push_exclude_filter, push_shares_property, push_stat_bound,
+    try_eat_subtype,
 };
+
+fn all_five_colors() -> ColorMask {
+    ColorMask::WHITE
+        .union(ColorMask::BLUE)
+        .union(ColorMask::BLACK)
+        .union(ColorMask::RED)
+        .union(ColorMask::GREEN)
+}
 
 fn color_arity_from_count(n: i32) -> ColorArity {
     if n >= 2 {
@@ -599,6 +610,25 @@ pub(super) fn try_parse_extended_post_modifier(
         ts.restore(acp);
     }
 
+    // 3b. `[that (was|were)] (crewed|saddled) by <subj> [this turn]` (`Balthier and Fran`)
+    {
+        let ccp = ts.checkpoint();
+        let _ = ts.eat_any_phrase(&[&["that", "was"], &["that", "were"]]);
+        if ts.eat_any_word(&["crewed", "saddled"])
+            && ts.eat_word("by")
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
+        {
+            let _ = ts.eat_phrase(&["this", "turn"]);
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::TappedThisWay,
+            ));
+            flt.predicates
+                .push(FilterPredicate::TargetsSubject(Box::new(subj)));
+            return Ok(true);
+        }
+        ts.restore(ccp);
+    }
+
     // 4. `[,] except [for] <subject/filter>` (strictly guarded against CopyException and CantBeBlockedExceptBy)
     {
         let ecp = ts.checkpoint();
@@ -757,8 +787,17 @@ pub(super) fn try_parse_extended_post_modifier(
     }
 
     // 9. Trailing `and/or <object_filter>` union after post-modifiers (`creatures with power 2 or less and/or Walls`)
+    //    and `or of <object_filter>` for spell/ability filters (`spells that can target only Walls or of abilities that can target only Walls`).
     {
         let ucp = ts.checkpoint();
+        if (flt.any_spell || flt.is_ability)
+            && ts.eat_phrase(&["or", "of"])
+            && let Ok(other) = try_parse(ts, parse_object_filter)
+        {
+            flt.predicates.push(FilterPredicate::AnyOf(vec![other]));
+            return Ok(true);
+        }
+        ts.restore(ucp);
         if ts.eat_word("and/or")
             && !ts.peek_word().is_some_and(|w| {
                 matches!(
@@ -1159,6 +1198,44 @@ fn try_parse_extended_with_body(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter
         }
         ts.restore(acp);
     }
+    // `with the same total power and toughness [as <subj>]` (`Wild Pair`)
+    // Algebraically: `power + toughness == ref.power + ref.toughness` <=> `power == (ref.power + ref.toughness) - it.toughness`
+    {
+        let wpcp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "same", "total", "power", "and", "toughness"]) {
+            let ref_subj = if ts.eat_word("as") {
+                try_parse(ts, parse_subject_ref).ok()
+            } else {
+                Some(SubjectRef::Anaphora(AnaphoraRef::ThatCreature))
+            };
+            if let Some(ref_subj) = ref_subj {
+                let ref_total = ValueExpr::Add(
+                    Box::new(ValueExpr::ObjectStat {
+                        subject: Box::new(ref_subj.clone()),
+                        stat: StatKind::Power,
+                    }),
+                    Box::new(ValueExpr::ObjectStat {
+                        subject: Box::new(ref_subj),
+                        stat: StatKind::Toughness,
+                    }),
+                );
+                push_stat_bound(
+                    flt,
+                    StatKind::Power,
+                    CompareOp::Eq,
+                    ValueExpr::Sub(
+                        Box::new(ref_total),
+                        Box::new(ValueExpr::ObjectStat {
+                            subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                            stat: StatKind::Toughness,
+                        }),
+                    ),
+                );
+                return Ok(true);
+            }
+        }
+        ts.restore(wpcp);
+    }
     // `with total power and toughness <cmp>` (`Cut Down`)
     {
         let ptcp = ts.checkpoint();
@@ -1376,13 +1453,12 @@ fn try_parse_thats_predicate(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -
             flt.flags = flt.flags.union(FilterFlags::NOT_COMMANDER);
             return Ok(true);
         }
+        if let Some(sub) = try_eat_subtype(ts) {
+            flt.forbidden_subtypes.push(sub);
+            return Ok(true);
+        }
         if let Some(w) = ts.peek_word() {
             let low = w.to_ascii_lowercase();
-            if let Some(sub) = ts.vocab.lookup_subtype(&low) {
-                ts.next_word();
-                flt.forbidden_subtypes.push(sub.to_string());
-                return Ok(true);
-            }
             if let Some(ct) = lookup_card_type(&low) {
                 ts.next_word();
                 flt.forbidden_types = flt.forbidden_types.union(ct);
@@ -1428,6 +1504,11 @@ fn try_parse_be_adjective(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> P
     }
     if ts.eat_word("nontoken") {
         flt.token = Some(false);
+        return Ok(true);
+    }
+    if ts.eat_phrase(&["all", "colors"]) {
+        flt.any_colors = flt.any_colors.union(all_five_colors());
+        flt.flags = flt.flags.union(FilterFlags::BOTH_COLORS);
         return Ok(true);
     }
     if ts.eat_phrase(&["every", "basic", "land", "type"]) {
@@ -1514,6 +1595,17 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         }
         if ts.eat_any_phrase(&[&["a", "token"], &["tokens"]]) {
             flt.token = Some(false);
+            return Ok(true);
+        }
+        if ts.eat_phrase(&["all", "colors"]) {
+            push_exclude_filter(
+                flt,
+                ObjectFilter {
+                    any_colors: all_five_colors(),
+                    flags: FilterFlags::BOTH_COLORS,
+                    ..Default::default()
+                },
+            );
             return Ok(true);
         }
         if ts.eat_word("exactly")

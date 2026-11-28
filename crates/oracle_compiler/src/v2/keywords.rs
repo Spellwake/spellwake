@@ -7,8 +7,8 @@ use crate::ast::{CardTypeMask, ColorMask, CompareOp, ControllerRelation, StatKin
 use crate::v2::cost::parse_cost_list;
 use crate::v2::filter::{parse_object_filter, parse_subject_ref};
 use crate::v2::ir::{
-    AnaphoraRef, FilterPredicate, KeywordKind, KeywordParam, KeywordSpec, ObjectFilter,
-    SharedProperty, StatBound, SubjectRef, ValueExpr,
+    AnaphoraRef, Cost, FilterPredicate, KeywordKind, KeywordParam, KeywordSpec, ObjectFilter,
+    SharedProperty, StatBound, SubjectRef, ValueExpr, VarName,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
@@ -596,7 +596,28 @@ pub fn parse_keyword_spec(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
                     .map(KeywordParam::Number)
             }
         }
-        KeywordKind::Devour => parse_x_bound_or_number(ts),
+        KeywordKind::Devour => {
+            if let Some(p) = parse_x_bound_or_number(ts) {
+                Some(p)
+            } else {
+                // `Devour artifact 1`, `Devour Food 3`, `Devour land 3` (CR 702.82a)
+                let dcp = ts.checkpoint();
+                if let Ok(filter) = try_parse(ts, parse_object_filter)
+                    && let Some(n) = ts.next_number(false).and_then(|v| u16::try_from(v).ok())
+                {
+                    Some(KeywordParam::NumberAndCost(
+                        n,
+                        vec![Cost::Sacrifice {
+                            count: ValueExpr::Var(VarName::X),
+                            filter,
+                        }],
+                    ))
+                } else {
+                    ts.restore(dcp);
+                    None
+                }
+            }
+        }
         KeywordKind::CumulativeUpkeep
         | KeywordKind::Ward
         | KeywordKind::Kicker

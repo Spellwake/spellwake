@@ -320,6 +320,90 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                     continue;
                 }
                 if s_idx > 0 {
+                    // `If you can't, put <subj> <dest> instead of onto the battlefield` (`Frankenstein's Monster`)
+                    {
+                        let mut cts = ts.sub_stream(sl, crate::v2::ir::ParseStage::Effect);
+                        if cts.eat_phrase(&["if", "you", "can't"])
+                            && cts.eat_comma()
+                            && cts.eat_word("put")
+                            && let Ok(subject) = try_parse(&mut cts, parse_subject_ref)
+                            && let Ok((dest, _)) =
+                                try_parse(&mut cts, crate::v2::filter::parse_zone_dest)
+                            && cts.eat_phrase(&["instead", "of", "onto", "the", "battlefield"])
+                            && cts.is_eof()
+                        {
+                            body.push(crate::v2::ir::Effect::IfPrevious {
+                                succeeded: false,
+                                body: vec![crate::v2::ir::Effect::ZoneOp {
+                                    actor: PlayerRef::You,
+                                    op: crate::v2::ir::ZoneOpKind::Move,
+                                    subject,
+                                    from: Vec::new(),
+                                    to: Some(dest),
+                                    modifiers: crate::v2::ir::EntryModifiers::default(),
+                                    except: None,
+                                    count: None,
+                                }],
+                            });
+                            ts.commit_substream_eof(end, &cts);
+                            let _ = ts.eat_period();
+                            s_idx += 1;
+                            continue;
+                        }
+                    }
+                    // `For each <flt>, <subj> enters with (a|an) <k1>, <k2>, or <k3> counter on it`
+                    {
+                        let mut fts = ts.sub_stream(sl, crate::v2::ir::ParseStage::Effect);
+                        if fts.eat_phrase(&["for", "each"])
+                            && let Ok(flt) = try_parse(&mut fts, parse_object_filter)
+                            && fts.eat_comma()
+                            && let Ok(subject) = try_parse(&mut fts, parse_subject_ref)
+                            && fts.eat_phrase(&["enters", "with"])
+                            && fts.eat_any_word(&["a", "an"])
+                            && let Ok(first_kind) = try_parse(&mut fts, parse_counter_kind)
+                        {
+                            let mut kinds = vec![first_kind];
+                            while fts.eat_comma() || fts.eat_word("or") {
+                                let _ = fts.eat_word("or");
+                                let _ = fts.eat_any_word(&["a", "an"]);
+                                if let Ok(k) = try_parse(&mut fts, parse_counter_kind) {
+                                    kinds.push(k);
+                                } else {
+                                    break;
+                                }
+                            }
+                            if kinds.len() >= 2
+                                && fts.eat_any_word(&["counter", "counters"])
+                                && fts.eat_phrase(&["on", "it"])
+                                && fts.is_eof()
+                            {
+                                let branches = kinds
+                                    .into_iter()
+                                    .map(|kind| {
+                                        vec![crate::v2::ir::Effect::MutateObject {
+                                            subject: subject.clone(),
+                                            mutation: crate::v2::ir::ObjectMutation::PutCounters {
+                                                kind,
+                                                count: ValueExpr::Const(1),
+                                            },
+                                            duration: crate::v2::ir::Duration::Instant,
+                                        }]
+                                    })
+                                    .collect();
+                                body.push(crate::v2::ir::Effect::ForEach {
+                                    over: crate::v2::ir::ForEachDomain::Object(Box::new(flt)),
+                                    body: vec![crate::v2::ir::Effect::PromptChoice {
+                                        chooser: PlayerRef::You,
+                                        kind: crate::v2::ir::ChoiceKind::ChooseBranch(branches),
+                                    }],
+                                });
+                                ts.commit_substream_eof(end, &fts);
+                                let _ = ts.eat_period();
+                                s_idx += 1;
+                                continue;
+                            }
+                        }
+                    }
                     // `~'s power becomes <val_p> and its toughness becomes <val_t>`
                     {
                         let mut dts = ts.sub_stream(sl, crate::v2::ir::ParseStage::Effect);

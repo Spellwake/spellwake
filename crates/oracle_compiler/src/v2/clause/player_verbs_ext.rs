@@ -1088,6 +1088,15 @@ pub(super) fn eat_extended_cast_source(
     ]) {
         return Some((None, false));
     }
+    if ts.eat_phrase(&["outside", "the", "game"]) {
+        return Some((
+            Some(ZoneRef {
+                zone: ZoneKind::OutsideTheGame,
+                owner: ZoneOwner::Default,
+            }),
+            false,
+        ));
+    }
     if ts.eat_phrase(&["the", "top", "of"])
         && let Ok(zr) = try_parse(ts, parse_zone_ref)
     {
