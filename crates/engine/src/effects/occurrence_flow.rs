@@ -1233,7 +1233,7 @@ impl EffectWindow {
                                 && source.controller.is_some_and(|ctrl| {
                                     source.printed_text.triggered.iter().any(|ability| {
                                         source.abilities.triggered.contains(&ability.id)
-                                            && match ability.condition.event {
+                                            && ability.condition.event.any_leaf(&mut |ev| match ev {
                                                 crate::program::TriggerEvent::PlayerAction {
                                                     player: rel,
                                                     action:
@@ -1254,7 +1254,7 @@ impl EffectWindow {
                                                     }
                                                 }
                                                 _ => false,
-                                            }
+                                            })
                                     })
                                 })
                         }) {

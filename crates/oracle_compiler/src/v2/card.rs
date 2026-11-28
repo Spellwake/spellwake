@@ -16,8 +16,9 @@ use crate::v2::filter::{parse_keyword_list, parse_subject_ref};
 use crate::v2::ir::{
     Ability, ChoiceCount, ChoiceKind, CompiledCardV2, CompiledFaceV2, Cost, DelayedTriggerKind,
     Duration, Effect, EntryModifiers, LoyaltyDelta, ManaCost, ManaSymbol, ModalMode,
-    ObjectMutation, ParseError, ParseStage, PlayerRef, Replacement, Span, SpreeMode,
-    StickerPayload, SubjectRef, TableRowPayload, TokenSpec, TriggerSpec, ValueExpr,
+    ObjectMutation, ParseError, ParseStage, PlayerRef, Replacement, Span, SpreeMode, StaticAbility,
+    StaticFlagKind, StickerPayload, SubjectRef, SubjectTriggerKind, TableRowPayload, TokenSpec,
+    TriggerEvent, TriggerSpec, ValueExpr,
 };
 use crate::v2::lexer::{TokenKind, tokenize};
 use crate::v2::parser::{TokenStream, try_parse};
@@ -609,9 +610,14 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                             head_rep,
                             Some(Replacement::EventInstead { .. } | Replacement::AsEnters(_))
                         );
+                        let is_exert_static = matches!(
+                            head_st,
+                            Some(StaticAbility::GlobalFlag(StaticFlagKind::MayExertOnAttack))
+                        );
                         let mut tail_effects = Vec::new();
                         let mut tail_statics = Vec::new();
                         let mut tail_reps = Vec::new();
+                        let mut tail_triggers = Vec::new();
                         let mut parse_tail_slice = |sl: &[crate::v2::lexer::Token<'_>]| -> bool {
                             let mut sts = TokenStream::new(line, sl, vocab, ParseStage::Static);
                             if let Ok(st) = parse_static_ability(&mut sts) {
@@ -623,6 +629,25 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                             if let Ok(rp) = parse_replacement(&mut rts) {
                                 tail_reps.push(rp);
                                 return true;
+                            }
+                            if is_exert_static {
+                                let mut sub = TokenStream::new(line, sl, vocab, ParseStage::Effect);
+                                if sub.eat_phrase(&["when", "you", "do"])
+                                    && sub.eat_comma()
+                                    && let Ok(body) = parse_effect_sentence(&mut sub)
+                                {
+                                    tail_triggers.push(Ability::Triggered {
+                                        trigger: TriggerSpec {
+                                            events: vec![TriggerEvent::SubjectState {
+                                                subject: SubjectRef::SelfObject,
+                                                event: SubjectTriggerKind::Exerted,
+                                            }],
+                                            intervening_if: None,
+                                        },
+                                        body,
+                                    });
+                                    return true;
+                                }
                             }
                             if can_attach_effects {
                                 let mut sub = TokenStream::new(line, sl, vocab, ParseStage::Effect);
@@ -662,6 +687,7 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                             }
                             out.statics.extend(tail_statics);
                             out.replacements.extend(tail_reps);
+                            out.abilities.extend(tail_triggers);
                             i += 1;
                             continue;
                         }

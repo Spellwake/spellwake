@@ -2927,6 +2927,7 @@ pub(super) fn match_trigger_event(
             player: relation,
             from_library,
             own_turn_only,
+            exclude_battlefield,
         } => {
             let RulesOccurrence::ZoneChange(change) = value else {
                 return Ok(());
@@ -2937,6 +2938,11 @@ pub(super) fn match_trigger_event(
             let ObjectZone::Graveyard(owner) = change.after.object.zone() else {
                 return Ok(());
             };
+            if *exclude_battlefield
+                && matches!(change.before.object.zone(), ObjectZone::Battlefield)
+            {
+                return Ok(());
+            }
             if *from_library && change.before.object.zone() != ObjectZone::Library(owner) {
                 return Ok(());
             }

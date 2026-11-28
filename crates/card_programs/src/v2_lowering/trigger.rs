@@ -688,9 +688,12 @@ fn lower_single_trigger_event(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
     match event {
-        v2::TriggerEvent::ZoneChange { from, to, subject } => {
-            lower_zone_change_trigger(*from, *to, subject, ctx)
-        }
+        v2::TriggerEvent::ZoneChange {
+            from,
+            exclude_from,
+            to,
+            subject,
+        } => lower_zone_change_trigger(*from, *exclude_from, *to, subject, ctx),
         v2::TriggerEvent::Dies { subject } => lower_dies_trigger(subject, ctx),
         v2::TriggerEvent::SpellCast {
             caster,
@@ -716,9 +719,17 @@ fn lower_single_trigger_event(
                 TriggerGrouping::EachOccurrence,
             ))
         }
-        v2::TriggerEvent::Attacks { subject, player } => {
-            lower_attacks_trigger(subject.as_ref(), *player, attacking_alone, ctx)
-        }
+        v2::TriggerEvent::Attacks {
+            subject,
+            player,
+            or_planeswalker,
+        } => lower_attacks_trigger(
+            subject.as_ref(),
+            *player,
+            *or_planeswalker,
+            attacking_alone,
+            ctx,
+        ),
         v2::TriggerEvent::DealsDamage {
             combat_only,
             source,
@@ -1031,12 +1042,44 @@ fn lower_single_trigger_event(
         }
         v2::TriggerEvent::PlayerAttacksWith {
             player,
+            defender,
             filter,
             min_count,
         } => {
             if *min_count == 0 {
                 return Err(LoweringError::Unsupported(
                     "v2:trigger-player-attacks-with-zero",
+                ));
+            }
+            if let Some(def) = defender {
+                if *def == v2::PlayerRef::You
+                    && matches!(
+                        player,
+                        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
+                    )
+                    && filter.all_types.is_empty()
+                    && filter.any_types == spellwake_oracle_compiler::ast::CardTypeMask::CREATURE
+                    && filter.forbidden_types.is_empty()
+                    && filter.subtypes.is_empty()
+                    && filter.any_colors.is_empty()
+                    && filter.predicates.is_empty()
+                    && filter.flags.is_empty()
+                    && filter.stat_bounds.is_empty()
+                    && filter.required_keywords.is_empty()
+                    && filter.forbidden_keywords.is_empty()
+                {
+                    return Ok((
+                        vec![EngineTriggerSpec::attacks(
+                            ObjectFilter::creature(),
+                            AttackTriggerMode::OpponentsAtController {
+                                minimum: *min_count,
+                            },
+                        )],
+                        TriggerGrouping::OneOrMoreTogether,
+                    ));
+                }
+                return Err(LoweringError::Unsupported(
+                    "v2:trigger-player-attacks-with-defender",
                 ));
             }
             let mut ef = lower_object_filter(filter, ctx)?;
@@ -1135,6 +1178,7 @@ fn lower_single_trigger_event(
 
 fn lower_zone_change_trigger(
     from: Option<v2::ZoneKind>,
+    exclude_from: Option<v2::ZoneKind>,
     to: Option<v2::ZoneKind>,
     subject: &v2::SubjectRef,
     ctx: &mut LowerCtx<'_>,
@@ -1142,6 +1186,16 @@ fn lower_zone_change_trigger(
     let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
     let is_self_only = matches!(subject, v2::SubjectRef::SelfObject);
     let subject_owner_rel = infer_subject_owner_relation(subject);
+
+    if exclude_from.is_some()
+        && !(from.is_none()
+            && exclude_from == Some(v2::ZoneKind::Battlefield)
+            && to == Some(v2::ZoneKind::Graveyard))
+    {
+        return Err(LoweringError::Unsupported(
+            "v2:trigger-zone-change-exclude-from",
+        ));
+    }
 
     match (from, to) {
         (from_opt, Some(v2::ZoneKind::Battlefield)) => {
@@ -1231,6 +1285,7 @@ fn lower_zone_change_trigger(
                         player,
                         from_library,
                         own_turn_only: false,
+                        exclude_battlefield: exclude_from == Some(v2::ZoneKind::Battlefield),
                     });
                     if is_self_only {
                         spec = spec.in_zone(TriggerZone::Any);
@@ -1333,12 +1388,18 @@ fn lower_spell_cast_event(
 fn lower_attacks_trigger(
     subject: Option<&v2::SubjectRef>,
     player: Option<v2::PlayerRef>,
+    or_planeswalker: bool,
     attacking_alone: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
     match (subject, player) {
         // "Whenever you attack" / "Whenever an opponent attacks"
         (None, Some(attacker_player)) => {
+            if or_planeswalker {
+                return Err(LoweringError::Unsupported(
+                    "v2:trigger-attacks-player-or-planeswalker",
+                ));
+            }
             let ef = apply_player_controller_to_filter(ObjectFilter::creature(), attacker_player)?;
             let mode = if attacking_alone {
                 AttackTriggerMode::Alone
@@ -1356,12 +1417,24 @@ fn lower_attacks_trigger(
         (Some(subj), defender_opt) => {
             let (filters, base_grouping) = lower_trigger_subject_list(subj, ctx)?;
             let mode = if attacking_alone {
-                if defender_opt.is_some() {
+                if defender_opt.is_some() || or_planeswalker {
                     return Err(LoweringError::Unsupported(
                         "v2:trigger-attacks-alone-with-defender",
                     ));
                 }
                 AttackTriggerMode::Alone
+            } else if or_planeswalker {
+                match defender_opt {
+                    Some(v2::PlayerRef::You) => AttackTriggerMode::AtControllerOrPlaneswalker,
+                    Some(v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent) => {
+                        AttackTriggerMode::AtOpponentOrPlaneswalker
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:trigger-attacks-or-planeswalker-defender",
+                        ));
+                    }
+                }
             } else {
                 match defender_opt {
                     None => match base_grouping {
@@ -1834,6 +1907,9 @@ fn lower_subject_state_trigger(
             v2::SubjectTriggerKind::PhasesOut => {
                 EngineTriggerSpec::status_changed(f, StatusTriggerKind::Phased { out: true })
             }
+            v2::SubjectTriggerKind::Exerted => {
+                return Err(LoweringError::Unsupported("v2:trigger-subject-exerted"));
+            }
         };
         specs.push(spec);
     }
@@ -1950,6 +2026,7 @@ fn lower_player_object_trigger(
                         player: rel,
                         from_library: true,
                         own_turn_only: false,
+                        exclude_battlefield: false,
                     },
                 )],
                 TriggerGrouping::EachOccurrence,

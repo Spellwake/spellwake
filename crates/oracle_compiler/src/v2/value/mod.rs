@@ -477,12 +477,22 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             if let Some(player) = eat_table(ts, LIFE_LOST_TURN) {
                 return Ok(turn_event(TurnEventKind::LifeLost, Some(player)));
             }
+            if ts.eat_any_phrase(&[
+                &["life", "you", "gained"],
+                &["life", "gained", "this", "way"],
+                &["life", "that", "player", "gained"],
+                &["life", "they", "gained"],
+            ]) {
+                return Ok(ValueExpr::PriorActionCount(
+                    PriorActionKind::LifeGainedThisWay,
+                ));
+            }
             if ts.eat_phrase(&["mana", "spent", "to", "cast"])
                 && try_parse(ts, parse_subject_ref).is_ok()
             {
                 return Ok(ValueExpr::ManaPaidThisWay);
             }
-            if ts.eat_phrase(&["damage", "dealt", "this", "way"]) {
+            if ts.eat_any_phrase(&[&["damage", "dealt", "this", "way"], &["damage", "dealt"]]) {
                 return Ok(ValueExpr::PriorActionCount(
                     PriorActionKind::DealtDamageThisWay,
                 ));
@@ -1319,6 +1329,21 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         return Ok(obj_stat(SubjectRef::Anaphora(AnaphoraRef::It), stat));
     }
 
+    if ts.eat_phrase(&["the", "result"]) {
+        return Ok(ValueExpr::PriorActionCount(PriorActionKind::DieRollResult));
+    }
+    if ts.eat_phrase(&["their", "total", "power"]) {
+        return Ok(obj_stat(
+            SubjectRef::Anaphora(AnaphoraRef::Them),
+            StatKind::Power,
+        ));
+    }
+    if ts.eat_phrase(&["their", "total", "toughness"]) {
+        return Ok(obj_stat(
+            SubjectRef::Anaphora(AnaphoraRef::Them),
+            StatKind::Toughness,
+        ));
+    }
     // `that many` / `that much`
     if ts.eat_any_phrase(&[&["that", "many"], &["that", "much"]]) {
         return Ok(ValueExpr::PriorActionCount(PriorActionKind::ThatMany));

@@ -226,6 +226,11 @@ const PRIOR_ACTION_TAIL: &[(&[&str], PriorActionKind)] = &[
     ),
     (&["created", "this", "way"], PriorActionKind::CreatedThisWay),
     (&["cast", "this", "way"], PriorActionKind::CastThisWay),
+    (
+        &["not", "chosen", "this", "way"],
+        PriorActionKind::NotChosenThisWay,
+    ),
+    (&["chosen", "this", "way"], PriorActionKind::ChosenThisWay),
 ];
 
 fn try_eat_counter_kind_on(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> bool {

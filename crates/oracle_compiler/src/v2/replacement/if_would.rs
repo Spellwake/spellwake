@@ -1542,6 +1542,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
         return Ok(Replacement::EventInstead {
             event: TriggerEvent::ZoneChange {
                 from: None,
+                exclude_from: None,
                 to: Some(crate::v2::ir::ZoneKind::Battlefield),
                 subject: subj,
             },
@@ -1570,6 +1571,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
         return Ok(Replacement::EventInstead {
             event: TriggerEvent::ZoneChange {
                 from: Some(crate::v2::ir::ZoneKind::Battlefield),
+                exclude_from: None,
                 to: None,
                 subject: subj,
             },
@@ -1593,6 +1595,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                 return Ok(Replacement::EventInstead {
                     event: TriggerEvent::ZoneChange {
                         from,
+                        exclude_from: None,
                         to: Some(ZoneKind::Graveyard),
                         subject: subj,
                     },

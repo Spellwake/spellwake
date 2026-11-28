@@ -193,7 +193,7 @@ pub(super) fn compile(
             let (lose,gain)=consequence.split_once(" life. If you do, you gain ")?;
             let lose=lose.parse::<u8>().ok().filter(|n|*n>0)?;
             let gain=gain.strip_suffix(" life.")?.parse::<u8>().ok().filter(|n|*n>0)?;
-            triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PutIntoGraveyard { subject: spellwake_engine::program::ObjectFilter::any(), player: spellwake_engine::program::PlayerRelation::Opponent, from_library: false, own_turn_only: false }).only_if(spellwake_engine::program::TriggerCondition::SourceCounterAtLeast { kind: spellwake_engine::effects::CounterKind::Quest, minimum: threshold }),ExecutableBody::new(BodyTarget::None,vec![
+            triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PutIntoGraveyard { subject: spellwake_engine::program::ObjectFilter::any(), player: spellwake_engine::program::PlayerRelation::Opponent, from_library: false, own_turn_only: false, exclude_battlefield: false }).only_if(spellwake_engine::program::TriggerCondition::SourceCounterAtLeast { kind: spellwake_engine::effects::CounterKind::Quest, minimum: threshold }),ExecutableBody::new(BodyTarget::None,vec![
                 Instruction::MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::require_condition(spellwake_engine::program::InterveningCondition::SourceQuestCounters(threshold)))),Instruction::OptionalSequence {chooser:ResolvingPlayer::Controller,instructions:2},
                 crate::keyword_creatures::toolbox_emit::lose_life(
                     spellwake_engine::toolbox::PlayerSelector::Resolving(
@@ -296,7 +296,7 @@ pub(super) fn compile(
             .and_then(|effect| effect.strip_suffix(". This ability triggers only once each turn."))
         {
             once_each_turn.insert(triggers.len());
-            triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PutIntoGraveyard { subject: spellwake_engine::program::ObjectFilter::creature(), player: spellwake_engine::program::PlayerRelation::Controller, from_library: false, own_turn_only: true }),
+            triggers.push((spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PutIntoGraveyard { subject: spellwake_engine::program::ObjectFilter::creature(), player: spellwake_engine::program::PlayerRelation::Controller, from_library: false, own_turn_only: true, exclude_battlefield: false }),
                 ExecutableBody::new(BodyTarget::None, vec![create_tokens(token, vocabulary)?])));
         } else if let Some(effect) = line.strip_prefix("Whenever one or more artifact creatures you control enter, ")
             .and_then(|text| text.strip_suffix(" This ability triggers only once each turn."))
@@ -732,6 +732,7 @@ pub(super) fn trigger<'a>(
                     player: PlayerRelation::Controller,
                     from_library: true,
                     own_turn_only: false,
+                    exclude_battlefield: false,
                 },
             ),
             effect,

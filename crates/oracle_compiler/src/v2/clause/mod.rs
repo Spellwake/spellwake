@@ -448,17 +448,28 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         return Ok(ext);
     }
 
-    // 0. `, where X is <ValueExpr>` binder (supports BOTH trailing and mid-sentence `, where X is <expr>, <rest>`, plus `"..., " where X is`)
+    // 0. `, where X is [less than or equal to | at most] <ValueExpr>` binder (supports BOTH trailing and mid-sentence `, where X is <expr>, <rest>`, plus `"..., " where X is`)
     if let Some((body_end, expr_start)) = find_where_x_is(ts.tokens, ts.pos) {
         let body_slice = &ts.tokens[ts.pos..body_end];
         let after_where = &ts.tokens[expr_start..];
         let mut expr_ts = ts.sub_stream(after_where, ParseStage::Effect);
+        let is_max_bound =
+            expr_ts.eat_any_phrase(&[&["less", "than", "or", "equal", "to"], &["at", "most"]]);
         if let Ok(x_expr) = parse_value_expr(&mut expr_ts) {
             if expr_ts.is_eof() {
                 let mut body_ts = ts.sub_stream(body_slice, ParseStage::Effect);
                 let body = parse_sentence_top(&mut body_ts)?;
                 body_ts.expect_eof()?;
                 ts.commit_substream_eof(ts.tokens.len(), &body_ts);
+                if is_max_bound {
+                    let mut out = vec![mutate_player(
+                        PlayerRef::You,
+                        PlayerMutation::XMaxBound(x_expr),
+                        Duration::Instant,
+                    )];
+                    out.extend(body);
+                    return Ok(out);
+                }
                 return Ok(vec![Effect::BindVariable {
                     var: VarName::X,
                     expr: x_expr,
@@ -475,6 +486,15 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                     && body_ts.is_eof()
                 {
                     ts.commit_substream_eof(ts.tokens.len(), &body_ts);
+                    if is_max_bound {
+                        let mut out = vec![mutate_player(
+                            PlayerRef::You,
+                            PlayerMutation::XMaxBound(x_expr),
+                            Duration::Instant,
+                        )];
+                        out.extend(body);
+                        return Ok(out);
+                    }
                     return Ok(vec![Effect::BindVariable {
                         var: VarName::X,
                         expr: x_expr,
@@ -1435,6 +1455,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                 trigger: DelayedTriggerKind::Event(crate::v2::ir::TriggerSpec {
                     events: vec![crate::v2::ir::TriggerEvent::ZoneChange {
                         from: Some(crate::v2::ir::ZoneKind::Battlefield),
+                        exclude_from: None,
                         to: None,
                         subject: SubjectRef::SelfObject,
                     }],
@@ -1466,7 +1487,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         let body_slice = &ts.tokens[ts.pos..at_idx];
         let step_slice = &ts.tokens[at_idx + 4..];
         let mut step_ts = ts.sub_stream(step_slice, ParseStage::Effect);
-        if let Ok((step, owner)) = parse_step_with_owner(&mut step_ts).or_else(|e| {
+        if let Ok((step, owner)) = try_parse(&mut step_ts, parse_step_with_owner).or_else(|e| {
             const EXTRA_STEPS: &[(&[&str], crate::ast::TurnStepAst, crate::v2::ir::StepOwner)] = &[
                 (
                     &["that", "player's", "next", "declare", "attackers", "step"],

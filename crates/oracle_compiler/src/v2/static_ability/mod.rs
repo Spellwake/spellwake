@@ -1264,19 +1264,28 @@ fn parse_static_core_inner(
         }
         ts.restore(ecp);
     }
-    // `Mana of any type can be spent to cast <flt>` (only when `filter` is parsed and stored losslessly)
+    // `Mana of any type can be spent to cast <flt>` / `to activate abilities of <flt>`
     {
         let mcp = ts.checkpoint();
         if condition.is_none()
-            && ts.eat_phrase(&[
-                "mana", "of", "any", "type", "can", "be", "spent", "to", "cast",
-            ])
-            && let Ok(filter) = try_parse(ts, parse_object_filter)
+            && ts.eat_phrase(&["mana", "of", "any", "type", "can", "be", "spent", "to"])
         {
-            return Ok(StaticAbility::FilterRule {
-                filter,
-                kind: FilterStaticKind::SpendManaAsAnyColor,
-            });
+            if ts.eat_word("cast")
+                && let Ok(filter) = try_parse(ts, parse_object_filter)
+            {
+                return Ok(StaticAbility::FilterRule {
+                    filter,
+                    kind: FilterStaticKind::SpendManaAsAnyColor,
+                });
+            }
+            if ts.eat_phrase(&["activate", "abilities", "of"])
+                && let Ok(filter) = try_parse(ts, parse_object_filter)
+            {
+                return Ok(StaticAbility::FilterRule {
+                    filter,
+                    kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
+                });
+            }
         }
         ts.restore(mcp);
     }

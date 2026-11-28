@@ -6992,6 +6992,7 @@ impl Condition {
                     player: PlayerRelation::Controller,
                     from_library: true,
                     own_turn_only: false,
+                    exclude_battlefield: false,
                 })
             }
             Self::OwnCreatureCardsPutIntoGraveyardOnOwnTurn {} => {
@@ -7000,6 +7001,7 @@ impl Condition {
                     player: PlayerRelation::Controller,
                     from_library: false,
                     own_turn_only: true,
+                    exclude_battlefield: false,
                 })
             }
             Self::SelfBlocksOrBecomesBlocked {} => TriggerSpec::blocks_or_blocked(
@@ -7328,6 +7330,7 @@ impl Condition {
                     player: PlayerRelation::Opponent,
                     from_library: false,
                     own_turn_only: false,
+                    exclude_battlefield: false,
                 })
                 .only_if(TriggerCondition::SourceCounterAtLeast {
                     kind: spellwake_engine::effects::CounterKind::Quest,

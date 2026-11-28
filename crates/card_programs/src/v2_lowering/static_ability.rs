@@ -2185,6 +2185,9 @@ fn lower_rule_restriction_into_program(
         v2::RuleRestrictionKind::CantPhaseOut => {
             Err(LoweringError::Unsupported("v2:static-rule-cant-phase-out"))
         }
+        v2::RuleRestrictionKind::CantEnterBattlefield { .. } => Err(LoweringError::Unsupported(
+            "v2:static-rule-cant-enter-battlefield",
+        )),
         // Combat blocking / attacking restrictions mapped onto `StaticPart::BlockingRestriction`.
         combat_rule => {
             let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
@@ -3827,6 +3830,9 @@ fn lower_filter_rule_into_program(
         }
         v2::FilterStaticKind::SpendManaAsAnyColor => Err(LoweringError::Unsupported(
             "v2:static-spend-mana-as-any-color",
+        )),
+        v2::FilterStaticKind::SpendManaAsAnyColorForAbilities => Err(LoweringError::Unsupported(
+            "v2:static-spend-mana-as-any-color-abilities",
         )),
         v2::FilterStaticKind::AttachmentRestriction => Err(LoweringError::Unsupported(
             "v2:static-attachment-restriction",

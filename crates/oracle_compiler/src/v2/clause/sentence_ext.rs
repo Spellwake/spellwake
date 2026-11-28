@@ -692,6 +692,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     events: vec![TriggerEvent::Attacks {
                         subject: None,
                         player: Some(PlayerRef::You),
+                        or_planeswalker: false,
                     }],
                     intervening_if: None,
                 }),

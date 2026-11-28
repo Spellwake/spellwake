@@ -51,18 +51,24 @@ pub(super) fn eat_subject_post_qualifiers(ts: &mut TokenStream<'_>, subject: &mu
     }
 }
 
-fn eat_optional_from_zone(ts: &mut TokenStream<'_>, allow_bare_anywhere: bool) -> Option<ZoneKind> {
+fn eat_optional_from_zone(
+    ts: &mut TokenStream<'_>,
+    allow_bare_anywhere: bool,
+) -> (Option<ZoneKind>, Option<ZoneKind>) {
+    if ts.eat_phrase(&["from", "anywhere", "other", "than", "the", "battlefield"]) {
+        return (None, Some(ZoneKind::Battlefield));
+    }
     if allow_bare_anywhere && ts.eat_phrase(&["from", "anywhere"]) {
-        return None;
+        return (None, None);
     }
     let cp = ts.checkpoint();
     if ts.eat_word("from")
         && let Ok(z) = try_parse(ts, parse_zone_ref)
     {
-        return Some(z.zone);
+        return (Some(z.zone), None);
     }
     ts.restore(cp);
-    None
+    (None, None)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -87,10 +93,11 @@ pub(super) fn parse_subject_trigger_verb(
                 flt.controller = Some(ControllerRelation::ThatPlayer);
             }
         }
-        let from = eat_optional_from_zone(ts, false);
+        let (from, exclude_from) = eat_optional_from_zone(ts, false);
         return Ok((
             TriggerEvent::ZoneChange {
                 from,
+                exclude_from,
                 to: Some(ZoneKind::Battlefield),
                 subject,
             },
@@ -102,6 +109,7 @@ pub(super) fn parse_subject_trigger_verb(
             return Ok((
                 TriggerEvent::ZoneChange {
                     from: Some(ZoneKind::Battlefield),
+                    exclude_from: None,
                     to: None,
                     subject,
                 },
@@ -112,6 +120,7 @@ pub(super) fn parse_subject_trigger_verb(
             return Ok((
                 TriggerEvent::ZoneChange {
                     from: Some(z.zone),
+                    exclude_from: None,
                     to: None,
                     subject,
                 },
@@ -176,10 +185,11 @@ pub(super) fn parse_subject_trigger_verb(
                 &["hand"],
             ])
         {
-            let from = eat_optional_from_zone(ts, false);
+            let (from, exclude_from) = eat_optional_from_zone(ts, false);
             return Ok((
                 TriggerEvent::ZoneChange {
                     from,
+                    exclude_from,
                     to: Some(ZoneKind::Hand),
                     subject,
                 },
@@ -188,13 +198,13 @@ pub(super) fn parse_subject_trigger_verb(
         }
         ts.restore(rcp);
     }
-    if ts.eat_any_phrase(&[
-        &["is", "exiled", "from", "the", "battlefield"],
-        &["are", "exiled", "from", "the", "battlefield"],
-    ]) {
+    if ts.eat_any_phrase(&[&["is", "exiled"], &["are", "exiled"]]) {
+        let (from, exclude_from) = eat_optional_from_zone(ts, false);
+        let _ = ts.eat_phrase(&["this", "way"]);
         return Ok((
             TriggerEvent::ZoneChange {
-                from: Some(ZoneKind::Battlefield),
+                from,
+                exclude_from,
                 to: Some(ZoneKind::Exile),
                 subject,
             },
@@ -301,6 +311,7 @@ pub(super) fn parse_subject_trigger_verb(
         return Ok((
             TriggerEvent::ZoneChange {
                 from: None,
+                exclude_from: None,
                 to: Some(ZoneKind::Stack),
                 subject,
             },
@@ -319,10 +330,11 @@ pub(super) fn parse_subject_trigger_verb(
         } else {
             parse_zone_ref(ts)?
         };
-        let from = eat_optional_from_zone(ts, true);
+        let (from, exclude_from) = eat_optional_from_zone(ts, true);
         return Ok((
             TriggerEvent::ZoneChange {
                 from,
+                exclude_from,
                 to: Some(z.zone),
                 subject,
             },
@@ -344,6 +356,7 @@ pub(super) fn parse_subject_trigger_verb(
     if ts.eat_any_word(&["attacks", "attack"]) {
         let mut alone = ts.eat_word("alone");
         let mut attacked_player = None;
+        let mut or_planeswalker = false;
         if !ts.is_eof()
             && !matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Comma))
             && !ts.peek_word().is_some_and(|w| {
@@ -356,7 +369,17 @@ pub(super) fn parse_subject_trigger_verb(
         {
             let pcp = ts.checkpoint();
             if let Ok(p) = try_parse(ts, parse_player_ref) {
-                if ts.peek_word().is_some_and(|w| {
+                if ts.eat_any_phrase(&[
+                    &["or", "a", "planeswalker", "you", "control"],
+                    &["and/or", "a", "planeswalker", "you", "control"],
+                    &["or", "a", "planeswalker", "they", "control"],
+                    &["and/or", "a", "planeswalker", "they", "control"],
+                    &["or", "a", "planeswalker", "that", "player", "controls"],
+                    &["or", "a", "planeswalker", "an", "opponent", "controls"],
+                ]) {
+                    attacked_player = Some(p);
+                    or_planeswalker = true;
+                } else if ts.peek_word().is_some_and(|w| {
                     w.eq_ignore_ascii_case("who") || w.eq_ignore_ascii_case("and/or")
                 }) {
                     ts.restore(pcp);
@@ -385,6 +408,7 @@ pub(super) fn parse_subject_trigger_verb(
             TriggerEvent::Attacks {
                 subject: Some(subject),
                 player: attacked_player,
+                or_planeswalker,
             },
             alone_cond,
         ));

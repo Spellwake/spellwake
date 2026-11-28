@@ -637,6 +637,7 @@ pub(super) fn parse_player_or_subject_condition(
                             || w.eq_ignore_ascii_case("using")
                     })
                 {
+                    let _ = ts.eat_phrase(&["this", "way"]);
                     let base = ConditionExpr::SubjectCheck {
                         subject: Box::new(subj),
                         kind: SubjectConditionKind::WasCast,
@@ -645,13 +646,20 @@ pub(super) fn parse_player_or_subject_condition(
                 }
             }
             if ts.eat_any_phrase(&[
-                &["didn't", "enter", "the", "battlefield", "this", "turn"],
-                &["didn't", "enter", "this", "turn"],
+                &["didn't", "enter", "the", "battlefield"],
+                &["didn't", "enter"],
             ]) {
-                return Ok(not_cond(ConditionExpr::SubjectCheck {
-                    subject: Box::new(subj),
-                    kind: SubjectConditionKind::EnteredThisTurn,
-                }));
+                let _ = ts.eat_any_phrase(&[
+                    &["under", "your", "control"],
+                    &["under", "an", "opponent's", "control"],
+                    &["under", "their", "control"],
+                ]);
+                if ts.eat_phrase(&["this", "turn"]) {
+                    return Ok(not_cond(ConditionExpr::SubjectCheck {
+                        subject: Box::new(subj),
+                        kind: SubjectConditionKind::EnteredThisTurn,
+                    }));
+                }
             }
             if ts.eat_phrase(&["attacked", "or", "blocked", "this", "combat"]) {
                 return Ok(ConditionExpr::SubjectCheck {
@@ -862,14 +870,37 @@ pub(super) fn parse_player_or_subject_condition(
                     state: ObjectStateKind::Paired,
                 });
             }
-            if ts.eat_any_phrase(&[
-                &["entered", "the", "battlefield", "this", "turn"],
-                &["entered", "this", "turn"],
-            ]) {
-                return Ok(ConditionExpr::SubjectCheck {
-                    subject: Box::new(subj),
-                    kind: SubjectConditionKind::EnteredThisTurn,
-                });
+            {
+                let ecp = ts.checkpoint();
+                if ts.eat_any_phrase(&[&["entered", "the", "battlefield"], &["entered"]]) {
+                    let ctrl_opt = if ts.eat_phrase(&["under", "your", "control"]) {
+                        Some(PlayerRef::You)
+                    } else if ts.eat_phrase(&["under", "an", "opponent's", "control"]) {
+                        Some(PlayerRef::AnyOpponent)
+                    } else if ts.eat_phrase(&["under", "their", "control"]) {
+                        Some(PlayerRef::ThatPlayer)
+                    } else {
+                        None
+                    };
+                    if ts.eat_phrase(&["this", "turn"]) {
+                        if let Some(controller) = ctrl_opt
+                            && let SubjectRef::Group(flt)
+                            | SubjectRef::All(flt)
+                            | SubjectRef::Each(flt) = subj
+                        {
+                            return Ok(ConditionExpr::PermanentEnteredThisTurn {
+                                filter: flt,
+                                controller,
+                                min_count: 1,
+                            });
+                        }
+                        return Ok(ConditionExpr::SubjectCheck {
+                            subject: Box::new(subj),
+                            kind: SubjectConditionKind::EnteredThisTurn,
+                        });
+                    }
+                }
+                ts.restore(ecp);
             }
             if ts.eat_any_phrase(&[
                 &["is", "on", "the", "battlefield"],

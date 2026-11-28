@@ -811,6 +811,7 @@ pub enum RuleRestrictionKind {
     CantBecomeUntapped,
     CantBeEnchantedBy(Box<ObjectFilter>),
     CantPhaseOut,
+    CantEnterBattlefield { from_zones: Vec<ZoneKind> },
 }
 
 /// Typed player-level static restriction kind.
@@ -980,6 +981,7 @@ pub enum FilterStaticKind {
     AlsoAttacksIfAble,
     ActivateAbilitiesAsHaste,
     SpendManaAsAnyColor,
+    SpendManaAsAnyColorForAbilities,
     AttachmentRestriction,
 }
 
@@ -1334,6 +1336,7 @@ pub enum SubjectTriggerKind {
     CrewsVehicle,
     PhasesIn,
     PhasesOut,
+    Exerted,
 }
 
 /// Player + filtered-object trigger kind.
@@ -1370,6 +1373,7 @@ pub enum GlobalTriggerKind {
 pub enum TriggerEvent {
     ZoneChange {
         from: Option<ZoneKind>,
+        exclude_from: Option<ZoneKind>,
         to: Option<ZoneKind>,
         subject: SubjectRef,
     },
@@ -1388,6 +1392,7 @@ pub enum TriggerEvent {
     Attacks {
         subject: Option<SubjectRef>,
         player: Option<PlayerRef>,
+        or_planeswalker: bool,
     },
     DealsDamage {
         combat_only: bool,
@@ -1461,6 +1466,7 @@ pub enum TriggerEvent {
     },
     PlayerAttacksWith {
         player: PlayerRef,
+        defender: Option<PlayerRef>,
         filter: ObjectFilter,
         min_count: u8,
     },

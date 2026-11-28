@@ -5050,6 +5050,7 @@ fn v2_wave13_compositional_grammar_deep_ir_assertions() {
                 ev,
                 TriggerEvent::ZoneChange {
                     from: Some(ZoneKind::Battlefield),
+                    exclude_from: None,
                     to: None,
                     subject: SubjectRef::SelfObject,
                 }
@@ -5610,14 +5611,23 @@ fn v2_wave16_compositional_grammar_deep_ir_assertions() {
         );
     }
 
+    // Grafdigger's Cage now compiles strictly with typed CantEnterBattlefield!
+    let cage = compile_v2_strict(
+        "Grafdigger's Cage",
+        "Artifact",
+        "Creature cards in graveyards and libraries can't enter.\nPlayers can't cast spells from graveyards or libraries.",
+        &vocab,
+    );
+    assert!(cage.faces[0].statics.iter().any(|s| matches!(
+        s,
+        StaticAbility::RuleRestriction {
+            rule: spellwake_oracle_compiler::v2::ir::RuleRestrictionKind::CantEnterBattlefield { .. },
+            ..
+        }
+    )));
+
     // Wave 16 cards requiring unmodeled IR fail closed honestly after the integrity purge
     for (oid, name, tl, txt) in [
-        (
-            "grafdiggers-cage",
-            "Grafdigger's Cage",
-            "Artifact",
-            "Creature cards in graveyards and libraries can't enter.\nPlayers can't cast spells from graveyards or libraries.",
-        ),
         (
             "hinata",
             "Hinata, Dawn-Crowned",

@@ -1933,6 +1933,7 @@ fn try_lower_temp_exile_replacement(
         }
         v2::TriggerEvent::ZoneChange {
             from: Some(v2::ZoneKind::Battlefield),
+            exclude_from: None,
             to: None,
             subject,
         } => {
@@ -1989,6 +1990,7 @@ fn try_lower_zone_replacement(
         ),
         v2::TriggerEvent::ZoneChange {
             from: None,
+            exclude_from: None,
             to: Some(v2::ZoneKind::Graveyard),
             subject,
         } => (
@@ -1999,6 +2001,7 @@ fn try_lower_zone_replacement(
         ),
         v2::TriggerEvent::ZoneChange {
             from: Some(v2::ZoneKind::Battlefield),
+            exclude_from: None,
             to: Some(v2::ZoneKind::Graveyard),
             subject,
         } => (

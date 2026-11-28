@@ -1537,6 +1537,9 @@ fn lower_apply_rule_mutation(
         v2::RuleRestrictionKind::CantPhaseOut => {
             return Err(LoweringError::Unsupported("v2:rule-cant-phase-out"));
         }
+        v2::RuleRestrictionKind::CantEnterBattlefield { .. } => {
+            return Err(LoweringError::Unsupported("v2:rule-cant-enter-battlefield"));
+        }
     };
 
     acc.push(Instruction::ApplyContinuous(Box::new(

@@ -1222,16 +1222,35 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
     if let Some(player) = eat_table(ts, POISONED_PLAYERS) {
         return Ok(player_check(player, PlayerConditionKind::Poisoned));
     }
-    // `<N> or more <flt> entered [the battlefield] [under your control] this turn`
+    // `[<N> or more | a | an | another] <flt> entered [the battlefield] [under your/an opponent's/their control] this turn`
     {
         let ecp = ts.checkpoint();
-        if let Some(n) = ts.next_number(false)
+        let mut exclude_self = false;
+        let min_opt = if let Some(n) = ts.next_number(false)
             && ts.eat_phrase(&["or", "more"])
-            && let Ok(flt) = try_parse(ts, parse_object_filter)
+        {
+            Some(to_min_u16(n))
+        } else if ts.eat_word("another") {
+            exclude_self = true;
+            Some(1u16)
+        } else if ts.eat_any_word(&["a", "an"]) {
+            Some(1u16)
+        } else {
+            None
+        };
+        if let Some(min_count) = min_opt
+            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
             && ts.eat_any_phrase(&[&["entered", "the", "battlefield"], &["entered"]])
         {
+            if exclude_self {
+                flt.flags = flt.flags.union(FilterFlags::EXCLUDE_SELF);
+            }
             let controller = if ts.eat_phrase(&["under", "your", "control"]) {
                 PlayerRef::You
+            } else if ts.eat_phrase(&["under", "an", "opponent's", "control"]) {
+                PlayerRef::AnyOpponent
+            } else if ts.eat_phrase(&["under", "their", "control"]) {
+                PlayerRef::ThatPlayer
             } else {
                 PlayerRef::EachPlayer
             };
@@ -1239,7 +1258,7 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
                 return Ok(ConditionExpr::PermanentEnteredThisTurn {
                     filter: Box::new(flt),
                     controller,
-                    min_count: to_min_u16(n),
+                    min_count,
                 });
             }
         }

@@ -548,6 +548,10 @@ pub enum PriorActionKind {
     LookedAtScryingThisWay,
     CountersRemovedThisWay,
     LifePaidAsEntered,
+    LifeGainedThisWay,
+    DieRollResult,
+    ChosenThisWay,
+    NotChosenThisWay,
     ThatMany,
 }
 

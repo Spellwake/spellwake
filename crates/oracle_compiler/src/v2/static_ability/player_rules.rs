@@ -501,28 +501,32 @@ pub(super) fn parse_player_static_ability(
                         &["can", "spend", "mana", "of", "any", "type"],
                         &["can", "spend", "mana", "of", "any", "color"],
                     ]);
-                if condition.is_none()
-                    && spend_matched
-                    && ts.eat_phrase(&["to", "cast"])
-                    && let Ok(mut filter) = try_parse(ts, parse_object_filter)
-                {
-                    let player_ok = match player {
-                        PlayerRef::EachPlayer => true,
-                        PlayerRef::You
-                            if filter.controller.is_none()
-                                || filter.controller
-                                    == Some(crate::ast::ControllerRelation::You) =>
-                        {
-                            filter.controller = Some(crate::ast::ControllerRelation::You);
-                            true
-                        }
-                        _ => false,
+                if condition.is_none() && spend_matched {
+                    let kind_opt = if ts.eat_phrase(&["to", "cast"]) {
+                        Some(FilterStaticKind::SpendManaAsAnyColor)
+                    } else if ts.eat_phrase(&["to", "activate", "abilities", "of"]) {
+                        Some(FilterStaticKind::SpendManaAsAnyColorForAbilities)
+                    } else {
+                        None
                     };
-                    if player_ok {
-                        return Ok(StaticAbility::FilterRule {
-                            filter,
-                            kind: FilterStaticKind::SpendManaAsAnyColor,
-                        });
+                    if let Some(kind) = kind_opt
+                        && let Ok(mut filter) = try_parse(ts, parse_object_filter)
+                    {
+                        let player_ok = match player {
+                            PlayerRef::EachPlayer => true,
+                            PlayerRef::You
+                                if filter.controller.is_none()
+                                    || filter.controller
+                                        == Some(crate::ast::ControllerRelation::You) =>
+                            {
+                                filter.controller = Some(crate::ast::ControllerRelation::You);
+                                true
+                            }
+                            _ => false,
+                        };
+                        if player_ok {
+                            return Ok(StaticAbility::FilterRule { filter, kind });
+                        }
                     }
                 }
                 ts.restore(spcp);

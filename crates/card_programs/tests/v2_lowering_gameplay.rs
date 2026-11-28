@@ -47,6 +47,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Goblin".to_string(),
         "Human".to_string(),
         "Knight".to_string(),
+        "Kobold".to_string(),
         "Mercenary".to_string(),
         "Peasant".to_string(),
         "Pirate".to_string(),
@@ -5372,5 +5373,503 @@ fn stage4a_slice_a2_activation_cost_mana_exceptions_typecycling_and_main_step() 
         life(&game_tc, ALICE),
         life_before_postcombat.plus(&2.into()),
         "At the beginning of your first main phase must trigger in Turn 3 PrecombatMain and gain 2 life"
+    );
+}
+
+#[test]
+fn stage4a_slice_a3_compositional_triggers_reflexive_and_legacy_etb() {
+    let vocab = test_vocab();
+
+    // 1. Kher Keep (preprocess named-token span guard) + Syr Konrad, the Grim (Oxford-comma
+    //    multi-clause trigger + `from anywhere other than the battlefield` non-double-triggering)!
+    let kher_keep = compile_card(
+        &vocab,
+        "Kher Keep",
+        "Legendary Land",
+        None,
+        None,
+        "{T}: Add {C}.\n{1}{R}, {T}: Create a 0/1 red Kobold creature token named Kobolds of Kher Keep.",
+    );
+    let syr_konrad = compile_card(
+        &vocab,
+        "Syr Konrad, the Grim",
+        "Legendary Creature \u{2014} Human Knight",
+        Some("{3}{B}{B}"),
+        Some(("5", "4")),
+        "Whenever another creature dies, or a creature card is put into a graveyard from anywhere other than the battlefield, or a creature card leaves your graveyard, Syr Konrad deals 1 damage to each opponent.\n{1}{B}: Each player mills a card.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Shock Test",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock Test deals 2 damage to any target.",
+    );
+    let exile_gy = compile_card(
+        &vocab,
+        "Grave Exile Test",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "Exile target card from a graveyard.",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: kher_keep,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: syr_konrad,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: exile_gy,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 2),
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::Colourless, 2),
+        ],
+        0,
+    );
+
+    // 1a. Activate Kher Keep's {1}{R}, {T} ability -> creates a 0/1 red Kobold token!
+    let kher_id = object(&game, 1).id();
+    let kher_ab = first_activated_id(&game, 1);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: kher_id,
+            ability: kher_ab,
+            payment: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let kobold_exists = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .any(|c| c.zone() == ObjectZone::Battlefield && c.is_token());
+    assert!(
+        kobold_exists,
+        "Kher Keep must create a 0/1 Kobold creature token"
+    );
+
+    // 1b. Activate Syr Konrad's {1}{B}: Each player mills a card -> Alice mills Grizzly Bears (CardId 4)
+    //     from library to graveyard -> Syr Konrad triggers ONCE for non-battlefield creature card -> Bob at 19!
+    let konrad_id = object(&game, 2).id();
+    let konrad_ab = first_activated_id(&game, 2);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: konrad_id,
+            ability: konrad_ab,
+            payment: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    // Resolve Syr Konrad's mill trigger.
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        19.into(),
+        "Syr Konrad must trigger once when a creature card is milled from library"
+    );
+
+    // 1c. Shock Grizzly Bears (CardId 3) on battlefield -> dies -> Syr Konrad triggers EXACTLY ONCE
+    //     (exclude_battlefield prevents double-triggering with PutIntoGraveyard) -> Bob at 18!
+    let bear_id = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 6).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "another creature dying must put EXACTLY ONE Syr Konrad trigger on the stack"
+    );
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        18.into(),
+        "Syr Konrad must deal exactly 1 damage when another creature dies"
+    );
+
+    // 1d. Exile milled Grizzly Bears (CardId 4) from Alice's graveyard -> leaves graveyard triggers Syr Konrad -> Bob at 17!
+    let gy_bear_id = object(&game, 4).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 7).id(),
+            target: Some(TargetRef::Object(gy_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        17.into(),
+        "Syr Konrad must trigger when a creature card leaves your graveyard"
+    );
+
+    // 2. Trouble in Pairs (shared-player Oxford-comma 3-clause trigger) + legacy "enters the battlefield"!
+    let trouble = compile_card(
+        &vocab,
+        "Trouble in Pairs",
+        "Enchantment",
+        Some("{2}{W}{W}"),
+        None,
+        "If an opponent would begin an extra turn, that player skips that turn instead.\nWhenever an opponent attacks you with two or more creatures, draws their second card each turn, or casts their second spell each turn, you draw a card.",
+    );
+    let legacy_etb = compile_card(
+        &vocab,
+        "Legacy Shrine",
+        "Enchantment",
+        Some("{1}{W}"),
+        None,
+        "Whenever a creature enters the battlefield under your control, you gain 2 life.",
+    );
+    let opt_draw = compile_card(
+        &vocab,
+        "Cantrip Test",
+        "Instant",
+        Some("{U}"),
+        None,
+        "Draw a card.",
+    );
+    let mut game_tip = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: trouble,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: legacy_etb,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: opt_draw.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: opt_draw,
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(13),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(14),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island.clone(),
+            },
+            SeedCard {
+                card: CardId(15),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 1),
+        ],
+        0,
+    );
+
+    // 2a. Alice casts Grizzly Bears -> Legacy Shrine ("enters the battlefield") triggers -> Alice at 22 life!
+    game_tip = advance(
+        &game_tip,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game_tip, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_tip = resolve_top(&game_tip);
+    game_tip = resolve_top(&game_tip);
+    assert_eq!(
+        life(&game_tip, ALICE),
+        22.into(),
+        "Legacy 'enters the battlefield' trigger must gain 2 life when Grizzly Bears enters"
+    );
+
+    // 2b. Advance to Turn 2 (Bob's PrecombatMain; Bob drew 1 card in his draw step).
+    for _ in 0..80 {
+        if game_tip
+            .turn()
+            .is_some_and(|t| t.position().number == 2 && t.position().step == Step::PrecombatMain)
+        {
+            break;
+        }
+        game_tip = pass(&game_tip);
+    }
+    // Bob taps 2 Islands for {U}{U} on Turn 2!
+    for island_num in [14u64, 15u64] {
+        let land_id = object(&game_tip, island_num).id();
+        let land_ab = game_tip
+            .execution()
+            .programs()
+            .find(|&(c, _)| c == CardId(island_num))
+            .expect("program")
+            .1
+            .mana
+            .first()
+            .expect("mana ability")
+            .id;
+        game_tip = advance(
+            &game_tip,
+            BOB,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(land_ab),
+            },
+        )
+        .into_state();
+    }
+    let alice_hand_0 = game_tip
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    // Bob casts Cantrip #1 -> Bob draws his 2nd card this turn -> Trouble in Pairs triggers -> Alice draws 1!
+    game_tip = advance(
+        &game_tip,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game_tip, 7).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_tip = resolve_top(&game_tip);
+    game_tip = resolve_top(&game_tip);
+    let alice_hand_1 = game_tip
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        alice_hand_1,
+        alice_hand_0 + 1,
+        "Trouble in Pairs must trigger when opponent draws their second card"
+    );
+
+    // Bob casts Cantrip #2 -> Bob's 2nd spell this turn -> Trouble in Pairs triggers -> Alice draws 1!
+    game_tip = advance(
+        &game_tip,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game_tip, 8).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Trouble in Pairs triggers on cast (above Cantrip #2 on the stack), resolve both!
+    game_tip = resolve_top(&game_tip);
+    game_tip = resolve_top(&game_tip);
+    let alice_hand_2 = game_tip
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        alice_hand_2,
+        alice_hand_1 + 1,
+        "Trouble in Pairs must trigger when opponent casts their second spell"
+    );
+
+    // Advance to Bob's DeclareAttackers and attack Alice with 2 Bears -> Trouble in Pairs triggers -> Alice draws 1!
+    for _ in 0..20 {
+        if matches!(
+            game_tip.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            break;
+        }
+        game_tip = pass(&game_tip);
+    }
+    let atk1 = object(&game_tip, 12).id();
+    let atk2 = object(&game_tip, 13).id();
+    game_tip = reply(
+        &game_tip,
+        DecisionReply::DeclareAttackers(vec![
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: atk1,
+                defender: ALICE,
+                defending_planeswalker: None,
+            },
+            spellwake_engine::combat::AttackDeclaration {
+                attacker: atk2,
+                defender: ALICE,
+                defending_planeswalker: None,
+            },
+        ]),
+    );
+    game_tip = resolve_top(&game_tip);
+    let alice_hand_3 = game_tip
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        alice_hand_3,
+        alice_hand_2 + 1,
+        "Trouble in Pairs must trigger when opponent attacks you with two or more creatures"
     );
 }

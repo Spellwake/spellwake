@@ -535,6 +535,8 @@ pub enum TriggerEvent {
         player: PlayerRelation,
         from_library: bool,
         own_turn_only: bool,
+        /// When true, ignores objects dying from the battlefield (`from anywhere other than the battlefield`).
+        exclude_battlefield: bool,
     },
     /// An object matching `subject` is put into exile (optionally restricted to `from_zone`).
     Exiled {
@@ -709,6 +711,14 @@ impl TriggerEvent {
             Self::Keyword(TriggerKeywordEvent::Counter(k)) => k.death_return(),
             Self::AnyOf(events) => events.iter().any(Self::is_lookback),
             _ => false,
+        }
+    }
+
+    /// Returns `true` if this trigger event (or any leaf inside `AnyOf`) satisfies `pred`.
+    pub(crate) fn any_leaf(&self, pred: &mut impl FnMut(&Self) -> bool) -> bool {
+        match self {
+            Self::AnyOf(events) => events.iter().any(|ev| ev.any_leaf(pred)),
+            other => pred(other),
         }
     }
 

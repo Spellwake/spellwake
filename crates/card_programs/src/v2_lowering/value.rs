@@ -548,6 +548,15 @@ fn lower_prior_action_count(
         v2::PriorActionKind::LifePaidAsEntered => {
             Err(LoweringError::Unsupported("v2:value:life-paid-as-entered"))
         }
+        v2::PriorActionKind::LifeGainedThisWay => {
+            Err(LoweringError::Unsupported("v2:value:life-gained-this-way"))
+        }
+        v2::PriorActionKind::DieRollResult => {
+            Err(LoweringError::Unsupported("v2:value:die-roll-result"))
+        }
+        v2::PriorActionKind::ChosenThisWay | v2::PriorActionKind::NotChosenThisWay => {
+            Err(LoweringError::Unsupported("v2:value:prior-chosen-count"))
+        }
     }
 }
 

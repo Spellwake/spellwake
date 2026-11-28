@@ -673,5 +673,21 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
     if ts.eat_phrase(&["be", "cast"]) {
         return Ok(RuleRestrictionKind::CantBeCast);
     }
+    if ts.eat_any_phrase(&[&["enter", "the", "battlefield"], &["enter"]]) {
+        let mut from_zones = Vec::new();
+        if ts.eat_word("from")
+            && let Ok(z1) = try_parse(ts, crate::v2::filter::parse_zone_ref)
+        {
+            from_zones.push(z1.zone);
+            while ts.eat_any_word(&["or", "and"]) {
+                if let Ok(z2) = try_parse(ts, crate::v2::filter::parse_zone_ref) {
+                    from_zones.push(z2.zone);
+                } else {
+                    break;
+                }
+            }
+        }
+        return Ok(RuleRestrictionKind::CantEnterBattlefield { from_zones });
+    }
     Err(ts.err("expected restriction after `can't`"))
 }
