@@ -1364,6 +1364,11 @@ fn apply_predicates_to_clause(
                 | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource) => {
                     clause.flags = clause.flags.union(ObjectFilterFlags::ATTACHED_TO_SOURCE);
                 }
+                v2::SubjectRef::Player(v2::PlayerRef::You) => {
+                    clause.flags = clause
+                        .flags
+                        .union(ObjectFilterFlags::ATTACHED_TO_CONTROLLER);
+                }
                 v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget) => {
                     clause.flags = clause.flags.union(ObjectFilterFlags::ATTACHED_TO_TARGET);
                 }
@@ -2235,6 +2240,10 @@ fn apply_excluded_group_filter(
         ));
     }
     if has_supertypes {
+        if ex.required_supertypes == ast::SupertypeMask::HISTORIC {
+            clause.flags = clause.flags.union(ObjectFilterFlags::NON_HISTORIC);
+            return Ok(());
+        }
         if ex.required_supertypes.0.count_ones() != 1 {
             return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
         }
@@ -2244,8 +2253,8 @@ fn apply_excluded_group_filter(
         return Ok(());
     }
     if has_preds {
-        if let [v2::FilterPredicate::HasCounterKind(ck)] = ex.predicates.as_slice() {
-            match ck {
+        match ex.predicates.as_slice() {
+            [v2::FilterPredicate::HasCounterKind(ck)] => match ck {
                 v2::CounterKind::Any => {
                     clause.flags = clause.flags.union(ObjectFilterFlags::WITHOUT_COUNTERS);
                     return Ok(());
@@ -2263,9 +2272,34 @@ fn apply_excluded_group_filter(
                     }
                     return Ok(());
                 }
+            },
+            [v2::FilterPredicate::OfChosenCreatureType] => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::NOT_MATCHES_SOURCE_ENTRY_TYPE);
+                return Ok(());
             }
+            [v2::FilterPredicate::HasNamedAbility(kw)] => {
+                let ability = lower_keyword_kind_plain(*kw)?;
+                if let Some(existing) = clause.forbidden_keyword {
+                    if existing != ability {
+                        return Err(LoweringError::Unsupported(
+                            "v2:filter:pred:multiple-forbidden-keywords",
+                        ));
+                    }
+                } else {
+                    clause.forbidden_keyword = Some(ability);
+                }
+                return Ok(());
+            }
+            [v2::FilterPredicate::NamedSelf] => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::DIFFERENT_NAME_FROM_SOURCE);
+                return Ok(());
+            }
+            _ => return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude")),
         }
-        return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
     }
     if has_kws {
         if let [kw] = ex.required_keywords.as_slice() {
@@ -2302,6 +2336,44 @@ fn apply_excluded_group_filter(
     if has_flags {
         if ex.flags == v2::FilterFlags::EXCLUDE_SELF {
             apply_exclude_self(clause, ctx.in_trigger)?;
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::ENCHANTED {
+            clause.flags = clause.flags.union(ObjectFilterFlags::NOT_ENCHANTED);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::EQUIPPED {
+            clause.flags = clause.flags.union(ObjectFilterFlags::NOT_EQUIPPED);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::ATTACKED_THIS_TURN {
+            clause.flags = clause
+                .flags
+                .union(ObjectFilterFlags::DID_NOT_ATTACK_THIS_TURN);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::IS_COMMANDER {
+            clause.flags = clause.flags.union(ObjectFilterFlags::NOT_COMMANDER);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::NOT_COMMANDER {
+            clause.flags = clause.flags.union(ObjectFilterFlags::COMMANDER_ONLY);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::WITH_ANY_COUNTER {
+            clause.flags = clause.flags.union(ObjectFilterFlags::WITHOUT_COUNTERS);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::WITHOUT_COUNTERS {
+            clause.flags = clause.flags.union(ObjectFilterFlags::WITH_ANY_COUNTER);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::FACE_DOWN {
+            clause.flags = clause.flags.union(ObjectFilterFlags::FACE_UP);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::FACE_UP {
+            clause.flags = clause.flags.union(ObjectFilterFlags::FACE_DOWN);
             return Ok(());
         }
         return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
@@ -2699,6 +2771,262 @@ pub(crate) fn lower_permanent_selector(
     }
 }
 
+fn apply_excluded_group_to_selector(
+    sel: &mut PermanentSelector,
+    ex: &v2::ObjectFilter,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<()> {
+    let no_extra = ex.forbidden_types.is_empty()
+        && ex.forbidden_supertypes.is_empty()
+        && ex.forbidden_subtypes.is_empty()
+        && ex.any_colors.is_empty()
+        && ex.forbidden_colors.is_empty()
+        && ex.color_arity.is_none()
+        && ex.controller.is_none()
+        && ex.owner.is_none()
+        && ex.zones.is_empty()
+        && ex.combat.is_none()
+        && ex.forbidden_keywords.is_empty()
+        && ex.stat_bounds.is_empty();
+    if !no_extra {
+        return Err(LoweringError::Unsupported(
+            "v2:selector:unsupported-predicate",
+        ));
+    }
+    let has_types = !ex.all_types.is_empty() || !ex.any_types.is_empty();
+    let has_supertypes = !ex.required_supertypes.is_empty();
+    let has_subs = !ex.subtypes.is_empty();
+    let has_preds = !ex.predicates.is_empty();
+    let has_kws = !ex.required_keywords.is_empty();
+    let has_token = ex.token.is_some();
+    let has_tapped = ex.tapped.is_some();
+    let has_flags = !ex.flags.is_empty();
+    let active_axes = u8::from(has_types)
+        + u8::from(has_supertypes)
+        + u8::from(has_subs)
+        + u8::from(has_preds)
+        + u8::from(has_kws)
+        + u8::from(has_token)
+        + u8::from(has_tapped)
+        + u8::from(has_flags);
+    if active_axes != 1 {
+        return Err(LoweringError::Unsupported(
+            "v2:selector:unsupported-predicate",
+        ));
+    }
+    if has_types {
+        if ex.all_types.0.count_ones() + ex.any_types.0.count_ones() > 1 && !ex.all_types.is_empty()
+        {
+            return Err(LoweringError::Unsupported(
+                "v2:selector:unsupported-predicate",
+            ));
+        }
+        sel.forbidden_types
+            .extend(lower_card_type_set(ex.all_types.union(ex.any_types)));
+        return Ok(());
+    }
+    if has_supertypes {
+        if ex.required_supertypes == ast::SupertypeMask::HISTORIC {
+            if sel.historic == Some(true) {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:contradictory-historic",
+                ));
+            }
+            sel.historic = Some(false);
+            return Ok(());
+        }
+        if ex.required_supertypes.0.count_ones() != 1 {
+            return Err(LoweringError::Unsupported(
+                "v2:selector:unsupported-predicate",
+            ));
+        }
+        let _ = lower_supertype_mask(ex.required_supertypes)?;
+        sel.forbidden_supertypes
+            .extend(lower_supertype_set(ex.required_supertypes));
+        return Ok(());
+    }
+    if has_subs {
+        for raw in &ex.subtypes {
+            for sub in resolve_subtype_or_batch(raw, ast::CardTypeMask::EMPTY, ctx)? {
+                let sel_sub = single_subtype_to_selector(sub)?;
+                if sel_sub == SelectorSubtype::Aura {
+                    sel.exclude_auras = true;
+                } else {
+                    sel.forbidden_subtypes.insert(sel_sub);
+                }
+            }
+        }
+        return Ok(());
+    }
+    if has_kws {
+        if let [kw] = ex.required_keywords.as_slice() {
+            sel.forbidden_keywords
+                .insert(lower_keyword_kind_plain(*kw)?);
+            return Ok(());
+        }
+        return Err(LoweringError::Unsupported(
+            "v2:selector:unsupported-predicate",
+        ));
+    }
+    if let Some(tok) = ex.token {
+        let want = !tok;
+        if sel.token.is_some_and(|prev| prev != want) {
+            return Err(LoweringError::Unsupported(
+                "v2:selector:unsupported-predicate",
+            ));
+        }
+        sel.token = Some(want);
+        return Ok(());
+    }
+    if let Some(tap) = ex.tapped {
+        if tap {
+            if sel.requires_tapped {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:unsupported-predicate",
+                ));
+            }
+            sel.requires_untapped = true;
+        } else {
+            if sel.requires_untapped {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:unsupported-predicate",
+                ));
+            }
+            sel.requires_tapped = true;
+        }
+        return Ok(());
+    }
+    if has_flags {
+        if ex.flags == v2::FilterFlags::EXCLUDE_SELF {
+            sel.exclude_source = true;
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::ATTACKED_THIS_TURN {
+            if sel.attacked_this_turn == Some(true) {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:unsupported-predicate",
+                ));
+            }
+            sel.attacked_this_turn = Some(false);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::IS_COMMANDER {
+            if sel.commander == Some(true) {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:contradictory-commander",
+                ));
+            }
+            sel.commander = Some(false);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::NOT_COMMANDER {
+            if sel.commander == Some(false) {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:contradictory-commander",
+                ));
+            }
+            sel.commander = Some(true);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::FACE_DOWN {
+            if sel.face_down == Some(true) {
+                return Err(LoweringError::Unsupported("v2:selector:contradictory-face"));
+            }
+            sel.face_down = Some(false);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::FACE_UP {
+            if sel.face_down == Some(false) {
+                return Err(LoweringError::Unsupported("v2:selector:contradictory-face"));
+            }
+            sel.face_down = Some(true);
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::WITH_ANY_COUNTER {
+            if sel.any_counter {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:unsupported-predicate",
+                ));
+            }
+            sel.without_counters = true;
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::WITHOUT_COUNTERS {
+            if sel.without_counters {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:unsupported-predicate",
+                ));
+            }
+            sel.any_counter = true;
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::ENCHANTED {
+            if sel.requires_enchanted {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:unsupported-predicate",
+                ));
+            }
+            sel.forbids_enchanted = true;
+            return Ok(());
+        }
+        if ex.flags == v2::FilterFlags::EQUIPPED {
+            if sel.equipped_by_at_least > 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:unsupported-predicate",
+                ));
+            }
+            sel.forbids_equipped = true;
+            return Ok(());
+        }
+        return Err(LoweringError::Unsupported(
+            "v2:selector:unsupported-predicate",
+        ));
+    }
+    if has_preds {
+        match ex.predicates.as_slice() {
+            [v2::FilterPredicate::HasCounterKind(v2::CounterKind::Any)] => {
+                if sel.any_counter {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.without_counters = true;
+                return Ok(());
+            }
+            [v2::FilterPredicate::HasCounterKind(kind)] => {
+                let engine_kind = lower_counter_kind(kind)?;
+                if sel.forbidden_counter_kind.is_some()
+                    && sel.forbidden_counter_kind != Some(engine_kind)
+                {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.forbidden_counter_kind = Some(engine_kind);
+                return Ok(());
+            }
+            [v2::FilterPredicate::HasNamedAbility(kw)] => {
+                sel.forbidden_keywords
+                    .insert(lower_keyword_kind_plain(*kw)?);
+                return Ok(());
+            }
+            [v2::FilterPredicate::NamedSelf] => {
+                if sel.name != NameFilter::Any && sel.name != NameFilter::DifferentFromSource {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.name = NameFilter::DifferentFromSource;
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+    Err(LoweringError::Unsupported(
+        "v2:selector:unsupported-predicate",
+    ))
+}
+
 fn lower_filter_to_permanent_selector(
     filter: &v2::ObjectFilter,
     ctx: &LowerCtx<'_>,
@@ -3053,56 +3381,21 @@ fn lower_filter_to_permanent_selector(
             {
                 sel.attached_to_source_host = true;
             }
+            v2::FilterPredicate::Exclude(_) if is_no_abilities_predicate(pred) => {
+                sel.no_abilities = true;
+            }
             v2::FilterPredicate::Exclude(subj)
                 if matches!(subj.as_ref(), v2::SubjectRef::SelfObject) =>
             {
                 sel.exclude_source = true;
             }
             v2::FilterPredicate::Exclude(subj)
-                if matches!(
-                    subj.as_ref(),
-                    v2::SubjectRef::Group(ex)
-                        if is_plain_anchor_count_filter(ex)
-                            && ex.controller.is_none()
-                            && ex.zones.is_empty()
-                ) =>
+                if matches!(subj.as_ref(), v2::SubjectRef::Group(_)) =>
             {
                 let v2::SubjectRef::Group(ex) = subj.as_ref() else {
                     unreachable!("guarded above");
                 };
-                let has_types = !ex.all_types.is_empty() || !ex.any_types.is_empty();
-                let has_subs = !ex.subtypes.is_empty();
-                if has_types && has_subs {
-                    return Err(LoweringError::Unsupported(
-                        "v2:selector:unsupported-predicate",
-                    ));
-                }
-                if has_types {
-                    if ex.all_types.0.count_ones() + ex.any_types.0.count_ones() > 1
-                        && !ex.all_types.is_empty()
-                    {
-                        return Err(LoweringError::Unsupported(
-                            "v2:selector:unsupported-predicate",
-                        ));
-                    }
-                    sel.forbidden_types
-                        .extend(lower_card_type_set(ex.all_types.union(ex.any_types)));
-                } else if has_subs {
-                    for raw in &ex.subtypes {
-                        for sub in resolve_subtype_or_batch(raw, ast::CardTypeMask::EMPTY, ctx)? {
-                            let sel_sub = single_subtype_to_selector(sub)?;
-                            if sel_sub == SelectorSubtype::Aura {
-                                sel.exclude_auras = true;
-                            } else {
-                                sel.forbidden_subtypes.insert(sel_sub);
-                            }
-                        }
-                    }
-                } else {
-                    return Err(LoweringError::Unsupported(
-                        "v2:selector:unsupported-predicate",
-                    ));
-                }
+                apply_excluded_group_to_selector(&mut sel, ex, ctx)?;
             }
             v2::FilterPredicate::HasCounterKind(ck) => match ck {
                 v2::CounterKind::Any => sel.any_counter = true,
@@ -3179,6 +3472,21 @@ fn lower_filter_to_permanent_selector(
             v2::FilterPredicate::OwnedAndControlledByYou => {
                 sel.controller = ControllerSelector::SourceController;
                 sel.owner = Some(OwnerSelector::SourceController);
+            }
+            v2::FilterPredicate::TargetsSubject(subj)
+                if sel.combat_role == Some(CombatSelector::Attacking)
+                    && matches!(subj.as_ref(), v2::SubjectRef::Player(v2::PlayerRef::You)) =>
+            {
+                sel.combat_role = Some(CombatSelector::AttackingController);
+            }
+            v2::FilterPredicate::TargetsSubject(subj)
+                if sel.combat_role == Some(CombatSelector::Attacking)
+                    && matches!(
+                        subj.as_ref(),
+                        v2::SubjectRef::Player(v2::PlayerRef::EnchantedPlayer)
+                    ) =>
+            {
+                sel.combat_role = Some(CombatSelector::AttackingEnchantedPlayer);
             }
             v2::FilterPredicate::TargetsSubject(subj)
                 if sel.combat_role == Some(CombatSelector::Blocking)

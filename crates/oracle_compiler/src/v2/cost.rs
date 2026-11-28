@@ -108,6 +108,39 @@ fn parse_cost_or_alt(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Ok(Cost::Or(Box::new(first), Box::new(alt)));
     }
     ts.restore(cp);
+    // 3+-way Oxford-comma disjunction: `a, b, or c`
+    let mut extra = Vec::new();
+    let mut saw_or = false;
+    loop {
+        let step_cp = ts.checkpoint();
+        if ts.eat_comma() {
+            if ts.eat_word("or") {
+                if let Ok(last_alt) = try_parse(ts, parse_cost_atom) {
+                    extra.push(last_alt);
+                    saw_or = true;
+                    break;
+                }
+                ts.restore(step_cp);
+                break;
+            }
+            if let Ok(next_alt) = try_parse(ts, parse_cost_atom) {
+                extra.push(next_alt);
+                continue;
+            }
+        }
+        ts.restore(step_cp);
+        break;
+    }
+    if saw_or && extra.len() >= 2 {
+        let mut iter = extra.into_iter().rev();
+        if let Some(mut acc) = iter.next() {
+            for item in iter {
+                acc = Cost::Or(Box::new(item), Box::new(acc));
+            }
+            return Ok(Cost::Or(Box::new(first), Box::new(acc)));
+        }
+    }
+    ts.restore(cp);
     Ok(first)
 }
 

@@ -215,6 +215,7 @@ fn permanent(
         flashback_life: 0,
         additional_cast_costs: vec![],
         per_extra_target_cost: None,
+        can_be_commander: false,
         activation_restrictions: Default::default(),
         activation_hybrid_symbols: Default::default(),
         extra_activation_costs: Default::default(),

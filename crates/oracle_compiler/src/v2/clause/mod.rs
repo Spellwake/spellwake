@@ -246,59 +246,59 @@ fn try_merge_standalone_x_is_sentence(
     true
 }
 
-fn mark_rounding_up_in_value(val: &mut crate::v2::ir::ValueExpr) {
+fn mark_rounding_in_value(val: &mut crate::v2::ir::ValueExpr, target: crate::ast::Rounding) {
     use crate::v2::ir::ValueExpr;
     match val {
         ValueExpr::Div { expr, rounding, .. } => {
-            *rounding = crate::ast::Rounding::Up;
-            mark_rounding_up_in_value(expr);
+            *rounding = target;
+            mark_rounding_in_value(expr, target);
         }
         ValueExpr::Add(a, b)
         | ValueExpr::Sub(a, b)
         | ValueExpr::Mul(a, b)
         | ValueExpr::DifferenceBetween(a, b) => {
-            mark_rounding_up_in_value(a);
-            mark_rounding_up_in_value(b);
+            mark_rounding_in_value(a, target);
+            mark_rounding_in_value(b, target);
         }
         _ => {}
     }
 }
 
-fn mark_rounding_up_in_effects(effects: &mut [Effect]) {
+fn mark_rounding_in_effects(effects: &mut [Effect], target: crate::ast::Rounding) {
     for eff in effects.iter_mut() {
         match eff {
             Effect::AdjustLife { amount, .. } | Effect::DealDamage { amount, .. } => {
-                mark_rounding_up_in_value(amount);
+                mark_rounding_in_value(amount, target);
             }
             Effect::ZoneOp { count, subject, .. } => {
                 if let Some(cs) = count {
-                    mark_rounding_up_in_value(&mut cs.count);
+                    mark_rounding_in_value(&mut cs.count, target);
                 }
                 if let SubjectRef::Counted { count: cs, .. } = subject {
-                    mark_rounding_up_in_value(&mut cs.count);
+                    mark_rounding_in_value(&mut cs.count, target);
                 }
             }
             Effect::MutateObject { mutation, .. } => match mutation {
                 ObjectMutation::ModifyPT {
                     scale: Some(scale), ..
                 } => {
-                    mark_rounding_up_in_value(scale);
+                    mark_rounding_in_value(scale, target);
                 }
                 ObjectMutation::SetDynamicBasePT {
                     power, toughness, ..
                 } => {
-                    mark_rounding_up_in_value(power);
-                    mark_rounding_up_in_value(toughness);
+                    mark_rounding_in_value(power, target);
+                    mark_rounding_in_value(toughness, target);
                 }
                 ObjectMutation::PutCounters { count, .. }
                 | ObjectMutation::MoveCounters { count, .. }
                 | ObjectMutation::DistributeCounters { count, .. } => {
-                    mark_rounding_up_in_value(count);
+                    mark_rounding_in_value(count, target);
                 }
                 ObjectMutation::RemoveCounters {
                     count: Some(count), ..
                 } => {
-                    mark_rounding_up_in_value(count);
+                    mark_rounding_in_value(count, target);
                 }
                 _ => {}
             },
@@ -312,15 +312,15 @@ fn mark_rounding_up_in_effects(effects: &mut [Effect]) {
             | Effect::ReplacePrevious(body)
             | Effect::StartingWith { body, .. }
             | Effect::Unless { body, .. } => {
-                mark_rounding_up_in_effects(body);
+                mark_rounding_in_effects(body, target);
             }
             Effect::BranchCondition {
                 then_body,
                 else_body,
                 ..
             } => {
-                mark_rounding_up_in_effects(then_body);
-                mark_rounding_up_in_effects(else_body);
+                mark_rounding_in_effects(then_body, target);
+                mark_rounding_in_effects(else_body, target);
             }
             _ => {}
         }
@@ -343,7 +343,11 @@ fn try_merge_round_up_each_time_sentence(
     };
     let mut ts = TokenStream::new(source, &slice[..end_trim], vocab, ParseStage::Effect);
     if ts.eat_phrase(&["round", "up", "each", "time"]) && ts.is_eof() {
-        mark_rounding_up_in_effects(prev_sentence_effects);
+        mark_rounding_in_effects(prev_sentence_effects, crate::ast::Rounding::Up);
+        return true;
+    }
+    if ts.eat_phrase(&["round", "down", "each", "time"]) && ts.is_eof() {
+        mark_rounding_in_effects(prev_sentence_effects, crate::ast::Rounding::Down);
         return true;
     }
     false
@@ -978,7 +982,8 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
     }
     {
         let cp = ts.checkpoint();
-        if ts.eat_phrase(&["when", "you", "next", "cast"])
+        if (ts.eat_phrase(&["when", "you", "next", "cast"])
+            || ts.eat_phrase(&["when", "you", "cast", "your", "next"]))
             && let Ok(flt) = try_parse(ts, parse_object_filter)
         {
             let _ = ts.eat_phrase(&["this", "turn"]);
@@ -1537,11 +1542,16 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             let mut restrs = vec![ActivationRestriction::AllowedPlayer(player)];
             let _ = ts.eat_comma();
             if ts.eat_any_phrase(&[
+                &["and", "only", "as", "a", "sorcery"],
                 &["but", "only", "as", "a", "sorcery"],
                 &["only", "as", "a", "sorcery"],
             ]) {
                 restrs.push(ActivationRestriction::AsSorcery);
-            } else if ts.eat_any_phrase(&[&["but", "only", "during"], &["only", "during"]]) {
+            } else if ts.eat_any_phrase(&[
+                &["and", "only", "during"],
+                &["but", "only", "during"],
+                &["only", "during"],
+            ]) {
                 if ts.eat_any_phrase(&[
                     &["their", "turn", "before", "the", "end", "step"],
                     &["their", "turn"],
@@ -2441,6 +2451,7 @@ fn parse_single_clause(
         let cp = ts.checkpoint();
         if let Ok(player) = try_parse(ts, parse_player_ref) {
             let _ = ts.eat_word("each");
+            let _ = ts.eat_word("also");
             let _ = ts.eat_phrase(&["chosen", "at", "random"]);
             if let Ok(res) = try_parse(ts, |s| {
                 sentence_ext::parse_player_relative_clause(s, player)

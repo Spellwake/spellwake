@@ -896,7 +896,22 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                     });
                 }
                 let _ = ts.eat_any_word(&["those", "the", "a", "an"]);
+                const PRIOR_PRE_ADJ: &[(&str, PriorActionKind)] = &[
+                    ("milled", PriorActionKind::MilledThisWay),
+                    ("exiled", PriorActionKind::ExiledThisWay),
+                    ("discarded", PriorActionKind::DiscardedThisWay),
+                    ("sacrificed", PriorActionKind::SacrificedThisWay),
+                    ("revealed", PriorActionKind::RevealedThisWay),
+                    ("destroyed", PriorActionKind::DestroyedThisWay),
+                ];
+                let prior_adj = PRIOR_PRE_ADJ
+                    .iter()
+                    .find_map(|&(w, kind)| ts.eat_word(w).then_some(kind));
                 if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
+                    if let Some(kind) = prior_adj {
+                        flt.predicates
+                            .push(FilterPredicate::AffectedByPriorAction(kind));
+                    }
                     let zcp = ts.checkpoint();
                     if ts.eat_word("on")
                         && ts.eat_phrase(&["the", "battlefield"])
@@ -936,38 +951,38 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         ts.restore(cp);
     }
 
-    // `the total power/toughness/mana value of [the sacrificed creatures | all <filter> | <filter>]`
-    if ts.eat_any_phrase(&[
-        &[
-            "the",
-            "total",
-            "power",
-            "of",
-            "the",
-            "sacrificed",
-            "creatures",
-        ],
-        &[
-            "the",
-            "total",
-            "power",
-            "of",
-            "all",
-            "sacrificed",
-            "creatures",
-        ],
-    ]) {
-        return Ok(ValueExpr::AggregateStat {
-            op: AggregateOp::Sum,
-            stat: StatKind::Power,
-            filter: Box::new(ObjectFilter {
-                any_types: CardTypeMask::CREATURE,
-                predicates: vec![FilterPredicate::AffectedByPriorAction(
-                    PriorActionKind::SacrificedThisWay,
-                )],
-                ..Default::default()
-            }),
-        });
+    // `the total power/toughness/mana value of [all | the | those] [sacrificed/discarded/exiled/milled/revealed/destroyed] <filter>`
+    {
+        let tot_cp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "total"])
+            && let Some(stat) = parse_stat_word(ts)
+            && ts.eat_word("of")
+        {
+            let _ = ts.eat_any_word(&["all", "the", "those"]);
+            const TOTAL_PRIOR_ADJ: &[(&str, PriorActionKind)] = &[
+                ("sacrificed", PriorActionKind::SacrificedThisWay),
+                ("discarded", PriorActionKind::DiscardedThisWay),
+                ("exiled", PriorActionKind::ExiledThisWay),
+                ("milled", PriorActionKind::MilledThisWay),
+                ("revealed", PriorActionKind::RevealedThisWay),
+                ("destroyed", PriorActionKind::DestroyedThisWay),
+            ];
+            let prior_adj = TOTAL_PRIOR_ADJ
+                .iter()
+                .find_map(|&(w, kind)| ts.eat_word(w).then_some(kind));
+            if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
+                if let Some(kind) = prior_adj {
+                    flt.predicates
+                        .push(FilterPredicate::AffectedByPriorAction(kind));
+                }
+                return Ok(ValueExpr::AggregateStat {
+                    op: AggregateOp::Sum,
+                    stat,
+                    filter: Box::new(flt),
+                });
+            }
+        }
+        ts.restore(tot_cp);
     }
     if ts.eat_any_phrase(&[
         &[
@@ -1308,6 +1323,21 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             return Ok(ValueExpr::DistinctManaValues(zref));
         }
         {
+            let mv_cp = ts.checkpoint();
+            if ts.eat_phrase(&["different", "mana", "values", "among"])
+                && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+            {
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::SharesPropertyWith {
+                        property: crate::v2::ir::SharedProperty::ManaValue,
+                        reference: Box::new(SubjectRef::Each(Box::default())),
+                        negated: true,
+                    });
+                return Ok(ValueExpr::Count(Box::new(flt)));
+            }
+            ts.restore(mv_cp);
+        }
+        {
             let dp_cp = ts.checkpoint();
             if ts.eat_phrase(&["different", "powers", "among"])
                 && let Ok(mut flt) = try_parse(ts, parse_object_filter)
@@ -1349,7 +1379,9 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         }
         {
             let kcp = ts.checkpoint();
-            if ts.eat_word("times") && (ts.eat_tilde() || ts.eat_word("it")) {
+            if ts.eat_word("times")
+                && (ts.eat_tilde() || ts.eat_word("it") || ts.eat_phrase(&["that", "spell"]))
+            {
                 if ts.eat_phrase(&["was", "kicked"]) {
                     return Ok(ValueExpr::TimesKicked);
                 }

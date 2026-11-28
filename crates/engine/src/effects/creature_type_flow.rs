@@ -4215,6 +4215,10 @@ impl EffectWindow {
                     || 0.into(),
                     |c| c.results.damage_prevented_this_resolution.clone(),
                 )),
+                EventValueKind::DamageDealtThisResolution => Ok(cursor.map_or_else(
+                    || 0.into(),
+                    |c| c.results.damage_dealt_this_resolution.clone(),
+                )),
                 EventValueKind::DealtDamageThisWay { combat_only } => {
                     let dealt = if *combat_only {
                         cursor

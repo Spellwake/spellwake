@@ -586,8 +586,32 @@ fn matches_world_clause(
     {
         return false;
     }
+    if clause.flags.contains(ObjectFilterFlags::NOT_EQUIPPED)
+        && ctx.objects.values().any(|att| {
+            att.zone == ObjectZone::Battlefield
+                && att.attached_to == Some(TargetRef::Object(id))
+                && matches!(
+                    att.attachment_kind,
+                    Some(crate::attachment::AttachmentKind::Equipment)
+                )
+        })
+    {
+        return false;
+    }
     if clause.flags.contains(ObjectFilterFlags::ENCHANTED)
         && !ctx.objects.values().any(|att| {
+            att.zone == ObjectZone::Battlefield
+                && att.attached_to == Some(TargetRef::Object(id))
+                && matches!(
+                    att.attachment_kind,
+                    Some(crate::attachment::AttachmentKind::Aura(_))
+                )
+        })
+    {
+        return false;
+    }
+    if clause.flags.contains(ObjectFilterFlags::NOT_ENCHANTED)
+        && ctx.objects.values().any(|att| {
             att.zone == ObjectZone::Battlefield
                 && att.attached_to == Some(TargetRef::Object(id))
                 && matches!(
@@ -1156,6 +1180,24 @@ fn matches_world_clause(
             .get(&ctx.source)
             .and_then(|src| src.entry_creature_type)
             .is_some_and(|kind| p.current_creature_subtypes.contains(&kind))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::NOT_MATCHES_SOURCE_ENTRY_TYPE)
+        && ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| src.entry_creature_type)
+            .is_some_and(|kind| p.current_creature_subtypes.contains(&kind))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ATTACHED_TO_CONTROLLER)
+        && p.attached_to != Some(TargetRef::Player(ctx.controller))
     {
         return false;
     }

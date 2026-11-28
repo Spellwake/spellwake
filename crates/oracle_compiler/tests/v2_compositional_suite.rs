@@ -5559,37 +5559,37 @@ fn v2_wave15_compositional_grammar_deep_ir_assertions() {
             && parts.iter().any(|p| matches!(p, StaticAbility::ZoneCastPermission { mode: CastPermissionMode::AsThoughFlash { .. }, .. }))
     )));
 
-    // Hushbringer (`entering or dying`) and Containment Priest (`nontoken creature would enter and it wasn't cast`)
-    // fail closed honestly rather than dropping `or dying` or `nontoken` / `wasn't cast`.
-    for (oid, name, tl, txt) in [
-        (
-            "hushbringer",
-            "Hushbringer",
-            "Creature - Faerie",
-            "Flying, lifelink\nCreatures entering or dying don't cause abilities to trigger.",
-        ),
-        (
-            "containment-priest",
-            "Containment Priest",
-            "Creature - Human Cleric",
-            "Flash\nIf a nontoken creature would enter and it wasn't cast, exile it instead.",
-        ),
-    ] {
-        let c = compile_card_v2(
-            &CardInput {
-                oracle_id: oid,
-                name,
-                layout: "normal",
-                faces: vec![FaceInput {
-                    name,
-                    type_line: tl,
-                    oracle_text: txt,
-                }],
-            },
-            &vocab,
-        );
-        assert!(!c.strictly_compiled, "{name} should fail closed honestly");
-    }
+    // Hushbringer (`entering or dying`) fails closed honestly rather than dropping `or dying`.
+    let hush = compile_card_v2(
+        &CardInput {
+            oracle_id: "hushbringer",
+            name: "Hushbringer",
+            layout: "normal",
+            faces: vec![FaceInput {
+                name: "Hushbringer",
+                type_line: "Creature - Faerie",
+                oracle_text: "Flying, lifelink\nCreatures entering or dying don't cause abilities to trigger.",
+            }],
+        },
+        &vocab,
+    );
+    assert!(
+        !hush.strictly_compiled,
+        "Hushbringer should fail closed honestly"
+    );
+    // Containment Priest now parses losslessly into ConditionalEnters(Not(WasCast), EventInstead(ZoneChange(Battlefield) -> Exile)).
+    let priest = compile_v2_strict(
+        "Containment Priest",
+        "Creature - Human Cleric",
+        "Flash\nIf a nontoken creature would enter and it wasn't cast, exile it instead.",
+        &vocab,
+    );
+    assert!(priest.faces[0].replacements.iter().any(|r| matches!(
+        r,
+        Replacement::ConditionalEnters { condition, inner }
+            if matches!(condition, spellwake_oracle_compiler::v2::ir::ConditionExpr::Not(_))
+            && matches!(inner.as_ref(), Replacement::EventInstead { .. })
+    )));
     let _ = (
         Replacement::EntersTapped { unless: None },
         TriggerModifierKind::EntersDontTrigger,

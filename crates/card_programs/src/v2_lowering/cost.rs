@@ -158,28 +158,53 @@ pub(crate) fn lower_activated_ability(
     let mut all_restrictions: Vec<v2::ActivationRestriction> = restrictions.to_vec();
     let mut exec_effects: Vec<v2::Effect> = Vec::with_capacity(body.len());
     let mut inline_cost_reduction: Option<EngineValueExpr> = None;
+    let mut inline_target_cost_reduction: Option<(ObjectFilter, u8)> = None;
     for eff in body {
         if let v2::Effect::Restriction(rs) = eff {
             all_restrictions.extend(rs.iter().cloned());
-        } else if let v2::Effect::ApplyContinuous {
-            effect,
-            duration: v2::Duration::Permanent | v2::Duration::Instant,
-        } = eff
-            && let v2::StaticAbility::ActivationCostModifier {
-                scope: v2::ActivationCostScope::ThisAbility,
-                activator: None,
-                delta,
-                less: true,
-                scale,
-                min_mana: None,
-                condition: None,
-            } = effect.as_ref()
-        {
-            let red = lower_inline_activation_cost_reduction(delta, scale.as_ref(), ctx)?;
-            if inline_cost_reduction.replace(red).is_some() {
-                return Err(LoweringError::Unsupported(
-                    "v2:activated:duplicate-cost-reduction",
-                ));
+        } else if let Some((delta, scale, condition)) = extract_inline_self_cost_reduction(eff) {
+            if let Some(v2::ConditionExpr::TargetsFilter { subject, filter }) = condition
+                && scale.is_none()
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::SelfObject
+                        | v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSource
+                        )
+                )
+            {
+                let discount = lower_pure_generic_discount_u8(delta)?;
+                let obj_filter = lower_object_filter(filter, ctx)?;
+                if inline_target_cost_reduction
+                    .replace((obj_filter, discount))
+                    .is_some()
+                {
+                    return Err(LoweringError::Unsupported(
+                        "v2:activated:duplicate-target-cost-reduction",
+                    ));
+                }
+            } else {
+                let mut red = lower_inline_activation_cost_reduction(delta, scale, ctx)?;
+                if let Some(cond) = condition {
+                    let rc = lower_resolution_condition(cond, ctx)?;
+                    if !rc.is_world_evaluable() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:activated:cost-reduction-cond-nonworld",
+                        ));
+                    }
+                    red = EngineValueExpr::conditional(
+                        rc.left,
+                        rc.comparison,
+                        rc.right,
+                        red,
+                        EngineValueExpr::Literal(RulesInteger::from(0)),
+                    );
+                }
+                if inline_cost_reduction.replace(red).is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:activated:duplicate-cost-reduction",
+                    ));
+                }
             }
         } else {
             exec_effects.push(eff.clone());
@@ -188,6 +213,7 @@ pub(crate) fn lower_activated_ability(
 
     // 1. Detect pure mana abilities per CR 605.1a (non-targeted, non-loyalty, produces mana).
     if inline_cost_reduction.is_none()
+        && inline_target_cost_reduction.is_none()
         && let Some(mana_outputs) =
             try_lower_pure_mana_abilities(cost, &exec_effects, &all_restrictions, ctx)?
     {
@@ -216,6 +242,11 @@ pub(crate) fn lower_activated_ability(
         && let v2::StaticAbility::LevelStructure(v2::LevelMarker::ClassLevel(lvl)) = effect.as_ref()
         && *lvl >= 2
     {
+        if inline_target_cost_reduction.is_some() {
+            return Err(LoweringError::Unsupported(
+                "v2:activated:class-target-cost-reduction",
+            ));
+        }
         let id = ctx.alloc_activated_id();
         if !hybrids.is_empty() {
             program.activation_hybrid_symbols.insert(id, hybrids);
@@ -311,6 +342,9 @@ pub(crate) fn lower_activated_ability(
             if let Some(red) = inline_cost_reduction {
                 program.activation_cost_reductions.insert(id, red);
             }
+            if let Some(tred) = inline_target_cost_reduction {
+                program.activation_target_cost_reductions.insert(id, tred);
+            }
             if let Some(res) = restriction {
                 program.activation_restrictions.insert(id, res);
             }
@@ -358,6 +392,9 @@ pub(crate) fn lower_activated_ability(
     }
     if let Some(red) = inline_cost_reduction {
         program.activation_cost_reductions.insert(id, red);
+    }
+    if let Some(tred) = inline_target_cost_reduction {
+        program.activation_target_cost_reductions.insert(id, tred);
     }
     if let Some(res) = restriction {
         program.activation_restrictions.insert(id, res);
@@ -475,11 +512,66 @@ fn cost_establishes_self_antecedent(
     })
 }
 
-fn lower_inline_activation_cost_reduction(
-    delta: &v2::ManaCost,
-    scale: Option<&v2::ValueExpr>,
-    ctx: &mut LowerCtx<'_>,
-) -> LowerResult<EngineValueExpr> {
+fn extract_inline_self_cost_reduction(
+    eff: &v2::Effect,
+) -> Option<(
+    Option<&v2::ManaCost>,
+    Option<&v2::ValueExpr>,
+    Option<&v2::ConditionExpr>,
+)> {
+    match eff {
+        v2::Effect::ApplyContinuous {
+            effect,
+            duration: v2::Duration::Permanent | v2::Duration::Instant,
+        } => {
+            if let v2::StaticAbility::ActivationCostModifier {
+                scope: v2::ActivationCostScope::ThisAbility,
+                activator: None,
+                delta,
+                less: true,
+                scale,
+                min_mana: None,
+                condition,
+            } = effect.as_ref()
+            {
+                return Some((Some(delta), scale.as_ref(), condition.as_ref()));
+            }
+            None
+        }
+        v2::Effect::BindVariable {
+            var: v2::VarName::X,
+            expr,
+            body,
+        } => {
+            if let [
+                v2::Effect::ApplyContinuous {
+                    effect,
+                    duration: v2::Duration::Permanent | v2::Duration::Instant,
+                },
+            ] = body.as_slice()
+                && let v2::StaticAbility::ActivationCostModifier {
+                    scope: v2::ActivationCostScope::ThisAbility,
+                    activator: None,
+                    delta,
+                    less: true,
+                    scale: None,
+                    min_mana: None,
+                    condition,
+                } = effect.as_ref()
+                && matches!(delta.symbols.as_slice(), [v2::ManaSymbol::VariableX])
+            {
+                return Some((None, Some(expr), condition.as_ref()));
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn lower_pure_generic_discount_u8(delta: Option<&v2::ManaCost>) -> LowerResult<u8> {
+    let Some(delta) = delta else {
+        return Ok(1);
+    };
     let mut generic_total: u8 = 0;
     for sym in &delta.symbols {
         match sym {
@@ -505,6 +597,15 @@ fn lower_inline_activation_cost_reduction(
             "v2:activated:cost-reduction-zero",
         ));
     }
+    Ok(generic_total)
+}
+
+fn lower_inline_activation_cost_reduction(
+    delta: Option<&v2::ManaCost>,
+    scale: Option<&v2::ValueExpr>,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EngineValueExpr> {
+    let generic_total = lower_pure_generic_discount_u8(delta)?;
     match scale {
         None => Ok(EngineValueExpr::Literal(RulesInteger::from(i64::from(
             generic_total,

@@ -785,18 +785,42 @@ pub(in crate::v2) fn parse_from_zone_list(ts: &mut TokenStream<'_>) -> PResult<V
             let had_comma = ts.eat_comma();
             let had_conj = ts.eat_any_word(&["and/or", "or", "and"]);
             if had_comma || had_conj {
-                let _ = ts.eat_word("from");
+                let had_prep = ts.eat_word("from");
                 if let Ok(mut z2) = try_parse(ts, parse_zone_ref) {
-                    if z2.owner == ZoneOwner::Default
-                        && matches!(
-                            z2.zone,
-                            ZoneKind::Graveyard | ZoneKind::Hand | ZoneKind::Library
-                        )
-                    {
-                        z2.owner = z1.owner;
+                    let is_exile_verb = !had_prep
+                        && z2.zone == ZoneKind::Exile
+                        && ts.peek().is_some_and(|t| match t.kind {
+                            TokenKind::Tilde => true,
+                            TokenKind::Word(w) => matches!(
+                                w.to_ascii_lowercase().as_str(),
+                                "it" | "them"
+                                    | "that"
+                                    | "those"
+                                    | "this"
+                                    | "these"
+                                    | "all"
+                                    | "each"
+                                    | "target"
+                                    | "a"
+                                    | "an"
+                                    | "the"
+                                    | "your"
+                                    | "their"
+                            ),
+                            _ => false,
+                        });
+                    if !is_exile_verb {
+                        if z2.owner == ZoneOwner::Default
+                            && matches!(
+                                z2.zone,
+                                ZoneKind::Graveyard | ZoneKind::Hand | ZoneKind::Library
+                            )
+                        {
+                            z2.owner = z1.owner;
+                        }
+                        from.push(z2);
+                        continue;
                     }
-                    from.push(z2);
-                    continue;
                 }
             }
             ts.restore(zcp);

@@ -1879,12 +1879,36 @@ fn parse_static_core_inner(
             ];
             for &(phrase, restriction) in SIMPLE_PLAYER_RESTRICTIONS {
                 if ts.eat_phrase(phrase) {
-                    return Ok(StaticAbility::PlayerRestriction {
+                    let first = StaticAbility::PlayerRestriction {
                         player,
                         restriction,
-                        condition,
-                    });
+                        condition: condition.clone(),
+                    };
+                    let ocp = ts.checkpoint();
+                    if ts.eat_word("or") {
+                        for &(phrase2, restriction2) in SIMPLE_PLAYER_RESTRICTIONS {
+                            if ts.eat_phrase(phrase2) {
+                                return Ok(StaticAbility::Compound(vec![
+                                    first,
+                                    StaticAbility::PlayerRestriction {
+                                        player,
+                                        restriction: restriction2,
+                                        condition,
+                                    },
+                                ]));
+                            }
+                        }
+                    }
+                    ts.restore(ocp);
+                    return Ok(first);
                 }
+            }
+            if ts.eat_phrase(&["get", "counters"]) {
+                return Ok(StaticAbility::RuleRestriction {
+                    subject: Some(SubjectRef::Player(player)),
+                    rule: RuleRestrictionKind::CantHaveCountersPutOn,
+                    condition,
+                });
             }
             {
                 let cm_cp = ts.checkpoint();

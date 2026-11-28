@@ -95,6 +95,12 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             another: true,
         });
     }
+    if ts.eat_phrase(&["any", "number", "of", "other", "targets"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::AnyNumber,
+            another: true,
+        });
+    }
     if ts.eat_phrase(&["any", "number", "of", "targets"]) {
         return Ok(SubjectRef::AnyTargetCounted {
             count: TargetCount::AnyNumber,
@@ -110,6 +116,12 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             another: false,
         });
     }
+    if ts.eat_phrase(&["up", "to", "three", "other", "targets"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::UpTo(3),
+            another: true,
+        });
+    }
     if ts.eat_any_phrase(&[
         &["one", "or", "two", "targets"],
         &["up", "to", "two", "targets"],
@@ -119,8 +131,55 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             another: false,
         });
     }
+    if ts.eat_any_phrase(&[
+        &["one", "or", "two", "other", "targets"],
+        &["up", "to", "two", "other", "targets"],
+    ]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::UpTo(2),
+            another: true,
+        });
+    }
     {
         let t_cp = ts.checkpoint();
+        if ts.eat_phrase(&["up", "to"])
+            && let Some(n) = ts.next_number(false)
+            && n >= 1
+            && let Ok(cnt) = u16::try_from(n)
+        {
+            let other = ts.eat_word("other");
+            let is_bare_any_target = ts.eat_word("targets")
+                || (cnt == 1
+                    && ts.eat_word("target")
+                    && (ts.is_eof()
+                        || matches!(
+                            ts.peek().map(|t| &t.kind),
+                            Some(
+                                TokenKind::Period
+                                    | TokenKind::Comma
+                                    | TokenKind::Semicolon
+                                    | TokenKind::Quoted(_)
+                            )
+                        )
+                        || ts.peek_word().is_some_and(|w| {
+                            w.eq_ignore_ascii_case("and")
+                                || w.eq_ignore_ascii_case("or")
+                                || w.eq_ignore_ascii_case("for")
+                                || w.eq_ignore_ascii_case("where")
+                                || w.eq_ignore_ascii_case("if")
+                                || w.eq_ignore_ascii_case("unless")
+                                || w.eq_ignore_ascii_case("until")
+                                || w.eq_ignore_ascii_case("equal")
+                                || w.eq_ignore_ascii_case("instead")
+                        })));
+            if is_bare_any_target {
+                return Ok(SubjectRef::AnyTargetCounted {
+                    count: TargetCount::UpTo(cnt),
+                    another: other,
+                });
+            }
+        }
+        ts.restore(t_cp);
         if ts.eat_phrase(&["one", ","])
             && ts.eat_phrase(&["two", ","])
             && ts.eat_phrase(&["or", "three", "targets"])
@@ -143,10 +202,22 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             });
         }
         ts.restore(t_cp);
+        if ts.eat_phrase(&["up", "to", "x", "other", "targets"]) {
+            return Ok(SubjectRef::AnyTargetCounted {
+                count: TargetCount::UpToX,
+                another: true,
+            });
+        }
         if ts.eat_phrase(&["up", "to", "x", "targets"]) {
             return Ok(SubjectRef::AnyTargetCounted {
                 count: TargetCount::UpToX,
                 another: false,
+            });
+        }
+        if ts.eat_phrase(&["x", "other", "targets"]) {
+            return Ok(SubjectRef::AnyTargetCounted {
+                count: TargetCount::VariableX,
+                another: true,
             });
         }
         if ts.eat_phrase(&["x", "targets"]) {
@@ -157,13 +228,15 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         }
         if let Some(n) = ts.next_number(false)
             && n >= 2
-            && ts.eat_word("targets")
             && let Ok(cnt) = u16::try_from(n)
         {
-            return Ok(SubjectRef::AnyTargetCounted {
-                count: TargetCount::Exact(cnt),
-                another: false,
-            });
+            let other = ts.eat_word("other");
+            if ts.eat_word("targets") {
+                return Ok(SubjectRef::AnyTargetCounted {
+                    count: TargetCount::Exact(cnt),
+                    another: other,
+                });
+            }
         }
         ts.restore(t_cp);
     }
@@ -484,6 +557,12 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                 }
                 return Ok(targets.remove(0));
             }
+            if another && count == TargetCount::Exact(1) {
+                return Ok(SubjectRef::AnyTargetCounted {
+                    count: TargetCount::Exact(1),
+                    another: true,
+                });
+            }
         }
         ts.restore(cp);
     }
@@ -540,13 +619,20 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
     {
         let cp = ts.checkpoint();
         let up_to = ts.eat_phrase(&["up", "to"]);
-        if let Some(n) = ts.next_number(false)
+        let cnt = if let Some(n) = ts.next_number(false) {
+            Some(ValueExpr::Const(n))
+        } else if ts.eat_word("x") {
+            Some(ValueExpr::Var(crate::v2::ir::VarName::X))
+        } else {
+            None
+        };
+        if let Some(count) = cnt
             && let Ok(flt) = try_parse(ts, parse_object_filter)
         {
             return Ok(SubjectRef::Counted {
                 filter: Box::new(flt),
                 count: CountSpec {
-                    count: ValueExpr::Const(n),
+                    count,
                     up_to,
                     any_number: false,
                 },
@@ -573,6 +659,22 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         }
         ts.restore(acp);
         return Ok(SubjectRef::All(Box::new(flt)));
+    }
+
+    // Strictly-typed `the player [or planeswalker] that creature is attacking` MUST run before
+    // `parse_player_ref` so `the player` does not greedily consume the head.
+    {
+        let acp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "player"]) {
+            let _ = ts.eat_phrase(&["or", "planeswalker"]);
+            if ts.eat_phrase(&["that", "creature", "is", "attacking"])
+                || ts.eat_phrase(&["it", "is", "attacking"])
+                || ts.eat_phrase(&["it's", "attacking"])
+            {
+                return Ok(SubjectRef::Player(PlayerRef::DefendingPlayer));
+            }
+        }
+        ts.restore(acp);
     }
 
     // `each opponent dealt combat damage this game by <flt>`
@@ -817,20 +919,7 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         return Ok(SubjectRef::Each(Box::new(flt)));
     }
 
-    // Strictly-typed anaphora references (including `that permanent or player` and `the player [or planeswalker] that creature is attacking`!)
-    {
-        let acp = ts.checkpoint();
-        if ts.eat_phrase(&["the", "player"]) {
-            let _ = ts.eat_phrase(&["or", "planeswalker"]);
-            if ts.eat_phrase(&["that", "creature", "is", "attacking"])
-                || ts.eat_phrase(&["it", "is", "attacking"])
-                || ts.eat_phrase(&["it's", "attacking"])
-            {
-                return Ok(SubjectRef::Player(PlayerRef::DefendingPlayer));
-            }
-        }
-        ts.restore(acp);
-    }
+    // Strictly-typed anaphora references (including `that permanent or player`)
     if ts.eat_phrase(&["that", "permanent", "or", "player"]) {
         return Ok(SubjectRef::Compound(vec![
             SubjectRef::Anaphora(AnaphoraRef::ThatPermanent),
@@ -997,6 +1086,9 @@ fn is_safe_compound_follow(ts: &TokenStream<'_>) -> bool {
 }
 
 fn parse_trailing_target_conjunct(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
+    if ts.eat_tilde() && is_safe_compound_follow(ts) {
+        return Ok(SubjectRef::SelfObject);
+    }
     if ts.eat_phrase(&["each", "player"]) {
         return Ok(SubjectRef::Player(PlayerRef::EachPlayer));
     }

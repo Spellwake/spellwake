@@ -3436,6 +3436,7 @@ impl EffectWindow {
                     ability.body,
                     crate::characteristics::ResolvedDuration::UntilEndOfTurn,
                     true,
+                    None,
                 );
             }
             for _ in 0..granted_next_spell_storms {
@@ -3450,6 +3451,7 @@ impl EffectWindow {
                     ability.body,
                     crate::characteristics::ResolvedDuration::UntilEndOfTurn,
                     true,
+                    None,
                 );
             }
         }

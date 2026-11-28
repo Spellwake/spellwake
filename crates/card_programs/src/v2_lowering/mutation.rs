@@ -554,6 +554,68 @@ pub(crate) fn lower_object_mutation(
         }
         v2::ObjectMutation::GainControl { controller } => {
             let dur = atoms::lower_duration(duration)?;
+            if !acc.target_set
+                && matches!(
+                    controller,
+                    v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+                )
+                && matches!(
+                    subject,
+                    v2::SubjectRef::TargetObject {
+                        count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                        ..
+                    }
+                )
+            {
+                let (obj_bt, obj_tc) = atoms::lower_subject_to_target(subject, ctx)?;
+                if matches!(
+                    obj_bt,
+                    BodyTarget::Object {
+                        zone: TargetZone::Battlefield,
+                        ..
+                    }
+                ) {
+                    let player_slot = ctx.alloc_binding()?;
+                    let mut c1 = BodyAcc::new();
+                    c1.register_target(
+                        BodyTarget::Player {
+                            opponents_only: *controller == v2::PlayerRef::TargetOpponent,
+                        },
+                        v2::TargetCount::Exact(1),
+                    )?;
+                    c1.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        domain: PromptDomain::Players {
+                            selector: PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer),
+                            min: 1,
+                            max: 1,
+                            random: false,
+                        },
+                        category: ChoiceCategory::Generic,
+                        bind_to: player_slot,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: true,
+                        option_branches: Vec::new(),
+                    })));
+                    let mut c2 = BodyAcc::new();
+                    c2.register_target(obj_bt, obj_tc)?;
+                    emit_object_mutation_selected(
+                        ObjectQuery::Targets,
+                        ZoneSelection::All,
+                        EngineObjectMutation::Control(ControlOp::Gain {
+                            controller: PlayerSelector::Bound(player_slot),
+                            duration: dur,
+                        }),
+                        &mut c2,
+                        ctx,
+                    )?;
+                    acc.push(Instruction::FixedTargetClause(Box::new(c1.into_body()?)));
+                    acc.push(Instruction::FixedTargetClause(Box::new(c2.into_body()?)));
+                    ctx.has_object_target = false;
+                    return Ok(());
+                }
+            }
             let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
             let ctrl = atoms::lower_player_ref(*controller, acc, ctx)?;
             emit_object_mutation_selected(
@@ -579,6 +641,76 @@ pub(crate) fn lower_object_mutation(
                     acc,
                     ctx,
                 );
+            }
+            if !acc.target_set
+                && matches!(
+                    subject,
+                    v2::SubjectRef::TargetObject {
+                        count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                        ..
+                    }
+                )
+                && let Some((opp_only, p_tc)) = match host_subject.as_ref() {
+                    v2::SubjectRef::TargetPlayer {
+                        opponent_only,
+                        count: tc @ (v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)),
+                    } => Some((*opponent_only, *tc)),
+                    v2::SubjectRef::Player(v2::PlayerRef::TargetPlayer) => {
+                        Some((false, v2::TargetCount::Exact(1)))
+                    }
+                    v2::SubjectRef::Player(v2::PlayerRef::TargetOpponent) => {
+                        Some((true, v2::TargetCount::Exact(1)))
+                    }
+                    _ => None,
+                }
+            {
+                let (obj_bt, obj_tc) = atoms::lower_subject_to_target(subject, ctx)?;
+                if matches!(
+                    obj_bt,
+                    BodyTarget::Object {
+                        zone: TargetZone::Battlefield,
+                        ..
+                    }
+                ) {
+                    let player_slot = ctx.alloc_binding()?;
+                    let mut c1 = BodyAcc::new();
+                    c1.register_target(
+                        BodyTarget::Player {
+                            opponents_only: opp_only,
+                        },
+                        p_tc,
+                    )?;
+                    c1.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                        chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        domain: PromptDomain::Players {
+                            selector: PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer),
+                            min: 1,
+                            max: 1,
+                            random: false,
+                        },
+                        category: ChoiceCategory::Generic,
+                        bind_to: player_slot,
+                        bind_unchosen: None,
+                        tag_partition: None,
+                        auto_resolve_trivial: true,
+                        option_branches: Vec::new(),
+                    })));
+                    let mut c2 = BodyAcc::new();
+                    c2.register_target(obj_bt, obj_tc)?;
+                    emit_object_mutation_selected(
+                        ObjectQuery::Targets,
+                        ZoneSelection::All,
+                        EngineObjectMutation::Attach(AttachOp::ToPlayer {
+                            player: PlayerSelector::Bound(player_slot),
+                        }),
+                        &mut c2,
+                        ctx,
+                    )?;
+                    acc.push(Instruction::FixedTargetClause(Box::new(c1.into_body()?)));
+                    acc.push(Instruction::FixedTargetClause(Box::new(c2.into_body()?)));
+                    ctx.has_object_target = false;
+                    return Ok(());
+                }
             }
             let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
             let attach_op = match host_subject.as_ref() {
@@ -1885,7 +2017,17 @@ fn lower_object_state_action(
                 ctx,
             )
         }
-        v2::ObjectStateAction::Flip => Err(LoweringError::Unsupported("v2:state-action-flip")),
+        v2::ObjectStateAction::Flip => {
+            require_instant_duration(duration, "v2:flip-unexpected-duration")?;
+            let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            emit_object_mutation_selected(
+                source,
+                selection,
+                EngineObjectMutation::Orientation(OrientationOp::Transform),
+                acc,
+                ctx,
+            )
+        }
         v2::ObjectStateAction::Suspect => {
             require_instant_duration(duration, "v2:suspect-unexpected-duration")?;
             let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;

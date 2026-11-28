@@ -1204,6 +1204,14 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                 && let Some(pt) = ts.next_base_pt()
             {
                 base_pt = Some(pt);
+                let kw_cp = ts.checkpoint();
+                if ts.eat_comma()
+                    && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
+                {
+                    keywords = kws;
+                } else {
+                    ts.restore(kw_cp);
+                }
             }
             let mut extra_ability = None;
             let mut gained_all_creature_types = false;

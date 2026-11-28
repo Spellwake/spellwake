@@ -2461,6 +2461,8 @@ pub enum Instruction {
         body: Box<ExecutableBody>,
         expires: ResolvedDuration,
         once: bool,
+        /// When true, restricts firing to events whose subject object matches the resolving entry's chosen target.
+        bind_target: bool,
     },
     /// Execute `body` sequentially `count` times (evaluated once on loop entry).
     RepeatLoop {
@@ -7866,7 +7868,12 @@ impl ExecutableBody {
                     }
                     None
                 }
-                Instruction::ScheduleDelayedEventTrigger { trigger, body, .. } => {
+                Instruction::ScheduleDelayedEventTrigger {
+                    trigger,
+                    body,
+                    bind_target,
+                    ..
+                } => {
                     let temp = TriggeredAbility {
                         id: TriggeredAbilityId(0),
                         condition: trigger.as_ref().clone(),
@@ -7874,7 +7881,11 @@ impl ExecutableBody {
                         body: body.as_ref().clone(),
                     };
                     temp.validate_body(vocabulary)?;
-                    None
+                    if *bind_target {
+                        Some(toolbox_object_target_family(self.target)?)
+                    } else {
+                        None
+                    }
                 }
                 Instruction::RepeatLoop { count, body } => {
                     if body.target != BodyTarget::None {
@@ -9588,6 +9599,8 @@ pub struct Program {
     pub additional_cast_costs: Vec<AdditionalCastCost>,
     /// Mandatory additional mana cost paid for each chosen target beyond the first (Strive / Fireball).
     pub per_extra_target_cost: Option<ManaCost>,
+    /// Printed deck-construction rule allowing this card to be a player's commander (CR 903.3).
+    pub can_be_commander: bool,
     /// Copiable battlefield replacement abilities; admitted action scope is explicit.
     pub zone_replacements: Vec<ZoneReplacementAbility>,
     /// Authored copiable types, independent of the executable body shape.
@@ -9858,6 +9871,7 @@ impl Program {
             graveyard_self_cast: None,
             additional_cast_costs: vec![],
             per_extra_target_cost: None,
+            can_be_commander: false,
             names: spellwake_contracts::names::ObjectNames::nameless(),
             supertypes: BTreeSet::new(),
             kind,

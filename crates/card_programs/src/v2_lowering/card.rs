@@ -28,9 +28,9 @@ use spellwake_engine::{
     program::{
         BodyTarget, CardType, CastTimingRestriction, CounterTriggerKind, DieRollBand, Disturb,
         EnchantmentSubtype, ExecutableBody, GrowthKeyword, Instruction, ModalUniqueness,
-        ObjectClause, ObjectFilter, Program, ProgramKind, SourceRelation, SpellModes, SpellSubtype,
-        SplitCard, StatusTriggerKind, TriggerCondition, TriggerEvent, TriggerGrouping, TriggerSpec,
-        TriggeredAbility, ValueExpr as EngineValueExpr,
+        ObjectClause, ObjectFilter, Program, ProgramKind, SelfFlashPermission, SourceRelation,
+        SpellModes, SpellSubtype, SplitCard, StatusTriggerKind, TriggerCondition, TriggerEvent,
+        TriggerGrouping, TriggerSpec, TriggeredAbility, ValueExpr as EngineValueExpr,
     },
     toolbox::{
         ApplyContinuousSpec, CounterOp, MutateObjectSpec, ObjectMutation, ObjectQuery,
@@ -173,6 +173,8 @@ fn lower_granted_face_inner(
         || scratch.conspire
         || scratch.assist
         || scratch.cipher
+        || scratch.can_be_commander
+        || scratch.graveyard_self_cast.is_some()
         || scratch.printed_toxic.is_some()
     {
         return Err(LoweringError::Unsupported(
@@ -289,6 +291,37 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
     })
 }
 
+fn is_self_flash_grant(eff: &v2::Effect) -> bool {
+    matches!(
+        eff,
+        v2::Effect::MutateObject {
+            subject: v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+            mutation: v2::ObjectMutation::GrantKeywords(kws),
+            ..
+        } if matches!(
+            kws.as_slice(),
+            [v2::KeywordSpec {
+                kind: v2::KeywordKind::Flash,
+                param: None,
+            }]
+        )
+    )
+}
+
+fn extract_spell_conditional_flash(eff: &v2::Effect) -> Option<&v2::ConditionExpr> {
+    match eff {
+        v2::Effect::MutateObject {
+            duration: v2::Duration::ForAsLongAs(cond),
+            ..
+        } if is_self_flash_grant(eff) => Some(cond.as_ref()),
+        v2::Effect::ScopedDuration {
+            duration: v2::Duration::ForAsLongAs(cond),
+            body,
+        } if body.len() == 1 && is_self_flash_grant(&body[0]) => Some(cond.as_ref()),
+        _ => None,
+    }
+}
+
 fn lower_face_v2_inner(
     card: &InventoryCard,
     face: &CatalogFace,
@@ -360,6 +393,19 @@ fn lower_face_v2_inner(
                     &mut program,
                     &mut ctx,
                 )?;
+            } else if let Some(cond) = extract_spell_conditional_flash(eff) {
+                if program.conditional_flash.is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:spell:duplicate-conditional-flash",
+                    ));
+                }
+                let rc = lower_resolution_condition(cond, &mut ctx)?;
+                if !rc.is_world_evaluable() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:spell:conditional-flash-nonworld",
+                    ));
+                }
+                program.conditional_flash = Some(SelfFlashPermission::Condition(Box::new(rc)));
             } else {
                 spell_exec_effects.push(eff.clone());
             }
@@ -699,7 +745,17 @@ fn lower_face_v2_inner(
             .keywords
             .iter()
             .any(|k| k.kind == v2::KeywordKind::Station);
-        if has_station
+        let has_level_up = compiled
+            .keywords
+            .iter()
+            .any(|k| k.kind == v2::KeywordKind::LevelUp);
+        if has_level_up
+            && table_rows
+                .iter()
+                .all(|(_, _, _, payload)| matches!(payload, v2::TableRowPayload::Face(_)))
+        {
+            lower_leveler_table_rows(&table_rows, &mut program, &mut ctx)?;
+        } else if has_station
             && table_rows.iter().all(|(min, max, open_ended, payload)| {
                 *min > 0
                     && max.is_none()
@@ -2009,6 +2065,124 @@ fn lower_die_roll_table_rows(
 
     if !attach_die_roll_bands(program, &bands) {
         return Err(LoweringError::Unsupported("v2:ability:table-row"));
+    }
+    Ok(())
+}
+
+fn lower_leveler_table_rows(
+    table_rows: &[(u16, Option<u16>, bool, &v2::TableRowPayload)],
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    for &(min, max, _open_ended, payload) in table_rows {
+        let v2::TableRowPayload::Face(subface) = payload else {
+            return Err(LoweringError::Unsupported("v2:static-level-structure"));
+        };
+        if let Some(hi) = max
+            && hi < min
+        {
+            return Err(LoweringError::Unsupported("v2:static-level-structure"));
+        }
+        let at_least_min = StaticSourceCondition::SourceCounterAtLeast {
+            kind: EngineCounterKind::Level,
+            minimum: min,
+        };
+        let band_cond = if let Some(hi) = max {
+            let upper_excl = hi
+                .checked_add(1)
+                .ok_or(LoweringError::Unsupported("v2:static-level-structure"))?;
+            StaticSourceCondition::And(
+                Box::new(at_least_min),
+                Box::new(StaticSourceCondition::Not(Box::new(
+                    StaticSourceCondition::SourceCounterAtLeast {
+                        kind: EngineCounterKind::Level,
+                        minimum: upper_excl,
+                    },
+                ))),
+            )
+        } else {
+            at_least_min
+        };
+
+        let mut base_pt: Option<(i32, i32)> = None;
+        let mut clean_face = subface.as_ref().clone();
+        clean_face.statics.retain(|st| {
+            if let v2::StaticAbility::LevelStructure(v2::LevelMarker::BasePT(p, t)) = st {
+                base_pt = Some((*p, *t));
+                false
+            } else {
+                true
+            }
+        });
+
+        let (granted, activated_restricted) =
+            lower_granted_face_with_restrictions(&clean_face, ctx)?;
+        let mut parts: Vec<StaticPart> = Vec::new();
+        if !granted.keywords.is_empty() {
+            parts.push(StaticPart::Abilities(AbilityChange::grant_keywords(
+                granted.keywords,
+            )));
+        }
+        if let Some((p, t)) = base_pt {
+            parts.push(StaticPart::SetPT(NumericPair {
+                power: NumericExpression::Literal(RulesInteger::from(i64::from(p))),
+                toughness: NumericExpression::Literal(RulesInteger::from(i64::from(t))),
+            }));
+        }
+        for tr in granted.triggered {
+            parts.push(StaticPart::GrantTrigger(Box::new(tr)));
+        }
+        for mut ab in granted.activated {
+            ab.id = ActivatedAbilityId(0);
+            parts.push(StaticPart::GrantActivated(Box::new(ab)));
+        }
+        for (mut ab, res) in activated_restricted {
+            ab.id = ActivatedAbilityId(0);
+            parts.push(StaticPart::GrantActivatedRestricted {
+                ability: Box::new(ab),
+                restriction: Box::new(res),
+            });
+        }
+        for ma in granted.mana {
+            let part = match ma.output {
+                ManaOutput::Fixed(bundle) if bundle.len() == 1 => {
+                    let Some((&color, qty)) = bundle.iter().next() else {
+                        return Err(LoweringError::Unsupported("v2:static-level-structure"));
+                    };
+                    if *qty != 1.into() {
+                        return Err(LoweringError::Unsupported("v2:static-level-structure"));
+                    }
+                    StaticPart::GrantFixedColorMana(color)
+                }
+                ManaOutput::ChooseColor { amount, colors }
+                    if amount == 1.into()
+                        && colors.len() == 5
+                        && !colors.contains(&ManaType::Colourless) =>
+                {
+                    StaticPart::GrantAnyColorMana
+                }
+                _ => return Err(LoweringError::Unsupported("v2:static-level-structure")),
+            };
+            parts.push(part);
+        }
+
+        if !parts.is_empty() {
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: PermanentSelector {
+                        controller: ControllerSelector::SourceItself,
+                        ..PermanentSelector::default()
+                    },
+                    parts: StaticParts(parts),
+                },
+                Some(band_cond.clone()),
+            )?;
+        }
+        for st in granted.statics {
+            push_static_ability(program, st, Some(band_cond.clone()))?;
+        }
     }
     Ok(())
 }

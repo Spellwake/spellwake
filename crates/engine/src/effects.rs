@@ -1954,6 +1954,8 @@ struct ResolutionResults {
     loop_player: Option<SeatId>,
     /// Total damage prevented during this resolution (CR 615.6, e.g. "for each 1 damage prevented this way").
     damage_prevented_this_resolution: RulesInteger,
+    /// Total damage actually dealt during this resolution (after prevention/replacement, e.g. "equal to the damage dealt this way").
+    damage_dealt_this_resolution: RulesInteger,
     /// Whether any damage was dealt during this resolution (e.g. "if damage is dealt this way").
     dealt_damage_this_resolution: bool,
 }
@@ -2011,6 +2013,7 @@ impl Default for ResolutionResults {
             manifest_dread_candidates: Vec::new(),
             loop_player: None,
             damage_prevented_this_resolution: 0.into(),
+            damage_dealt_this_resolution: 0.into(),
             dealt_damage_this_resolution: false,
         }
     }
@@ -9000,8 +9003,32 @@ impl EffectWindow {
         {
             return false;
         }
+        if clause.flags.contains(ObjectFilterFlags::NOT_EQUIPPED)
+            && evaluated.objects.values().any(|att| {
+                att.zone == ObjectZone::Battlefield
+                    && att.attached_to == Some(TargetRef::Object(id))
+                    && matches!(
+                        att.attachment_kind,
+                        Some(crate::attachment::AttachmentKind::Equipment)
+                    )
+            })
+        {
+            return false;
+        }
         if clause.flags.contains(ObjectFilterFlags::ENCHANTED)
             && !evaluated.objects.values().any(|att| {
+                att.zone == ObjectZone::Battlefield
+                    && att.attached_to == Some(TargetRef::Object(id))
+                    && matches!(
+                        att.attachment_kind,
+                        Some(crate::attachment::AttachmentKind::Aura(_))
+                    )
+            })
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::NOT_ENCHANTED)
+            && evaluated.objects.values().any(|att| {
                 att.zone == ObjectZone::Battlefield
                     && att.attached_to == Some(TargetRef::Object(id))
                     && matches!(
@@ -9790,6 +9817,24 @@ impl EffectWindow {
                     .get(&src)
                     .is_some_and(|kind| p.current_creature_subtypes.contains(kind))
             })
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::NOT_MATCHES_SOURCE_ENTRY_TYPE)
+            && ability_source.is_some_and(|src| {
+                self.entry_creature_type_choices
+                    .get(&src)
+                    .is_some_and(|kind| p.current_creature_subtypes.contains(kind))
+            })
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::ATTACHED_TO_CONTROLLER)
+            && p.attached_to != Some(TargetRef::Player(controller))
         {
             return false;
         }

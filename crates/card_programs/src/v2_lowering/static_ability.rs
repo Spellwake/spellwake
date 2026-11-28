@@ -66,6 +66,243 @@ use crate::v2_lowering::{
     value::{lower_pt_delta, lower_value_const, lower_value_expr},
 };
 
+fn extract_single_any_of(
+    flt: &v2::ObjectFilter,
+) -> Option<(v2::ObjectFilter, Vec<v2::ObjectFilter>)> {
+    let mut found_idx: Option<usize> = None;
+    for (i, pred) in flt.predicates.iter().enumerate() {
+        if matches!(pred, v2::FilterPredicate::AnyOf(_)) {
+            if found_idx.is_some() {
+                return None;
+            }
+            found_idx = Some(i);
+        }
+    }
+    let idx = found_idx?;
+    let v2::FilterPredicate::AnyOf(branches) = &flt.predicates[idx] else {
+        return None;
+    };
+    if branches.len() < 2 {
+        return None;
+    }
+    let mut base = flt.clone();
+    base.predicates.remove(idx);
+    Some((base, branches.clone()))
+}
+
+fn merge_v2_filter_for_selector(
+    base: &v2::ObjectFilter,
+    extra: &v2::ObjectFilter,
+) -> Option<v2::ObjectFilter> {
+    if extra.is_ability || extra.any_spell || !extra.zones.is_empty() {
+        return None;
+    }
+    if base.controller.is_some()
+        && extra.controller.is_some()
+        && base.controller != extra.controller
+    {
+        return None;
+    }
+    if base.owner.is_some() && extra.owner.is_some() && base.owner != extra.owner {
+        return None;
+    }
+    if base.combat.is_some() && extra.combat.is_some() && base.combat != extra.combat {
+        return None;
+    }
+    if base.tapped.is_some() && extra.tapped.is_some() && base.tapped != extra.tapped {
+        return None;
+    }
+    if base.token.is_some() && extra.token.is_some() && base.token != extra.token {
+        return None;
+    }
+    if base.color_arity.is_some()
+        && extra.color_arity.is_some()
+        && base.color_arity != extra.color_arity
+    {
+        return None;
+    }
+    if !base.any_types.is_empty() && !extra.any_types.is_empty() {
+        return None;
+    }
+    if !base.any_colors.is_empty() && !extra.any_colors.is_empty() {
+        return None;
+    }
+    if !base.subtypes.is_empty()
+        && !extra.subtypes.is_empty()
+        && base.subtypes_match_any != extra.subtypes_match_any
+    {
+        return None;
+    }
+    if !base.required_keywords.is_empty()
+        && !extra.required_keywords.is_empty()
+        && base.keywords_match_any != extra.keywords_match_any
+    {
+        return None;
+    }
+
+    let mut out = base.clone();
+    out.all_types = out.all_types.union(extra.all_types);
+    if out.any_types.is_empty() {
+        out.any_types = extra.any_types;
+    }
+    out.forbidden_types = out.forbidden_types.union(extra.forbidden_types);
+    out.required_supertypes = out.required_supertypes.union(extra.required_supertypes);
+    out.forbidden_supertypes = out.forbidden_supertypes.union(extra.forbidden_supertypes);
+    if out.subtypes.is_empty() {
+        out.subtypes_match_any = extra.subtypes_match_any;
+    }
+    out.subtypes.extend(extra.subtypes.iter().cloned());
+    out.forbidden_subtypes
+        .extend(extra.forbidden_subtypes.iter().cloned());
+    if out.any_colors.is_empty() {
+        out.any_colors = extra.any_colors;
+    }
+    out.forbidden_colors = out.forbidden_colors.union(extra.forbidden_colors);
+    if out.color_arity.is_none() {
+        out.color_arity = extra.color_arity;
+    }
+    if out.controller.is_none() {
+        out.controller = extra.controller;
+    }
+    if out.owner.is_none() {
+        out.owner = extra.owner;
+    }
+    if out.combat.is_none() {
+        out.combat = extra.combat;
+    }
+    if out.tapped.is_none() {
+        out.tapped = extra.tapped;
+    }
+    if out.token.is_none() {
+        out.token = extra.token;
+    }
+    if out.required_keywords.is_empty() {
+        out.keywords_match_any = extra.keywords_match_any;
+    }
+    out.required_keywords
+        .extend(extra.required_keywords.iter().copied());
+    out.forbidden_keywords
+        .extend(extra.forbidden_keywords.iter().copied());
+    out.stat_bounds.extend(extra.stat_bounds.iter().cloned());
+    out.flags = out.flags.union(extra.flags);
+    out.predicates.extend(extra.predicates.iter().cloned());
+    out.any_permanent |= extra.any_permanent;
+    out.any_card |= extra.any_card;
+    Some(out)
+}
+
+fn is_invertible_selector_branch(b: &v2::ObjectFilter) -> bool {
+    let no_extra = b.forbidden_types.is_empty()
+        && b.forbidden_supertypes.is_empty()
+        && b.forbidden_subtypes.is_empty()
+        && b.any_colors.is_empty()
+        && b.forbidden_colors.is_empty()
+        && b.color_arity.is_none()
+        && b.controller.is_none()
+        && b.owner.is_none()
+        && b.zones.is_empty()
+        && b.combat.is_none()
+        && b.forbidden_keywords.is_empty()
+        && b.stat_bounds.is_empty()
+        && b.predicates.is_empty()
+        && !b.any_permanent
+        && !b.any_card
+        && !b.any_spell
+        && !b.is_ability;
+    if !no_extra {
+        return false;
+    }
+    let has_types = !b.all_types.is_empty() || !b.any_types.is_empty();
+    let has_supertypes = !b.required_supertypes.is_empty();
+    let has_subs = !b.subtypes.is_empty();
+    let has_kws = !b.required_keywords.is_empty();
+    let has_token = b.token.is_some();
+    let has_tapped = b.tapped.is_some();
+    let has_flags = !b.flags.is_empty();
+    let axes = u8::from(has_types)
+        + u8::from(has_supertypes)
+        + u8::from(has_subs)
+        + u8::from(has_kws)
+        + u8::from(has_token)
+        + u8::from(has_tapped)
+        + u8::from(has_flags);
+    if axes != 1 {
+        return false;
+    }
+    if has_types {
+        return (b.all_types.0 | b.any_types.0).count_ones() == 1;
+    }
+    if has_supertypes {
+        return b.required_supertypes.0.count_ones() == 1;
+    }
+    if has_subs {
+        return b.subtypes.len() == 1;
+    }
+    if has_kws {
+        return b.required_keywords.len() == 1;
+    }
+    if has_flags {
+        return b.flags == v2::FilterFlags::ATTACKED_THIS_TURN
+            || b.flags == v2::FilterFlags::IS_COMMANDER
+            || b.flags == v2::FilterFlags::NOT_COMMANDER
+            || b.flags == v2::FilterFlags::FACE_DOWN
+            || b.flags == v2::FilterFlags::FACE_UP
+            || b.flags == v2::FilterFlags::WITH_ANY_COUNTER
+            || b.flags == v2::FilterFlags::WITHOUT_COUNTERS
+            || b.flags == v2::FilterFlags::ENCHANTED
+            || b.flags == v2::FilterFlags::EQUIPPED;
+    }
+    true
+}
+
+fn invertible_branch_for_exclude(
+    target: &v2::ObjectFilter,
+    other: &v2::ObjectFilter,
+) -> Option<v2::ObjectFilter> {
+    let mut copy = target.clone();
+    if copy.controller.is_some() && copy.controller == other.controller {
+        copy.controller = None;
+    }
+    is_invertible_selector_branch(&copy).then_some(copy)
+}
+
+fn try_split_disjoint_any_of_filter(flt: &v2::ObjectFilter) -> Option<Vec<v2::ObjectFilter>> {
+    let (base, branches) = extract_single_any_of(flt)?;
+    if branches.len() != 2 {
+        return None;
+    }
+    let (first_idx, second_idx, neg_first) =
+        if let Some(neg) = invertible_branch_for_exclude(&branches[0], &branches[1]) {
+            (0usize, 1usize, neg)
+        } else {
+            let neg = invertible_branch_for_exclude(&branches[1], &branches[0])?;
+            (1usize, 0usize, neg)
+        };
+    let f1 = merge_v2_filter_for_selector(&base, &branches[first_idx])?;
+    let mut f2 = merge_v2_filter_for_selector(&base, &branches[second_idx])?;
+    f2.predicates.push(v2::FilterPredicate::Exclude(Box::new(
+        v2::SubjectRef::Group(Box::new(neg_first)),
+    )));
+    Some(vec![f1, f2])
+}
+
+fn try_split_any_of_filter_idempotent(flt: &v2::ObjectFilter) -> Option<Vec<v2::ObjectFilter>> {
+    let (base, branches) = extract_single_any_of(flt)?;
+    let mut out = Vec::with_capacity(branches.len());
+    for b in &branches {
+        out.push(merge_v2_filter_for_selector(&base, b)?);
+    }
+    Some(out)
+}
+
+fn rebuild_group_subject(orig: &v2::SubjectRef, flt: v2::ObjectFilter) -> v2::SubjectRef {
+    match orig {
+        v2::SubjectRef::All(_) => v2::SubjectRef::All(Box::new(flt)),
+        v2::SubjectRef::Each(_) => v2::SubjectRef::Each(Box::new(flt)),
+        _ => v2::SubjectRef::Group(Box::new(flt)),
+    }
+}
+
 fn compound_subject_has_ambiguous_trailing_controller(parts: &[v2::SubjectRef]) -> bool {
     let mut seen_unscoped_group = false;
     for part in parts {
@@ -244,6 +481,94 @@ pub(crate) fn lower_static_into_program(
                 )?;
             }
             return Ok(());
+        }
+        v2::StaticAbility::ContinuousModifyPT {
+            subject:
+                subj @ (v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)),
+            power,
+            toughness,
+            grant_keywords,
+            scale,
+            condition,
+        } => {
+            if let Some(parts) = try_split_disjoint_any_of_filter(f) {
+                for part in parts {
+                    lower_static_into_program(
+                        &v2::StaticAbility::ContinuousModifyPT {
+                            subject: rebuild_group_subject(subj, part),
+                            power: *power,
+                            toughness: *toughness,
+                            grant_keywords: grant_keywords.clone(),
+                            scale: scale.clone(),
+                            condition: condition.clone(),
+                        },
+                        program,
+                        ctx,
+                    )?;
+                }
+                return Ok(());
+            }
+        }
+        v2::StaticAbility::GrantKeywords {
+            subject:
+                subj @ (v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)),
+            keywords,
+            condition,
+        } if !f.any_spell => {
+            if let Some(parts) = try_split_any_of_filter_idempotent(f) {
+                for part in parts {
+                    lower_static_into_program(
+                        &v2::StaticAbility::GrantKeywords {
+                            subject: rebuild_group_subject(subj, part),
+                            keywords: keywords.clone(),
+                            condition: condition.clone(),
+                        },
+                        program,
+                        ctx,
+                    )?;
+                }
+                return Ok(());
+            }
+        }
+        v2::StaticAbility::RemoveAllAbilities {
+            subject:
+                subj @ (v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)),
+            except_mana,
+        } => {
+            if let Some(parts) = try_split_any_of_filter_idempotent(f) {
+                for part in parts {
+                    lower_static_into_program(
+                        &v2::StaticAbility::RemoveAllAbilities {
+                            subject: rebuild_group_subject(subj, part),
+                            except_mana: *except_mana,
+                        },
+                        program,
+                        ctx,
+                    )?;
+                }
+                return Ok(());
+            }
+        }
+        v2::StaticAbility::SetBasePT {
+            subject:
+                subj @ (v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)),
+            power,
+            toughness,
+        } => {
+            if let Some(parts) = try_split_any_of_filter_idempotent(f) {
+                for part in parts {
+                    lower_static_into_program(
+                        &v2::StaticAbility::SetBasePT {
+                            subject: rebuild_group_subject(subj, part),
+                            power: *power,
+                            toughness: *toughness,
+                        },
+                        program,
+                        ctx,
+                    )?;
+                }
+                return Ok(());
+            }
         }
         _ => {}
     }
@@ -4474,7 +4799,70 @@ fn lower_zone_cast_permission_into_program(
             )
         }
         v2::CastPermissionMode::AlternativeCost(costs) => {
-            if zone.is_some() {
+            if let Some(zr) = zone {
+                if zr.zone == v2::ZoneKind::Graveyard
+                    && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+                    && player == v2::PlayerRef::You
+                    && filter.is_none()
+                    && matches!(subject, Some(v2::SubjectRef::SelfObject))
+                    && condition.is_none()
+                    && !costs.is_empty()
+                    && !program.has_type(CardType::Land)
+                {
+                    if program.graveyard_self_cast.is_some() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-duplicate-graveyard-self-cast",
+                        ));
+                    }
+                    let is_energy_only = |mc: &v2::ManaCost| {
+                        !mc.symbols.is_empty()
+                            && mc
+                                .symbols
+                                .iter()
+                                .all(|s| matches!(s, v2::ManaSymbol::Energy))
+                    };
+                    let has_mana_payment = costs
+                        .iter()
+                        .any(|c| matches!(c, v2::Cost::Mana(mc) if !is_energy_only(mc)));
+                    if has_mana_payment {
+                        let mut mana = ManaCost::free();
+                        let mut extra = Vec::new();
+                        for atom in costs {
+                            match atom {
+                                v2::Cost::Mana(mc) if !is_energy_only(mc) => {
+                                    let fixed = lower_v2_fixed_mana_cost(mc)?;
+                                    merge_mana_cost(&mut mana, &fixed);
+                                }
+                                other => {
+                                    let lowered = lower_extra_cost_atom(other, ctx)?;
+                                    if is_battlefield_only_source_cost(&lowered) {
+                                        return Err(LoweringError::Unsupported(
+                                            "v2:static-gy-alt-cost-battlefield-source",
+                                        ));
+                                    }
+                                    extra.push(lowered);
+                                }
+                            }
+                        }
+                        program.graveyard_self_cast =
+                            Some(GraveyardSelfCast::WithAlternativeCost { mana, extra });
+                        return Ok(());
+                    }
+                    if program.printed_mana_cost().is_some() {
+                        let mut extra = Vec::with_capacity(costs.len());
+                        for atom in costs {
+                            let lowered = lower_extra_cost_atom(atom, ctx)?;
+                            if is_battlefield_only_source_cost(&lowered) {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:static-gy-extra-cost-battlefield-source",
+                                ));
+                            }
+                            extra.push(lowered);
+                        }
+                        program.graveyard_self_cast = Some(GraveyardSelfCast::WithExtraCost(extra));
+                        return Ok(());
+                    }
+                }
                 return Err(LoweringError::Unsupported("v2:static-alt-cost-with-zone"));
             }
             let [v2::Cost::Mana(mc)] = costs.as_slice() else {
@@ -4672,6 +5060,19 @@ fn lower_trigger_modifier_into_program(
                 return Err(LoweringError::Unsupported(
                     "v2:static-trigger-modifier-zero",
                 ));
+            }
+            if let Some(parts) = try_split_disjoint_any_of_filter(filter) {
+                for part in parts {
+                    lower_trigger_modifier_into_program(
+                        kind,
+                        &part,
+                        permanent_filter,
+                        extra_count,
+                        program,
+                        ctx,
+                    )?;
+                }
+                return Ok(());
             }
             let triggering_source = if filter.is_empty() {
                 None
@@ -5170,9 +5571,10 @@ fn lower_global_flag_into_program(
                 None,
             )
         }
-        v2::StaticFlagKind::CanBeCommander => Err(LoweringError::Unsupported(
-            "v2:static-flag-can-be-commander",
-        )),
+        v2::StaticFlagKind::CanBeCommander => {
+            program.can_be_commander = true;
+            Ok(())
+        }
         v2::StaticFlagKind::MayExertOnAttack => {
             program.triggered.push(TriggeredAbility {
                 id: ctx.alloc_triggered_id(),

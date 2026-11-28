@@ -7817,3 +7817,264 @@ fn stage4a_mega_wave_a4_6_coven_distinct_names_exert_filtered_entered_and_multi_
         "Coven must draw 1 card when Alice has 3 distinct powers (2, 3, and 4)"
     );
 }
+
+#[test]
+fn stage4a_mega_wave_a4_7_leveler_damage_dealt_flip_commander_gy_cast_and_not_enchanted() {
+    let vocab = test_vocab();
+
+    // 1. Leveler band lowering: Student of Warfare (LEVEL 2-6 -> 3/3 First strike; LEVEL 7+ -> 4/4 Double strike)
+    let student = compile_card(
+        &vocab,
+        "Student of Warfare",
+        "Creature \u{2014} Human Knight",
+        Some("{W}"),
+        Some(("1", "1")),
+        "Level up {W}\nLEVEL 2-6\n3/3\nFirst strike\nLEVEL 7+\n4/4\nDouble strike",
+    );
+    assert!(
+        student.static_conditions.len() >= 2,
+        "Leveler must lower both LEVEL 2-6 and LEVEL 7+ bands with static source conditions"
+    );
+
+    // 2. DamageDealtThisResolution: Corrupt (deals damage equal to Swamps you control; gain life equal to damage dealt)
+    let corrupt = compile_card(
+        &vocab,
+        "Corrupt",
+        "Sorcery",
+        Some("{5}{B}"),
+        None,
+        "Corrupt deals damage to any target equal to the number of Swamps you control. You gain life equal to the damage dealt this way.",
+    );
+
+    // 3. Program::can_be_commander: Teferi, Temporal Archmage-style static flag
+    let commander_pw = compile_card(
+        &vocab,
+        "Commander Sage",
+        "Legendary Creature \u{2014} Human",
+        Some("{2}{U}"),
+        Some(("2", "2")),
+        "Commander Sage can be your commander.",
+    );
+    assert!(
+        commander_pw.can_be_commander,
+        "CanBeCommander static flag must set Program::can_be_commander"
+    );
+
+    // 4. GraveyardSelfCast::WithAlternativeCost: Raffine's Guidance
+    let guidance = compile_card(
+        &vocab,
+        "Raffine's Guidance",
+        "Enchantment \u{2014} Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +1/+1.\nYou may cast this card from your graveyard by paying {2}{W} rather than paying its mana cost.",
+    );
+    assert!(
+        matches!(
+            guidance.graveyard_self_cast,
+            Some(spellwake_engine::program::GraveyardSelfCast::WithAlternativeCost { .. })
+        ),
+        "Raffine's Guidance must lower into GraveyardSelfCast::WithAlternativeCost"
+    );
+
+    // 5. NOT_ENCHANTED: Winds of Rath (destroys unenchanted creatures, spares enchanted ones!)
+    let winds = compile_card(
+        &vocab,
+        "Winds of Rath",
+        "Sorcery",
+        Some("{3}{W}{W}"),
+        None,
+        "Destroy all creatures that aren't enchanted. They can't be regenerated.",
+    );
+
+    // 6. ScheduleDelayedEventTrigger { bind_target: true }: Cryptek-style delayed dies trigger
+    let cryptek = compile_card(
+        &vocab,
+        "Cryptek",
+        "Artifact Creature \u{2014} Human",
+        Some("{3}{B}"),
+        Some(("3", "3")),
+        "{1}{B}, {T}: Choose another target artifact creature you control. When that creature dies this turn, return it to the battlefield tapped under your control.",
+    );
+    assert_eq!(
+        cryptek.activated.len(),
+        1,
+        "Cryptek must lower its target-bound delayed dies trigger without PhantomTarget"
+    );
+
+    // 7. Conditional inline activation cost reduction: Esquire of the King
+    let esquire = compile_card(
+        &vocab,
+        "Esquire of the King",
+        "Creature \u{2014} Human Soldier",
+        Some("{W}"),
+        Some(("1", "1")),
+        "{4}{W}, {T}: Creatures you control get +1/+1 until end of turn. This ability costs {2} less to activate if you control a legendary creature.",
+    );
+    assert!(
+        !esquire.activation_cost_reductions.is_empty(),
+        "Esquire of the King must lower its conditional activation cost reduction"
+    );
+
+    let swamp = compile_card(
+        &vocab,
+        "Swamp",
+        "Basic Land \u{2014} Swamp",
+        None,
+        None,
+        "{T}: Add {B}.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let aura = compile_card(
+        &vocab,
+        "Holy Strength",
+        "Enchantment \u{2014} Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +1/+2.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swamp,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: corrupt,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: aura,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: winds,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::White, 4),
+            (ALICE, ManaType::Colourless, 10),
+        ],
+        5,
+    );
+
+    // Live gameplay test A: Corrupt with 3 Swamps deals 3 damage to Bob AND heals Alice by 3!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        17.into(),
+        "Corrupt with 3 Swamps must deal 3 damage to Bob"
+    );
+    assert_eq!(
+        life(&game, ALICE),
+        23.into(),
+        "Corrupt must gain Alice life equal to DamageDealtThisResolution (3)"
+    );
+
+    // Live gameplay test B: Enchant Alice's Bear (#5) with Holy Strength (#7), then cast Winds of Rath (#8):
+    // Bob's unenchanted Hill Giant (#6) must be destroyed while Alice's enchanted Bear (#5) survives!
+    let bear_id = object(&game, 5).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 7).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 8).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 5).zone(),
+        ObjectZone::Battlefield,
+        "Winds of Rath must spare Alice's enchanted Grizzly Bears"
+    );
+    assert_eq!(
+        object(&game, 6).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Winds of Rath must destroy Bob's unenchanted Hill Giant"
+    );
+}

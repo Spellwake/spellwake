@@ -565,6 +565,7 @@ pub(super) fn parse_player_verb_frame(
             if !free {
                 free = eat_free(ts);
             }
+            let _ = ts.eat_phrase(&["if", "able"]);
             let mut out = vec![build_play_permission_effect(
                 actor,
                 subj,
@@ -774,6 +775,24 @@ pub(super) fn parse_player_verb_frame(
                 }
             }
             ts.restore(sp_cp);
+        }
+        // `have two target players exchange life totals`
+        if ts.eat_phrase(&["two", "target", "players", "exchange", "life", "totals"]) {
+            let set_to = |player, src| Effect::AdjustLife {
+                player,
+                amount: ValueExpr::PlayerStat {
+                    player: src,
+                    stat: crate::ast::PlayerStatKind::LifeTotal,
+                },
+                op: LifeOp::Set,
+            };
+            return Ok((
+                vec![
+                    set_to(PlayerRef::TargetPlayer, PlayerRef::ThatPlayer),
+                    set_to(PlayerRef::ThatPlayer, PlayerRef::TargetPlayer),
+                ],
+                (),
+            ));
         }
         // Compositional delegation: `have <player> <player_verb_frame>` OR `have <subj> <subject_verb_frame>`
         {
@@ -2147,6 +2166,14 @@ pub(super) fn parse_player_verb_frame(
         }
         let _ = ts.eat_word("among");
         let subject = parse_subject_ref(ts)?;
+        let count = if let Some(fe) = opt(ts, parse_for_each_expr) {
+            match count {
+                Some(ValueExpr::Const(1)) | None => Some(fe),
+                Some(base) => Some(ValueExpr::Mul(Box::new(base), Box::new(fe))),
+            }
+        } else {
+            count
+        };
         return Ok((
             vec![mutate_obj(
                 subject,

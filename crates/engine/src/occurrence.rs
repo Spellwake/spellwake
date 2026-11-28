@@ -2198,6 +2198,7 @@ struct DelayedEventTrigger {
     body: ExecutableBody,
     expires: crate::characteristics::ResolvedDuration,
     once: bool,
+    bound_target: Option<ObjectId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2568,6 +2569,7 @@ impl TriggerState {
             },
         });
     }
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn delay_event_trigger(
         &mut self,
         source: SupportedAppearance,
@@ -2576,6 +2578,7 @@ impl TriggerState {
         body: ExecutableBody,
         expires: crate::characteristics::ResolvedDuration,
         once: bool,
+        bound_target: Option<ObjectId>,
     ) {
         self.delayed_event_triggers.push(DelayedEventTrigger {
             source,
@@ -2584,6 +2587,7 @@ impl TriggerState {
             body,
             expires,
             once,
+            bound_target,
         });
     }
     pub(crate) fn expire_delayed_event_triggers_at_cleanup(&mut self, active: SeatId, turn: u64) {
@@ -3166,6 +3170,9 @@ impl TriggerState {
                         after,
                         &mut members,
                     )?;
+                }
+                if let Some(bound_id) = delay.bound_target {
+                    members.retain(|m| m.subject_object_id() == Some(bound_id));
                 }
                 let fired = !members.is_empty();
                 if fired {

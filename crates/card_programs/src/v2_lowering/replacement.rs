@@ -2351,11 +2351,550 @@ fn lower_event_instead_into_program(
         Some(c) => Some(lower_static_source_condition(c, ctx)?),
         None => None,
     };
+    if let Some((ability, outer_cond)) = try_lower_damage_event_instead(
+        event,
+        instead,
+        static_cond.clone(),
+        program.has_type(spellwake_engine::program::CardType::Creature),
+        ctx,
+    )? {
+        return push_static_ability(program, ability, outer_cond);
+    }
     if let Some(ability) = try_lower_event_replacement_static(event, instead, static_cond, ctx)? {
         return push_static_ability(program, ability, None);
     }
 
     Err(LoweringError::Unsupported("v2:replacement-event-instead"))
+}
+
+fn lower_damage_event_source(
+    source: Option<&v2::SubjectRef>,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<(Option<ObjectFilter>, PlayerRelation)> {
+    match source {
+        None => Ok((None, PlayerRelation::AnyParticipant)),
+        Some(v2::SubjectRef::SelfObject) => Ok((
+            Some(ObjectFilter::self_object()),
+            PlayerRelation::AnyParticipant,
+        )),
+        Some(v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EquippedCreature,
+        )) => Ok((
+            Some(ObjectFilter::creature().attached_to_self()),
+            PlayerRelation::AnyParticipant,
+        )),
+        Some(v2::SubjectRef::Anaphora(v2::AnaphoraRef::EnchantedPermanent)) => Ok((
+            Some(ObjectFilter::any().attached_to_self()),
+            PlayerRelation::AnyParticipant,
+        )),
+        Some(v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)) => {
+            lower_damage_source_filter(Some(f), ctx)
+        }
+        Some(_) => Err(LoweringError::Unsupported(
+            "v2:replacement-damage-event-source",
+        )),
+    }
+}
+
+fn is_guaranteed_creature_recipient(target: &v2::SubjectRef, is_self_creature: bool) -> bool {
+    match target {
+        v2::SubjectRef::SelfObject => is_self_creature,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EquippedCreature,
+        ) => true,
+        v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
+            let types = f.all_types.union(f.any_types);
+            types == AstCardTypeMask::CREATURE
+        }
+        _ => false,
+    }
+}
+
+fn is_recipient_counter_subject(subject: &v2::SubjectRef, target: &v2::SubjectRef) -> bool {
+    match subject {
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject,
+        ) => true,
+        v2::SubjectRef::SelfObject => matches!(target, v2::SubjectRef::SelfObject),
+        _ => false,
+    }
+}
+
+fn extract_plain_controlled_creature_subtype(
+    source: &v2::SubjectRef,
+    ctx: &LowerCtx<'_>,
+) -> Option<spellwake_contracts::creature_types::CreatureTypeId> {
+    let (v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)) = source
+    else {
+        return None;
+    };
+    let types = f.all_types.union(f.any_types);
+    let types_ok = types.is_empty() || types == AstCardTypeMask::CREATURE;
+    if f.controller == Some(ControllerRelation::You)
+        && types_ok
+        && f.subtypes.len() == 1
+        && !f.subtypes_match_any
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.owner.is_none()
+        && f.zones.is_empty()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+    {
+        ctx.lookup_creature_type(&f.subtypes[0])
+    } else {
+        None
+    }
+}
+
+fn is_supported_inline_replacement_body(body: &spellwake_engine::program::ExecutableBody) -> bool {
+    use spellwake_engine::{
+        characteristics::{StaticContinuousAbility as Sca, StaticDrawRule as Sdr},
+        program::TemporaryRuleKind as Trk,
+        token::TokenRecipients,
+        toolbox::{
+            ConditionExpr as Ce, ContinuousPayload, CounterOp, LibraryOrderPos, ObjectMutation,
+            ObjectQuery, QueryZone, TapStateOp, ZoneDest, ZoneSelection,
+        },
+    };
+    if body.target != BodyTarget::None || body.instructions.is_empty() {
+        return false;
+    }
+    body.instructions.iter().all(|ins| match ins {
+        Instruction::BranchCondition { condition, .. } => {
+            matches!(condition.as_ref(), Ce::Resolution(_))
+        }
+        Instruction::Jump { .. }
+        | Instruction::DrawCards(_)
+        | Instruction::AdjustLife(_)
+        | Instruction::MutatePlayer(_) => true,
+        Instruction::ZoneOp(spec) => {
+            matches!(spec.selection, ZoneSelection::All)
+                && matches!(
+                    (&spec.source, &spec.destination),
+                    (
+                        ObjectQuery::Source,
+                        ZoneDest::Exile {
+                            delayed_return: None,
+                            ..
+                        } | ZoneDest::Graveyard { .. }
+                            | ZoneDest::Hand
+                            | ZoneDest::Library {
+                                position: LibraryOrderPos::Top
+                                    | LibraryOrderPos::Bottom
+                                    | LibraryOrderPos::NthFromTop(_)
+                            }
+                    ) | (
+                        ObjectQuery::ZoneScan {
+                            zone: QueryZone::Battlefield,
+                            ..
+                        },
+                        ZoneDest::Graveyard { .. }
+                            | ZoneDest::Hand
+                            | ZoneDest::Exile {
+                                delayed_return: None,
+                                ..
+                            }
+                    ) | (
+                        ObjectQuery::ZoneScan {
+                            zone: QueryZone::Library(_),
+                            ..
+                        },
+                        ZoneDest::Exile {
+                            face_down: true,
+                            ..
+                        }
+                    )
+                )
+        }
+        Instruction::MutateObject(spec) => {
+            let valid_src = match &spec.source {
+                ObjectQuery::Source
+                | ObjectQuery::ZoneScan {
+                    zone: QueryZone::Battlefield,
+                    ..
+                } => true,
+                ObjectQuery::EffectSubject(subject) => matches!(
+                    subject.as_ref(),
+                    EffectSubject::AbilitySource | EffectSubject::Matching(_)
+                ),
+                _ => false,
+            };
+            matches!(spec.selection, ZoneSelection::All)
+                && valid_src
+                && matches!(
+                    &spec.op,
+                    ObjectMutation::Counters(
+                        CounterOp::Add { .. }
+                            | CounterOp::Remove { kind: Some(_), .. }
+                            | CounterOp::Clear { kind: Some(_) }
+                    ) | ObjectMutation::TapState(TapStateOp::Set(_))
+                )
+        }
+        Instruction::ApplyContinuous(spec) => matches!(
+            &spec.payload,
+            ContinuousPayload::TemporaryRule(rule)
+                if matches!(rule.as_ref(), Trk::DamageCantBePrevented)
+                    || matches!(
+                        rule.as_ref(),
+                        Trk::TemporaryStatic {
+                            ability,
+                            condition: None,
+                            one_shot: false,
+                        } if matches!(
+                            ability.as_ref(),
+                            Sca::DrawRule {
+                                rule: Sdr::NoMaximumHandSize,
+                                ..
+                            }
+                        )
+                    )
+        ),
+        Instruction::CreateTokens { creations } => creations.iter().all(|c| {
+            c.base_size.is_none()
+                && matches!(
+                    c.recipients,
+                    TokenRecipients::Controller
+                        | TokenRecipients::EachPlayer
+                        | TokenRecipients::EachOpponent
+                        | TokenRecipients::Player(_)
+                )
+        }),
+        _ => false,
+    })
+}
+
+fn build_modify_damage_ability(
+    static_cond: Option<StaticSourceCondition>,
+    source: Option<ObjectFilter>,
+    source_controller: PlayerRelation,
+    recipient: StaticDamageRecipient,
+    kind: StaticDamageKind,
+    op: StaticDamageOp,
+    ctx: &mut LowerCtx<'_>,
+) -> StaticContinuousAbility {
+    let rule = match static_cond {
+        Some(sc) => StaticDamageRule::ConditionalModifyDamage {
+            condition: Box::new(sc),
+            source,
+            source_controller,
+            recipient,
+            kind,
+            op,
+        },
+        None => StaticDamageRule::ModifyDamage {
+            source,
+            source_controller,
+            recipient,
+            kind,
+            op,
+        },
+    };
+    StaticContinuousAbility::DamageRule {
+        id: ctx.alloc_static_id(),
+        rule,
+    }
+}
+
+fn try_lower_damage_event_instead(
+    event: &v2::TriggerEvent,
+    instead: &[v2::Effect],
+    static_cond: Option<StaticSourceCondition>,
+    is_self_creature: bool,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<(StaticContinuousAbility, Option<StaticSourceCondition>)>> {
+    let (damage_kind, event_source, event_target) = match event {
+        v2::TriggerEvent::DealsDamage {
+            combat_only,
+            noncombat_only,
+            source,
+            target,
+        } => {
+            if *combat_only && *noncombat_only {
+                return Ok(None);
+            }
+            let kind = if *combat_only {
+                StaticDamageKind::CombatOnly
+            } else if *noncombat_only {
+                StaticDamageKind::NoncombatOnly
+            } else {
+                StaticDamageKind::Any
+            };
+            (kind, source.as_ref(), target.as_ref())
+        }
+        v2::TriggerEvent::DealtDamage {
+            subject,
+            combat_only,
+        } => {
+            let kind = if *combat_only {
+                StaticDamageKind::CombatOnly
+            } else {
+                StaticDamageKind::Any
+            };
+            (kind, None, Some(subject))
+        }
+        _ => return Ok(None),
+    };
+
+    // 1. Subtype combat damage to player replaced by mill (e.g. Undead Alchemist).
+    if damage_kind == StaticDamageKind::CombatOnly
+        && let Some(src) = event_source
+        && let Some(v2::SubjectRef::Player(v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer)) =
+            event_target
+        && let Some(subtype) = extract_plain_controlled_creature_subtype(src, ctx)
+        && let [
+            v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::ThatPlayer,
+                op: v2::ZoneOpKind::Mill,
+                count:
+                    Some(v2::CountSpec {
+                        count: v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany),
+                        up_to: false,
+                        any_number: false,
+                    }),
+                except: None,
+                ..
+            },
+        ] = instead
+    {
+        return Ok(Some((
+            StaticContinuousAbility::DamageRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDamageRule::ReplaceSubtypeCombatWithMill(subtype),
+            },
+            static_cond,
+        )));
+    }
+
+    // 2. Replace damage to a creature with that many -1/-1 counters (e.g. Soul-Scar Mage).
+    if let Some(tgt) = event_target
+        && is_guaranteed_creature_recipient(tgt, is_self_creature)
+        && let [
+            v2::Effect::MutateObject {
+                subject,
+                mutation:
+                    v2::ObjectMutation::PutCounters {
+                        kind: v2::CounterKind::MinusOneMinusOne,
+                        count: v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany),
+                    },
+                duration: v2::Duration::Instant | v2::Duration::Permanent,
+            },
+        ] = instead
+        && is_recipient_counter_subject(subject, tgt)
+    {
+        let (src_flt, src_ctrl) = lower_damage_event_source(event_source, ctx)?;
+        let recipient = lower_damage_recipient(tgt, ctx)?;
+        return Ok(Some((
+            build_modify_damage_ability(
+                static_cond,
+                src_flt,
+                src_ctrl,
+                recipient,
+                damage_kind,
+                StaticDamageOp::ReplaceWithMinusOneCounters,
+                ctx,
+            ),
+            None,
+        )));
+    }
+
+    // 3. Explicit prevention (`PreventDamage`) with optional inline followup
+    // (e.g. Stormwild Capridor, Purity).
+    if let Some((
+        v2::Effect::PreventDamage {
+            amount: None,
+            combat_only: prev_combat,
+            source: None,
+            target: prev_target,
+            duration: v2::Duration::Instant | v2::Duration::Permanent,
+        },
+        rest,
+    )) = instead.split_first()
+    {
+        let kind_ok = !*prev_combat || damage_kind == StaticDamageKind::CombatOnly;
+        let target_matches = match (prev_target, event_target) {
+            (None, _) => true,
+            (Some(pt), Some(et)) => {
+                pt == et
+                    || matches!(
+                        pt,
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It
+                                | v2::AnaphoraRef::ThatCreature
+                                | v2::AnaphoraRef::ThatPermanent
+                                | v2::AnaphoraRef::ThatObject
+                        )
+                    )
+            }
+            _ => false,
+        };
+        if kind_ok && target_matches {
+            let (src_flt, src_ctrl) = lower_damage_event_source(event_source, ctx)?;
+            let recipient = match event_target {
+                Some(t) => lower_damage_recipient(t, ctx)?,
+                None => StaticDamageRecipient::Any,
+            };
+            if rest.is_empty() {
+                return Ok(Some((
+                    build_modify_damage_ability(
+                        static_cond,
+                        src_flt,
+                        src_ctrl,
+                        recipient,
+                        damage_kind,
+                        StaticDamageOp::PreventAll,
+                        ctx,
+                    ),
+                    None,
+                )));
+            }
+            if let Some(tgt) = event_target
+                && !matches!(tgt, v2::SubjectRef::Player(_))
+                && let [
+                    v2::Effect::MutateObject {
+                        subject,
+                        mutation:
+                            v2::ObjectMutation::PutCounters {
+                                kind: ck,
+                                count:
+                                    v2::ValueExpr::PriorActionCount(
+                                        v2::PriorActionKind::DamagePreventedThisWay
+                                        | v2::PriorActionKind::ThatMany,
+                                    ),
+                            },
+                        duration: v2::Duration::Instant | v2::Duration::Permanent,
+                    },
+                ] = rest
+                && is_recipient_counter_subject(subject, tgt)
+            {
+                let ek = lower_counter_kind(ck)?;
+                if ek.is_permanent() {
+                    return Ok(Some((
+                        build_modify_damage_ability(
+                            static_cond,
+                            src_flt,
+                            src_ctrl,
+                            recipient,
+                            damage_kind,
+                            StaticDamageOp::PreventAndFollowup {
+                                mode: DamagePreventMode::All,
+                                followup: DamagePreventFollowup::PutCountersOnRecipient {
+                                    kind: ek,
+                                    per_prevented: true,
+                                },
+                            },
+                            ctx,
+                        ),
+                        None,
+                    )));
+                }
+            }
+            if let Ok(body) = lower_effect_body(rest, ctx)
+                && is_supported_inline_replacement_body(&body)
+            {
+                return Ok(Some((
+                    build_modify_damage_ability(
+                        static_cond,
+                        src_flt,
+                        src_ctrl,
+                        recipient,
+                        damage_kind,
+                        StaticDamageOp::PreventAndFollowup {
+                            mode: DamagePreventMode::All,
+                            followup: DamagePreventFollowup::InlineBody(Box::new(body)),
+                        },
+                        ctx,
+                    ),
+                    None,
+                )));
+            }
+        }
+    }
+
+    // 4. Non-optional fixed or dynamic prevention cap (`PreventDamage { amount: Some(...) }`).
+    let prevent_cap_expr = match instead {
+        [
+            v2::Effect::PreventDamage {
+                amount: Some(amt),
+                combat_only: prev_combat,
+                source: None,
+                duration: v2::Duration::Instant | v2::Duration::Permanent,
+                ..
+            },
+        ] if !*prev_combat || damage_kind == StaticDamageKind::CombatOnly => Some(amt),
+        [
+            v2::Effect::BindVariable {
+                var: v2::VarName::X,
+                expr,
+                body,
+            },
+        ] => match body.as_slice() {
+            [
+                v2::Effect::PreventDamage {
+                    amount: Some(v2::ValueExpr::Var(v2::VarName::X)),
+                    combat_only: prev_combat,
+                    source: None,
+                    duration: v2::Duration::Instant | v2::Duration::Permanent,
+                    ..
+                },
+            ] if !*prev_combat || damage_kind == StaticDamageKind::CombatOnly => Some(expr),
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(amt_expr) = prevent_cap_expr {
+        let op = if let Some(n) = lower_value_const(amt_expr) {
+            let n_u8 =
+                u8::try_from(n)
+                    .ok()
+                    .filter(|&v| v > 0)
+                    .ok_or(LoweringError::Unsupported(
+                        "v2:replacement-prevent-fixed-nonpositive",
+                    ))?;
+            StaticDamageOp::PreventUpTo(n_u8)
+        } else {
+            let ve = lower_value_expr(amt_expr, ctx)?;
+            if !ve.is_world_evaluable() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-prevent-fixed-nonworld",
+                ));
+            }
+            StaticDamageOp::PreventUpToExpr(Box::new(ve))
+        };
+        let (src_flt, src_ctrl) = lower_damage_event_source(event_source, ctx)?;
+        let recipient = match event_target {
+            Some(t) => lower_damage_recipient(t, ctx)?,
+            None => StaticDamageRecipient::Any,
+        };
+        return Ok(Some((
+            build_modify_damage_ability(
+                static_cond,
+                src_flt,
+                src_ctrl,
+                recipient,
+                damage_kind,
+                op,
+                ctx,
+            ),
+            None,
+        )));
+    }
+
+    Ok(None)
 }
 
 fn try_lower_temp_exile_replacement(

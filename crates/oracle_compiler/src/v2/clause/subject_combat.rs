@@ -274,6 +274,11 @@ pub(super) fn parse_subject_cant(
         ObjectMutation::ApplyRule(RuleRestrictionKind::CantBeCopied)
     } else if ts.eat_phrase(&["phase", "out"]) {
         ObjectMutation::ApplyRule(RuleRestrictionKind::CantPhaseOut)
+    } else if (ts.eat_phrase(&["have", "counters", "put", "on"])
+        && (ts.eat_any_word(&["it", "them"]) || ts.eat_tilde()))
+        || ts.eat_phrase(&["get", "counters"])
+    {
+        ObjectMutation::ApplyRule(RuleRestrictionKind::CantHaveCountersPutOn)
     } else if ts.eat_phrase(&["be", "cast"]) || ts.eat_phrase(&["be", "played"]) {
         ObjectMutation::ApplyRule(RuleRestrictionKind::CantBeCast)
     } else {

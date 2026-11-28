@@ -608,17 +608,23 @@ pub(super) fn parse_player_static_ability(
             }
             {
                 let actcp = ts.checkpoint();
-                if player == PlayerRef::You
-                    && condition.is_none()
-                    && ts.eat_phrase(&["may", "activate"])
-                {
+                if player == PlayerRef::You && ts.eat_phrase(&["may", "activate"]) {
+                    let wrap_loyalty = |cond: Option<ConditionExpr>| match cond {
+                        Some(c) => StaticAbility::Conditional {
+                            condition: c,
+                            inner: Box::new(StaticAbility::GlobalFlag(
+                                StaticFlagKind::LoyaltyAsInstant,
+                            )),
+                        },
+                        None => StaticAbility::GlobalFlag(StaticFlagKind::LoyaltyAsInstant),
+                    };
                     if ts.eat_phrase(&["loyalty", "abilities", "of"])
                         && (ts.eat_tilde() || try_parse(ts, parse_object_filter).is_ok())
                     {
                         let _ = ts.eat_phrase(&["on", "any", "player's", "turn"]);
                         if ts.eat_phrase(&["any", "time", "you", "could", "cast", "an", "instant"])
                         {
-                            return Ok(StaticAbility::GlobalFlag(StaticFlagKind::LoyaltyAsInstant));
+                            return Ok(wrap_loyalty(condition));
                         }
                     }
                     ts.restore(actcp);
@@ -628,7 +634,7 @@ pub(super) fn parse_player_static_ability(
                         && let Ok(PlayerRef::You) = try_parse(ts, parse_player_ref)
                         && ts.eat_phrase(&["could", "cast", "an", "instant"])
                     {
-                        return Ok(StaticAbility::GlobalFlag(StaticFlagKind::LoyaltyAsInstant));
+                        return Ok(wrap_loyalty(condition));
                     }
                 }
                 ts.restore(actcp);
@@ -919,15 +925,35 @@ pub(super) fn parse_player_static_ability(
                 ));
             }
             if ts.eat_phrase(&["may", "play", "cards", "exiled", "with"]) && ts.eat_tilde() {
-                return Ok(play_from_zone(
-                    player,
-                    None,
-                    exile_zone(),
-                    false,
-                    true,
-                    true,
-                    condition,
-                ));
+                let base = play_from_zone(player, None, exile_zone(), false, true, true, condition);
+                let sc_cp = ts.checkpoint();
+                if ts.eat_comma()
+                    && ts.eat_word("and")
+                    && try_parse(ts, parse_player_ref).is_ok()
+                    && ts.eat_phrase(&["may", "spend", "mana", "as", "though"])
+                    && ts.eat_any_phrase(&[
+                        &["it", "were", "mana", "of", "any", "color"],
+                        &["it", "were", "mana", "of", "any", "type"],
+                    ])
+                    && ts.eat_phrase(&["to", "cast"])
+                    && ts.eat_any_phrase(&[&["those", "spells"], &["that", "spell"], &["them"]])
+                {
+                    let filter = ObjectFilter {
+                        any_spell: true,
+                        controller: (player == PlayerRef::You)
+                            .then_some(crate::ast::ControllerRelation::You),
+                        ..Default::default()
+                    };
+                    return Ok(StaticAbility::Compound(vec![
+                        base,
+                        StaticAbility::FilterRule {
+                            filter,
+                            kind: FilterStaticKind::SpendManaAsAnyColor,
+                        },
+                    ]));
+                }
+                ts.restore(sc_cp);
+                return Ok(base);
             }
             {
                 let sorc_cp = ts.checkpoint();

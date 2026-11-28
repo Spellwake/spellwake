@@ -18,8 +18,8 @@ use spellwake_engine::{
     },
     mana::ManaOutputRestriction,
     program::{
-        AffectedPlayers, BodyTarget, CreatureTypeSlot, DamageAmountSpec, EffectManaYield,
-        ExecutableBody, Instruction, LookTopKeepDest, LookTopRestDest,
+        AffectedPlayers, BodyTarget, CounterSubjectRef, CreatureTypeSlot, DamageAmountSpec,
+        EffectManaYield, ExecutableBody, Instruction, LookTopKeepDest, LookTopRestDest,
         ObjectFilter as EngineObjectFilter, ResolvingPlayer, SearchDestination, TargetZone,
         TemporaryRuleKind, ValueExpr as EngineValueExpr,
     },
@@ -56,6 +56,13 @@ pub(crate) fn lower_effects_into(
 ) -> LowerResult<()> {
     let mut i = 0;
     while i < effects.len() {
+        // 0. Fuse `[MutateObject(RemoveCounters { all: true }), DealDamage { amount: PriorActionCount(..) }]`
+        //    by binding the current counter count into resolution X before clearing (Leeches, Ashling the Pilgrim).
+        if let Some(next_i) = try_fuse_clear_counters_then_deal_damage(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
         // 1. Fuse `[base_effect, BranchCondition { cond, then: [ReplacePrevious(alt), ..], else: [] }]`.
         if let Some((mut rewritten, mut next_i)) = try_fuse_replace_previous(effects, i) {
             // If a trailing pure search-shuffle follows a replaced search-library branch
@@ -80,9 +87,11 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
-        // 2. Fuse `[Destroy { can_regenerate: true }, MutateObject(Anaphora, CantBeRegenerated)]`.
-        if let Some((fused, next_i)) = try_fuse_destroy_no_regen(effects, i) {
-            lower_step_with_target_dispatch(&fused, acc, ctx)?;
+        // 2. Fuse `[Destroy { can_regenerate: true }, (mid)?, MutateObject(Anaphora|DestroyedThisWay, CantBeRegenerated)]`.
+        if let Some((fused_list, next_i)) = try_fuse_destroy_no_regen(effects, i) {
+            for fused in &fused_list {
+                lower_step_with_target_dispatch(fused, acc, ctx)?;
+            }
             i = next_i;
             continue;
         }
@@ -188,6 +197,12 @@ pub(crate) fn lower_effects_into(
 
         // 4a. Fuse split-destination search (`[SearchLibrary(shuffle: false), (Reveal)?, Move(OneOfThem -> Bf tapped), Move(TheRest -> Hand), Shuffle]`, etc.).
         if let Some(next_i) = try_fuse_split_search_library_sequence(effects, i, acc, ctx)? {
+            i = next_i;
+            continue;
+        }
+
+        // 4b. Fuse conditional-destination or extra-search sequences (e.g. Stoic Farmer, Tithe, Morbid search).
+        if let Some(next_i) = try_fuse_conditional_search_library_sequence(effects, i, acc, ctx)? {
             i = next_i;
             continue;
         }
@@ -904,6 +919,49 @@ fn try_promote_anaphoric_two_target_followup(
             ))));
             Ok(true)
         }
+        v2::Effect::MutateObject {
+            subject: first_subj @ v2::SubjectRef::TargetObject { .. },
+            mutation: v2::ObjectMutation::Fight(other),
+            duration,
+        } if matches!(duration, v2::Duration::Instant | v2::Duration::Permanent)
+            && is_prior_target_anaphora(other) =>
+        {
+            if !matches!(
+                acc.target,
+                BodyTarget::Object {
+                    zone: TargetZone::Battlefield,
+                    ..
+                }
+            ) {
+                return Ok(false);
+            }
+            let (bt2, tc2) = atoms::lower_subject_to_target(first_subj, ctx)?;
+            if !matches!(
+                bt2,
+                BodyTarget::Object {
+                    zone: TargetZone::Battlefield,
+                    ..
+                }
+            ) || !matches!(tc2, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1))
+            {
+                return Ok(false);
+            }
+            prepend_remember_permanent_target(acc);
+            let prior_body = mem::take(acc).into_body()?;
+            let mut second_acc = BodyAcc::new();
+            second_acc.register_target(bt2, tc2)?;
+            second_acc.push(Instruction::MutateObject(Box::new(
+                MutateObjectSpec::remember_permanent_target(),
+            )));
+            let second_body = second_acc.into_body()?;
+            acc.push(Instruction::FixedTargetClause(Box::new(prior_body)));
+            acc.push(Instruction::FixedTargetClause(Box::new(second_body)));
+            acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::fight(
+                ObjectQuery::LinkedTarget { index: 0 },
+                ObjectQuery::LinkedTarget { index: 1 },
+            ))));
+            Ok(true)
+        }
         v2::Effect::DealDamage {
             source,
             target,
@@ -939,6 +997,59 @@ fn try_promote_anaphoric_two_target_followup(
             acc.push(Instruction::DealDamage(Box::new(
                 DealDamageSpec::creature_power_to_other(false),
             )));
+            Ok(true)
+        }
+        v2::Effect::DealDamage {
+            source,
+            target: target @ v2::SubjectRef::TargetObject { .. },
+            amount,
+            divided_by: None,
+        } if is_prior_target_anaphora(source)
+            && matches!(
+                acc.target,
+                BodyTarget::Object {
+                    zone: TargetZone::Battlefield,
+                    ..
+                }
+            ) =>
+        {
+            let Ok((bt2, tc2)) = atoms::lower_subject_to_target(target, ctx) else {
+                return Ok(false);
+            };
+            if !matches!(
+                bt2,
+                BodyTarget::Object {
+                    zone: TargetZone::Battlefield,
+                    ..
+                }
+            ) || !matches!(tc2, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1))
+            {
+                return Ok(false);
+            }
+            if value::scan_value_expr_player_target(amount).is_some() {
+                return Ok(false);
+            }
+            let Ok(amt) = value::lower_value_expr(amount, ctx) else {
+                return Ok(false);
+            };
+            if amt.uses_target() {
+                return Ok(false);
+            }
+            prepend_remember_permanent_target(acc);
+            let prior_body = mem::take(acc).into_body()?;
+            let mut second_acc = BodyAcc::new();
+            second_acc.register_target(bt2, tc2)?;
+            second_acc.push(Instruction::MutateObject(Box::new(
+                MutateObjectSpec::remember_permanent_target(),
+            )));
+            let second_body = second_acc.into_body()?;
+            acc.push(Instruction::FixedTargetClause(Box::new(prior_body)));
+            acc.push(Instruction::FixedTargetClause(Box::new(second_body)));
+            acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+                DamageSourceQuery::Objects(ObjectQuery::LinkedTarget { index: 0 }),
+                DamageTargetQuery::Objects(ObjectQuery::LinkedTarget { index: 1 }),
+                DamageAmountSpec::Expr(amt),
+            ))));
             Ok(true)
         }
         _ => Ok(false),
@@ -990,80 +1101,516 @@ fn is_untargeted_additional_combat(eff: &v2::Effect) -> bool {
     }
 }
 
-fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Effect, usize)> {
-    // Handle multi-step search-library prefix `[SearchLibrary(shuffle: false), (Reveal)?, (Move|Exile)?]`
-    // followed by `BranchCondition { condition, then_body: [ReplacePrevious(alt_search), ..], else_body: [] }`
-    // (e.g. Increasing Ambition: "Search your library for a card and put that card into your hand.
-    // If this spell was cast from a graveyard, instead search your library for two cards and put
-    // those cards into your hand. Then shuffle.").
-    if matches!(
-        &effects[i],
+fn try_fuse_clear_counters_then_deal_damage(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    if ctx.bound_x_slot.is_some() {
+        return Ok(None);
+    }
+    let v2::Effect::MutateObject {
+        subject,
+        mutation:
+            v2::ObjectMutation::RemoveCounters {
+                kind,
+                count: None,
+                all: true,
+            },
+        duration,
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    if !matches!(duration, v2::Duration::Instant | v2::Duration::Permanent)
+        || matches!(kind, v2::CounterKind::Any)
+    {
+        return Ok(None);
+    }
+    let Some(v2::Effect::DealDamage {
+        source,
+        target,
+        amount:
+            v2::ValueExpr::PriorActionCount(
+                v2::PriorActionKind::DealtDamageThisWay
+                | v2::PriorActionKind::CountersRemovedThisWay
+                | v2::PriorActionKind::ThatMany,
+            ),
+        divided_by,
+    }) = effects.get(i + 1)
+    else {
+        return Ok(None);
+    };
+
+    let Ok(engine_kind) = atoms::lower_counter_kind(kind) else {
+        return Ok(None);
+    };
+
+    if engine_kind.is_player_counter()
+        && matches!(
+            subject,
+            v2::SubjectRef::Player(_) | v2::SubjectRef::TargetPlayer { .. }
+        )
+    {
+        let rp = match subject {
+            v2::SubjectRef::Player(p) => atoms::lower_resolving_player(*p, acc, ctx)?,
+            v2::SubjectRef::TargetPlayer {
+                opponent_only,
+                count: t_count @ v2::TargetCount::Exact(1),
+            } => {
+                acc.register_target(
+                    BodyTarget::Player {
+                        opponents_only: *opponent_only,
+                    },
+                    *t_count,
+                )?;
+                ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                ResolvingPlayer::TargetPlayer
+            }
+            _ => return Ok(None),
+        };
+        let count_expr = EngineValueExpr::CounterCount {
+            subject: CounterSubjectRef::PlayerCounter(rp, engine_kind),
+            kind: Some(engine_kind),
+        };
+        acc.push(Instruction::MutatePlayer(Box::new(
+            MutatePlayerSpec::bind_resolution_x(count_expr),
+        )));
+        acc.push(Instruction::MutatePlayer(Box::new(
+            MutatePlayerSpec::pay_counter(
+                PlayerSelector::Resolving(rp),
+                engine_kind,
+                EngineValueExpr::chosen_x(),
+            ),
+        )));
+        let rewritten_dmg = v2::Effect::DealDamage {
+            source: source.clone(),
+            target: target.clone(),
+            amount: v2::ValueExpr::Var(v2::VarName::X),
+            divided_by: *divided_by,
+        };
+        lower_step_with_target_dispatch(&rewritten_dmg, acc, ctx)?;
+        return Ok(Some(i + 2));
+    }
+
+    if !engine_kind.is_player_counter() {
+        let counter_subj = match subject {
+            v2::SubjectRef::SelfObject => Some(CounterSubjectRef::AbilitySource),
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::EquippedCreature
+                | v2::AnaphoraRef::EnchantedCreature
+                | v2::AnaphoraRef::EnchantedPermanent,
+            ) => Some(CounterSubjectRef::AttachedHost),
+            v2::SubjectRef::TargetObject {
+                count: v2::TargetCount::Exact(1),
+                ..
+            } => {
+                let (bt, tc) = atoms::lower_subject_to_target(subject, ctx)?;
+                acc.register_target(bt, tc)?;
+                ctx.has_object_target = true;
+                Some(CounterSubjectRef::TargetObject)
+            }
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It
+                | v2::AnaphoraRef::ThatCreature
+                | v2::AnaphoraRef::ThatPermanent
+                | v2::AnaphoraRef::ThatObject
+                | v2::AnaphoraRef::SameTarget,
+            ) => {
+                if acc.target_set && atoms::target_is_object_like(acc.target) {
+                    Some(CounterSubjectRef::TargetObject)
+                } else if ctx.in_trigger {
+                    Some(CounterSubjectRef::TriggerSubject)
+                } else if ctx.self_antecedent {
+                    Some(CounterSubjectRef::AbilitySource)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        if let Some(cs) = counter_subj {
+            let count_expr = EngineValueExpr::CounterCount {
+                subject: cs,
+                kind: Some(engine_kind),
+            };
+            acc.push(Instruction::MutatePlayer(Box::new(
+                MutatePlayerSpec::bind_resolution_x(count_expr),
+            )));
+            lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
+            let rewritten_dmg = v2::Effect::DealDamage {
+                source: source.clone(),
+                target: target.clone(),
+                amount: v2::ValueExpr::Var(v2::VarName::X),
+                divided_by: *divided_by,
+            };
+            lower_step_with_target_dispatch(&rewritten_dmg, acc, ctx)?;
+            return Ok(Some(i + 2));
+        }
+    }
+
+    Ok(None)
+}
+
+type ReplaceBranchParts<'a> = (
+    &'a v2::ConditionExpr,
+    Option<(v2::VarName, &'a v2::ValueExpr)>,
+    &'a [v2::Effect],
+    &'a [v2::Effect],
+);
+
+fn extract_replace_previous_branch(eff: &v2::Effect) -> Option<ReplaceBranchParts<'_>> {
+    match eff {
+        v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } if else_body.is_empty() => {
+            let v2::Effect::ReplacePrevious(alt_effects) = then_body.first()? else {
+                return None;
+            };
+            Some((condition, None, alt_effects.as_slice(), &then_body[1..]))
+        }
+        v2::Effect::BindVariable { var, expr, body } => {
+            let [
+                v2::Effect::BranchCondition {
+                    condition,
+                    then_body,
+                    else_body,
+                },
+            ] = body.as_slice()
+            else {
+                return None;
+            };
+            if !else_body.is_empty() {
+                return None;
+            }
+            let v2::Effect::ReplacePrevious(alt_effects) = then_body.first()? else {
+                return None;
+            };
+            Some((
+                condition,
+                Some((*var, expr)),
+                alt_effects.as_slice(),
+                &then_body[1..],
+            ))
+        }
+        _ => None,
+    }
+}
+
+fn body_has_any_search(body: &[v2::Effect]) -> bool {
+    body.iter().any(|e| match e {
         v2::Effect::ZoneOp {
-            op: v2::ZoneOpKind::SearchLibrary { shuffle: false, .. },
+            op: v2::ZoneOpKind::SearchLibrary { .. },
+            ..
+        } => true,
+        v2::Effect::Optional { body, .. } | v2::Effect::BindVariable { body, .. } => {
+            body_has_any_search(body)
+        }
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => body_has_any_search(then_body) || body_has_any_search(else_body),
+        _ => false,
+    })
+}
+
+fn is_hand_reveal_prefix(eff: &v2::Effect) -> bool {
+    matches!(
+        eff,
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Reveal,
+            subject: v2::SubjectRef::Group(f) | v2::SubjectRef::Counted { filter: f, .. },
+            to: None,
+            except: None,
+            ..
+        } if f.zones.len() == 1 && f.zones[0].zone == v2::ZoneKind::Hand
+    )
+}
+
+fn is_search_destination_move_or_exile(eff: &v2::Effect) -> bool {
+    matches!(
+        eff,
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Move,
+            subject,
+            to: Some(_),
+            except: None,
+            count: None,
+            ..
+        } | v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Exile { counters: None, .. },
+            subject,
+            except: None,
+            count: None,
+            ..
+        } if is_search_anaphora(subject)
+    )
+}
+
+fn scan_search_prefix_end(effects: &[v2::Effect], search_idx: usize) -> usize {
+    let mut k = search_idx + 1;
+    let mut seen_shuffle = false;
+    while k < effects.len() && k <= search_idx + 5 {
+        let eff = &effects[k];
+        if !seen_shuffle && (is_pure_search_shuffle(eff) || is_conditional_search_shuffle(eff)) {
+            seen_shuffle = true;
+            k += 1;
+            continue;
+        }
+        let is_followup = matches!(
+            eff,
+            v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Reveal
+                    | v2::ZoneOpKind::Move
+                    | v2::ZoneOpKind::Exile { counters: None, .. },
+                subject,
+                ..
+            } if is_search_anaphora(subject)
+        );
+        if is_followup {
+            k += 1;
+            if seen_shuffle {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+    k
+}
+
+fn try_fuse_search_replace_slice(effects: &[v2::Effect], i: usize) -> Option<(v2::Effect, usize)> {
+    let first_eff = effects.get(i)?;
+    let search_idx = if matches!(
+        first_eff,
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::SearchLibrary { .. },
             ..
         }
     ) {
-        let mut k = i + 1;
-        while k < effects.len() && k <= i + 3 {
-            let is_search_followup = matches!(
-                &effects[k],
+        i
+    } else if is_hand_reveal_prefix(first_eff)
+        && effects.get(i + 1).is_some_and(|e| {
+            matches!(
+                e,
                 v2::Effect::ZoneOp {
-                    op: v2::ZoneOpKind::Reveal
-                        | v2::ZoneOpKind::Move
-                        | v2::ZoneOpKind::Exile { counters: None, .. },
-                    subject,
+                    op: v2::ZoneOpKind::SearchLibrary { .. },
                     ..
-                } if is_search_anaphora(subject)
-            );
-            if is_search_followup {
-                k += 1;
-            } else {
-                break;
+                }
+            )
+        })
+    {
+        i + 1
+    } else {
+        return None;
+    };
+
+    let k = scan_search_prefix_end(effects, search_idx);
+    if k <= search_idx + 1 && search_idx == i {
+        return None;
+    }
+    let (condition, bind_wrap, alt_effects, then_tail) =
+        extract_replace_previous_branch(effects.get(k)?)?;
+
+    if body_has_any_search(alt_effects) {
+        let mut merged_then = alt_effects.to_vec();
+        // If `ReplacePrevious` replaced only the search header (e.g. Reclaim the Wastes:
+        // "search your library for two basic land cards instead of one") without repeating the
+        // reveal/move/shuffle tail, inherit the original search's trailing steps.
+        if merged_then.len() == 1
+            && then_tail.is_empty()
+            && matches!(
+                &merged_then[0],
+                v2::Effect::ZoneOp {
+                    op: v2::ZoneOpKind::SearchLibrary { shuffle: false, .. },
+                    to: None,
+                    ..
+                }
+            )
+            && k > search_idx + 1
+        {
+            merged_then.extend_from_slice(&effects[(search_idx + 1)..k]);
+        }
+        merged_then.extend_from_slice(then_tail);
+        let final_then = match bind_wrap {
+            Some((var, expr)) => vec![v2::Effect::BindVariable {
+                var,
+                expr: expr.clone(),
+                body: merged_then,
+            }],
+            None => merged_then,
+        };
+        return Some((
+            v2::Effect::BranchCondition {
+                condition: condition.clone(),
+                then_body: final_then,
+                else_body: effects[i..k].to_vec(),
+            },
+            k + 1,
+        ));
+    }
+
+    // Handle destination-only replacement after a search sequence (e.g. Embermouth Sentinel:
+    // "search ... reveal it, then shuffle and put that card on top. If you control a Dragon,
+    // put that card onto the battlefield tapped instead.").
+    if search_idx == i
+        && alt_effects.len() == 1
+        && is_search_destination_move_or_exile(&alt_effects[0])
+    {
+        let mut then_search = Vec::with_capacity(k - i + 1 + then_tail.len());
+        then_search.push(effects[search_idx].clone());
+        let mut shuffle_eff: Option<v2::Effect> = None;
+        for step in &effects[(search_idx + 1)..k] {
+            if matches!(
+                step,
+                v2::Effect::ZoneOp {
+                    op: v2::ZoneOpKind::Reveal,
+                    ..
+                }
+            ) {
+                then_search.push(step.clone());
+            } else if is_pure_search_shuffle(step) || is_conditional_search_shuffle(step) {
+                shuffle_eff = Some(step.clone());
             }
         }
-        if k > i + 1
-            && let Some(v2::Effect::BranchCondition {
+        then_search.push(alt_effects[0].clone());
+        if let Some(shuf) = shuffle_eff {
+            then_search.push(shuf);
+        }
+        then_search.extend_from_slice(then_tail);
+        let final_then = match bind_wrap {
+            Some((var, expr)) => vec![v2::Effect::BindVariable {
+                var,
+                expr: expr.clone(),
+                body: then_search,
+            }],
+            None => then_search,
+        };
+        return Some((
+            v2::Effect::BranchCondition {
+                condition: condition.clone(),
+                then_body: final_then,
+                else_body: effects[i..k].to_vec(),
+            },
+            k + 1,
+        ));
+    }
+
+    None
+}
+
+fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Effect, usize)> {
+    // Handle `Optional { actor, body }` whose entire body is a search-and-replace sequence
+    // (e.g. Embermouth Sentinel). Hoist `BranchCondition` outside `Optional` so `OptionalSequence`
+    // does not contain nested control flow.
+    if let v2::Effect::Optional { actor, body } = &effects[i]
+        && let Some((
+            v2::Effect::BranchCondition {
                 condition,
                 then_body,
                 else_body,
-            }) = effects.get(k)
-            && else_body.is_empty()
-            && let Some(v2::Effect::ReplacePrevious(alt_effects)) = then_body.first()
-            && body_has_unshuffled_search(alt_effects)
-        {
-            let mut merged_then = alt_effects.clone();
-            merged_then.extend_from_slice(&then_body[1..]);
-            return Some((
-                v2::Effect::BranchCondition {
-                    condition: condition.clone(),
-                    then_body: merged_then,
-                    else_body: effects[i..k].to_vec(),
-                },
-                k + 1,
-            ));
-        }
+            },
+            end_idx,
+        )) = try_fuse_search_replace_slice(body, 0)
+        && end_idx == body.len()
+        && !cond_mentions_anaphora(&condition)
+    {
+        return Some((
+            v2::Effect::BranchCondition {
+                condition,
+                then_body: vec![v2::Effect::Optional {
+                    actor: *actor,
+                    body: then_body,
+                }],
+                else_body: vec![v2::Effect::Optional {
+                    actor: *actor,
+                    body: else_body,
+                }],
+            },
+            i + 1,
+        ));
+    }
+
+    // Handle multi-step search-library prefixes (including Reveal, Move/Exile, Shuffle, and
+    // post-shuffle Move-to-top) followed by a `ReplacePrevious` branch.
+    if let Some((rewritten, next_i)) = try_fuse_search_replace_slice(effects, i) {
+        return Some((rewritten, next_i));
+    }
+
+    // Handle `[Destroy, CantBeRegenerated]` or `[GrantFlashback, FlashbackCostEqualsManaCost]`
+    // followed by a `ReplacePrevious` branch (e.g. Kirtar's Wrath, Archmage's Newt).
+    if let Some((fused_destroy, after_destroy)) = try_fuse_destroy_no_regen(effects, i)
+        && let Some((condition, bind_wrap, alt_effects, then_tail)) = effects
+            .get(after_destroy)
+            .and_then(extract_replace_previous_branch)
+    {
+        let mut merged_then = alt_effects.to_vec();
+        merged_then.extend_from_slice(then_tail);
+        let final_then = match bind_wrap {
+            Some((var, expr)) => vec![v2::Effect::BindVariable {
+                var,
+                expr: expr.clone(),
+                body: merged_then,
+            }],
+            None => merged_then,
+        };
+        return Some((
+            v2::Effect::BranchCondition {
+                condition: condition.clone(),
+                then_body: final_then,
+                else_body: fused_destroy,
+            },
+            after_destroy + 1,
+        ));
+    }
+
+    if is_flashback_grant_plus_cost_clause(effects, i)
+        && let Some((condition, bind_wrap, alt_effects, then_tail)) =
+            effects.get(i + 2).and_then(extract_replace_previous_branch)
+    {
+        let mut merged_then = alt_effects.to_vec();
+        merged_then.extend_from_slice(then_tail);
+        let final_then = match bind_wrap {
+            Some((var, expr)) => vec![v2::Effect::BindVariable {
+                var,
+                expr: expr.clone(),
+                body: merged_then,
+            }],
+            None => merged_then,
+        };
+        return Some((
+            v2::Effect::BranchCondition {
+                condition: condition.clone(),
+                then_body: final_then,
+                else_body: effects[i..(i + 2)].to_vec(),
+            },
+            i + 3,
+        ));
     }
 
     let mut j = i + 1;
     let mut current = effects[i].clone();
     let mut fused = false;
-    while let Some(v2::Effect::BranchCondition {
-        condition,
-        then_body,
-        else_body,
-    }) = effects.get(j)
+    while let Some((condition, bind_wrap, alt_effects, then_tail)) =
+        effects.get(j).and_then(extract_replace_previous_branch)
     {
-        if !else_body.is_empty() {
-            break;
-        }
-        let Some(v2::Effect::ReplacePrevious(alt_effects)) = then_body.first() else {
-            break;
+        let mut merged_then = alt_effects.to_vec();
+        merged_then.extend_from_slice(then_tail);
+        let final_then = match bind_wrap {
+            Some((var, expr)) => vec![v2::Effect::BindVariable {
+                var,
+                expr: expr.clone(),
+                body: merged_then,
+            }],
+            None => merged_then,
         };
-        let mut merged_then = alt_effects.clone();
-        merged_then.extend_from_slice(&then_body[1..]);
         current = v2::Effect::BranchCondition {
             condition: condition.clone(),
-            then_body: merged_then,
+            then_body: final_then,
             else_body: vec![current],
         };
         fused = true;
@@ -1191,7 +1738,52 @@ fn try_fuse_counter_spell_destination(
     }
 }
 
-fn try_fuse_destroy_no_regen(effects: &[v2::Effect], i: usize) -> Option<(v2::Effect, usize)> {
+fn is_cant_be_regenerated_for_prior_destroy(eff: &v2::Effect, allow_destroyed_group: bool) -> bool {
+    let v2::Effect::MutateObject {
+        subject: mut_subj,
+        mutation: v2::ObjectMutation::CantBeRegenerated,
+        duration,
+    } = eff
+    else {
+        return false;
+    };
+    if !matches!(
+        duration,
+        v2::Duration::Instant | v2::Duration::UntilEndOfTurn
+    ) {
+        return false;
+    }
+    let matches_anaphora = matches!(
+        mut_subj,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+                | v2::AnaphoraRef::Them
+                | v2::AnaphoraRef::ThatCreature
+                | v2::AnaphoraRef::ThatPermanent
+                | v2::AnaphoraRef::ThoseCreatures
+                | v2::AnaphoraRef::ThosePermanents
+                | v2::AnaphoraRef::SameTarget
+        ) | v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+    );
+    if matches_anaphora {
+        return true;
+    }
+    allow_destroyed_group
+        && matches!(
+            mut_subj,
+            v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)
+                if f.predicates.iter().any(|p| {
+                    matches!(
+                        p,
+                        v2::FilterPredicate::AffectedByPriorAction(
+                            v2::PriorActionKind::DestroyedThisWay
+                        )
+                    )
+                })
+        )
+}
+
+fn try_fuse_destroy_no_regen(effects: &[v2::Effect], i: usize) -> Option<(Vec<v2::Effect>, usize)> {
     let v2::Effect::ZoneOp {
         actor,
         op: v2::ZoneOpKind::Destroy {
@@ -1207,50 +1799,42 @@ fn try_fuse_destroy_no_regen(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
     else {
         return None;
     };
-    let Some(v2::Effect::MutateObject {
-        subject: mut_subj,
-        mutation: v2::ObjectMutation::CantBeRegenerated,
-        duration,
-    }) = effects.get(i + 1)
-    else {
-        return None;
-    };
-    if !matches!(
-        duration,
-        v2::Duration::Instant | v2::Duration::UntilEndOfTurn
-    ) {
-        return None;
-    }
-    let matches_anaphora = matches!(
-        mut_subj,
-        v2::SubjectRef::Anaphora(
-            v2::AnaphoraRef::It
-                | v2::AnaphoraRef::Them
-                | v2::AnaphoraRef::ThatCreature
-                | v2::AnaphoraRef::ThatPermanent
-                | v2::AnaphoraRef::ThoseCreatures
-                | v2::AnaphoraRef::ThosePermanents
-                | v2::AnaphoraRef::SameTarget
-        ) | v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
-    );
-    if !matches_anaphora {
-        return None;
-    }
-    Some((
-        v2::Effect::ZoneOp {
-            actor: *actor,
-            op: v2::ZoneOpKind::Destroy {
-                can_regenerate: false,
-            },
-            subject: subject.clone(),
-            from: from.clone(),
-            to: to.clone(),
-            modifiers: modifiers.clone(),
-            except: except.clone(),
-            count: count.clone(),
+    let fused_destroy = v2::Effect::ZoneOp {
+        actor: *actor,
+        op: v2::ZoneOpKind::Destroy {
+            can_regenerate: false,
         },
-        i + 2,
-    ))
+        subject: subject.clone(),
+        from: from.clone(),
+        to: to.clone(),
+        modifiers: modifiers.clone(),
+        except: except.clone(),
+        count: count.clone(),
+    };
+    if effects
+        .get(i + 1)
+        .is_some_and(|e| is_cant_be_regenerated_for_prior_destroy(e, true))
+    {
+        return Some((vec![fused_destroy], i + 2));
+    }
+    // Also handle one intervening effect (e.g. Kirtar's Wrath Threshold arm:
+    // "destroy all creatures, then create two 1/1 white Spirit creature tokens with flying.
+    // Creatures destroyed this way can't be regenerated.").
+    if let Some(mid) = effects.get(i + 1)
+        && !matches!(
+            mid,
+            v2::Effect::ZoneOp {
+                op: v2::ZoneOpKind::Destroy { .. },
+                ..
+            }
+        )
+        && effects
+            .get(i + 2)
+            .is_some_and(|e| is_cant_be_regenerated_for_prior_destroy(e, true))
+    {
+        return Some((vec![fused_destroy, mid.clone()], i + 3));
+    }
+    None
 }
 
 fn instructions_emit_retargetable_stack_copy(instructions: &[Instruction]) -> bool {
@@ -2279,6 +2863,429 @@ fn try_fuse_split_search_library_sequence(
         ctx,
     )?;
     Ok(Some(j + 3))
+}
+
+fn extract_single_search_dest(body: &[v2::Effect]) -> Option<(v2::ZoneDest, v2::EntryModifiers)> {
+    let [eff] = body else {
+        return None;
+    };
+    match eff {
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Move,
+            subject,
+            from,
+            to: Some(dest),
+            modifiers,
+            except: None,
+            count: None,
+            ..
+        } if is_search_anaphora(subject) && from_is_empty_or_library(from) => {
+            Some((dest.clone(), modifiers.clone()))
+        }
+        v2::Effect::ZoneOp {
+            op:
+                v2::ZoneOpKind::Exile {
+                    face_down,
+                    counters: None,
+                },
+            subject,
+            from,
+            to,
+            modifiers,
+            except: None,
+            count: None,
+            ..
+        } if is_search_anaphora(subject)
+            && from_is_empty_or_library(from)
+            && to.as_ref().is_none_or(|d| d.zone == v2::ZoneKind::Exile) =>
+        {
+            let mut mods = modifiers.clone();
+            if *face_down {
+                mods.face_down = true;
+            }
+            Some((
+                v2::ZoneDest {
+                    zone: v2::ZoneKind::Exile,
+                    owner: v2::ZoneOwner::Default,
+                    library_position: None,
+                    library_order: None,
+                    under_control: None,
+                },
+                mods,
+            ))
+        }
+        _ => None,
+    }
+}
+
+fn is_single_card_search_count(subject: &v2::SubjectRef, count: Option<&v2::CountSpec>) -> bool {
+    let eff_count = count.or(match subject {
+        v2::SubjectRef::Counted { count: sc, .. } => Some(sc),
+        _ => None,
+    });
+    match eff_count {
+        None => true,
+        Some(cs) => !cs.any_number && value::lower_value_const(&cs.count) == Some(1),
+    }
+}
+
+fn is_morbid_creature_died_condition(cond: &v2::ConditionExpr) -> bool {
+    matches!(
+        cond,
+        v2::ConditionExpr::PlayerTurnEvent {
+            player: v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer,
+            event: v2::TurnEventKind::CreatureDied,
+            filter: None,
+            min_count: 1,
+        }
+    )
+}
+
+fn try_fuse_conditional_search_library_sequence(
+    effects: &[v2::Effect],
+    i: usize,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<usize>> {
+    // Support `Optional { actor, body }` wrapping a conditional-destination search sequence by
+    // hoisting the condition outside `Optional` when the condition does not depend on the card.
+    if let v2::Effect::Optional { actor, body } = &effects[i]
+        && let Some(rewritten) = try_rewrite_conditional_search_slice(body, 0)
+        && rewritten.1 == body.len()
+        && let v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } = rewritten.0
+    {
+        let hoisted = v2::Effect::BranchCondition {
+            condition,
+            then_body: vec![v2::Effect::Optional {
+                actor: *actor,
+                body: then_body,
+            }],
+            else_body: vec![v2::Effect::Optional {
+                actor: *actor,
+                body: else_body,
+            }],
+        };
+        lower_step_with_target_dispatch(&hoisted, acc, ctx)?;
+        return Ok(Some(i + 1));
+    }
+
+    if let Some((rewritten, next_i)) = try_rewrite_conditional_search_slice(effects, i) {
+        lower_step_with_target_dispatch(&rewritten, acc, ctx)?;
+        return Ok(Some(next_i));
+    }
+
+    // Pattern C: Morbid optional battlefield destination (`HandOrBattlefieldIfCreatureDied`).
+    let v2::Effect::ZoneOp {
+        actor,
+        op:
+            v2::ZoneOpKind::SearchLibrary {
+                reveal,
+                shuffle: false,
+                exact,
+            },
+        subject,
+        from,
+        to: None,
+        modifiers,
+        except,
+        count,
+    } = &effects[i]
+    else {
+        return Ok(None);
+    };
+    if !is_empty_entry_modifiers(modifiers) || !is_single_card_search_count(subject, count.as_ref())
+    {
+        return Ok(None);
+    }
+    let mut j = i + 1;
+    let mut merged_reveal = *reveal;
+    if let Some(v2::Effect::ZoneOp {
+        op: v2::ZoneOpKind::Reveal,
+        subject: r_subj,
+        to: None,
+        except: None,
+        count: None,
+        ..
+    }) = effects.get(j)
+        && is_search_anaphora(r_subj)
+    {
+        merged_reveal = true;
+        j += 1;
+    }
+    let Some(v2::Effect::BranchCondition {
+        condition,
+        then_body,
+        else_body,
+    }) = effects.get(j)
+    else {
+        return Ok(None);
+    };
+    if !is_morbid_creature_died_condition(condition) {
+        return Ok(None);
+    }
+    let [v2::Effect::Optional { body: opt_then, .. }] = then_body.as_slice() else {
+        return Ok(None);
+    };
+    let Some((bf_dest, bf_mods)) = extract_single_search_dest(opt_then) else {
+        return Ok(None);
+    };
+    if bf_dest.zone != v2::ZoneKind::Battlefield
+        || bf_dest.under_control.is_some()
+        || !is_empty_entry_modifiers(&bf_mods)
+    {
+        return Ok(None);
+    }
+    let (else_slice, after_branch) = if !else_body.is_empty() {
+        (else_body.as_slice(), j + 1)
+    } else if let Some(v2::Effect::IfPrevious {
+        succeeded: false,
+        body: otherwise,
+    }) = effects.get(j + 1)
+    {
+        (otherwise.as_slice(), j + 2)
+    } else {
+        return Ok(None);
+    };
+    let Some((hand_dest, hand_mods)) = extract_single_search_dest(else_slice) else {
+        return Ok(None);
+    };
+    if hand_dest.zone != v2::ZoneKind::Hand || !is_empty_entry_modifiers(&hand_mods) {
+        return Ok(None);
+    }
+    let Some(shuf_eff) = effects.get(after_branch) else {
+        return Ok(None);
+    };
+    if !is_pure_search_shuffle(shuf_eff) && !is_conditional_search_shuffle(shuf_eff) {
+        return Ok(None);
+    }
+    zone_op::lower_split_search_library(
+        *actor,
+        merged_reveal,
+        *exact,
+        subject,
+        from,
+        except.as_deref(),
+        count.as_ref(),
+        SearchDestination::HandOrBattlefieldIfCreatureDied,
+        acc,
+        ctx,
+    )?;
+    Ok(Some(after_branch + 1))
+}
+
+fn try_rewrite_conditional_search_slice(
+    effects: &[v2::Effect],
+    i: usize,
+) -> Option<(v2::Effect, usize)> {
+    let v2::Effect::ZoneOp {
+        actor,
+        op:
+            v2::ZoneOpKind::SearchLibrary {
+                reveal,
+                shuffle: false,
+                exact,
+            },
+        subject,
+        from,
+        to: None,
+        modifiers,
+        except,
+        count,
+    } = effects.get(i)?
+    else {
+        return None;
+    };
+    if !is_empty_entry_modifiers(modifiers) {
+        return None;
+    }
+
+    // Pattern B (e.g. Tithe): `[Search(1), BranchCondition(cond, [Optional([Search(1, same)])], []), (Reveal)?, Move/Exile(dest), Shuffle]`.
+    if is_single_card_search_count(subject, count.as_ref())
+        && let Some(v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        }) = effects.get(i + 1)
+        && else_body.is_empty()
+        && !cond_mentions_anaphora(condition)
+        && let [
+            v2::Effect::Optional {
+                actor: opt_actor,
+                body: opt_body,
+            },
+        ] = then_body.as_slice()
+        && opt_actor == actor
+        && let [
+            v2::Effect::ZoneOp {
+                actor: actor2,
+                op:
+                    v2::ZoneOpKind::SearchLibrary {
+                        reveal: reveal2,
+                        shuffle: false,
+                        exact: exact2,
+                    },
+                subject: subject2,
+                from: from2,
+                to: None,
+                modifiers: mods2,
+                except: except2,
+                count: count2,
+            },
+        ] = opt_body.as_slice()
+        && actor2 == actor
+        && subject2 == subject
+        && from2 == from
+        && except2 == except
+        && is_empty_entry_modifiers(mods2)
+        && is_single_card_search_count(subject2, count2.as_ref())
+    {
+        let mut j = i + 2;
+        let mut merged_reveal = *reveal || *reveal2;
+        if let Some(v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Reveal,
+            subject: r_subj,
+            to: None,
+            except: None,
+            count: None,
+            ..
+        }) = effects.get(j)
+            && is_search_anaphora(r_subj)
+        {
+            merged_reveal = true;
+            j += 1;
+        }
+        let (dest, dest_mods) = extract_single_search_dest(std::slice::from_ref(effects.get(j)?))?;
+        let shuf = effects.get(j + 1)?;
+        if !is_pure_search_shuffle(shuf) && !is_conditional_search_shuffle(shuf) {
+            return None;
+        }
+        let two_search = v2::Effect::ZoneOp {
+            actor: *actor,
+            op: v2::ZoneOpKind::SearchLibrary {
+                reveal: merged_reveal,
+                shuffle: true,
+                exact: *exact && *exact2,
+            },
+            subject: subject.clone(),
+            from: from.clone(),
+            to: Some(dest.clone()),
+            modifiers: dest_mods.clone(),
+            except: except.clone(),
+            count: Some(v2::CountSpec {
+                count: v2::ValueExpr::Const(2),
+                up_to: true,
+                any_number: false,
+            }),
+        };
+        let one_search = v2::Effect::ZoneOp {
+            actor: *actor,
+            op: v2::ZoneOpKind::SearchLibrary {
+                reveal: merged_reveal,
+                shuffle: true,
+                exact: *exact,
+            },
+            subject: subject.clone(),
+            from: from.clone(),
+            to: Some(dest),
+            modifiers: dest_mods,
+            except: except.clone(),
+            count: count.clone(),
+        };
+        return Some((
+            v2::Effect::BranchCondition {
+                condition: condition.clone(),
+                then_body: vec![two_search],
+                else_body: vec![one_search],
+            },
+            j + 2,
+        ));
+    }
+
+    // Pattern A (e.g. Stoic Farmer): `[Search, (Reveal)?, BranchCondition(cond without anaphora, then: [Move(dest1)], else: [Move(dest2)]), Shuffle]`.
+    let mut j = i + 1;
+    let mut merged_reveal = *reveal;
+    if let Some(v2::Effect::ZoneOp {
+        op: v2::ZoneOpKind::Reveal,
+        subject: r_subj,
+        to: None,
+        except: None,
+        count: None,
+        ..
+    }) = effects.get(j)
+        && is_search_anaphora(r_subj)
+    {
+        merged_reveal = true;
+        j += 1;
+    }
+    let Some(v2::Effect::BranchCondition {
+        condition,
+        then_body,
+        else_body,
+    }) = effects.get(j)
+    else {
+        return None;
+    };
+    if cond_mentions_anaphora(condition) {
+        return None;
+    }
+    let (then_dest, then_mods) = extract_single_search_dest(then_body)?;
+    let (else_slice, after_branch) = if !else_body.is_empty() {
+        (else_body.as_slice(), j + 1)
+    } else if let Some(v2::Effect::IfPrevious {
+        succeeded: false,
+        body: otherwise,
+    }) = effects.get(j + 1)
+    {
+        (otherwise.as_slice(), j + 2)
+    } else {
+        return None;
+    };
+    let (else_dest, else_mods) = extract_single_search_dest(else_slice)?;
+    let shuf = effects.get(after_branch)?;
+    if !is_pure_search_shuffle(shuf) && !is_conditional_search_shuffle(shuf) {
+        return None;
+    }
+
+    let then_search = v2::Effect::ZoneOp {
+        actor: *actor,
+        op: v2::ZoneOpKind::SearchLibrary {
+            reveal: merged_reveal,
+            shuffle: true,
+            exact: *exact,
+        },
+        subject: subject.clone(),
+        from: from.clone(),
+        to: Some(then_dest),
+        modifiers: then_mods,
+        except: except.clone(),
+        count: count.clone(),
+    };
+    let else_search = v2::Effect::ZoneOp {
+        actor: *actor,
+        op: v2::ZoneOpKind::SearchLibrary {
+            reveal: merged_reveal,
+            shuffle: true,
+            exact: *exact,
+        },
+        subject: subject.clone(),
+        from: from.clone(),
+        to: Some(else_dest),
+        modifiers: else_mods,
+        except: except.clone(),
+        count: count.clone(),
+    };
+    Some((
+        v2::Effect::BranchCondition {
+            condition: condition.clone(),
+            then_body: vec![then_search],
+            else_body: vec![else_search],
+        },
+        after_branch + 1,
+    ))
 }
 
 fn is_deferrable_post_search_effect(eff: &v2::Effect) -> bool {
@@ -3585,6 +4592,62 @@ fn lower_deal_damage(
         }
     }
 
+    if divided_by.is_none()
+        && !acc.target_set
+        && matches!(source, v2::SubjectRef::TargetObject { .. })
+        && matches!(target, v2::SubjectRef::TargetObject { .. })
+        && value::scan_value_expr_player_target(amount).is_none()
+        && let Ok((dealer_bt, dealer_tc)) = atoms::lower_subject_to_target(source, ctx)
+        && matches!(
+            dealer_bt,
+            BodyTarget::Object {
+                zone: TargetZone::Battlefield,
+                ..
+            }
+        )
+        && matches!(
+            dealer_tc,
+            v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)
+        )
+        && let Ok((recip_bt, recip_tc)) = atoms::lower_subject_to_target(target, ctx)
+        && matches!(
+            recip_bt,
+            BodyTarget::Object {
+                zone: TargetZone::Battlefield,
+                ..
+            }
+        )
+        && matches!(
+            recip_tc,
+            v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)
+        )
+        && dealer_bt != recip_bt
+        && let Ok(amt) = value::lower_value_expr(amount, ctx)
+        && !amt.uses_target()
+    {
+        let mut c1 = BodyAcc::new();
+        c1.register_target(dealer_bt, dealer_tc)?;
+        c1.push(Instruction::MutateObject(Box::new(
+            MutateObjectSpec::remember_permanent_target(),
+        )));
+        let mut c2 = BodyAcc::new();
+        c2.register_target(recip_bt, recip_tc)?;
+        c2.push(Instruction::MutateObject(Box::new(
+            MutateObjectSpec::remember_permanent_target(),
+        )));
+        let b1 = c1.into_body()?;
+        let b2 = c2.into_body()?;
+        acc.push(Instruction::FixedTargetClause(Box::new(b1)));
+        acc.push(Instruction::FixedTargetClause(Box::new(b2)));
+        acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+            DamageSourceQuery::Objects(ObjectQuery::LinkedTarget { index: 0 }),
+            DamageTargetQuery::Objects(ObjectQuery::LinkedTarget { index: 1 }),
+            DamageAmountSpec::Expr(amt),
+        ))));
+        ctx.has_object_target = false;
+        return Ok(());
+    }
+
     register_value_expr_player_targets(amount, acc, ctx)?;
     let amt = value::lower_value_expr(amount, ctx)?;
 
@@ -3661,6 +4724,32 @@ fn lower_deal_damage(
     Ok(())
 }
 
+fn is_anaphoric_permanent_or_player(parts: &[v2::SubjectRef]) -> bool {
+    if parts.len() != 2 {
+        return false;
+    }
+    let is_obj_anaph = |s: &v2::SubjectRef| {
+        matches!(
+            s,
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatObject
+                    | v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::SameTarget
+            )
+        )
+    };
+    let is_player_anaph = |s: &v2::SubjectRef| {
+        matches!(
+            s,
+            v2::SubjectRef::Player(v2::PlayerRef::AnyPlayer | v2::PlayerRef::ThatPlayer)
+        )
+    };
+    (is_obj_anaph(&parts[0]) && is_player_anaph(&parts[1]))
+        || (is_player_anaph(&parts[0]) && is_obj_anaph(&parts[1]))
+}
+
 fn lower_damage_recipients(
     target: &v2::SubjectRef,
     acc: &mut BodyAcc,
@@ -3723,6 +4812,9 @@ fn lower_damage_recipients(
             atoms::lower_player_ref(*player_ref, acc, ctx)?,
         )),
         v2::SubjectRef::Compound(parts) => {
+            if acc.target_set && is_anaphoric_permanent_or_player(parts) {
+                return Ok(DamageTargetQuery::Targets);
+            }
             if let Ok((bt, tc)) = atoms::lower_subject_to_target(target, ctx)
                 && !matches!(bt, BodyTarget::None)
             {
@@ -3896,6 +4988,9 @@ fn lower_turn_prevention_recipient(
             | v2::AnaphoraRef::SameTarget,
         )) if acc.target_set => Ok(Some(PreventionRecipientSpec::Target)),
         Some(v2::SubjectRef::Compound(parts)) if parts.len() == 2 => {
+            if acc.target_set && is_anaphoric_permanent_or_player(parts) {
+                return Ok(Some(PreventionRecipientSpec::Target));
+            }
             let has_you = parts
                 .iter()
                 .any(|p| matches!(p, v2::SubjectRef::Player(v2::PlayerRef::You)));
@@ -4260,34 +5355,38 @@ fn lower_prevent_damage(
             StaticDamageRecipient::MatchingPermanent(filter::lower_object_filter(f, ctx)?)
         }
         Some(v2::SubjectRef::Compound(parts)) if parts.len() == 2 => {
-            let has_you = parts
-                .iter()
-                .any(|p| matches!(p, v2::SubjectRef::Player(v2::PlayerRef::You)));
-            let other = parts
-                .iter()
-                .find(|p| !matches!(p, v2::SubjectRef::Player(v2::PlayerRef::You)));
-            if has_you
-                && let Some(
-                    v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f),
-                ) = other
-                && f.controller == Some(ast::ControllerRelation::You)
-                && f.forbidden_types.is_empty()
-                && f.subtypes.is_empty()
-                && f.any_colors.is_empty()
-                && f.predicates.is_empty()
-                && f.flags.is_empty()
-            {
-                if f.any_permanent && f.all_types.is_empty() && f.any_types.is_empty() {
-                    StaticDamageRecipient::ControllerOrControlledPermanent
-                } else if (f.all_types == ast::CardTypeMask::CREATURE && f.any_types.is_empty())
-                    || (f.any_types == ast::CardTypeMask::CREATURE && f.all_types.is_empty())
+            if acc.target_set && is_anaphoric_permanent_or_player(parts) {
+                StaticDamageRecipient::TargetAny
+            } else {
+                let has_you = parts
+                    .iter()
+                    .any(|p| matches!(p, v2::SubjectRef::Player(v2::PlayerRef::You)));
+                let other = parts
+                    .iter()
+                    .find(|p| !matches!(p, v2::SubjectRef::Player(v2::PlayerRef::You)));
+                if has_you
+                    && let Some(
+                        v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f),
+                    ) = other
+                    && f.controller == Some(ast::ControllerRelation::You)
+                    && f.forbidden_types.is_empty()
+                    && f.subtypes.is_empty()
+                    && f.any_colors.is_empty()
+                    && f.predicates.is_empty()
+                    && f.flags.is_empty()
                 {
-                    StaticDamageRecipient::ControllerOrControlledCreatures
+                    if f.any_permanent && f.all_types.is_empty() && f.any_types.is_empty() {
+                        StaticDamageRecipient::ControllerOrControlledPermanent
+                    } else if (f.all_types == ast::CardTypeMask::CREATURE && f.any_types.is_empty())
+                        || (f.any_types == ast::CardTypeMask::CREATURE && f.all_types.is_empty())
+                    {
+                        StaticDamageRecipient::ControllerOrControlledCreatures
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:prevent-damage-target"));
+                    }
                 } else {
                     return Err(LoweringError::Unsupported("v2:prevent-damage-target"));
                 }
-            } else {
-                return Err(LoweringError::Unsupported("v2:prevent-damage-target"));
             }
         }
         Some(_) => {
@@ -5319,6 +6418,64 @@ fn lower_unless(
                 acc.up_to_x_target_count = body_acc.up_to_x_target_count;
             }
 
+            if let Some(offer_actor @ (v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent)) =
+                payer
+            {
+                let players = if offer_actor == v2::PlayerRef::AnyPlayer {
+                    AffectedPlayers::EachPlayer
+                } else {
+                    AffectedPlayers::EachOpponent
+                };
+                let declined_body = ExecutableBody::new(BodyTarget::None, body_acc.instructions);
+                if matches!(cost_ir, v2::Cost::Mana(_) | v2::Cost::ScaledMana { .. })
+                    && !is_energy_only_mana_cost(cost_ir)
+                {
+                    let (fixed, extra_generic) = zone_op::lower_unless_mana_cost(cost_ir, ctx)?;
+                    let mut cost_ins = Vec::with_capacity(1 + declined_body.instructions.len());
+                    let after_declined = 1 + declined_body.instructions.len();
+                    cost_ins.push(Instruction::PromptChoice(Box::new(
+                        PromptChoiceSpec::offer_dynamic_mana_payment(
+                            ResolvingPlayer::LoopPlayer,
+                            fixed,
+                            extra_generic,
+                            after_declined,
+                            1,
+                        ),
+                    )));
+                    for mut ins in declined_body.instructions.clone() {
+                        ins.shift_jumps(1, 0);
+                        cost_ins.push(ins);
+                    }
+                    acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                        PlayerSelector::Group(players),
+                        EnginePlayerMutation::OfferAnyPlayer {
+                            cost_body: Box::new(ExecutableBody::new(BodyTarget::None, cost_ins)),
+                            paid_body: Box::new(ExecutableBody::new(BodyTarget::None, Vec::new())),
+                            declined_body: Some(Box::new(declined_body)),
+                        },
+                    ))));
+                    return Ok(());
+                }
+                let cost_effs = [v2::Effect::MutatePlayer {
+                    player: v2::PlayerRef::ThatPlayer,
+                    mutation: v2::PlayerMutation::PayCost(cost_ir.clone()),
+                    duration: v2::Duration::Instant,
+                }];
+                let cost_body = lower_offer_sub_body(&cost_effs, true, acc, ctx)?;
+                if cost_body.instructions.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:unless-pay-non-mana-cost"));
+                }
+                acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                    PlayerSelector::Group(players),
+                    EnginePlayerMutation::OfferAnyPlayer {
+                        cost_body: Box::new(cost_body),
+                        paid_body: Box::new(ExecutableBody::new(BodyTarget::None, Vec::new())),
+                        declined_body: Some(Box::new(declined_body)),
+                    },
+                ))));
+                return Ok(());
+            }
+
             if matches!(cost_ir, v2::Cost::Mana(_) | v2::Cost::ScaledMana { .. })
                 && !is_energy_only_mana_cost(cost_ir)
             {
@@ -5479,6 +6636,12 @@ fn lower_unless_effect(
     } else {
         v2::PlayerRef::You
     });
+    if matches!(
+        payer_v2,
+        v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent
+    ) {
+        return lower_offer_any_player(payer_v2, unless, None, Some(body), acc, ctx);
+    }
     let payer_rp = atoms::lower_resolving_player(payer_v2, acc, ctx)?;
 
     let prev_succeeded = ctx.last_succeeded_binding;
@@ -5980,9 +7143,50 @@ fn lower_delayed_trigger(
             Ok(())
         }
         v2::DelayedTriggerKind::Event(trig_spec) => {
+            let is_target_anaphora = |subj: &v2::SubjectRef| {
+                matches!(
+                    subj,
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatObject
+                    )
+                )
+            };
+            let bind_target = acc.target_set
+                && matches!(
+                    acc.target,
+                    BodyTarget::Object {
+                        zone: TargetZone::Battlefield,
+                        ..
+                    } | BodyTarget::AnyTarget(_)
+                )
+                && !trig_spec.events.is_empty()
+                && trig_spec.events.iter().all(|ev| match ev {
+                    v2::TriggerEvent::ZoneChange { subject, .. }
+                    | v2::TriggerEvent::Dies { subject }
+                    | v2::TriggerEvent::PermanentSacrificed { subject, .. }
+                    | v2::TriggerEvent::BecomesTarget { subject, .. }
+                    | v2::TriggerEvent::CounterPlaced { subject, .. }
+                    | v2::TriggerEvent::CounterEvent { subject, .. } => is_target_anaphora(subject),
+                    v2::TriggerEvent::Attacks {
+                        subject: Some(subject),
+                        ..
+                    } => is_target_anaphora(subject),
+                    v2::TriggerEvent::DealsDamage { source, target, .. } => {
+                        source.as_ref().is_some_and(is_target_anaphora)
+                            || target.as_ref().is_some_and(is_target_anaphora)
+                    }
+                    _ => false,
+                });
             let prev_in_trig = ctx.in_trigger;
             let prev_is_spell_cast = ctx.trigger_is_spell_cast;
+            let prev_has_obj_target = ctx.has_object_target;
             ctx.in_trigger = true;
+            if bind_target {
+                ctx.has_object_target = false;
+            }
             ctx.trigger_is_spell_cast = !trig_spec.events.is_empty()
                 && trig_spec
                     .events
@@ -5992,6 +7196,7 @@ fn lower_delayed_trigger(
             let sub_body_res = lower_effect_body(body, ctx);
             ctx.in_trigger = prev_in_trig;
             ctx.trigger_is_spell_cast = prev_is_spell_cast;
+            ctx.has_object_target = prev_has_obj_target;
 
             let (specs, _grouping, intervening) = lowered?;
             let sub_body = sub_body_res?;
@@ -6010,6 +7215,7 @@ fn lower_delayed_trigger(
                     body: Box::new(sub_body.clone()),
                     expires,
                     once: false,
+                    bind_target,
                 });
             }
             Ok(())

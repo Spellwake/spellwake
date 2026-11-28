@@ -1071,7 +1071,15 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                 && ts.eat_phrase(&["would", "be", "put", "on"])
             {
                 let _ = ts.eat_word("a") || ts.eat_word("an") || ts.eat_word("any");
-                if let Ok(flt) = try_parse(ts, parse_object_filter)
+                let flt_opt = if ts.eat_tilde() {
+                    Some(ObjectFilter {
+                        predicates: vec![crate::v2::ir::FilterPredicate::NamedSelf],
+                        ..Default::default()
+                    })
+                } else {
+                    try_parse(ts, parse_object_filter).ok()
+                };
+                if let Some(flt) = flt_opt
                     && ts.eat_comma()
                 {
                     if ts.eat_phrase(&["twice", "that", "many"]) {
@@ -1866,25 +1874,53 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
     }
 
     let subj = parse_subject_ref(ts)?;
-    if (ts.eat_phrase(&["would", "enter", "the", "battlefield"])
-        || ts.eat_phrase(&["would", "enter"]))
-        && {
-            let _ = ts.eat_phrase(&["this", "turn"]);
-            ts.eat_comma()
-        }
+    if ts.eat_phrase(&["would", "enter", "the", "battlefield"])
+        || ts.eat_phrase(&["would", "enter"])
     {
-        let instead = parse_instead_clause(ts)?;
-        let _ = ts.eat_period();
-        ts.expect_eof()?;
-        return Ok(Replacement::EventInstead {
-            event: TriggerEvent::ZoneChange {
-                from: None,
-                exclude_from: None,
-                to: Some(crate::v2::ir::ZoneKind::Battlefield),
-                subject: subj,
-            },
-            instead,
-        });
+        let _ = ts.eat_phrase(&["this", "turn"]);
+        let enter_cond = if ts.eat_any_phrase(&[
+            &["and", "it", "wasn't", "cast"],
+            &["and", "they", "weren't", "cast"],
+        ]) {
+            if ts.eat_phrase(&["or", "no", "mana", "was", "spent"])
+                && ts.eat_any_phrase(&[&["to", "cast", "it"], &["to", "cast", "them"]])
+            {
+                Some(crate::v2::ir::ConditionExpr::SubjectCheck {
+                    subject: Box::new(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It)),
+                    kind: crate::v2::ir::SubjectConditionKind::NotCastOrNoManaSpent,
+                })
+            } else {
+                Some(crate::v2::ir::ConditionExpr::Not(Box::new(
+                    crate::v2::ir::ConditionExpr::SubjectCheck {
+                        subject: Box::new(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It)),
+                        kind: crate::v2::ir::SubjectConditionKind::WasCast,
+                    },
+                )))
+            }
+        } else {
+            None
+        };
+        if ts.eat_comma() {
+            let instead = parse_instead_clause(ts)?;
+            let _ = ts.eat_period();
+            ts.expect_eof()?;
+            let ev_rep = Replacement::EventInstead {
+                event: TriggerEvent::ZoneChange {
+                    from: None,
+                    exclude_from: None,
+                    to: Some(crate::v2::ir::ZoneKind::Battlefield),
+                    subject: subj,
+                },
+                instead,
+            };
+            return Ok(match enter_cond {
+                Some(condition) => Replacement::ConditionalEnters {
+                    condition,
+                    inner: Box::new(ev_rep),
+                },
+                None => ev_rep,
+            });
+        }
     }
     if ts.eat_phrase(&["would", "die"]) && {
         let _ = ts.eat_phrase(&["this", "turn"]);

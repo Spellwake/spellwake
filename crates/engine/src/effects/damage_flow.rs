@@ -2088,7 +2088,13 @@ impl EffectWindow {
                 },
             )?;
         }
-        let any_dealt = applied.iter().any(|fact| fact.amount.is_positive());
+        let mut total_dealt = RulesInteger::from(0);
+        for fact in &applied {
+            if fact.amount.is_positive() {
+                total_dealt = total_dealt.plus(&fact.amount);
+            }
+        }
+        let any_dealt = total_dealt.is_positive();
         journal.applied.extend(applied);
         journal.completions.extend(completions);
         let Some(PendingWork::Damage(work)) = &mut self.pending_work else {
@@ -2096,6 +2102,10 @@ impl EffectWindow {
         };
         if any_dealt && let DamageParent::Resolution(cursor) = &mut work.parent {
             cursor.results.dealt_damage_this_resolution = true;
+            cursor.results.damage_dealt_this_resolution = cursor
+                .results
+                .damage_dealt_this_resolution
+                .plus(&total_dealt);
         }
         work.results_committed = true;
         self.progress_damage_followups(journal, append)

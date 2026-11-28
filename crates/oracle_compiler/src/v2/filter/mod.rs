@@ -325,6 +325,7 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
         return Ok(PlayerRef::ItsOwner);
     }
     if ts.eat_any_phrase(&[
+        &["the", "last", "chosen", "player"],
         &["the", "chosen", "player"],
         &["the", "player", "you", "chose"],
         &["the", "opponent", "you", "chose"],

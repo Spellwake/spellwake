@@ -107,6 +107,21 @@ pub fn parse_for_each_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         return Ok(ValueExpr::DistinctManaValues(zref));
     }
     {
+        let mv_cp = ts.checkpoint();
+        if ts.eat_phrase(&["different", "mana", "value", "among"])
+            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+        {
+            flt.predicates
+                .push(crate::v2::ir::FilterPredicate::SharesPropertyWith {
+                    property: crate::v2::ir::SharedProperty::ManaValue,
+                    reference: Box::new(SubjectRef::Each(Box::default())),
+                    negated: true,
+                });
+            return Ok(ValueExpr::Count(Box::new(flt)));
+        }
+        ts.restore(mv_cp);
+    }
+    {
         let dp_cp = ts.checkpoint();
         if ts.eat_phrase(&["different", "power", "among"])
             && let Ok(mut flt) = try_parse(ts, parse_object_filter)
@@ -172,6 +187,15 @@ pub fn parse_for_each_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     if ts.eat_phrase(&["opponent", "you", "have"]) {
         return Ok(ValueExpr::OpponentsCount);
     }
+    if ts.eat_any_phrase(&[
+        &["of", "those", "creatures"],
+        &["of", "the", "creatures"],
+        &["of", "those", "permanents"],
+        &["of", "those", "cards"],
+        &["of", "them"],
+    ]) {
+        return Ok(ValueExpr::PriorActionCount(PriorActionKind::ThatMany));
+    }
     if matches!(
         ts.peek().map(|t| &t.kind),
         Some(TokenKind::Mana(ManaSymbol::Energy))
@@ -190,6 +214,9 @@ pub fn parse_for_each_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         &["card", "exiled", "this", "way"],
     ]) {
         return Ok(ValueExpr::PriorActionCount(PriorActionKind::ExiledThisWay));
+    }
+    if ts.eat_phrase(&["card", "drawn", "this", "way"]) {
+        return Ok(ValueExpr::PriorActionCount(PriorActionKind::ThatMany));
     }
     // `for each [coin] flip [you win|won|lose|lost]`
     {

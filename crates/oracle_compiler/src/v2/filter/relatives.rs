@@ -36,6 +36,7 @@ pub(super) fn try_parse_extended_post_modifier(
     // 1. Past-tense LKI controller/owner clauses & additional ownership/control forms
     const PAST_CTRL: &[(&[&[&str]], ControllerRelation)] = &[
         (&[&["you", "controlled"]], ControllerRelation::You),
+        (&[&["you", "didn't", "control"]], ControllerRelation::NotYou),
         (
             &[
                 &["your", "opponents", "controlled"],

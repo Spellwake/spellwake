@@ -1046,6 +1046,14 @@ impl ObjectFilterFlags {
     pub const GREATEST_TOUGHNESS: Self = Self(1 << 80);
     /// Permanent with the greatest mana value among matching permanents controlled by the same player (or in the same graveyard).
     pub const GREATEST_MANA_VALUE: Self = Self(1 << 81);
+    /// Permanent that has no Aura attached to it.
+    pub const NOT_ENCHANTED: Self = Self(1 << 82);
+    /// Permanent that has no Equipment attached to it.
+    pub const NOT_EQUIPPED: Self = Self(1 << 83);
+    /// Permanent that does not have the creature subtype chosen as the ability source entered or during resolution.
+    pub const NOT_MATCHES_SOURCE_ENTRY_TYPE: Self = Self(1 << 84);
+    /// Aura or Equipment currently attached to the evaluating player.
+    pub const ATTACHED_TO_CONTROLLER: Self = Self(1 << 85);
 
     #[must_use]
     pub const fn union(self, other: Self) -> Self {

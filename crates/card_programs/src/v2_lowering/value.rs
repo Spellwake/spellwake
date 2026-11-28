@@ -353,21 +353,28 @@ pub(crate) fn lower_value_expr(
                     op: StatAggregate::Sum,
                 });
             }
-            if !ctx.has_object_target
+            if let Some(binding) = ctx.last_moved_binding
                 && !ctx.in_trigger
-                && let Some(binding) = ctx.last_moved_binding
-                && matches!(
-                    subject.as_ref(),
-                    v2::SubjectRef::Anaphora(
-                        v2::AnaphoraRef::It
-                            | v2::AnaphoraRef::ThatCreature
-                            | v2::AnaphoraRef::ThatPermanent
-                            | v2::AnaphoraRef::ThatCard
-                            | v2::AnaphoraRef::ThatToken
-                            | v2::AnaphoraRef::ThatLand
-                            | v2::AnaphoraRef::ThatObject
-                    )
-                )
+                && ((!ctx.has_object_target
+                    && matches!(
+                        subject.as_ref(),
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It
+                                | v2::AnaphoraRef::ThatCreature
+                                | v2::AnaphoraRef::ThatPermanent
+                                | v2::AnaphoraRef::ThatCard
+                                | v2::AnaphoraRef::ThatToken
+                                | v2::AnaphoraRef::ThatLand
+                                | v2::AnaphoraRef::ThatObject
+                        )
+                    ))
+                    || (ctx.last_unchosen_binding.is_some()
+                        && matches!(
+                            subject.as_ref(),
+                            v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::RevealedCard
+                            )
+                        )))
             {
                 return Ok(EngineValueExpr::BoundStat {
                     binding,
@@ -573,11 +580,21 @@ fn lower_prior_action_count(
             EventValueKind::DamagePreventedThisWay,
         )),
         v2::PriorActionKind::DealtDamageThisWay => {
-            if let Some(ev) = ctx.trigger_damage_event {
+            if ctx.last_damage_was_self {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::DamageDealtThisResolution,
+                ))
+            } else if let Some(ev) = ctx.trigger_damage_event {
                 Ok(EngineValueExpr::EventValue(ev))
             } else if ctx.in_trigger {
                 Ok(EngineValueExpr::EventValue(
                     EventValueKind::CombatDamageToPlayer,
+                ))
+            } else if ctx.last_moved_binding.is_some() {
+                Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
+            } else if !ctx.is_spell_body && ctx.self_antecedent {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::PaidNamedCounters,
                 ))
             } else {
                 Err(LoweringError::Unsupported(

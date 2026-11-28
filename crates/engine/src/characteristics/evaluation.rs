@@ -1314,6 +1314,20 @@ fn select_affected(
                                 .is_some_and(|b| b.attackers().contains(id))
                     }),
                     CombatSelector::NotAttacking => !object.attacking,
+                    CombatSelector::AttackingController => combat.is_some_and(|c| {
+                        c.attacker(*id).is_some_and(|a| {
+                            a.defender() == controller && a.defending_planeswalker().is_none()
+                        })
+                    }),
+                    CombatSelector::AttackingEnchantedPlayer => combat.is_some_and(|c| {
+                        c.attacker(*id).is_some_and(|a| {
+                            a.defending_planeswalker().is_none()
+                                && objects.get(&source).is_some_and(|aura| {
+                                    aura.attached_to
+                                        == Some(crate::targets::TargetRef::Player(a.defender()))
+                                })
+                        })
+                    }),
                 })
                 && (!selector.requires_untapped || object.tapped == Some(false))
                 && (!selector.requires_tapped || object.tapped == Some(true))
@@ -1391,6 +1405,14 @@ fn select_affected(
                 && selector
                     .max_mana_value
                     .is_none_or(|max| object.defined.mana_value <= i64::from(max).into())
+                && (!selector.no_abilities || object.has_no_abilities())
+                && selector.forbidden_counter_kind.is_none_or(|kind| {
+                    if let Some(st) = state {
+                        !st.permanent_counter_count(*id, kind).is_positive()
+                    } else {
+                        !object.present_counter_kinds.contains(&kind)
+                    }
+                })
                 && (!selector.requires_enchanted
                     || battlefield
                         .iter()
@@ -1398,6 +1420,25 @@ fn select_affected(
                         .any(|aura| {
                             aura.attached_to == Some(crate::targets::TargetRef::Object(*id))
                                 && aura.has_type(CardType::Enchantment)
+                        }))
+                && (!selector.forbids_enchanted
+                    || !battlefield
+                        .iter()
+                        .filter_map(|aid| objects.get(aid))
+                        .any(|aura| {
+                            aura.attached_to == Some(crate::targets::TargetRef::Object(*id))
+                                && aura.has_type(CardType::Enchantment)
+                        }))
+                && (!selector.forbids_equipped
+                    || !battlefield
+                        .iter()
+                        .filter_map(|eid| objects.get(eid))
+                        .any(|equipment| {
+                            equipment.attached_to == Some(crate::targets::TargetRef::Object(*id))
+                                && equipment.has_type(CardType::Artifact)
+                                && equipment
+                                    .current_artifact_subtypes
+                                    .contains(&crate::program::ArtifactSubtype::Equipment)
                         }))
                 && (selector.equipped_by_at_least == 0
                     || battlefield

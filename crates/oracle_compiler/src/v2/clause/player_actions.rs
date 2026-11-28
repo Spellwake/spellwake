@@ -491,9 +491,32 @@ pub(super) fn parse_keyword_action_verb(
             PlayerActionKind::VentureIntoDungeon,
         ),
     ];
+    // `repeat this process <val> [more] times`
+    {
+        let rcp = ts.checkpoint();
+        if ts.eat_phrase(&["repeat", "this", "process"])
+            && let Ok(val) = try_parse(ts, parse_value_expr)
+        {
+            let _ = ts.eat_word("more");
+            if ts.eat_any_word(&["times", "time"]) {
+                return Ok(Effect::ForEach {
+                    over: ForEachDomain::Count(val),
+                    body: vec![player_action(
+                        actor,
+                        PlayerActionKind::RepeatProcessOnce,
+                        Duration::Instant,
+                    )],
+                });
+            }
+        }
+        ts.restore(rcp);
+    }
     for &(phrase, action) in SIMPLE_PLAYER_ACTIONS {
         if ts.eat_phrase(phrase) {
-            return Ok(player_action(actor, action, Duration::Instant));
+            return Ok(wrap_optional_repeat_times(
+                ts,
+                player_action(actor, action, Duration::Instant),
+            ));
         }
     }
     if ts.eat_any_phrase(&[

@@ -935,6 +935,10 @@ pub enum CombatSelector {
     BlockedBySource,
     BlockingOrBlockedBySource,
     NotAttacking,
+    /// Creature currently attacking the ability source's controller directly (not a planeswalker).
+    AttackingController,
+    /// Creature currently attacking the player enchanted by the ability source Aura.
+    AttackingEnchantedPlayer,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermanentSelector {
@@ -1016,6 +1020,14 @@ pub struct PermanentSelector {
     pub equipped_by_at_least: u16,
     /// Require at least one Aura currently attached to this recipient.
     pub requires_enchanted: bool,
+    /// Forbid any Aura from being attached to this recipient.
+    pub forbids_enchanted: bool,
+    /// Forbid any Equipment from being attached to this recipient.
+    pub forbids_equipped: bool,
+    /// Require the recipient to have no abilities (CR 113.1).
+    pub no_abilities: bool,
+    /// Forbid any counter of this specific permanent counter kind on this recipient.
+    pub forbidden_counter_kind: Option<crate::effects::CounterKind>,
     /// Optional minimum current power required on this recipient.
     pub min_power: Option<i64>,
     /// Optional maximum current power allowed on this recipient.
@@ -1120,6 +1132,10 @@ impl Default for PermanentSelector {
             controller_type_threshold: None,
             equipped_by_at_least: 0,
             requires_enchanted: false,
+            forbids_enchanted: false,
+            forbids_equipped: false,
+            no_abilities: false,
+            forbidden_counter_kind: None,
             min_power: None,
             max_power: None,
             min_toughness: None,

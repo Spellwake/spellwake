@@ -8330,6 +8330,7 @@ pub fn decode_for_owner(
             })
             .collect::<Result<_, String>>()?,
         per_extra_target_cost: None,
+        can_be_commander: false,
         additional_cast_costs: raw
             .additional_cast_costs
             .into_iter()
@@ -11360,8 +11361,8 @@ pub fn body(value: &ExecutableBody) -> Value {
             Instruction::EmitReflexiveTrigger { body: reflexive } => {
                 json!({"op":"EmitReflexiveTrigger","body":body(reflexive)})
             }
-            Instruction::ScheduleDelayedEventTrigger { trigger, body: inner, expires, once } => {
-                json!({"op":"ScheduleDelayedEventTrigger","trigger":format!("{trigger:?}"),"body":body(inner),"expires":format!("{expires:?}"),"once":once})
+            Instruction::ScheduleDelayedEventTrigger { trigger, body: inner, expires, once, bind_target } => {
+                json!({"op":"ScheduleDelayedEventTrigger","trigger":format!("{trigger:?}"),"body":body(inner),"expires":format!("{expires:?}"),"once":once,"bind_target":bind_target})
             }
         })
         .collect::<Vec<_>>();

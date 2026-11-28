@@ -216,7 +216,10 @@ fn parse_zone_verb_frame_inner(
             let dcp = ts.checkpoint();
             if !up_to && let Ok(subj) = try_parse(ts, parse_subject_ref) {
                 let random = ts.eat_phrase(&["at", "random"]);
-                if !matches!(subj, SubjectRef::Counted { .. }) {
+                if !matches!(subj, SubjectRef::Counted { .. })
+                    && !ts.peek_phrase(&["for", "each"])
+                    && !ts.peek_phrase(&["for", "every"])
+                {
                     return Ok((
                         vec![simple_zone_op(
                             actor,
@@ -246,7 +249,17 @@ fn parse_zone_verb_frame_inner(
             if !ts.eat_any_word(&["card", "cards"]) {
                 return Err(ts.err("expected `card(s)` after `discard`"));
             }
-            (c, ts.eat_phrase(&["at", "random"]))
+            let r = ts.eat_phrase(&["at", "random"]);
+            let c = if let Some(fe) = opt(ts, parse_for_each_expr) {
+                if c == ValueExpr::Const(1) {
+                    fe
+                } else {
+                    ValueExpr::Mul(Box::new(c), Box::new(fe))
+                }
+            } else {
+                c
+            };
+            (c, r)
         };
         return Ok((
             vec![counted_zone_op(
@@ -1481,7 +1494,12 @@ fn parse_zone_verb_frame_inner(
             }
             ts.restore(scp);
         }
-        let _ = ts.eat_any_phrase(&[&["your", "library"], &["their", "library"]]);
+        let _ = ts.eat_any_phrase(&[
+            &["your", "library"],
+            &["their", "library"],
+            &["that", "library"],
+            &["that", "player's", "library"],
+        ]);
         return Ok((
             vec![simple_zone_op(
                 actor,

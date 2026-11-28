@@ -523,6 +523,8 @@ pub enum EventValueKind {
     AdditionalCostPaid,
     /// Total damage prevented during the current resolution (e.g. "if damage is prevented this way").
     DamagePreventedThisWay,
+    /// Total damage dealt during the current resolution (e.g. "equal to the damage dealt this way").
+    DamageDealtThisResolution,
     /// `1` if damage was dealt during this resolution (optionally combat-only).
     DealtDamageThisWay {
         combat_only: bool,
@@ -2897,6 +2899,7 @@ impl ValueExpr {
                 | EventValueKind::TriggeringSpellManaSpent
                 | EventValueKind::AdditionalCostPaid
                 | EventValueKind::DamagePreventedThisWay
+                | EventValueKind::DamageDealtThisResolution
                 | EventValueKind::DealtDamageThisWay { .. }
                 | EventValueKind::SharesCardTypeWithLinkedExile(_) => Ok(()),
             },
@@ -3185,6 +3188,7 @@ impl ValueExpr {
                 | EventValueKind::TriggeringSpellManaSpent
                 | EventValueKind::AdditionalCostPaid
                 | EventValueKind::DamagePreventedThisWay
+                | EventValueKind::DamageDealtThisResolution
                 | EventValueKind::DealtDamageThisWay { .. }
                 | EventValueKind::SharesCardTypeWithLinkedExile(_) => Ok(()),
             },

@@ -487,10 +487,21 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
         ts.restore(cp);
     }
 
-    // 1g1. `If <flt> would deal damage [to <tgt>], prevent <N> of that damage [, where X is <val>].`
+    // 1g1. `If (<flt> | a source [you control]) would deal damage [to <tgt>], [you may] prevent <N> of that damage [, where X is <val>].`
     {
         let cp = ts.checkpoint();
-        if let Ok(src_flt) = try_parse(ts, parse_object_filter)
+        let src_flt_opt = if ts.eat_phrase(&["a", "source"]) {
+            let mut flt = ObjectFilter::default();
+            if ts.eat_phrase(&["you", "control"]) {
+                flt.controller = Some(crate::ast::ControllerRelation::You);
+            } else if ts.eat_phrase(&["an", "opponent", "controls"]) {
+                flt.controller = Some(crate::ast::ControllerRelation::Opponent);
+            }
+            Some(flt)
+        } else {
+            try_parse(ts, parse_object_filter).ok()
+        };
+        if let Some(src_flt) = src_flt_opt
             && ts.eat_phrase(&["would", "deal", "damage"])
         {
             let target = if ts.eat_word("to") {

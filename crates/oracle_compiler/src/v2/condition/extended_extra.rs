@@ -422,7 +422,7 @@ pub(super) fn parse_extended_extra(ts: &mut TokenStream<'_>) -> PResult<Conditio
             });
         }
         ts.restore(cp);
-        // `your team controls <flt>`
+        // `your team controls <flt>` / `your team gained life this turn`
         if ts.eat_phrase(&["your", "team", "controls"])
             && let Ok(flt) = try_parse(ts, parse_object_filter)
         {
@@ -431,6 +431,85 @@ pub(super) fn parse_extended_extra(ts: &mut TokenStream<'_>) -> PResult<Conditio
                 filter: Box::new(flt),
                 min_count: 1,
             });
+        }
+        ts.restore(cp);
+        if ts.eat_phrase(&["your", "team", "gained", "life", "this", "turn"]) {
+            return Ok(ConditionExpr::PlayerTurnEvent {
+                player: PlayerRef::You,
+                event: TurnEventKind::LifeGained,
+                filter: None,
+                min_count: 1,
+            });
+        }
+        ts.restore(cp);
+        // `it entered [the battlefield] under your control`
+        if ts.eat_phrase(&["it", "entered"]) {
+            let _ = ts.eat_phrase(&["the", "battlefield"]);
+            if ts.eat_phrase(&["under", "your", "control"]) {
+                return Ok(ConditionExpr::And(
+                    Box::new(ConditionExpr::SubjectCheck {
+                        subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                        kind: SubjectConditionKind::EnteredThisTurn,
+                    }),
+                    Box::new(ConditionExpr::ControlsSubject {
+                        player: PlayerRef::You,
+                        subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                    }),
+                ));
+            }
+        }
+        ts.restore(cp);
+        // `you return(ed) [<N> or more] <flt> [to <zone>] this way`
+        if ts.eat_any_phrase(&[&["you", "return"], &["you", "returned"]]) {
+            let min_n = if let Some(n) = ts.next_number(false)
+                && ts.eat_phrase(&["or", "more"])
+            {
+                Some(n)
+            } else {
+                None
+            };
+            if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
+                let _ = crate::v2::parser::opt(ts, crate::v2::filter::parse_zone_dest);
+                if ts.eat_phrase(&["this", "way"]) {
+                    if let Some(n) = min_n {
+                        flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                            PriorActionKind::ReturnedThisWay,
+                        ));
+                        return Ok(cmp_cond(
+                            ValueExpr::Count(Box::new(flt)),
+                            CompareOp::Ge,
+                            ValueExpr::Const(n),
+                        ));
+                    }
+                    return Ok(ConditionExpr::PriorActionMatched {
+                        action: PriorActionKind::ReturnedThisWay,
+                        filter: Box::new(flt),
+                    });
+                }
+            }
+        }
+        ts.restore(cp);
+        // `you're attacking <N> or more opponents`
+        if ts.eat_phrase(&["you're", "attacking"])
+            && let Some(n) = ts.next_number(false)
+            && ts.eat_phrase(&["or", "more", "opponents"])
+        {
+            return Ok(cmp_cond(
+                ValueExpr::CountPlayersWithCondition {
+                    opponents_only: true,
+                    condition: Box::new(ConditionExpr::Controls {
+                        player: PlayerRef::You,
+                        filter: Box::new(ObjectFilter {
+                            any_types: CardTypeMask::CREATURE,
+                            combat: Some(crate::ast::CombatState::Attacking),
+                            ..Default::default()
+                        }),
+                        min_count: 1,
+                    }),
+                },
+                CompareOp::Ge,
+                ValueExpr::Const(n),
+            ));
         }
         ts.restore(cp);
         // `you won` (clash / coin flip)

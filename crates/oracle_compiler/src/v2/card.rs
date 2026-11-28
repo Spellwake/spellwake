@@ -155,6 +155,36 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
             continue;
         }
 
+        // 0b2. Leveler band section (`LEVEL N-M` or `LEVEL N+` followed by band P/T, keywords, and abilities)
+        if !is_spell && let Some((min, max, open_ended)) = parse_leveler_band_header(line) {
+            i += 1;
+            let mut band_lines = Vec::new();
+            while i < lines.len() && parse_leveler_band_header(&lines[i]).is_none() {
+                band_lines.push(lines[i].as_str());
+                i += 1;
+            }
+            let band_text = band_lines.join("\n");
+            let compiled = compile_face_v2(
+                FaceInput {
+                    name: face.name,
+                    type_line: face.type_line,
+                    oracle_text: &band_text,
+                },
+                vocab,
+            );
+            if compiled.is_ok() {
+                out.abilities.push(Ability::TableRow {
+                    min,
+                    max,
+                    open_ended,
+                    payload: TableRowPayload::Face(Box::new(compiled)),
+                });
+            } else {
+                out.errors.extend(compiled.errors);
+            }
+            continue;
+        }
+
         // 0c. Case enchantment rows (`To solve - <cond>` / `Solved - <ability>`)
         if let Some(cond_str) = line.strip_prefix("To solve \u{2014} ") {
             let cond_trimmed = cond_str.trim().trim_end_matches('.');
@@ -1808,6 +1838,22 @@ fn is_trigger_line(line: &str) -> bool {
         || low.starts_with("at the beginning of ")
         || low.starts_with("at the end of ")
         || low.starts_with("at end of combat")
+}
+
+fn parse_leveler_band_header(line: &str) -> Option<(u16, Option<u16>, bool)> {
+    let rest = line.trim().strip_prefix("LEVEL ")?;
+    let rest = rest.trim();
+    if let Some(num) = rest.strip_suffix('+') {
+        let min = num.trim().parse::<u16>().ok()?;
+        return Some((min, None, true));
+    }
+    let (lo, hi) = rest
+        .split_once('-')
+        .or_else(|| rest.split_once('\u{2013}'))
+        .or_else(|| rest.split_once('\u{2014}'))?;
+    let min = lo.trim().parse::<u16>().ok()?;
+    let max = hi.trim().parse::<u16>().ok()?;
+    (max >= min).then_some((min, Some(max), false))
 }
 
 fn parse_triggered_line(line: &str, vocab: &Vocabulary) -> Result<Ability, Vec<ParseError>> {

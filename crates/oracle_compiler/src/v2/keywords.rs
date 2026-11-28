@@ -974,10 +974,17 @@ fn parse_from_clause(ts: &mut TokenStream<'_>) -> Option<KeywordParam> {
         if let Some(c) = lookup_color(&w.to_ascii_lowercase()) {
             ts.next_word();
             colors = colors.union(c);
-            let _ = ts.eat_comma();
-            if ts.eat_any_phrase(&[&["and", "from"], &["from"], &["and"]]) {
+            let sep_cp = ts.checkpoint();
+            let had_comma = ts.eat_comma();
+            let had_sep = ts.eat_any_phrase(&[&["and", "from"], &["from"], &["and"]]);
+            if (had_comma || had_sep)
+                && ts
+                    .peek_word()
+                    .is_some_and(|nw| lookup_color(&nw.to_ascii_lowercase()).is_some())
+            {
                 continue;
             }
+            ts.restore(sep_cp);
             break;
         }
         break;
