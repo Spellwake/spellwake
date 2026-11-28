@@ -94,9 +94,9 @@ function CommunityAgreement(): ReactElement {
           Every account is ad-free, and we never sell your data. We’d love for
           Spellwake to be sustainable enough to build full-time, and we want to
           earn that honestly: through generous community supporters and optional
-          cosmetics for the people who enjoy them. Not by selling cards, selling
-          coins or squeezing players.
+          cosmetics for the people who enjoy them.
         </p>
+        <MaterialCommitment />
       </section>
       <section className={s.part} aria-labelledby="promise-open">
         <h4 id="promise-open" className={s.partHeading}>
@@ -229,6 +229,15 @@ function PrivacyPolicy(): ReactElement {
   );
 }
 
+function MaterialCommitment(): ReactElement {
+  return (
+    <>
+      <p className={s.body}>We only sell or limit access to material when we have the right to do so. That can include our own work, work we commission or license, and products we make with public-domain material.</p>
+      <p className={s.body}>We never directly or indirectly sell Magic cards, Magic artwork, or other Wizards of the Coast content. We also never put that content behind a paywall. That promise is core to what Spellwake stands for.</p>
+    </>
+  );
+}
+
 function TermsAndConditions(): ReactElement {
   return (
     <>
@@ -272,6 +281,7 @@ function TermsAndConditions(): ReactElement {
         <h4 id="terms-purchases" className={s.partHeading}>
           Cosmetics and supporter memberships
         </h4>
+        <MaterialCommitment />
         <ul className={s.promises}>
           <li className={s.promise}>
             Optional cosmetics are sold individually through Stripe in real
