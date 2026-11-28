@@ -1,0 +1,364 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/lookahead-614-12-volraths-shapeshifter-clone-and-multiversal-passage-blood-moon",
+  "title": "CR 614.12 ETB replacement look-ahead: Volrath's Shapeshifter with Clone on top of graveyard and Multiversal Passage under Blood Moon",
+  "category": "replacement-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "613.1a",
+        "summary": "Layer 1 applies copy effects modifying copiable values."
+      },
+      {
+        "rule": "613.1c",
+        "summary": "Layer 3 applies text-changing effects."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects reading 'As [this permanent] enters...' or 'You may have [this permanent] enter as...' are replacement effects."
+      },
+      {
+        "rule": "614.4",
+        "summary": "Replacement effects must exist before the event occurs and never apply retroactively after the event has already happened."
+      },
+      {
+        "rule": "614.12",
+        "summary": "To determine which ETB replacement effects apply, the game checks the permanent's characteristics as it would exist on the battlefield taking into account its own static abilities and existing continuous effects."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 613.1a, 613.1c, 614.1c, 614.4, and 614.12 via Keeping It Casual (@keepingitcasualmtg) shorts Dsp0J21D13E and 5XGn3XjU3yY.",
+    "scope_notes": "Preemptive declarative benchmark testing CR 614.12 ETB look-ahead in both directions: enabling Volrath's Shapeshifter to enter via Clone's copy replacement and overwrite its own Layer 3 text-change, and suppressing Multiversal Passage's land-type choice permanently under Blood Moon."
+  },
+  "required_capabilities": [
+    "replacement.etb-lookahead-blood-moon-suppresses-choice-614-12",
+    "replacement.etb-lookahead-volraths-shapeshifter-clone-614-12",
+    "replacement.no-retroactive-application-614-4"
+  ],
+  "cards": {
+    "volrath_shape": {
+      "name": "Volrath's Shapeshifter",
+      "oracle_id": "16e9a4ee-0398-4e76-bc7e-dd2d52056aaf",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Creature — Phyrexian Shapeshifter",
+      "oracle_text": "As long as the top card of your graveyard is a creature card, this creature has the full text of that card and has the text \"{2}: Discard a card.\" (This creature has that card's name, mana cost, color, types, abilities, power, and toughness.)\n{2}: Discard a card.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "storm_crow": {
+      "name": "Storm Crow",
+      "oracle_id": "000d5588-5a4c-434e-988d-396632ade42c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "passage": {
+      "name": "Multiversal Passage",
+      "oracle_id": "17770eeb-ecbf-4510-af2d-acececfbe146",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "As this land enters, choose a basic land type. Then you may pay 2 life. If you don't, it enters tapped.\nThis land is the chosen type."
+    },
+    "blood_moon": {
+      "name": "Blood Moon",
+      "oracle_id": "94fac5fe-97d5-4c12-a80c-8efff9d853ae",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Nonbasic lands are Mountains."
+    },
+    "naturalize": {
+      "name": "Naturalize",
+      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    }
+  },
+  "cases": [
+    {
+      "id": "volraths-shapeshifter-614-12-lookahead-applies-graveyard-clone-permanently",
+      "name": "Volrath's Shapeshifter entering with Clone on top of graveyard uses CR 614.12 look-ahead to enter as a permanent Storm Crow",
+      "summary": "When Volrath's Shapeshifter enters with Clone as the top card of its controller's graveyard, CR 614.12 look-ahead evaluates its static Layer 3 text-changing ability and sees Clone's ETB replacement effect (CR 614.1c). Choosing Storm Crow applies a Layer 1 copy effect (CR 613.1a) that overwrites Volrath's Shapeshifter's own text-changing ability permanently.",
+      "rules": [
+        "613.1a",
+        "613.1c",
+        "614.1c",
+        "614.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "volrath_shape",
+            "card": "volrath_shape",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gy_clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "storm_crow",
+            "card": "storm_crow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "volrath_shape",
+            "description": "Player A casts Volrath's Shapeshifter while Clone is the top card of Player A's graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "CR 614.12 look-ahead sees Clone's ETB replacement; Player A chooses Storm Crow, overwriting Shapeshifter's own text-changing ability in Layer 1."
+          },
+          "checkpoint": {
+            "id": "shapeshifter-enters-as-permanent-storm-crow",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "volrath_shape",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "volrath_shape",
+                "name": "Storm Crow"
+              },
+              {
+                "kind": "object-stats",
+                "object": "volrath_shape",
+                "power": 1,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "volrath_shape",
+                "abilities": [
+                  "flying"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "volrath_shape",
+                "abilities": [
+                  "discard-a-card"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "lookahead-sees-layer3-clone-text-and-layer1-copy-overwrites-it",
+          "rules": [
+            "613.1a",
+            "613.1c",
+            "614.1c",
+            "614.12"
+          ],
+          "description": "CR 614.12 look-ahead includes Volrath's Shapeshifter's graveyard text-change, enabling Clone's Layer 1 copy replacement to permanently replace Shapeshifter's text."
+        }
+      ]
+    },
+    {
+      "id": "multiversal-passage-under-blood-moon-enters-untapped-and-never-picks-type",
+      "name": "Multiversal Passage entering under Blood Moon enters untapped with no chosen type and has no mana ability after Naturalize",
+      "summary": "With Blood Moon on the battlefield, CR 614.12 look-ahead sees Multiversal Passage as a Mountain without its ETB replacement effect, so it enters untapped with 0 life paid and no basic land type chosen. When Naturalize destroys Blood Moon, CR 614.4 prevents retroactive replacement: Multiversal Passage has no chosen basic land type and cannot tap for mana.",
+      "rules": [
+        "614.1c",
+        "614.4",
+        "614.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "blood_moon",
+            "card": "blood_moon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "passage",
+            "card": "passage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "naturalize",
+            "card": "naturalize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "passage",
+            "description": "Player A plays Multiversal Passage while Blood Moon is on the battlefield."
+          },
+          "checkpoint": {
+            "id": "passage-enters-untapped-mountain-no-life-paid",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "passage",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "passage",
+                "tapped": false
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "passage",
+                "subtypes": [
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "naturalize",
+            "target": "blood_moon",
+            "description": "Player A casts Naturalize destroying Blood Moon."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Blood Moon is destroyed; Multiversal Passage has no chosen basic land type (CR 614.4) and taps for no mana."
+          },
+          "checkpoint": {
+            "id": "passage-has-no-subtypes-and-no-mana-ability",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "blood_moon",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "passage",
+                "subtypes": []
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "passage",
+                "abilities": [
+                  "tap-add-r",
+                  "tap-add-g"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "suppressed-etb-choice-never-fires-after-blood-moon-leaves",
+          "rules": [
+            "614.1c",
+            "614.4",
+            "614.12"
+          ],
+          "description": "An ETB replacement suppressed by Blood Moon under CR 614.12 leaves the permanent with no chosen value permanently after Blood Moon leaves."
+        }
+      ]
+    }
+  ]
+}

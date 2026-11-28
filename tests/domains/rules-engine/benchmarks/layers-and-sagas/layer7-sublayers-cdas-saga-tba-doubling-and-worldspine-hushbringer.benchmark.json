@@ -1,0 +1,1977 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/layer7-sublayers-cdas-saga-tba-doubling-and-worldspine-hushbringer",
+  "title": "Layer 7 sublayers (7a-7d), graveyard CDAs (Coram + Rubblehulk), Ghost Vacuum vs Lumra & Jarad, Geist-Honored Monk 6-instant LIFO & sequential quizzes, Saga ETB vs TBA doubling (CR 714.3a/c & 614.16) + Power Conduit, and Worldspine Wurm + Teysa + Hushbringer",
+  "category": "layers-and-sagas",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "109.5",
+        "summary": "For a card in a graveyard (which has no controller), 'you' and 'your' refer to its owner."
+      },
+      {
+        "rule": "110.1",
+        "summary": "A permanent exists only on the battlefield; a card in a graveyard is not a permanent."
+      },
+      {
+        "rule": "113.6",
+        "summary": "Abilities of non-instant/sorcery objects usually function only on the battlefield unless an exception such as a CDA or graveyard trigger applies."
+      },
+      {
+        "rule": "113.6a",
+        "summary": "Characteristic-defining abilities function in all zones, including graveyards."
+      },
+      {
+        "rule": "113.6k",
+        "summary": "A trigger condition that can't trigger from the battlefield functions in all zones it can trigger from."
+      },
+      {
+        "rule": "603.6c",
+        "summary": "An ability that triggers when a card is put into a graveyard 'from anywhere' is never treated as a leaves-the-battlefield ability."
+      },
+      {
+        "rule": "603.10",
+        "summary": "Non-LTB triggers check the game state immediately after the event; LTB triggers look back in time."
+      },
+      {
+        "rule": "604.3",
+        "summary": "Characteristic-defining abilities convey characteristics such as power and toughness in all zones."
+      },
+      {
+        "rule": "604.3a",
+        "summary": "A static ability is a CDA only if it defines (rather than modifies) power/toughness, colors, or subtypes and meets all five CDA criteria."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "A spell whose targets are all illegal on resolution fails to resolve."
+      },
+      {
+        "rule": "609.1",
+        "summary": "An effect is something that happens as a result of a spell or ability, not a turn-based action."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing effects in timestamp order."
+      },
+      {
+        "rule": "613.4a",
+        "summary": "Layer 7a applies power/toughness characteristic-defining abilities."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies effects that set base power and/or toughness."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies effects and counters that modify power and/or toughness without setting base values."
+      },
+      {
+        "rule": "613.4d",
+        "summary": "Layer 7d applies effects that switch power and toughness, always after Layers 7a-7c."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Enters-with abilities such as a Saga's intrinsic CR 714.3a ability create replacement effects."
+      },
+      {
+        "rule": "614.16",
+        "summary": "Counter-doubling replacement effects worded 'if an effect would put one or more counters' also apply when another replacement effect modifies a non-effect counter placement such as a Saga turn-based action."
+      },
+      {
+        "rule": "700.4",
+        "summary": "The term 'dies' means 'is put into a graveyard from the battlefield'."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "704.5s",
+        "summary": "A Saga with one or more chapter abilities and lore counters >= its final chapter number is sacrificed as an SBA once none of its chapter abilities are on the stack."
+      },
+      {
+        "rule": "714.2b",
+        "summary": "A chapter ability triggers whenever lore counters on the Saga increase from less than N to at least N, triggering every passed chapter once."
+      },
+      {
+        "rule": "714.3a",
+        "summary": "Each Saga without read ahead has the intrinsic ability 'This Saga enters with a lore counter on it', which creates a replacement effect (so Doubling Season alone doubles it from 1 to 2)."
+      },
+      {
+        "rule": "714.3c",
+        "summary": "Adding a lore counter as the precombat main phase begins is a turn-based action, not an effect (so Doubling Season alone does not double it)."
+      },
+      {
+        "rule": "714.4",
+        "summary": "Saga sacrifice happens only when lore counters >= final chapter number and no chapter trigger from that Saga remains on the stack."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 109.5, 110.1, 113.6, 113.6a, 113.6k, 603.6c, 603.10, 604.3, 604.3a, 608.2b, 609.1, 613.1f, 613.4a-d, 614.1c, 614.16, 700.4, 704.5f, 704.5s, 714.2b, 714.3a, 714.3c, and 714.4 via Keeping It Casual (@keepingitcasualmtg) videos 3du3wbGiYmA, rr1Jc4_o-Hg, aXprw5Xepb4, jH99lGCmOeg, Jt_Ylsc-yw4, and d7hoNvaAG4M (Case 2).",
+    "scope_notes": "Preemptive declarative benchmark covering graveyard CDAs vs non-CDA static buffs (Coram + Rubblehulk), Layer 7a/7b/7c sublayers (Ghost Vacuum + Lumra + Jarad), full Layer 7a-7d LIFO and sequential 6-instant Geist-Honored Monk math, Saga ETB (CR 714.3a doubled by Doubling Season alone) vs precombat main TBA (CR 714.3c requiring Level 3 Innkeeper's Talent + CR 614.16) + Power Conduit dodging CR 714.4 (correcting both video errors), and Worldspine Wurm + Teysa Karlov + Hushbringer + Crawling Infestation producing exactly 1 graveyard trigger."
+  },
+  "required_capabilities": [
+    "layers.graveyard-cda-vs-static-buff-owner-lands-604-3a",
+    "layers.layer7-sublayers-7a-7b-7c-7d-lifo-and-sequential-613-4d",
+    "layers.layer7b-overrides-7a-cda-before-7c-buff-613-4b",
+    "sagas.etb-714-3a-vs-tba-714-3c-replacement-chain-614-16-and-704-5s",
+    "triggers.graveyard-from-anywhere-vs-hushbringer-and-teysa-603-6c"
+  ],
+  "cards": {
+    "coram": {
+      "name": "Coram, the Undertaker",
+      "oracle_id": "51c511c0-783a-456d-a7e2-959f6e8ddfc8",
+      "mana_cost": "{1}{B}{R}{G}",
+      "type_line": "Legendary Creature — Human Warrior",
+      "oracle_text": "Coram gets +X/+0, where X is the greatest power among creature cards in all graveyards.\nWhenever Coram attacks, each player mills a card.\nDuring each of your turns, you may play a land and cast a spell from among cards in graveyards that were put there from libraries this turn.",
+      "power": "0",
+      "toughness": "5"
+    },
+    "rubblehulk": {
+      "name": "Rubblehulk",
+      "oracle_id": "063960e0-3f9c-4697-ba5e-81c56ac1b5d2",
+      "mana_cost": "{4}{R}{G}",
+      "type_line": "Creature — Elemental",
+      "oracle_text": "Rubblehulk's power and toughness are each equal to the number of lands you control.\nBloodrush — {1}{R}{G}, Discard this card: Target attacking creature gets +X/+X until end of turn, where X is the number of lands you control.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "ghost_vacuum": {
+      "name": "Ghost Vacuum",
+      "oracle_id": "4ef583ab-e0a0-4e4b-bd65-af766038b1fd",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Exile target card from a graveyard.\n{6}, {T}, Sacrifice this artifact: Put each creature card exiled with this artifact onto the battlefield under your control with a flying counter on it. Each of them is a 1/1 Spirit in addition to its other types. Activate only as a sorcery."
+    },
+    "lumra": {
+      "name": "Lumra, Bellow of the Woods",
+      "oracle_id": "97a84e9d-bfc4-4ca2-b1e8-908dba56ccdb",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Legendary Creature — Elemental Bear",
+      "oracle_text": "Reach, vigilance\nLumra's power and toughness are each equal to the number of lands you control.\nWhen Lumra enters, mill four cards. Then return all land cards from your graveyard to the battlefield tapped.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "jarad": {
+      "name": "Jarad, Golgari Lich Lord",
+      "oracle_id": "87e65e36-9483-49fe-b644-2caca092107f",
+      "mana_cost": "{B}{B}{G}{G}",
+      "type_line": "Legendary Creature — Zombie Elf",
+      "oracle_text": "Jarad gets +1/+1 for each creature card in your graveyard.\n{1}{B}{G}, Sacrifice another creature: Each opponent loses life equal to the sacrificed creature's power.\nSacrifice a Swamp and a Forest: Return this card from your graveyard to your hand.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "monk": {
+      "name": "Geist-Honored Monk",
+      "oracle_id": "e5deac0b-4417-42cc-b145-db0afe34f6e0",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Human Monk",
+      "oracle_text": "Vigilance\nGeist-Honored Monk's power and toughness are each equal to the number of creatures you control.\nWhen this creature enters, create two 1/1 white Spirit creature tokens with flying.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "bull_rush": {
+      "name": "Bull Rush",
+      "oracle_id": "0140cf53-71ef-4d37-9197-48aab35ca4a2",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +2/+0 until end of turn."
+    },
+    "twisted_image": {
+      "name": "Twisted Image",
+      "oracle_id": "4a40cee1-fc09-4f97-aef8-440778d8c0ca",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Switch target creature's power and toughness until end of turn.\nDraw a card."
+    },
+    "flowstone": {
+      "name": "Flowstone Infusion",
+      "oracle_id": "6c75b92a-4fc1-4f26-95be-1b92f462c111",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +2/-2 until end of turn."
+    },
+    "turn_to_frog": {
+      "name": "Turn to Frog",
+      "oracle_id": "74c4c1e2-c50d-4c8f-889a-0d5674dc6d67",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Until end of turn, target creature loses all abilities and becomes a blue Frog with base power and toughness 1/1."
+    },
+    "brute_strength": {
+      "name": "Brute Strength",
+      "oracle_id": "b7a16caa-96e0-40c5-8fcb-81e06d26f92a",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+1 and gains trample until end of turn. (It can deal excess combat damage to the player or planeswalker it's attacking.)"
+    },
+    "bahamut": {
+      "name": "Summon: Bahamut",
+      "oracle_id": "fe9f6825-597b-4d80-ab7c-f4ee4e824b6f",
+      "mana_cost": "{9}",
+      "type_line": "Enchantment Creature — Saga Dragon",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after IV.)\nI, II — Destroy up to one target nonland permanent.\nIII — Draw two cards.\nIV — Mega Flare — This creature deals damage equal to the total mana value of other permanents you control to each opponent.\nFlying",
+      "power": "9",
+      "toughness": "9"
+    },
+    "doubling_season": {
+      "name": "Doubling Season",
+      "oracle_id": "01546b7d-a233-4176-8843-d732074dc5b6",
+      "mana_cost": "{4}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead."
+    },
+    "innkeepers_talent": {
+      "name": "Innkeeper's Talent",
+      "oracle_id": "915b75d1-b5e3-4aca-a54c-beaccef0a2e4",
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment — Class",
+      "oracle_text": "(Gain the next level as a sorcery to add its ability.)\nAt the beginning of combat on your turn, put a +1/+1 counter on target creature you control.\n{G}: Level 2\nPermanents you control with counters on them have ward {1}.\n{3}{G}: Level 3\nIf you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead."
+    },
+    "power_conduit": {
+      "name": "Power Conduit",
+      "oracle_id": "2e358f7e-c282-4b92-8255-1436c99cda49",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}, Remove a counter from a permanent you control: Choose one —\n• Put a charge counter on target artifact.\n• Put a +1/+1 counter on target creature."
+    },
+    "worldspine": {
+      "name": "Worldspine Wurm",
+      "oracle_id": "254f87cc-e0c2-484d-b5e8-1ea8c366990c",
+      "mana_cost": "{8}{G}{G}{G}",
+      "type_line": "Creature — Wurm",
+      "oracle_text": "Trample\nWhen this creature dies, create three 5/5 green Wurm creature tokens with trample.\nWhen Worldspine Wurm is put into a graveyard from anywhere, shuffle it into its owner's library.",
+      "power": "15",
+      "toughness": "15"
+    },
+    "teysa": {
+      "name": "Teysa Karlov",
+      "oracle_id": "644eeefd-e684-4ca8-8aef-a892ca130c07",
+      "mana_cost": "{2}{W}{B}",
+      "type_line": "Legendary Creature — Human Advisor",
+      "oracle_text": "If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\nCreature tokens you control have vigilance and lifelink.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "hushbringer": {
+      "name": "Hushbringer",
+      "oracle_id": "3d21f710-6bbc-41ae-a8e5-02debe3e02bd",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Faerie",
+      "oracle_text": "Flying, lifelink\nCreatures entering or dying don't cause abilities to trigger.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "crawling_infestation": {
+      "name": "Crawling Infestation",
+      "oracle_id": "a42262b8-8a26-4570-a6ee-24b239d095fc",
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of your upkeep, you may mill two cards. (You may put the top two cards of your library into your graveyard.)\nWhenever one or more creature cards are put into your graveyard from anywhere during your turn, create a 1/1 green Insect creature token. This ability triggers only once each turn."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    }
+  },
+  "cases": [
+    {
+      "id": "coram-sees-rubblehulk-cda-in-graveyard-not-graveyard-coram-static-buff",
+      "name": "Coram sees Rubblehulk's CDA in Player B's graveyard (counting Player B's lands per CR 109.5) while graveyard Coram has power 0",
+      "summary": "Under CR 604.3, CR 604.3a, and CR 113.6a, Rubblehulk's '*/*' characteristic-defining ability functions in Player B's graveyard and counts its owner's (Player B's) lands under CR 109.5 (6 lands -> power 6, then 7 lands -> power 7). A second Coram, the Undertaker in Player A's graveyard has a +X/+0 modifying static ability (not a CDA, CR 604.3a), which does not function in the graveyard (CR 113.6), so its power is 0. Player A's battlefield Coram becomes 6/5 and updates to 7/5 when Player B plays a 7th Forest.",
+      "rules": [
+        "109.5",
+        "113.6",
+        "113.6a",
+        "604.3",
+        "604.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "coram_bf",
+            "card": "coram",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "coram_gy",
+            "card": "coram",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "forest_a1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_a2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_a3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_a4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rubblehulk_gy",
+            "card": "rubblehulk",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "forest_b1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_b2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_b3",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_b4",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_b5",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_b6",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_b7",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Evaluate graveyard powers and Coram's battlefield stats with Player A at 4 lands and Player B at 6 lands."
+          },
+          "checkpoint": {
+            "id": "rubblehulk-gy-is-6-6-coram-gy-is-0-5-and-coram-bf-is-6-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "rubblehulk_gy",
+                "power": 6,
+                "toughness": 6
+              },
+              {
+                "kind": "object-stats",
+                "object": "coram_gy",
+                "power": 0,
+                "toughness": 5
+              },
+              {
+                "kind": "object-stats",
+                "object": "coram_bf",
+                "power": 6,
+                "toughness": 5
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "play-land",
+            "actor": "B",
+            "source": "forest_b7",
+            "description": "Player B plays a 7th Forest, dynamically increasing Rubblehulk's CDA in Player B's graveyard from 6/6 to 7/7."
+          },
+          "checkpoint": {
+            "id": "rubblehulk-gy-updates-to-7-7-and-coram-bf-to-7-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "rubblehulk_gy",
+                "power": 7,
+                "toughness": 7
+              },
+              {
+                "kind": "object-stats",
+                "object": "coram_bf",
+                "power": 7,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cda-functions-in-graveyard-using-owner-while-non-cda-buff-does-not",
+          "rules": [
+            "109.5",
+            "113.6",
+            "113.6a",
+            "604.3",
+            "604.3a"
+          ],
+          "description": "Rubblehulk's CDA defines its P/T in the graveyard using its owner's land count, while Coram's non-CDA +X/+0 ability does not function in the graveyard."
+        }
+      ]
+    },
+    {
+      "id": "ghost-vacuum-layer7b-overrides-lumra-7a-cda-while-jarad-7c-buff-applies",
+      "name": "Ghost Vacuum's Layer 7b 1/1 overwrites Lumra's Layer 7a land CDA (staying 1/1 with 7 lands) while Jarad's Layer 7c graveyard buff makes Jarad 5/5",
+      "summary": "Player A exiles Lumra, Bellow of the Woods and Jarad, Golgari Lich Lord from Player A's graveyard with Ghost Vacuum and sacrifices Ghost Vacuum to return both as 1/1 Spirits with flying counters. Lumra's ETB mills 4 cards (2 lands, 1 creature, 1 instant) and returns the 2 lands, bringing Player A to 7 lands and 4 graveyard creature cards. In Layer 7, Lumra's Layer 7a CDA (CR 613.4a) is overwritten by Ghost Vacuum's Layer 7b 1/1 (CR 613.4b), leaving Lumra 1/1, whereas Jarad's +1/+1 per graveyard creature applies in Layer 7c (CR 613.4c) on top of 1/1, making Jarad 5/5.",
+      "rules": [
+        "613.4a",
+        "613.4b",
+        "613.4c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "vacuum",
+            "card": "ghost_vacuum",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lumra",
+            "card": "lumra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "jarad",
+            "card": "jarad",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears_gy1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears_gy2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears_gy3",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "draw_lib1",
+            "card": "bull_rush",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "draw_lib2",
+            "card": "bull_rush",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "forest_lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "forest_lib2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "bears_lib1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "bull_lib1",
+            "card": "bull_rush",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "vacuum",
+            "target": "lumra",
+            "ability": "exile-graveyard-card",
+            "description": "Player A taps Ghost Vacuum exiling Lumra, Bellow of the Woods from the graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lumra is exiled with Ghost Vacuum."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's next turn so Ghost Vacuum untaps."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "vacuum",
+            "target": "jarad",
+            "ability": "exile-graveyard-card",
+            "description": "Player A taps Ghost Vacuum exiling Jarad, Golgari Lich Lord from the graveyard."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Jarad is exiled with Ghost Vacuum."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's next turn so Ghost Vacuum untaps."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "vacuum",
+            "sacrifice": "vacuum",
+            "ability": "return-exiled-spirits",
+            "description": "Player A pays {6}, taps, and sacrifices Ghost Vacuum to put Lumra and Jarad onto the battlefield as 1/1 Spirits with flying counters."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lumra and Jarad enter as 1/1 Spirits with flying counters; Lumra's ETB mills 4 and returns the 2 milled Forests tapped (7 lands total, 4 creature cards in graveyard)."
+          },
+          "checkpoint": {
+            "id": "lumra-overwritten-to-1-1-while-jarad-buffed-to-5-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "lumra",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "lumra",
+                "subtypes": [
+                  "Elemental",
+                  "Bear",
+                  "Spirit"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "lumra",
+                "abilities": [
+                  "reach",
+                  "vigilance",
+                  "flying"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "jarad",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "jarad",
+                "subtypes": [
+                  "Zombie",
+                  "Elf",
+                  "Spirit"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "jarad",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer7b-overwrites-7a-cda-and-precedes-7c-modifiers",
+          "rules": [
+            "613.4a",
+            "613.4b",
+            "613.4c"
+          ],
+          "description": "Ghost Vacuum's Layer 7b base 1/1 completely overrides Lumra's Layer 7a land-counting CDA regardless of land count, whereas Jarad's Layer 7c graveyard modifier stacks on top of base 1/1."
+        }
+      ]
+    },
+    {
+      "id": "geist-honored-monk-six-instants-stacked-lifo-layer7a-through-7d",
+      "name": "Geist-Honored Monk 6-instant LIFO stack quiz: 3/3 -> 4/6 -> 2/4 -> 0/6 (survives) -> 6/0 (dies SBA) -> Bull Rush fizzles",
+      "summary": "With Geist-Honored Monk and its two 1/1 Spirit tokens on board (3/3 via Layer 7a CDA), all six P/T-modifying instants are cast onto the stack bottom-to-top: Bull Rush (+2/+0), Twisted Image #1 (swap), Flowstone Infusion (+2/-2), Turn to Frog (loses abilities, 1/1), Brute Strength (+3/+1, trample), Twisted Image #2 (swap). Resolving LIFO verifies Layer 7a-7d interactions: 3/3 -> 4/6 -> 2/4 (abilities wiped) -> 0/6 (survives SBA) -> 6/0 (second swap cancels first, dies to CR 704.5f) -> Bull Rush fizzles (CR 608.2b).",
+      "rules": [
+        "608.2b",
+        "613.1f",
+        "613.4a",
+        "613.4b",
+        "613.4c",
+        "613.4d",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "R": 3,
+              "U": 3,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "monk",
+            "card": "monk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bull_rush",
+            "card": "bull_rush",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "twisted_1",
+            "card": "twisted_image",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "flowstone",
+            "card": "flowstone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "turn_frog",
+            "card": "turn_to_frog",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "brute",
+            "card": "brute_strength",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "twisted_2",
+            "card": "twisted_image",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "monk",
+            "description": "Player A casts Geist-Honored Monk."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Geist-Honored Monk enters and creates two 1/1 Spirit tokens (3 creatures total, so Monk is 3/3 via Layer 7a CDA)."
+          },
+          "checkpoint": {
+            "id": "monk-starts-as-3-3-with-two-spirits",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "monk",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bull_rush",
+            "target": "monk",
+            "description": "Cast Bull Rush targeting Monk (stack position 1, bottom)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "twisted_1",
+            "target": "monk",
+            "description": "Hold priority and cast Twisted Image #1 targeting Monk (stack position 2)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "flowstone",
+            "target": "monk",
+            "description": "Hold priority and cast Flowstone Infusion targeting Monk (stack position 3)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "turn_frog",
+            "target": "monk",
+            "description": "Hold priority and cast Turn to Frog targeting Monk (stack position 4)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "brute",
+            "target": "monk",
+            "description": "Hold priority and cast Brute Strength targeting Monk (stack position 5)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "twisted_2",
+            "target": "monk",
+            "description": "Hold priority and cast Twisted Image #2 targeting Monk (stack position 6, top)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Twisted Image #2 resolves: 7a 3/3 -> 7d swap -> 3/3."
+          },
+          "checkpoint": {
+            "id": "lifo-1-twisted-2-gives-3-3",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "monk",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Brute Strength resolves: 7a 3/3 -> 7c +3/+1 (6/4) -> 7d swap -> 4/6 with trample."
+          },
+          "checkpoint": {
+            "id": "lifo-2-brute-strength-gives-4-6-trample",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "monk",
+                "power": 4,
+                "toughness": 6
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "monk",
+                "abilities": [
+                  "trample",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Turn to Frog resolves: Layer 6 removes vigilance, CDA, and trample; 7b 1/1 -> 7c +3/+1 (4/2) -> 7d swap -> 2/4."
+          },
+          "checkpoint": {
+            "id": "lifo-3-turn-to-frog-gives-2-4-no-abilities",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "monk",
+                "power": 2,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "monk",
+                "abilities": [
+                  "trample",
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Flowstone Infusion resolves: 7b 1/1 -> 7c +5/-1 (6/0) -> 7d swap -> 0/6; survives SBA because final toughness is 6."
+          },
+          "checkpoint": {
+            "id": "lifo-4-flowstone-survives-as-0-6",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "monk",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "monk",
+                "power": 0,
+                "toughness": 6
+              }
+            ]
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Twisted Image #1 resolves: 7b 1/1 -> 7c +5/-1 (6/0) -> 7d two swaps cancel -> 6/0; Monk dies immediately to CR 704.5f SBA."
+          },
+          "checkpoint": {
+            "id": "lifo-5-twisted-1-cancels-swap-killing-monk-at-6-0",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "monk",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Bull Rush attempts to resolve with Monk in the graveyard and fizzles for illegal target (CR 608.2b)."
+          },
+          "checkpoint": {
+            "id": "lifo-6-bull-rush-fizzles",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bull_rush",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer7d-single-swap-saves-6-0-as-0-6-while-double-swap-cancels",
+          "rules": [
+            "608.2b",
+            "613.4a",
+            "613.4b",
+            "613.4c",
+            "613.4d",
+            "704.5f"
+          ],
+          "description": "Layer 7d P/T switching always occurs after 7b base setting and 7c modifiers, so a single swap keeps 6/0 alive as 0/6 until a second swap cancels it to 6/0 and fizzles Bull Rush."
+        }
+      ]
+    },
+    {
+      "id": "geist-honored-monk-six-instants-sequential-layer7a-through-7d",
+      "name": "Geist-Honored Monk 6-instant sequential quiz: 5/3 -> 3/5 -> 1/7 -> -1/5 (survives) -> 0/8 (survives with trample) -> 8/0 (dies SBA)",
+      "summary": "Casting and resolving the same six instants one at a time in cast order targeting Geist-Honored Monk verifies that Layer 7d swapping applies after Layers 7b and 7c: Monk survives Turn to Frog as a -1/5 (from pre-swap 5/-1) and survives Brute Strength as a 0/8 with trample (from pre-swap 8/0, newer Layer 6 timestamp than Turn to Frog) before dying at 8/0 when Twisted Image #2 cancels the first swap (CR 704.5f).",
+      "rules": [
+        "613.1f",
+        "613.4a",
+        "613.4b",
+        "613.4c",
+        "613.4d",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "R": 3,
+              "U": 3,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "monk",
+            "card": "monk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bull_rush",
+            "card": "bull_rush",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "twisted_1",
+            "card": "twisted_image",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "flowstone",
+            "card": "flowstone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "turn_frog",
+            "card": "turn_to_frog",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "brute",
+            "card": "brute_strength",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "twisted_2",
+            "card": "twisted_image",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "monk",
+            "description": "Player A casts Geist-Honored Monk."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Geist-Honored Monk enters with two Spirit tokens (3/3 via Layer 7a CDA)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bull_rush",
+            "target": "monk",
+            "description": "Cast Bull Rush targeting Monk."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bull Rush resolves: 7a 3/3 + 7c +2/+0 -> 5/3."
+          },
+          "checkpoint": {
+            "id": "seq-1-bull-rush-gives-5-3",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "monk",
+                "power": 5,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "twisted_1",
+            "target": "monk",
+            "description": "Cast Twisted Image #1 targeting Monk."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Twisted Image #1 resolves: 7d swap -> 3/5."
+          },
+          "checkpoint": {
+            "id": "seq-2-twisted-1-gives-3-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "monk",
+                "power": 3,
+                "toughness": 5
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "flowstone",
+            "target": "monk",
+            "description": "Cast Flowstone Infusion targeting Monk."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Flowstone Infusion resolves: 7a 3/3 + 7c +4/-2 (7/1) -> 7d swap -> 1/7."
+          },
+          "checkpoint": {
+            "id": "seq-3-flowstone-gives-1-7",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "monk",
+                "power": 1,
+                "toughness": 7
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "turn_frog",
+            "target": "monk",
+            "description": "Cast Turn to Frog targeting Monk."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Turn to Frog resolves: Layer 6 removes abilities; 7b 1/1 + 7c +4/-2 (5/-1) -> 7d swap -> -1/5; survives SBA because final toughness is 5."
+          },
+          "checkpoint": {
+            "id": "seq-4-turn-to-frog-survives-as-neg1-5",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "monk",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "monk",
+                "power": -1,
+                "toughness": 5
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "monk",
+                "abilities": [
+                  "vigilance"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "brute",
+            "target": "monk",
+            "description": "Cast Brute Strength targeting Monk."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Brute Strength resolves: Layer 6 grants trample (newer timestamp than Turn to Frog); 7b 1/1 + 7c +7/-1 (8/0) -> 7d swap -> 0/8; survives SBA."
+          },
+          "checkpoint": {
+            "id": "seq-5-brute-strength-survives-as-0-8-with-trample",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "monk",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "monk",
+                "power": 0,
+                "toughness": 8
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "monk",
+                "abilities": [
+                  "trample"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "twisted_2",
+            "target": "monk",
+            "description": "Cast Twisted Image #2 targeting Monk."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Twisted Image #2 cancels the first swap -> 8/0; Monk dies immediately to CR 704.5f SBA."
+          },
+          "checkpoint": {
+            "id": "seq-6-twisted-2-cancels-swap-killing-monk-at-8-0",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "monk",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "sequential-layer7-math-survives-negative-pre-swap-toughness-until-double-swap",
+          "rules": [
+            "613.1f",
+            "613.4a",
+            "613.4b",
+            "613.4c",
+            "613.4d",
+            "704.5f"
+          ],
+          "description": "State-based actions evaluate toughness only after Layer 7d switching, so 5/-1 survives as -1/5 and 8/0 survives as 0/8 until the second Twisted Image cancels the swap."
+        }
+      ]
+    },
+    {
+      "id": "saga-etb-vs-tba-doubling-season-innkeepers-talent-614-16-and-power-conduit",
+      "name": "Doubling Season alone doubles Saga ETB (CR 714.3a) but not precombat main TBA (CR 714.3c) until Level 3 Innkeeper's Talent triggers CR 614.16; Power Conduit dodges CR 714.4",
+      "summary": "Correcting two video errors: (1) Under CR 714.3a and CR 614.16, Doubling Season ALONE doubles Summon: Bahamut #1's ETB lore counter from 1 to 2 (triggering Chapters I and II once each under CR 714.2b), whereas on Turn 6's precombat main TBA (CR 714.3c, not an effect per CR 609.1) Doubling Season alone adds only 1 lore counter (2 -> 3). (2) With Level 3 Innkeeper's Talent + Doubling Season active, Bahamut #2 enters with 4 lore counters (1 -> 2 -> 4), triggers Chapters I-IV once each, and activating Power Conduit while Chapter IV is on the stack removes 1 lore counter (4 -> 3, dodging CR 714.4 / 704.5s) while adding 4 +1/+1 counters (1 -> 2 -> 4, making Bahamut #2 a 13/13, not 10/10). (3) On Turn 7's precombat main TBA, Level 3 Innkeeper's Talent modifies the TBA (1 -> 2) enabling Doubling Season via CR 614.16 (2 -> 4), jumping Bahamut #1 from 3 to 7 lore counters.",
+      "rules": [
+        "609.1",
+        "614.1c",
+        "614.16",
+        "704.5s",
+        "714.2b",
+        "714.3a",
+        "714.3c",
+        "714.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 3,
+              "C": 23
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "doubling_season",
+            "card": "doubling_season",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "power_conduit",
+            "card": "power_conduit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bahamut_1",
+            "card": "bahamut",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bahamut_2",
+            "card": "bahamut",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "talent",
+            "card": "innkeepers_talent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears_b1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_b2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib_6",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bahamut_1",
+            "description": "With ONLY Doubling Season on board (no Innkeeper's Talent), Player A casts Summon: Bahamut #1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Under CR 714.3a and CR 614.16, Doubling Season alone doubles Bahamut #1's ETB lore counter from 1 to 2, triggering Chapters I and II once each (CR 714.2b) to destroy bears_b1 and bears_b2."
+          },
+          "checkpoint": {
+            "id": "doubling-season-alone-doubles-saga-etb-to-2",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bahamut_1",
+                "counters": {
+                  "lore": 2
+                }
+              },
+              {
+                "kind": "trigger-count",
+                "source": "bahamut_1",
+                "count": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_b1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_b2",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's next precombat main phase (still with ONLY Doubling Season): CR 714.3c TBA adds only 1 lore counter (not doubled because TBA is not an effect per CR 609.1)."
+          },
+          "checkpoint": {
+            "id": "doubling-season-alone-does-not-double-precombat-main-tba",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bahamut_1",
+                "counters": {
+                  "lore": 3
+                }
+              },
+              {
+                "kind": "trigger-count",
+                "source": "bahamut_1",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bahamut #1's Chapter III resolves (draw two cards)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "talent",
+            "description": "Player A casts Innkeeper's Talent and levels it up to Level 2 ({G}) and Level 3 ({3}{G})."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bahamut_2",
+            "description": "With Level 3 Innkeeper's Talent and Doubling Season both active, Player A casts Summon: Bahamut #2."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Bahamut #2 enters with 4 lore counters (1 -> 2 -> 4) and puts Chapters I, II, III, and IV onto the stack once each (CR 714.2b)."
+          },
+          "checkpoint": {
+            "id": "bahamut-2-enters-with-4-lore-and-triggers-all-four-chapters",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bahamut_2",
+                "counters": {
+                  "lore": 4
+                }
+              },
+              {
+                "kind": "trigger-count",
+                "source": "bahamut_2",
+                "count": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "power_conduit",
+            "target": "bahamut_2",
+            "ability": "remove-lore-add-plus1",
+            "description": "While Chapter IV is still on the stack, Player A activates Power Conduit removing 1 lore counter from Bahamut #2 (4 -> 3) to put a +1/+1 counter on Bahamut #2 (quadrupled to 4 +1/+1 counters by Level 3 Innkeeper's Talent + Doubling Season)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Power Conduit and all four chapters resolve; because Bahamut #2 has 3 < 4 lore counters when Chapter IV leaves the stack, CR 714.4 / CR 704.5s does NOT sacrifice it, leaving a 13/13 Bahamut #2."
+          },
+          "checkpoint": {
+            "id": "power-conduit-saves-bahamut-2-as-13-13-with-3-lore",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bahamut_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "bahamut_2"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bahamut_2",
+                "counters": {
+                  "lore": 3,
+                  "+1/+1": 4
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "bahamut_2",
+                "power": 13,
+                "toughness": 13
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's Turn 7 precombat main phase with BOTH Level 3 Innkeeper's Talent and Doubling Season active: CR 714.3c TBA counter is doubled to 2 by Innkeeper's Talent and then to 4 by Doubling Season via CR 614.16 (Bahamut #1 jumps 3 -> 7)."
+          },
+          "checkpoint": {
+            "id": "tba-quadrupled-via-innkeepers-talent-plus-614-16",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bahamut_1",
+                "counters": {
+                  "lore": 7
+                }
+              },
+              {
+                "kind": "object-counters",
+                "object": "bahamut_2",
+                "counters": {
+                  "lore": 7,
+                  "+1/+1": 4
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "saga-etb-doubled-alone-while-tba-requires-replacement-chain-614-16",
+          "rules": [
+            "609.1",
+            "614.1c",
+            "614.16",
+            "714.3a",
+            "714.3c"
+          ],
+          "description": "CR 714.3a is an intrinsic replacement ability doubled by Doubling Season alone, whereas CR 714.3c is a turn-based action doubled by Doubling Season only after another replacement effect (Level 3 Innkeeper's Talent) modifies it under CR 614.16."
+        },
+        {
+          "id": "removing-lore-before-final-chapter-leaves-stack-prevents-704-5s-sacrifice",
+          "rules": [
+            "704.5s",
+            "714.2b",
+            "714.4"
+          ],
+          "description": "Removing a lore counter with Power Conduit while Chapter IV is on the stack drops lore counters below the final chapter number before CR 704.5s checks for sacrifice."
+        }
+      ]
+    },
+    {
+      "id": "worldspine-wurm-teysa-hushbringer-crawling-infestation-single-graveyard-trigger",
+      "name": "Worldspine Wurm dying under Teysa Karlov, Hushbringer, and Crawling Infestation puts exactly 1 shuffle trigger on the stack",
+      "summary": "When Worldspine Wurm is destroyed during Player A's turn while Player A controls Teysa Karlov, Hushbringer, and Crawling Infestation, Hushbringer stops Worldspine Wurm's dies token trigger (CR 700.4) and Crawling Infestation's battlefield trigger. Only Worldspine Wurm's 'from anywhere' graveyard shuffle trigger fires (not an LTB ability per CR 603.6c, functioning from the graveyard per CR 113.6k and CR 603.10), and Teysa Karlov does NOT double it because Worldspine Wurm is no longer a permanent in the graveyard (CR 110.1).",
+      "rules": [
+        "110.1",
+        "113.6k",
+        "603.6c",
+        "603.10",
+        "700.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wurm",
+            "card": "worldspine",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "teysa",
+            "card": "teysa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hushbringer",
+            "card": "hushbringer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "crawling",
+            "card": "crawling_infestation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "wurm",
+            "description": "During Player A's turn, Player B casts Murder destroying Worldspine Wurm."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Murder resolves destroying Worldspine Wurm; Hushbringer suppresses both Wurm's dies trigger and Crawling Infestation's trigger, leaving only Wurm's single graveyard shuffle trigger (not doubled by Teysa)."
+          },
+          "checkpoint": {
+            "id": "exactly-one-worldspine-shuffle-trigger-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wurm",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "wurm",
+                "count": 1
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "crawling"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The single shuffle trigger resolves, shuffling Worldspine Wurm into Player A's library with zero Wurm or Insect tokens created."
+          },
+          "checkpoint": {
+            "id": "wurm-shuffled-into-library-with-zero-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wurm",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "from-anywhere-graveyard-trigger-evades-hushbringer-and-teysa",
+          "rules": [
+            "110.1",
+            "113.6k",
+            "603.6c",
+            "603.10",
+            "700.4"
+          ],
+          "description": "Worldspine Wurm's 'from anywhere' trigger is a graveyard-zone ability (not an LTB trigger of a permanent), so Hushbringer does not stop it and Teysa Karlov does not double it, while Hushbringer stops both Wurm's dies trigger and Crawling Infestation."
+        }
+      ]
+    }
+  ]
+}

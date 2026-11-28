@@ -1,0 +1,876 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/replacement-priority-616-1-chain-and-unpreventable-615-12",
+  "title": "CR 616.1 replacement priority chain (616.1a self-replacement, 616.1b control before 616.1c copy) and CR 615.12 unpreventable damage side effects",
+  "category": "replacement-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "109.5",
+        "summary": "The words 'you' and 'your' on an object refer to its controller (or would-be controller), so after a control-changing ETB replacement transfers entering control, 'you' in a subsequent copy replacement refers to the new entering controller."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' are replacement effects."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read 'enters with', 'as [this permanent] enters', or 'enters as' are replacement effects."
+      },
+      {
+        "rule": "614.12",
+        "summary": "ETB replacement effects are evaluated using the permanent's characteristics as it would exist on the battlefield, taking into account already-applied ETB replacement effects."
+      },
+      {
+        "rule": "614.15",
+        "summary": "Self-replacement effects are non-continuous effects of a resolving spell or ability that replace part or all of its own effect and apply before other replacement effects."
+      },
+      {
+        "rule": "615.1",
+        "summary": "Prevention effects are continuous effects that watch for a damage event and completely or partially prevent it."
+      },
+      {
+        "rule": "615.5",
+        "summary": "Some prevention effects also include an additional effect that takes place immediately after the prevention window; under 615.12, that additional effect still occurs even when damage cannot be prevented."
+      },
+      {
+        "rule": "615.12",
+        "summary": "If damage cannot be prevented, applicable prevention effects still apply without preventing any damage, while any additional effects they have still take place."
+      },
+      {
+        "rule": "615.12a",
+        "summary": "A prevention effect is applied to any particular unpreventable damage event just once and does not invoke itself repeatedly."
+      },
+      {
+        "rule": "615.13",
+        "summary": "Abilities that trigger when damage is prevented trigger only when a prevention effect actually prevents some or all of that damage."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When two or more replacement or prevention effects attempt to modify an event, the affected object's controller or affected player chooses one following the strict 616.1a-g priority ladder."
+      },
+      {
+        "rule": "616.1a",
+        "summary": "If any applicable effects are self-replacement effects (614.15), one of them must be chosen before any other replacement or prevention effects."
+      },
+      {
+        "rule": "616.1b",
+        "summary": "If no self-replacement effects apply and any effect modifies under whose control an object enters the battlefield, one such control-changing effect must be chosen next."
+      },
+      {
+        "rule": "616.1c",
+        "summary": "After 616.1a-b, if any effect causes an object to enter the battlefield as a copy of another object, one such copy effect must be chosen."
+      },
+      {
+        "rule": "616.1e",
+        "summary": "After prioritized tiers 616.1a-d, any remaining applicable replacement or prevention effect may be chosen."
+      },
+      {
+        "rule": "616.1f",
+        "summary": "Once the chosen effect has been applied, the 616.1 selection process repeats using the modified event and its current affected controller (whose 'you' governs subsequent choices under 109.5) until no applicable effects remain."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "A creature with toughness greater than 0 and marked damage greater than or equal to its toughness is destroyed as a state-based action."
+      },
+      {
+        "rule": "707.5",
+        "summary": "An object that enters the battlefield as a copy of another object becomes a copy as it enters, rather than entering the battlefield first and becoming a copy afterward."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 109.5, 614.15, 615.5, 615.12, 615.12a, 615.13, 616.1a-g, and 707.5 covering Gather Specimens + Clone control-before-copy priority, Fiery Impulse Spell mastery + Furnace of Rath self-replacement priority, and Skullcrack + The Mindskinner + Selfless Squire unpreventable damage.",
+    "scope_notes": "Preemptive declarative benchmark verifying strict CR 616.1 priority tiers (616.1a self-replacement before 616.1e, and 616.1b control-changing ETB before 616.1c copy ETB) plus CR 615.12 unpreventable damage still executing additional prevention-effect instructions while preventing 0 damage."
+  },
+  "required_capabilities": [
+    "replacement.control-before-copy-616-1b-c",
+    "replacement.prevented-damage-triggers-615-13",
+    "replacement.self-replacement-priority-616-1a",
+    "replacement.unpreventable-additional-effects-615-12"
+  ],
+  "cards": {
+    "gather_specimens": {
+      "name": "Gather Specimens",
+      "oracle_id": "e3b8d70b-17aa-4a31-a4f9-319907d088c2",
+      "mana_cost": "{3}{U}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "If a creature would enter the battlefield under an opponent's control this turn, it enters under your control instead."
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "fiery_impulse": {
+      "name": "Fiery Impulse",
+      "oracle_id": "27c84ad1-1491-459b-bf8a-0146062084dc",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Fiery Impulse deals 2 damage to target creature.\nSpell mastery — If there are two or more instant and/or sorcery cards in your graveyard, Fiery Impulse deals 3 damage instead."
+    },
+    "furnace": {
+      "name": "Furnace of Rath",
+      "oracle_id": "68715465-6cf9-4006-87e9-31f227fe9ed3",
+      "mana_cost": "{1}{R}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "If a source would deal damage to a permanent or player, it deals double that damage to that permanent or player instead."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "skullcrack": {
+      "name": "Skullcrack",
+      "oracle_id": "a6fc0b0c-9ba2-47f2-ab92-26fd20d0f86d",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Players can't gain life this turn. Damage can't be prevented this turn. Skullcrack deals 3 damage to target player or planeswalker."
+    },
+    "mindskinner": {
+      "name": "The Mindskinner",
+      "oracle_id": "2e3ec514-fc9e-4964-a493-2a6cc9e63630",
+      "mana_cost": "{U}{U}{U}",
+      "type_line": "Legendary Enchantment Creature — Nightmare",
+      "oracle_text": "The Mindskinner can't be blocked.\nIf a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards.",
+      "power": "10",
+      "toughness": "1"
+    },
+    "squire": {
+      "name": "Selfless Squire",
+      "oracle_id": "7d079c78-b2a9-444f-ab54-c61c041baa6d",
+      "mana_cost": "{3}{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "Flash\nWhen this creature enters, prevent all damage that would be dealt to you this turn.\nWhenever damage that would be dealt to you is prevented, put that many +1/+1 counters on this creature.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "replacement-priority-616-1b-before-616-1c-gather-specimens-clone",
+      "name": "Gather Specimens (616.1b) must apply before Clone (616.1c) so the new controller chooses what Clone copies",
+      "summary": "Player B casts Clone and Player A resolves Gather Specimens in response. Under CR 616.1b and 616.1c, Gather Specimens (control-changing ETB replacement) must apply before Clone's copy replacement, so Player A becomes Clone's entering controller and Player A (not Player B) chooses Colossal Dreadmaw to copy upon re-evaluation under CR 616.1, 616.1f, and 109.5, entering as a copy under CR 707.5.",
+      "rules": [
+        "109.5",
+        "614.1c",
+        "614.12",
+        "616.1",
+        "616.1b",
+        "616.1c",
+        "616.1f",
+        "707.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "gather_specimens",
+            "card": "gather_specimens",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dreadmaw",
+            "card": "dreadmaw",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "clone",
+            "description": "Player B casts Clone during Player B's precombat main phase."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gather_specimens",
+            "description": "In response to Clone on the stack, Player A casts Gather Specimens."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Gather Specimens resolves, creating a control-changing ETB replacement effect for opponents' creatures this turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "B",
+            "order": [
+              "clone",
+              "gather_specimens"
+            ],
+            "description": "As Clone begins resolving, Player B attempts to apply Clone's copy replacement (616.1c) before Gather Specimens (616.1b) to force Clone to copy Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "copy-before-control-order-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "control-changing-etb-616-1b-must-apply-before-copy-616-1c"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "order": [
+              "gather_specimens",
+              "clone"
+            ],
+            "search_choice": "dreadmaw",
+            "description": "Gather Specimens applies first under CR 616.1b so Clone enters under Player A's control; re-evaluating under CR 616.1, 616.1f, 616.1c, and 109.5 lets Player A choose Colossal Dreadmaw (dreadmaw) for Clone to copy as it enters (CR 707.5)."
+          },
+          "checkpoint": {
+            "id": "player-a-controls-clone-as-dreadmaw",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "clone",
+                "controller": "A"
+              },
+              {
+                "kind": "object-name",
+                "object": "clone",
+                "name": "Colossal Dreadmaw"
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone",
+                "power": 6,
+                "toughness": 6
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "clone",
+                "subtypes": [
+                  "Dinosaur"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "clone",
+                "abilities": [
+                  "trample"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "control-etb-precedes-copy-etb-and-transfers-copy-choice",
+          "rules": [
+            "109.5",
+            "616.1",
+            "616.1b",
+            "616.1c",
+            "616.1f",
+            "707.5"
+          ],
+          "description": "Control-changing ETB replacement effects (616.1b) must always apply before copy ETB replacement effects (616.1c), transferring the copy choice to the new entering controller upon re-evaluation under CR 616.1, 616.1f, and 109.5."
+        }
+      ]
+    },
+    {
+      "id": "self-replacement-616-1a-before-external-replacements-614-15",
+      "name": "Fiery Impulse Spell mastery self-replacement (616.1a) must apply before Furnace of Rath (616.1e) for 6 damage",
+      "summary": "With two instants in Player A's graveyard and Furnace of Rath on the battlefield, Fiery Impulse targeting Player B's 6/6 Colossal Dreadmaw must apply its Spell mastery self-replacement effect (CR 614.15, 616.1a: 2 -> 3 damage) before Furnace of Rath (616.1e: 3 -> 6 damage). Player B cannot order Furnace of Rath first to cap the damage at 3.",
+      "rules": [
+        "614.1a",
+        "614.15",
+        "616.1",
+        "616.1a",
+        "616.1e",
+        "616.1f",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "furnace",
+            "card": "furnace",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "fiery_impulse",
+            "card": "fiery_impulse",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gy_shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_bolt",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "dreadmaw",
+            "card": "dreadmaw",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fiery_impulse",
+            "target": "dreadmaw",
+            "description": "Player A casts Fiery Impulse targeting Player B's Colossal Dreadmaw with Spell mastery met (two instants in graveyard)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "B",
+            "order": [
+              "furnace",
+              "fiery_impulse"
+            ],
+            "description": "Affected permanent's controller Player B attempts to apply Furnace of Rath (616.1e) before Fiery Impulse's Spell mastery self-replacement (616.1a)."
+          },
+          "checkpoint": {
+            "id": "external-before-self-replacement-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "self-replacement-616-1a-must-apply-before-external-replacement"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Fiery Impulse applies its Spell mastery self-replacement first (2 -> 3 damage), then Furnace of Rath doubles 3 -> 6 damage, destroying Colossal Dreadmaw via SBA 704.5g."
+          },
+          "checkpoint": {
+            "id": "fiery-impulse-deals-6-and-kills-dreadmaw",
+            "assertions": [
+              {
+                "kind": "damage-assigned",
+                "source": "fiery_impulse",
+                "target": "dreadmaw",
+                "amount": 6
+              },
+              {
+                "kind": "object-zone",
+                "object": "dreadmaw",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fiery_impulse",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "self-replacement-always-precedes-damage-doublers",
+          "rules": [
+            "614.15",
+            "616.1a",
+            "616.1f"
+          ],
+          "description": "A spell's self-replacement effect (CR 614.15) must always apply before external continuous replacement effects under CR 616.1a regardless of affected-player preference."
+        }
+      ]
+    },
+    {
+      "id": "unpreventable-damage-615-12-skullcrack-mindskinner-vs-selfless-squire",
+      "name": "Under Skullcrack (615.12), unpreventable Mindskinner damage deals 10 life loss, still mills 10 cards, and gives Selfless Squire 0 counters",
+      "summary": "Player A attacks Player B with The Mindskinner (10/1, unblockable). Player B flashes in Selfless Squire and resolves its prevention ETB. Player A resolves Skullcrack targeting Player A (life 20 -> 17) so damage cannot be prevented this turn without triggering The Mindskinner on Skullcrack. In combat damage, under CR 615.12 and 615.13, Player B takes 10 combat damage (20 -> 10), still mills 10 cards from The Mindskinner's additional effect, and Selfless Squire gets 0 +1/+1 counters because 0 damage was prevented.",
+      "rules": [
+        "615.1",
+        "615.5",
+        "615.12",
+        "615.12a",
+        "615.13",
+        "616.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "mindskinner",
+            "card": "mindskinner",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "skullcrack",
+            "card": "skullcrack",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mtn_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mtn_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "squire",
+            "card": "squire",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "plains_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "plains_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "plains_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "plains_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib_5",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "b_lib_6",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "b_lib_7",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "b_lib_8",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "b_lib_9",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 8
+          },
+          {
+            "alias": "b_lib_10",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 9
+          },
+          {
+            "alias": "b_lib_11",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 10
+          },
+          {
+            "alias": "b_lib_12",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 11
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "mindskinner",
+            "target": "B",
+            "description": "Player A declares The Mindskinner (10/1, unblockable) attacking Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "squire",
+            "description": "During Declare Attackers, Player B taps four Plains to cast Selfless Squire with Flash."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Selfless Squire enters the battlefield and its ETB trigger resolves, creating a turn-long prevention shield for Player B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "skullcrack",
+            "target": "A",
+            "description": "Still during Declare Attackers, Player A taps two Mountains to cast Skullcrack targeting Player A (avoiding Mindskinner's opponent-only prevention effect on Skullcrack)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Skullcrack resolves: damage cannot be prevented this turn and Skullcrack deals 3 damage to Player A (20 -> 17)."
+          },
+          "checkpoint": {
+            "id": "skullcrack-active-before-combat-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 17
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "squire",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib_1",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_BLOCKERS",
+            "description": "Combat advances to Declare Blockers; The Mindskinner cannot be blocked."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "The Mindskinner assigns and deals 10 unpreventable combat damage to Player B. Both prevention effects apply once without preventing damage (CR 615.12, 615.12a): Player B drops to 10 life, still mills 10 cards (b_lib_1..b_lib_10), and Selfless Squire does not trigger (CR 615.13)."
+          },
+          "checkpoint": {
+            "id": "unpreventable-damage-deals-10-mills-10-and-adds-0-counters",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 17
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 10
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib_10",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib_11",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "squire",
+                "ability": "damage-prevented-add-counters"
+              },
+              {
+                "kind": "object-counters",
+                "object": "squire",
+                "counters": {
+                  "+1/+1": 0
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "squire",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "unpreventable-damage-executes-prevention-side-effects-with-zero-prevented",
+          "rules": [
+            "615.5",
+            "615.12",
+            "615.12a",
+            "615.13"
+          ],
+          "description": "When damage cannot be prevented, prevention effects still apply once and execute their additional effects (CR 615.5, such as milling), but prevent 0 damage so prevented-damage triggers never fire (CR 615.13)."
+        }
+      ]
+    }
+  ]
+}

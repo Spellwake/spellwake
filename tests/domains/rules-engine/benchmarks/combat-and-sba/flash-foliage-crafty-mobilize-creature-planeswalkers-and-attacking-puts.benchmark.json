@@ -1,0 +1,1636 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/flash-foliage-crafty-mobilize-creature-planeswalkers-and-attacking-puts",
+  "title": "Put-Blocking Bypassing Restrictions vs CR 101.2 (Flash Foliage + Vindictive Mob / Teferi), Crafty Cutpurse Stealing Mobilize vs Electroduplicate Tokens (CR 506.3b & 701.21a), Creature-Planeswalker Trample-Over-Planeswalkers + Deathtouch and Animated Equipment (CR 702.19c & 301.5c), and Put-Attacking Bypassing Tax and Annihilator (CR 508.4)",
+  "category": "combat-and-sba",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows something to happen (such as Flash) and another effect states that it can't happen (or can happen only at restricted times, such as Teferi's sorcery-speed restriction), the restriction takes precedence."
+      },
+      {
+        "rule": "117.3c",
+        "summary": "If a player has priority when they cast a spell, activate an ability, or take a special action, that player receives priority afterward."
+      },
+      {
+        "rule": "120.3c",
+        "summary": "Damage dealt to a planeswalker causes that many loyalty counters to be removed from it."
+      },
+      {
+        "rule": "120.3e",
+        "summary": "Damage dealt to a creature by a source without wither or infect causes that much damage to be marked on that creature."
+      },
+      {
+        "rule": "120.3f",
+        "summary": "Damage dealt by a source with lifelink causes that source's controller to gain that much life in addition to the damage's other results."
+      },
+      {
+        "rule": "301.5c",
+        "summary": "An Equipment that is also a creature can't equip a creature unless it has reconfigure, and an Equipment can never equip itself."
+      },
+      {
+        "rule": "306.6",
+        "summary": "Planeswalkers can be attacked during the declare attackers step."
+      },
+      {
+        "rule": "306.8",
+        "summary": "Damage dealt to a planeswalker removes that many loyalty counters from it."
+      },
+      {
+        "rule": "307.5",
+        "summary": "An effect stating a player can cast spells only 'any time they could cast a sorcery' restricts casting to their own main phase when they have priority and the stack is empty."
+      },
+      {
+        "rule": "500.5",
+        "summary": "As a step or phase ends, unspent mana left in each player's mana pool empties as a turn-based action."
+      },
+      {
+        "rule": "506.3",
+        "summary": "Only a creature can attack or block, and only a player, planeswalker, or battle can be attacked; a permanent that is both a creature and a planeswalker can be attacked and can block for itself."
+      },
+      {
+        "rule": "506.3b",
+        "summary": "If an effect would put a creature onto the battlefield attacking under the control of any player except an attacking player, that creature enters the battlefield but is never considered to be an attacking creature."
+      },
+      {
+        "rule": "508.1h",
+        "summary": "Costs required to declare creatures as attackers (such as Ghostly Prison's {2} per attacking creature) are determined and paid during the declaration of attackers."
+      },
+      {
+        "rule": "508.1j",
+        "summary": "Attack declaration costs are paid in full during the declare attackers turn-based action."
+      },
+      {
+        "rule": "508.1m",
+        "summary": "Abilities that trigger on attackers being declared trigger at the end of the declare attackers turn-based action."
+      },
+      {
+        "rule": "508.2",
+        "summary": "After attackers are declared in the declare attackers step, the active player receives priority."
+      },
+      {
+        "rule": "508.3a",
+        "summary": "Triggered abilities worded 'Whenever [a creature] attacks' trigger only when that creature is declared as an attacker and never trigger if it is put onto the battlefield attacking."
+      },
+      {
+        "rule": "508.4",
+        "summary": "A creature put onto the battlefield attacking is an attacking creature (so static effects for attacking creatures apply to it), but for trigger events and effects it never 'attacked'."
+      },
+      {
+        "rule": "508.4c",
+        "summary": "A creature put onto the battlefield attacking is not affected by requirements or restrictions that apply to the declaration of attackers (such as Ghostly Prison's attack cost)."
+      },
+      {
+        "rule": "509.1a",
+        "summary": "During Declare Blockers, the defending player chooses untapped creatures they control (including creature-planeswalkers) to block attacking creatures."
+      },
+      {
+        "rule": "509.1b",
+        "summary": "Blocking restrictions such as 'can't be blocked by Saprolings' are checked during the declaration of blockers."
+      },
+      {
+        "rule": "509.1h",
+        "summary": "An attacking creature with no declared blockers starts unblocked, but becomes a blocked creature if a later effect puts a creature onto the battlefield blocking it."
+      },
+      {
+        "rule": "509.2",
+        "summary": "After blockers are declared in the declare blockers step, the active player receives priority."
+      },
+      {
+        "rule": "509.4",
+        "summary": "A creature put onto the battlefield blocking (such as Flash Foliage's Saproling token) is 'blocking' that attacker, though for trigger events and effects it never 'blocked'."
+      },
+      {
+        "rule": "509.4b",
+        "summary": "A creature put onto the battlefield blocking is not affected by requirements or restrictions that apply to the declaration of blockers, bypassing 'can't be blocked by Saprolings'."
+      },
+      {
+        "rule": "510.1b",
+        "summary": "An unblocked attacking creature assigns its combat damage to the player, planeswalker, or battle it is attacking."
+      },
+      {
+        "rule": "510.1c",
+        "summary": "A blocked attacking creature assigns its combat damage to the creatures blocking it."
+      },
+      {
+        "rule": "510.1d",
+        "summary": "A blocking creature assigns combat damage equal to its power to the attacking creature it is blocking."
+      },
+      {
+        "rule": "510.2",
+        "summary": "All assigned combat damage is dealt simultaneously as a turn-based action before state-based actions are checked."
+      },
+      {
+        "rule": "603.7e",
+        "summary": "When a triggered ability (such as Mobilize) creates a delayed triggered ability, the controller of that delayed triggered ability is the player who controlled the original triggered ability as it resolved."
+      },
+      {
+        "rule": "604.2",
+        "summary": "Static abilities (such as Nobilis of War's +2/+0 to attacking creatures) create continuous effects active for as long as the permanent remains on the battlefield."
+      },
+      {
+        "rule": "606.2",
+        "summary": "An activated ability with a loyalty symbol in its cost is a loyalty ability; a permanent that ceases to be a planeswalker (such as The Aetherspark equipped with Luxior) can still activate its loyalty abilities."
+      },
+      {
+        "rule": "606.3",
+        "summary": "A player may activate a loyalty ability of a permanent they control during a main phase of their turn when the stack is empty, once per permanent per turn."
+      },
+      {
+        "rule": "606.4",
+        "summary": "Activating a loyalty ability pays its cost by adding or removing the indicated number of loyalty counters."
+      },
+      {
+        "rule": "609.3",
+        "summary": "If an effect attempts to do something impossible (putting tokens attacking under a non-attacking player, sacrificing a permanent another player controls, or attaching an animated Equipment), it performs only as much as possible."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects such as Mycosynth Lattice, Ensoul Artifact, and Luxior, Giada's Gift."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies effects that set base power and toughness (such as Ensoul Artifact setting base P/T to 5/5)."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies effects and counters that modify power and toughness (such as +1/+1 counters, Luxior's +1/+1 per counter, and Nobilis of War's +2/+0)."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' (such as Crafty Cutpurse's token-stealing effect) are replacement effects."
+      },
+      {
+        "rule": "614.6",
+        "summary": "When an event is replaced, the modified event occurs instead and any impossible instruction within the modified event is ignored."
+      },
+      {
+        "rule": "701.3a",
+        "summary": "An Equipment cannot be attached to an object it cannot legally equip."
+      },
+      {
+        "rule": "701.3b",
+        "summary": "If an effect tries to attach an Equipment to an object it cannot legally be attached to, the Equipment does not move."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "A player cannot sacrifice a permanent they do not control."
+      },
+      {
+        "rule": "702.2c",
+        "summary": "Any nonzero amount of combat damage assigned to a creature by a source with deathtouch is considered lethal damage for determining excess damage, though deathtouch does not lower required planeswalker loyalty damage."
+      },
+      {
+        "rule": "702.8a",
+        "summary": "Flash allows playing a card any time you could cast an instant, which is overridden by timing restrictions under CR 101.2."
+      },
+      {
+        "rule": "702.15b",
+        "summary": "Damage dealt by a source with lifelink causes its controller to gain that much life."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "A creature with trample must assign lethal damage to all blocking creatures before assigning excess combat damage to the attacked player or planeswalker."
+      },
+      {
+        "rule": "702.19c",
+        "summary": "A creature with trample over planeswalkers attacking a planeswalker must assign lethal damage to all blockers and damage at least equal to the attacked planeswalker's loyalty before assigning excess damage to the planeswalker's controller; when the creature-planeswalker blocks for itself, the minimum assigned is max(lethal creature damage, loyalty)."
+      },
+      {
+        "rule": "702.86a",
+        "summary": "Annihilator N is a triggered ability ('Whenever this creature attacks, defending player sacrifices N permanents') that triggers only on attacker declaration."
+      },
+      {
+        "rule": "702.151a",
+        "summary": "Reconfigure is the sole keyword exception allowing a creature-Equipment to attach to another creature (turning off its creature type while attached)."
+      },
+      {
+        "rule": "702.181a",
+        "summary": "Mobilize N triggers on attack to create N 1/1 red Warrior tokens tapped and attacking and sets up a delayed triggered ability for the trigger's controller to sacrifice them at the beginning of the next end step."
+      },
+      {
+        "rule": "704.3",
+        "summary": "All applicable state-based actions are checked and performed simultaneously as a single event before priority is granted."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "A creature with lethal damage marked on it is destroyed as an SBA."
+      },
+      {
+        "rule": "704.5h",
+        "summary": "A creature dealt damage by a source with deathtouch since the last SBA check is destroyed as an SBA."
+      },
+      {
+        "rule": "704.5i",
+        "summary": "A planeswalker with 0 loyalty is put into its owner's graveyard as an SBA."
+      },
+      {
+        "rule": "704.5m",
+        "summary": "An Aura not attached to a legal object is put into its owner's graveyard as an SBA."
+      },
+      {
+        "rule": "704.5n",
+        "summary": "An Equipment attached to an illegal or departed permanent becomes unattached and remains on the battlefield."
+      },
+      {
+        "rule": "707.9a",
+        "summary": "When a copy effect grants an ability to the created token (such as Electroduplicate's end-step sacrifice trigger), that ability is part of the token itself and is controlled by the token's controller."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 101.2, 117.3c, 120.3c/e/f, 301.5c, 306.6, 306.8, 307.5, 500.5, 506.3, 506.3b, 508.1h/j/m, 508.2, 508.3a, 508.4, 508.4c, 509.1a/b/h, 509.2, 509.4, 509.4b, 510.1b/c/d, 510.2, 603.7e, 604.2, 606.2/3/4, 609.3, 613.1d, 613.4b/c, 614.1a, 614.6, 701.3a/b, 701.21a, 702.2c, 702.8a, 702.15b, 702.19b/c, 702.86a, 702.151a, 702.181a, 704.3, 704.5g/h/i/m/n, and 707.9a via Keeping It Casual (@keepingitcasualmtg) shorts u73qQVpfiqc, MLPX_WTlRSU, EWoVyuiPJ7E, nirPIyQaJMc, Vm9PNpUS3Q4, and PcL5-ItkvXQ.",
+    "scope_notes": "Preemptive declarative benchmark covering put-onto-battlefield blocking bypassing 'can't be blocked' restrictions under CR 509.4/509.4b contrasted with CR 101.2 timing restrictions (Flash Foliage + Vindictive Mob + Teferi + Whitemane Lion), Crafty Cutpurse stealing Mobilize tokens tapped and non-attacking while surviving Player A's delayed sacrifice trigger contrasted with Electroduplicate's granted sacrifice trigger (CR 506.3b, 603.7e, 701.21a, 707.9a), Thrasta trample-over-planeswalkers plus deathtouch against a self-blocking creature-planeswalker animated via Mycosynth Lattice + Ensoul Artifact (preserving the Planeswalker type unlike Luxior) paired with Luxior-animated The Aetherspark failing to attach under CR 301.5c, and Ilharg putting Artisan of Kozilek onto the battlefield attacking bypassing Ghostly Prison tax and Annihilator while gaining Nobilis of War's static +2/+0 (CR 508.4, 508.4c)."
+  },
+  "required_capabilities": [
+    "combat.creature-planeswalker-self-block-trample-over-planeswalkers-702-19c",
+    "combat.put-attacking-bypasses-tax-and-attack-triggers-508-4",
+    "combat.put-blocking-bypasses-blocking-restrictions-509-4b",
+    "combat.stolen-attacking-tokens-enter-tapped-not-attacking-506-3b",
+    "equipment.creature-equipment-cannot-attach-without-reconfigure-301-5c",
+    "timing.cant-beats-flash-sorcery-restriction-101-2"
+  ],
+  "cards": {
+    "flash_foliage": {
+      "name": "Flash Foliage",
+      "oracle_id": "ee79b00d-9b2a-454d-a20c-edb073ef69cf",
+      "mana_cost": "{2}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Cast this spell only during combat after blockers are declared.\nCreate a 1/1 green Saproling creature token that's blocking target creature attacking you.\nDraw a card."
+    },
+    "vindictive_mob": {
+      "name": "Vindictive Mob",
+      "oracle_id": "af55096c-af6b-479f-8257-144e596e89d8",
+      "mana_cost": "{4}{B}{B}",
+      "type_line": "Creature — Human Berserker",
+      "oracle_text": "When this creature enters, sacrifice a creature.\nThis creature can't be blocked by Saprolings.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "teferi_mage_of_zhalfir": {
+      "name": "Teferi, Mage of Zhalfir",
+      "oracle_id": "2b6cbd55-5adc-4a34-ac45-8531705a7ee1",
+      "mana_cost": "{2}{U}{U}{U}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "Flash\nCreature cards you own that aren't on the battlefield have flash.\nEach opponent can cast spells only any time they could cast a sorcery.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "whitemane_lion": {
+      "name": "Whitemane Lion",
+      "oracle_id": "e8d6084b-9b72-438e-a30a-851b888f3e4d",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Cat",
+      "oracle_text": "Flash\nWhen this creature enters, return a creature you control to its owner's hand.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "zurgo_thunders_decree": {
+      "name": "Zurgo, Thunder's Decree",
+      "oracle_id": "393d0bf8-5f2e-4eaa-91a1-9132429a7371",
+      "mana_cost": "{R}{W}{B}",
+      "type_line": "Legendary Creature — Orc Warrior",
+      "oracle_text": "Mobilize 2 (Whenever this creature attacks, create two tapped and attacking 1/1 red Warrior creature tokens. Sacrifice them at the beginning of the next end step.)\nDuring your end step, Warrior tokens you control have \"This token can't be sacrificed.\"",
+      "power": "2",
+      "toughness": "4"
+    },
+    "crafty_cutpurse": {
+      "name": "Crafty Cutpurse",
+      "oracle_id": "2ef53e18-0baf-4eee-b671-4c19b464cbfb",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Human Pirate",
+      "oracle_text": "Flash\nWhen this creature enters, each token that would be created under an opponent's control this turn is created under your control instead.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "electroduplicate": {
+      "name": "Electroduplicate",
+      "oracle_id": "112f2b3f-32e7-40b1-b80e-0b99184a840c",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a token that's a copy of target creature you control, except it has haste and \"At the beginning of the end step, sacrifice this token.\"\nFlashback {2}{R}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "thrasta": {
+      "name": "Thrasta, Tempest's Roar",
+      "oracle_id": "19d258fb-4cda-4cbb-b07a-8b4670488867",
+      "mana_cost": "{10}{G}{G}",
+      "type_line": "Legendary Creature — Dinosaur",
+      "oracle_text": "This spell costs {3} less to cast for each other spell cast this turn.\nTrample, haste\nTrample over planeswalkers (This creature can deal excess combat damage to the controller of the planeswalker it's attacking.)\nThrasta has hexproof as long as it entered this turn.",
+      "power": "7",
+      "toughness": "7"
+    },
+    "basilisk_collar": {
+      "name": "Basilisk Collar",
+      "oracle_id": "f5f4dd28-f4ae-4d39-b9b8-6ebfd63c93fe",
+      "mana_cost": "{1}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature has deathtouch and lifelink. (Any amount of damage it deals to a creature is enough to destroy it. Damage dealt by this creature also causes you to gain that much life.)\nEquip {2} ({2}: Attach to target creature you control. Equip only as a sorcery.)"
+    },
+    "jace_the_mind_sculptor": {
+      "name": "Jace, the Mind Sculptor",
+      "oracle_id": "7f77a84e-5a4b-4834-aefa-3cecc175ae8e",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Legendary Planeswalker — Jace",
+      "oracle_text": "+2: Look at the top card of target player's library. You may put that card on the bottom of that player's library.\n0: Draw three cards, then put two cards from your hand on top of your library in any order.\n−1: Return target creature to its owner's hand.\n−12: Exile all cards from target player's library, then that player shuffles their hand into their library."
+    },
+    "mycosynth_lattice": {
+      "name": "Mycosynth Lattice",
+      "oracle_id": "ae1f2ab5-c6a5-4d49-a746-3cb4668bf805",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "All permanents are artifacts in addition to their other types.\nAll cards that aren't on the battlefield, spells, and permanents are colorless.\nPlayers may spend mana as though it were mana of any color."
+    },
+    "ensoul_artifact": {
+      "name": "Ensoul Artifact",
+      "oracle_id": "02628058-c9d8-4265-afd1-3fb697ec89f7",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant artifact\nEnchanted artifact is a creature with base power and toughness 5/5 in addition to its other types."
+    },
+    "the_aetherspark": {
+      "name": "The Aetherspark",
+      "oracle_id": "483c747a-b602-4747-95bc-72c2c17ed509",
+      "mana_cost": "{4}",
+      "type_line": "Legendary Artifact Planeswalker — Equipment",
+      "oracle_text": "As long as The Aetherspark is attached to a creature, The Aetherspark can't be attacked and has \"Whenever equipped creature deals combat damage during your turn, put that many loyalty counters on The Aetherspark.\"\n+1: Attach The Aetherspark to up to one target creature you control. Put a +1/+1 counter on that creature.\n−5: Draw two cards.\n−10: Add ten mana of any one color."
+    },
+    "luxior": {
+      "name": "Luxior, Giada's Gift",
+      "oracle_id": "2f9263d7-916f-4535-95d2-888ab73cf339",
+      "mana_cost": "{1}",
+      "type_line": "Legendary Artifact — Equipment",
+      "oracle_text": "Equipped creature gets +1/+1 for each counter on it.\nEquipped permanent isn't a planeswalker and is a creature in addition to its other types. (Loyalty abilities can still be activated.)\nEquip planeswalker {1}\nEquip {3}"
+    },
+    "ilharg": {
+      "name": "Ilharg, the Raze-Boar",
+      "oracle_id": "8d571129-9030-47e0-9624-a49fb63e5a1b",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Legendary Creature — Boar God",
+      "oracle_text": "Trample\nWhenever Ilharg attacks, you may put a creature card from your hand onto the battlefield tapped and attacking. Return that creature to your hand at the beginning of the next end step.\nWhen Ilharg dies or is put into exile from the battlefield, you may put it into its owner's library third from the top.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "artisan_of_kozilek": {
+      "name": "Artisan of Kozilek",
+      "oracle_id": "19409704-09c4-4a4b-a5a7-f95120b425db",
+      "mana_cost": "{9}",
+      "type_line": "Creature — Eldrazi",
+      "oracle_text": "When you cast this spell, you may return target creature card from your graveyard to the battlefield.\nAnnihilator 2 (Whenever this creature attacks, defending player sacrifices two permanents of their choice.)",
+      "power": "10",
+      "toughness": "9"
+    },
+    "ghostly_prison": {
+      "name": "Ghostly Prison",
+      "oracle_id": "e828b189-0e8f-43b8-b909-4c23e742e028",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."
+    },
+    "nobilis_of_war": {
+      "name": "Nobilis of War",
+      "oracle_id": "4789ac35-ca91-4046-8262-24c34e751cea",
+      "mana_cost": "{R/W}{R/W}{R/W}{R/W}{R/W}",
+      "type_line": "Creature — Spirit Avatar",
+      "oracle_text": "Flying\nAttacking creatures you control get +2/+0.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "flash-foliage-put-blocking-bypasses-cant-be-blocked-vs-101-2",
+      "name": "Flash Foliage puts a Saproling token onto the battlefield blocking Vindictive Mob despite 'can't be blocked by Saprolings' (CR 509.4b), while Teferi's sorcery restriction beats Whitemane Lion's Flash (CR 101.2)",
+      "summary": "Player A attacks Player B with Vindictive Mob (5/5, 'This creature can't be blocked by Saprolings'). Player B controls Teferi, Mage of Zhalfir ('Each opponent can cast spells only any time they could cast a sorcery'). After declaring no blockers, Player B casts Flash Foliage targeting attacking Vindictive Mob. Player A attempts to respond by casting Whitemane Lion with Flash, which is rejected under CR 101.2, 307.5, and 702.8a because Teferi's timing restriction beats Flash. Flash Foliage then resolves: under CR 509.4 and 509.4b, blocking restrictions apply only to declaring blockers (CR 509.1b), not to creatures put onto the battlefield blocking, so the 1/1 green Saproling token enters blocking Vindictive Mob, making Vindictive Mob blocked (CR 509.1h) and preventing all 5 combat damage to Player B.",
+      "rules": [
+        "101.2",
+        "117.3c",
+        "307.5",
+        "500.5",
+        "509.1b",
+        "509.1h",
+        "509.2",
+        "509.4",
+        "509.4b",
+        "510.1c",
+        "510.2",
+        "702.8a",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "vindictive_mob",
+            "card": "vindictive_mob",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_plains_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_plains_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "whitemane_lion",
+            "card": "whitemane_lion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "teferi",
+            "card": "teferi_mage_of_zhalfir",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest_2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest_3",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "flash_foliage",
+            "card": "flash_foliage",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_top_card",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "vindictive_mob"
+            ],
+            "description": "Player A declares Vindictive Mob (5/5, can't be blocked by Saprolings) as attacking Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Game advances to Declare Blockers (CR 500.5 empties any unspent mana); Player B declares no blockers (CR 509.1h leaves Vindictive Mob initially unblocked) and active Player A receives priority (CR 509.2)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority during Declare Blockers (CR 509.2), giving Player B priority."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_forest_1",
+            "description": "Player B taps b_forest_1 to add {G}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_forest_2",
+            "description": "Player B taps b_forest_2 to add {G}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_forest_3",
+            "description": "Player B taps b_forest_3 to add {G}, providing {G}{G}{G} to pay {2}{G}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "flash_foliage",
+            "target": "vindictive_mob",
+            "description": "During Declare Blockers after blockers are declared, Player B casts Flash Foliage ({2}{G}) legally targeting attacking Vindictive Mob."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "Player B passes priority after casting Flash Foliage (CR 117.3c), giving Player A priority to respond."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_plains_1",
+            "description": "Player A taps a_plains_1 to add {W}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_plains_2",
+            "description": "Player A taps a_plains_2 to add {W}, providing {W}{W} to pay {1}{W}."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "whitemane_lion",
+            "description": "In response to Flash Foliage, Player A attempts to cast Whitemane Lion ({1}{W}) using Flash; rejected under CR 101.2 and 307.5 because Teferi restricts opponents to sorcery timing."
+          },
+          "checkpoint": {
+            "id": "teferi-restriction-beats-whitemane-lion-flash",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "Teferi, Mage of Zhalfir restricts opponents to sorcery timing (CR 307.5), which overrides Flash under CR 101.2"
+              },
+              {
+                "kind": "object-zone",
+                "object": "whitemane_lion",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Flash Foliage resolves: under CR 509.4 and 509.4b, a 1/1 green Saproling token enters blocking Vindictive Mob (bypassing CR 509.1b blocking restrictions) and Player B draws a card."
+          },
+          "checkpoint": {
+            "id": "saproling-token-blocks-vindictive-mob-via-cr-509-4b",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Saproling",
+                "count": 1
+              },
+              {
+                "kind": "combat-blocked-status",
+                "object": "vindictive_mob",
+                "blocked": true
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "targets": [
+              "vindictive_mob"
+            ],
+            "description": "Combat damage (CR 510.1c, 510.2): blocked Vindictive Mob assigns all 5 damage to the 1/1 Saproling token (0 to Player B), and the Saproling deals 1 damage to Vindictive Mob."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "SBAs destroy the 1/1 Saproling token (CR 704.5g); Player B remains at 20 life and Vindictive Mob survives with 1 damage marked."
+          },
+          "checkpoint": {
+            "id": "saproling-absorbs-all-damage-keeping-player-b-at-20",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Saproling",
+                "count": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "vindictive_mob",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "vindictive_mob",
+                "damage": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cr-509-4b-put-blocking-bypasses-blocking-restrictions-unlike-cr-101-2-casting-locks",
+          "rules": [
+            "101.2",
+            "307.5",
+            "509.1b",
+            "509.4",
+            "509.4b"
+          ],
+          "description": "'Can't be blocked' restricts declaring blockers (CR 509.1b) and does not stop effects that put a creature onto the battlefield blocking (CR 509.4b), whereas Teferi's implied casting prohibition beats Flash permission under CR 101.2."
+        }
+      ]
+    },
+    {
+      "id": "crafty-cutpurse-stealing-mobilize-tokens-506-3b-not-attacking",
+      "name": "Crafty Cutpurse steals Zurgo's Mobilize 2 tokens tapped but NOT attacking (CR 506.3b) and keeps them past Player A's end-step sacrifice trigger (CR 701.21a), while sacrificing a stolen Electroduplicate token (CR 707.9a)",
+      "summary": "Player A attacks with Zurgo, Thunder's Decree (Mobilize 2). In response, Player B flashes in Crafty Cutpurse, whose ETB sets up a replacement effect stealing all tokens Player A would create this turn (CR 614.1a). When Mobilize 2 resolves, Player B creates the two 1/1 red Warrior tokens tapped, but under CR 506.3b and 609.3 they are NOT attacking because Player B is not an attacking player. In Postcombat Main, Player A casts Electroduplicate on Grizzly Bears; Crafty Cutpurse steals that 2/2 Bear copy token too, complete with its granted 'At the beginning of the end step, sacrifice this token' ability (CR 707.9a). At the beginning of the end step, Player A's Mobilize delayed trigger (CR 603.7e) cannot sacrifice Warrior tokens controlled by Player B (CR 701.21a), whereas Player B controls the Bear token's granted ability and must sacrifice it.",
+      "rules": [
+        "500.5",
+        "506.3b",
+        "508.2",
+        "603.7e",
+        "609.3",
+        "614.1a",
+        "614.6",
+        "701.21a",
+        "702.181a",
+        "707.9a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 4
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "zurgo",
+            "card": "zurgo_thunders_decree",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_mountain_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_mountain_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_mountain_3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "electroduplicate",
+            "card": "electroduplicate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "crafty_cutpurse",
+            "card": "crafty_cutpurse",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "zurgo"
+            ],
+            "description": "Player A attacks Player B with Zurgo, Thunder's Decree (2/4), putting Mobilize 2 (CR 702.181a) on the stack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority during Declare Attackers (CR 508.2), giving Player B priority to respond."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "crafty_cutpurse",
+            "description": "In response to Mobilize 2, Player B casts Crafty Cutpurse (Flash, {3}{U})."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Crafty Cutpurse enters and its ETB trigger goes on the stack above Mobilize 2."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Crafty Cutpurse's ETB resolves, creating the turn-long token-stealing replacement effect (CR 614.1a)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Mobilize 2 resolves: Crafty Cutpurse replaces token creation so Player B creates two 1/1 red Warrior tokens tapped (CR 614.6, 609.3), but NOT attacking (CR 506.3b), while Player A gets the delayed end-step sacrifice trigger (CR 603.7e)."
+          },
+          "checkpoint": {
+            "id": "stolen-mobilize-tokens-enter-tapped-not-attacking-under-b",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Warrior",
+                "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Warrior",
+                "count": 0
+              },
+              {
+                "kind": "token-stats",
+                "controller": "B",
+                "name": "Warrior",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "targets": [
+              "zurgo"
+            ],
+            "description": "Unblocked Zurgo deals 2 combat damage to Player B (20 -> 18 life); Player B's two non-attacking tapped Warrior tokens deal no combat damage."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Game advances to Postcombat Main Phase; any unspent combat mana empties (CR 500.5)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_mountain_1",
+            "description": "Player A taps a_mountain_1 to add {R}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_mountain_2",
+            "description": "Player A taps a_mountain_2 to add {R}."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_mountain_3",
+            "description": "Player A taps a_mountain_3 to add {R}, providing {R}{R}{R} to pay {2}{R}."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "electroduplicate",
+            "target": "bears",
+            "description": "Player A casts Electroduplicate ({2}{R}) targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Electroduplicate resolves: Crafty Cutpurse steals the 2/2 Grizzly Bears copy token under Player B's control, retaining its granted end-step sacrifice ability (CR 707.9a)."
+          },
+          "checkpoint": {
+            "id": "stolen-electroduplicate-token-created-under-b",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Grizzly Bears",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Warrior",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "End step begins: Player A's Mobilize delayed trigger (CR 603.7e) and Player B's Electroduplicate token's own triggered ability (CR 707.9a) both go on the stack."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both end-step triggers resolve: Player A cannot sacrifice Player B's two Warrior tokens (CR 701.21a, 609.3), while Player B must sacrifice the stolen Grizzly Bears copy token."
+          },
+          "checkpoint": {
+            "id": "b-keeps-mobilize-warriors-but-sacrifices-electroduplicate-bear",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Warrior",
+                "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Grizzly Bears",
+                "count": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cr-506-3b-and-701-21a-protect-stolen-mobilize-tokens-unlike-granted-token-triggers",
+          "rules": [
+            "506.3b",
+            "603.7e",
+            "609.3",
+            "701.21a",
+            "702.181a",
+            "707.9a"
+          ],
+          "description": "Stolen attacking tokens enter tapped but non-attacking under a non-attacking player (CR 506.3b), and a delayed sacrifice trigger controlled by the original trigger's controller fails under CR 701.21a, whereas a sacrifice trigger granted directly to the token (CR 707.9a) is controlled by the token's controller and succeeds."
+        }
+      ]
+    },
+    {
+      "id": "thrasta-trample-over-planeswalkers-deathtouch-702-19c-and-301-5c",
+      "name": "Thrasta with Deathtouch attacking a self-blocking 7/7 3-loyalty creature-planeswalker Jace must assign max(1 lethal, 3 loyalty)=3 and tramples 4 (CR 702.19c), and Luxior-animated Aetherspark cannot attach to itself or any creature (CR 301.5c)",
+      "summary": "In Precombat Main, Player A equips Luxior, Giada's Gift to The Aetherspark (4 loyalty), turning it into a 4/4 Artifact Creature - Equipment (no longer a planeswalker, retaining loyalty abilities per CR 606.2). Activating The Aetherspark's +1 targeting itself adds a loyalty counter (4 -> 5), fails to attach under CR 301.5c and 701.3a/b (a creature-Equipment without Reconfigure cannot equip a creature and no Equipment can equip itself), and still places a +1/+1 counter under CR 609.3 (making it 7/7 via Luxior's +6/+6 plus the +1/+1 counter). Player A then equips Basilisk Collar to Thrasta, Tempest's Roar (7/7 Trample, Trample over planeswalkers, Deathtouch, Lifelink) and attacks Player B's Jace, the Mind Sculptor, which is a 7/7 Artifact Creature Planeswalker with 3 loyalty (via Mycosynth Lattice, Ensoul Artifact, and two +1/+1 counters, preserving its Planeswalker type unlike Luxior). Jace blocks Thrasta for itself (CR 306.6, 506.3). Assigning only 1 damage to Jace and 6 to Player B is rejected because deathtouch does not lower required planeswalker loyalty damage (CR 702.19c); legally assigning max(1 lethal, 3 loyalty)=3 to Jace tramples 4 excess damage to Player B (whereas without deathtouch Thrasta would have to assign max(7, 3)=7 and 0 excess).",
+      "rules": [
+        "120.3c",
+        "120.3e",
+        "120.3f",
+        "301.5c",
+        "306.6",
+        "306.8",
+        "506.3",
+        "509.1a",
+        "510.1d",
+        "510.2",
+        "606.2",
+        "606.3",
+        "606.4",
+        "609.3",
+        "613.1d",
+        "613.4b",
+        "613.4c",
+        "701.3a",
+        "701.3b",
+        "702.2c",
+        "702.15b",
+        "702.19b",
+        "702.19c",
+        "702.151a",
+        "704.3",
+        "704.5g",
+        "704.5h",
+        "704.5i",
+        "704.5m",
+        "704.5n"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "thrasta",
+            "card": "thrasta",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "basilisk_collar",
+            "card": "basilisk_collar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "aetherspark",
+            "card": "the_aetherspark",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 4
+            }
+          },
+          {
+            "alias": "luxior",
+            "card": "luxior",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mycosynth_lattice",
+            "card": "mycosynth_lattice",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "jace",
+            "card": "jace_the_mind_sculptor",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 3,
+              "+1/+1": 2
+            }
+          },
+          {
+            "alias": "ensoul_artifact",
+            "card": "ensoul_artifact",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "attached_to": "jace"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "luxior",
+            "target": "aetherspark",
+            "ability": "equip-planeswalker",
+            "description": "Player A activates Luxior, Giada's Gift's 'Equip planeswalker {1}' targeting The Aetherspark."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Luxior attaches to The Aetherspark: The Aetherspark stops being a planeswalker and becomes a 4/4 Artifact Creature - Equipment (CR 613.1d, 613.4c) while retaining its loyalty abilities (CR 606.2)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "aetherspark",
+            "target": "aetherspark",
+            "ability": "loyalty-plus-1",
+            "description": "Player A activates The Aetherspark's +1 loyalty ability (CR 606.2, 606.3, 606.4; loyalty 4 -> 5) legally targeting creature The Aetherspark itself."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "The Aetherspark's +1 resolves: under CR 301.5c and 701.3a/b, The Aetherspark cannot attach to itself (nor to any creature, being a creature-Equipment without Reconfigure), so it remains unattached, while CR 609.3 still puts a +1/+1 counter on it (5 loyalty + 1 +1/+1 counter -> 7/7)."
+          },
+          "checkpoint": {
+            "id": "animated-aetherspark-cannot-attach-under-cr-301-5c",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "aetherspark",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "aetherspark",
+                "subtypes": [
+                  "Equipment"
+                ]
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "aetherspark",
+                "attached_to": null
+              },
+              {
+                "kind": "object-counters",
+                "object": "aetherspark",
+                "counter": "loyalty",
+                "count": 5
+              },
+              {
+                "kind": "object-counters",
+                "object": "aetherspark",
+                "counter": "+1/+1",
+                "count": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "aetherspark",
+                "power": 7,
+                "toughness": 7
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "basilisk_collar",
+            "target": "thrasta",
+            "ability": "equip",
+            "description": "Player A activates Basilisk Collar's Equip {2} targeting Thrasta, Tempest's Roar."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Basilisk Collar attaches to Thrasta (now 7/7 Trample, Trample over planeswalkers, Deathtouch, Lifelink)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Game advances to Declare Attackers."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "thrasta",
+            "target": "jace",
+            "description": "Player A declares Thrasta attacking Jace, the Mind Sculptor (legal because Mycosynth Lattice + Ensoul Artifact keep Jace a 7/7 Artifact Creature Planeswalker with 3 loyalty, CR 306.6, 506.3)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Game advances to Declare Blockers."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "source": "jace",
+            "target": "thrasta",
+            "description": "Player B declares creature-planeswalker Jace (7/7, 3 loyalty) blocking Thrasta for itself (CR 506.3, 509.1a)."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Game advances to Combat Damage step."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "thrasta",
+            "targets": [
+              "jace",
+              "B"
+            ],
+            "order": [
+              "jace:1",
+              "B:6"
+            ],
+            "description": "Player A attempts to assign only 1 deathtouch damage to Jace and 6 excess to Player B; rejected because CR 702.19c requires assigning at least Jace's loyalty (3) even with deathtouch."
+          },
+          "checkpoint": {
+            "id": "deathtouch-cannot-reduce-required-planeswalker-loyalty-damage",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "CR 702.19c requires assigning damage at least equal to max(1 lethal via CR 702.2c, 3 loyalty) = 3 to self-blocking creature-planeswalker Jace before trampling excess damage to Player B"
+              }
+            ]
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "thrasta",
+            "targets": [
+              "jace",
+              "B"
+            ],
+            "order": [
+              "jace:3",
+              "B:4"
+            ],
+            "description": "Player A legally assigns 3 combat damage from Thrasta to Jace (max(1 lethal, 3 loyalty)=3) and 4 excess damage to Player B, while 7/7 Jace assigns 7 combat damage to Thrasta (CR 510.1d, 510.2). Thrasta's lifelink gains Player A 7 life (20 -> 27, CR 120.3f, 702.15b)."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "SBAs run (CR 704.3): Jace dies (0 loyalty via CR 704.5i and deathtouch damage via CR 704.5h), Ensoul Artifact goes to graveyard (CR 704.5m), Thrasta dies to 7 lethal damage (CR 704.5g), and Basilisk Collar stays unattached on the battlefield (CR 704.5n)."
+          },
+          "checkpoint": {
+            "id": "thrasta-assigns-3-to-jace-and-tramples-4-to-player-b",
+            "assertions": [
+              {
+                "kind": "damage-assigned",
+                "source": "thrasta",
+                "target": "jace",
+                "amount": 3
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "thrasta",
+                "target": "B",
+                "amount": 4
+              },
+              {
+                "kind": "object-zone",
+                "object": "jace",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ensoul_artifact",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "thrasta",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "basilisk_collar",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 27
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "self-blocking-creature-planeswalker-floor-is-max-of-lethal-and-loyalty",
+          "rules": [
+            "306.6",
+            "506.3",
+            "702.2c",
+            "702.19b",
+            "702.19c"
+          ],
+          "description": "When a creature with trample and trample over planeswalkers attacks a creature-planeswalker that blocks for itself, minimum required damage is max(lethal creature damage, planeswalker loyalty): deathtouch reduces lethal creature damage from 7 to 1 (leaving max(1, 3)=3 and 4 excess), whereas without deathtouch it must assign max(7, 3)=7 and 0 excess."
+        },
+        {
+          "id": "animated-equipment-cannot-attach-without-reconfigure",
+          "rules": [
+            "301.5c",
+            "609.3",
+            "701.3a",
+            "701.3b",
+            "702.151a"
+          ],
+          "description": "Under CR 301.5c, an Equipment that is also a creature cannot equip any creature unless it has Reconfigure, and no Equipment can ever equip itself; impossible attach instructions do nothing while remaining independent instructions (such as adding a +1/+1 counter) still resolve under CR 609.3."
+        }
+      ]
+    },
+    {
+      "id": "put-onto-battlefield-attacking-508-4-annihilator-and-nobilis-of-war",
+      "name": "Ilharg putting Artisan of Kozilek onto the battlefield tapped and attacking bypasses Ghostly Prison tax (CR 508.4c) and does not trigger Annihilator 2 (CR 508.4, 508.3a), while still receiving Nobilis of War's +2/+0",
+      "summary": "Player A has exactly {R}{R} in mana pool and controls Ilharg, the Raze-Boar (6/6) and Nobilis of War ('Attacking creatures you control get +2/+0'), with Artisan of Kozilek (10/9, Annihilator 2) in hand. Player B at 25 life controls Ghostly Prison ('{2} for each creature attacking you') and a tapped Grizzly Bears. Player A declares Ilharg attacking Player B, paying {2} for Ghostly Prison (CR 508.1h, 508.1j; mana pool drops to 0). Ilharg's attack trigger puts Artisan of Kozilek onto the battlefield tapped and attacking Player B: under CR 508.4 and 508.4c, Ghostly Prison's declaration tax is bypassed despite 0 remaining mana, Annihilator 2 does NOT trigger (CR 508.3a, 702.86a) so Player B sacrifices nothing, yet Artisan of Kozilek IS an attacking creature and immediately gets +2/+0 from Nobilis of War (becoming 12/9, CR 604.2, 613.4c), dealing 20 combined combat damage (8 + 12) to Player B.",
+      "rules": [
+        "508.1h",
+        "508.1j",
+        "508.1m",
+        "508.3a",
+        "508.4",
+        "508.4c",
+        "510.1b",
+        "510.2",
+        "604.2",
+        "613.4c",
+        "702.86a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 25
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "ilharg",
+            "card": "ilharg",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "nobilis_of_war",
+            "card": "nobilis_of_war",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "artisan_of_kozilek",
+            "card": "artisan_of_kozilek",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ghostly_prison",
+            "card": "ghostly_prison",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "ilharg"
+            ],
+            "description": "Player A declares Ilharg attacking Player B and pays {2} for Ghostly Prison (CR 508.1h, 508.1j), emptying Player A's mana pool and triggering Ilharg's attack ability (CR 508.1m). Nobilis of War immediately gives attacking Ilharg +2/+0 (8/6)."
+          },
+          "checkpoint": {
+            "id": "ilharg-declared-paying-prison-and-buffed-by-nobilis",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "R": 0
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "ilharg",
+                "power": 8,
+                "toughness": 6
+              },
+              {
+                "kind": "stack-contains",
+                "source": "ilharg",
+                "ability": "ilharg-attack-trigger"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Ilharg's trigger resolves: Player A puts Artisan of Kozilek from hand onto the battlefield tapped and attacking Player B without paying Ghostly Prison (CR 508.4c). Annihilator 2 does not trigger (CR 508.4, 508.3a, 702.86a), while Nobilis of War's static ability immediately buffs Artisan of Kozilek to 12/9 (CR 604.2, 613.4c)."
+          },
+          "checkpoint": {
+            "id": "artisan-enters-attacking-no-tax-no-annihilator-plus-2-0",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "artisan_of_kozilek",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "artisan_of_kozilek",
+                "tapped": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "artisan_of_kozilek",
+                "power": 12,
+                "toughness": 9
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "artisan_of_kozilek"
+              },
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ghostly_prison",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "targets": [
+              "ilharg",
+              "artisan_of_kozilek"
+            ],
+            "description": "With no untapped blockers, unblocked Ilharg (8/6) and Artisan of Kozilek (12/9) deal 20 total combat damage to Player B (25 -> 5 life, CR 510.1b, 510.2)."
+          },
+          "checkpoint": {
+            "id": "nobilis-buffed-attackers-deal-20-damage",
+            "assertions": [
+              {
+                "kind": "damage-assigned",
+                "source": "ilharg",
+                "target": "B",
+                "amount": 8
+              },
+              {
+                "kind": "damage-assigned",
+                "source": "artisan_of_kozilek",
+                "target": "B",
+                "amount": 12
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cr-508-4-put-attacking-skips-declaration-tax-and-triggers-but-is-attacking",
+          "rules": [
+            "508.1h",
+            "508.3a",
+            "508.4",
+            "508.4c",
+            "604.2",
+            "702.86a"
+          ],
+          "description": "A creature put onto the battlefield attacking bypasses attack-declaration costs like Ghostly Prison (CR 508.4c) and never triggers 'Whenever this creature attacks' abilities like Annihilator (CR 508.4, 508.3a), yet IS an attacking creature for continuous effects like Nobilis of War."
+        }
+      ]
+    }
+  ]
+}

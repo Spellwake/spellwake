@@ -1,0 +1,573 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/cross-player-two-part-apnap-trigger-stacking",
+  "title": "Cross-player APNAP simultaneous multi-trigger stacking (CR 603.3b Part 1): lethal Wrath dies-trigger LIFO order and simultaneous ETB per-player chosen ordering",
+  "category": "triggers-and-timing",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.4",
+        "summary": "When multiple players make choices or take actions simultaneously, choices are made in APNAP order starting with the active player."
+      },
+      {
+        "rule": "405.5",
+        "summary": "When all players pass in succession, the top (last-added) spell or ability on the stack resolves in LIFO order."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "Multiple waiting triggers are put on the stack in a two-part APNAP process: first non-meta triggers in APNAP order (each player choosing their own relative order), then triggers whose trigger condition is another ability triggering in APNAP order."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Leaves-the-battlefield triggers look back in time to the game state immediately before the simultaneous event to determine what triggered."
+      },
+      {
+        "rule": "704.3",
+        "summary": "State-based actions are checked and performed before any player receives priority after a spell or ability resolves."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "A player with 0 or less life loses the game as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 101.4, 405.5, 603.3b, 603.10a, 704.3, and 704.5a covering Wrath of God simultaneous Blood Artist vs Zulaport Cutthroat dies-trigger APNAP lethality and Show and Tell simultaneous ETB triggers with distinct per-player relative ordering.",
+    "scope_notes": "Preemptive declarative benchmark verifying CR 603.3b Part 1: APNAP cross-player trigger placement (active player on bottom, non-active player on top for LIFO resolution) and per-player chosen relative ordering of distinct non-meta simultaneous triggers. Note: the benchmark filename/id is kept stable; CR 603.3b Part 2 meta-triggers (abilities whose trigger condition is another ability triggering) are not exercised by these two cases."
+  },
+  "required_capabilities": [
+    "sba.zero-life-before-remaining-triggers-704-5a",
+    "triggers.apnap-stack-order-603-3b",
+    "triggers.look-back-simultaneous-dies-603-10a",
+    "triggers.per-player-chosen-relative-order-603-3b"
+  ],
+  "cards": {
+    "blood_artist": {
+      "name": "Blood Artist",
+      "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Vampire",
+      "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "cutthroat": {
+      "name": "Zulaport Cutthroat",
+      "oracle_id": "76b003e0-15af-4f22-bdf2-1ade5430964a",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Human Rogue Ally",
+      "oracle_text": "Whenever this creature or another creature you control dies, each opponent loses 1 life and you gain 1 life.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "wrath": {
+      "name": "Wrath of God",
+      "oracle_id": "34515b16-c9a4-4f98-8c77-416a7a523407",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures. They can't be regenerated."
+    },
+    "show_and_tell": {
+      "name": "Show and Tell",
+      "oracle_id": "b83a3ba0-249e-4c39-bbf0-cb005413f7d2",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Each player may put an artifact, creature, enchantment, or land card from their hand onto the battlefield."
+    },
+    "suture_priest": {
+      "name": "Suture Priest",
+      "oracle_id": "c4d36522-3ace-4bfb-bf2d-1a366f458698",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Phyrexian Cleric",
+      "oracle_text": "Whenever another creature you control enters, you may gain 1 life.\nWhenever a creature an opponent controls enters, you may have that player lose 1 life.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "hill_giant": {
+      "name": "Hill Giant",
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    }
+  },
+  "cases": [
+    {
+      "id": "apnap-multi-trigger-wrath-stacking-603-3b",
+      "name": "Wrath of God APNAP stacking puts Zulaport Cutthroat's 2 triggers above Blood Artist's 4 triggers, killing Active Player A at 0 life first",
+      "summary": "Active Player A (life 2) controls Blood Artist and Grizzly Bears; Non-Active Player B (life 2) controls Zulaport Cutthroat and Llanowar Elves. Wrath of God destroys all four creatures simultaneously (CR 603.10a). Under CR 603.3b, Player A stacks all four Blood Artist triggers on the bottom, then Player B stacks Zulaport Cutthroat's two triggers (for B's two creatures only) on top. Player B's two triggers resolve first (LIFO), draining Player A from 2 to 0 so Player A loses to SBA 704.5a before any Blood Artist trigger resolves.",
+      "rules": [
+        "101.4",
+        "405.5",
+        "603.3b",
+        "603.10a",
+        "704.3",
+        "704.5a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 2,
+            "mana_pool": {
+              "W": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 2
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "blood_artist",
+            "card": "blood_artist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wrath",
+            "card": "wrath",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cutthroat",
+            "card": "cutthroat",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "elves",
+            "card": "elves",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wrath",
+            "description": "Active Player A casts Wrath of God."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Wrath of God resolves, destroying all four creatures simultaneously. Under CR 603.10a and 603.3b, Active Player A stacks 4 Blood Artist triggers (targeting B) first on the bottom, then Non-Active Player B stacks 2 Zulaport Cutthroat triggers (for B's 2 creatures only) on top."
+          },
+          "checkpoint": {
+            "id": "apnap-stack-places-cutthroat-above-blood-artist",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "blood_artist",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cutthroat",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "elves",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "blood_artist",
+                "count": 4
+              },
+              {
+                "kind": "trigger-count",
+                "source": "cutthroat",
+                "count": 2
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "cutthroat:dies-2",
+                  "cutthroat:dies-1",
+                  "blood_artist:dies-4",
+                  "blood_artist:dies-3",
+                  "blood_artist:dies-2",
+                  "blood_artist:dies-1"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "First Zulaport Cutthroat trigger resolves (LIFO): Player A loses 1 life (2 -> 1) and Player B gains 1 life (2 -> 3)."
+          },
+          "checkpoint": {
+            "id": "after-first-cutthroat-trigger",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 3
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Second Zulaport Cutthroat trigger resolves (LIFO): Player A loses 1 life (1 -> 0) and Player B gains 1 life (3 -> 4)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "State-based actions check before priority (CR 704.3): Player A has 0 life and loses the game (CR 704.5a) before any of Player A's four Blood Artist triggers resolve."
+          },
+          "checkpoint": {
+            "id": "player-a-loses-before-blood-artist-triggers-resolve",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 4
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": false
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "game-result",
+                "result": "B-wins",
+                "reason": "Player A lost at 0 life to SBA 704.5a after Player B's top-stacked Zulaport Cutthroat triggers resolved before Player A's Blood Artist triggers"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "apnap-lifo-resolves-nap-triggers-first",
+          "rules": [
+            "101.4",
+            "405.5",
+            "603.3b",
+            "603.10a",
+            "704.5a"
+          ],
+          "description": "Simultaneous dies triggers stack in APNAP order (active player on bottom, non-active player on top), so non-active player's triggers resolve first and lethal SBAs end the game before the active player's triggers resolve."
+        }
+      ]
+    },
+    {
+      "id": "apnap-simultaneous-etb-chosen-order-603-3b",
+      "name": "Show and Tell simultaneous ETBs stack in APNAP order with each player choosing the relative order of their own two distinct Suture Priest triggers",
+      "summary": "Both Active Player A and Non-Active Player B control Suture Priest. Player A resolves Show and Tell, putting Grizzly Bears (A) and Hill Giant (B) onto the battlefield simultaneously. Each player controls two distinct Suture Priest triggers (one gain-1-life trigger and one opponent-loses-1-life trigger). Under CR 603.3b, Player A chooses the relative order of A's two triggers on the bottom, then Player B chooses the relative order of B's two triggers on top; Player B's triggers resolve first in B's chosen LIFO order, followed by Player A's in A's chosen LIFO order.",
+      "rules": [
+        "101.4",
+        "405.5",
+        "603.3b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_suture",
+            "card": "suture_priest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_suture",
+            "card": "suture_priest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "show_and_tell",
+            "card": "show_and_tell",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hill_giant",
+            "card": "hill_giant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "show_and_tell",
+            "description": "Active Player A casts Show and Tell."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "source": "show_and_tell",
+            "ability": "put-from-hand:A=bears,B=hill_giant",
+            "order": [
+              "b_suture:drain-from-bears",
+              "b_suture:gain-from-giant",
+              "a_suture:gain-from-bears",
+              "a_suture:drain-from-giant"
+            ],
+            "description": "Show and Tell resolves: both players choose to put a creature from hand onto the battlefield simultaneously (Player A picks bears, Player B picks hill_giant). Under CR 603.3b Part 1, Player A stacks a_suture:drain-from-giant (bottom) then a_suture:gain-from-bears (above it); Player B then stacks b_suture:gain-from-giant below b_suture:drain-from-bears (top)."
+          },
+          "checkpoint": {
+            "id": "simultaneous-etb-apnap-and-chosen-relative-orders",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "hill_giant",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "b_suture:drain-from-bears",
+                  "b_suture:gain-from-giant",
+                  "a_suture:gain-from-bears",
+                  "a_suture:drain-from-giant"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "source": "b_suture",
+            "ability": "may-opponent-lose-1-life:yes",
+            "description": "Player B's chosen top trigger (b_suture:drain-from-bears) resolves first with Player B choosing yes on the optional 'may' clause: Player A loses 1 life (20 -> 19)."
+          },
+          "checkpoint": {
+            "id": "after-b-drain-trigger",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "source": "b_suture",
+            "ability": "may-gain-1-life:yes",
+            "description": "Player B's second trigger (b_suture:gain-from-giant) resolves next with Player B choosing yes on the optional 'may' clause: Player B gains 1 life (20 -> 21)."
+          },
+          "checkpoint": {
+            "id": "after-b-gain-trigger",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 21
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "source": "a_suture",
+            "ability": "may-gain-1-life:yes",
+            "description": "Player A's chosen upper trigger (a_suture:gain-from-bears) resolves third with Player A choosing yes on the optional 'may' clause: Player A gains 1 life (19 -> 20)."
+          },
+          "checkpoint": {
+            "id": "after-a-gain-trigger",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 21
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "source": "a_suture",
+            "ability": "may-opponent-lose-1-life:yes",
+            "description": "Player A's bottom trigger (a_suture:drain-from-giant) resolves last with Player A choosing yes on the optional 'may' clause: Player B loses 1 life (21 -> 20) and the stack empties."
+          },
+          "checkpoint": {
+            "id": "after-a-drain-trigger-stack-empty",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "apnap-preserves-each-players-chosen-intra-block-order",
+          "rules": [
+            "101.4",
+            "405.5",
+            "603.3b"
+          ],
+          "description": "Each player chooses the relative order of their own simultaneously triggered abilities within their APNAP block, with the non-active player's entire block placed above the active player's block."
+        }
+      ]
+    }
+  ]
+}

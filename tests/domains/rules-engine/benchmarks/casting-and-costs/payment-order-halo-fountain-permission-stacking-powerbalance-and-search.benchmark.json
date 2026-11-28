@@ -1,0 +1,2108 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/payment-order-halo-fountain-permission-stacking-powerbalance-and-search",
+  "title": "Halo Fountain CR 601.2h payment order, Palantir of Orthanc CR 118.12 cost under Narset vs Notion Thief, Powerbalance/Etali CR 601.3e split and land-Adventure checks, Urianger separate cast-permission non-stacking and CR 400.7 flicker, and Panglacial Wurm under Aven Mindcensor",
+  "category": "casting-and-costs",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen and another states that it cannot happen, the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "117.3b",
+        "summary": "The active player receives priority after a spell or ability (other than a mana ability) resolves."
+      },
+      {
+        "rule": "118.3",
+        "summary": "A player cannot pay a cost without having the necessary resources to pay it fully, or when an effect prohibits the required action."
+      },
+      {
+        "rule": "118.7a",
+        "summary": "Generic mana cost reductions reduce only the generic mana portion of a spell's cost."
+      },
+      {
+        "rule": "118.11",
+        "summary": "Actions performed when paying a cost may be modified by replacement effects; even if modified, the cost has still been paid."
+      },
+      {
+        "rule": "118.12",
+        "summary": "Effects worded '[A player] may [do something]. If [that player] [does, doesn't, or can't], [effect]' treat '[do something]' as an optional cost paid during resolution."
+      },
+      {
+        "rule": "202.3d",
+        "summary": "A split card's mana value off the stack is the combined mana value of both halves, whereas on the stack an unfused split spell has only the mana value of the cast half."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of, or relation to, its previous existence."
+      },
+      {
+        "rule": "601.2b",
+        "summary": "During spell proposal, the player chooses which single casting permission or alternative method is used to cast the spell."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total cost is determined after proposal choices, applying only cost reductions associated with the chosen casting permission."
+      },
+      {
+        "rule": "601.2g",
+        "summary": "If the total cost includes a mana payment, the player may activate mana abilities before paying costs."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "The player pays all costs that do not involve random elements or moving objects from the library to a public zone in any order; unpayable costs cannot be paid."
+      },
+      {
+        "rule": "601.3e",
+        "summary": "When a rule or effect evaluates an alternative set or subset of characteristics to determine casting legality, those characteristics replace the card's normal characteristics."
+      },
+      {
+        "rule": "602.2b",
+        "summary": "Activating an ability follows the same proposal, mana-ability, and cost-payment sequence as casting a spell in CR 601.2b-i."
+      },
+      {
+        "rule": "605.3b",
+        "summary": "Activated mana abilities resolve immediately without using the stack."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "An ability that exiles cards and a printed ability referencing cards 'exiled with [this object]' are linked; the second ability sees only cards exiled by that specific object instance."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, it never happens and the modified event occurs instead."
+      },
+      {
+        "rule": "614.17b",
+        "summary": "If an event can't happen, a player can't choose to pay a cost that includes that event."
+      },
+      {
+        "rule": "701.23a",
+        "summary": "To search a zone, look at all cards in that zone (or the replaced subset of that zone) and find a matching card."
+      },
+      {
+        "rule": "701.23f",
+        "summary": "If searching a zone is replaced with searching a portion of that zone, other instructions referring to searching still apply, including abilities functioning while searching."
+      },
+      {
+        "rule": "702.102a",
+        "summary": "Fuse applies only while a split card is in a player's hand, so a split card cast from a library cannot be fused."
+      },
+      {
+        "rule": "709.3a",
+        "summary": "When casting a split card half, only the chosen half is evaluated to determine whether it can be cast."
+      },
+      {
+        "rule": "709.3b",
+        "summary": "While on the stack, an unfused split spell has only the characteristics of the half being cast."
+      },
+      {
+        "rule": "709.4b",
+        "summary": "Off the stack, a split card's mana value is determined from the combined mana costs of both halves."
+      },
+      {
+        "rule": "715.3a",
+        "summary": "When casting an adventurer card as an Adventure, only its Adventure alternative characteristics are evaluated to determine casting legality."
+      },
+      {
+        "rule": "715.3d",
+        "summary": "As an Adventure spell resolves, its controller exiles it on an adventure rather than putting it into the graveyard."
+      },
+      {
+        "rule": "715.4",
+        "summary": "In every zone except the stack (such as library and exile while exiling), an adventurer card has only its normal characteristics."
+      },
+      {
+        "rule": "733.1",
+        "summary": "If a player starts to activate an ability or cast a spell and cannot legally complete it, the illegal action is reversed."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 101.2, 117.3b, 118.3, 118.7a, 118.11, 118.12, 202.3d, 400.7, 601.2b, 601.2f-h, 601.3e, 602.2b, 605.3b, 607.2a, 614.6, 614.17b, 701.23a, 701.23f, 702.102a, 709.3a-b, 709.4b, 715.3a, 715.3d, 715.4, and 733.1 via Keeping It Casual (@keepingitcasualmtg) shorts I_1w1U2YXVQ, LT_ntNBqwrE, sGxCPlMePQ8, YaHLR2GcgLE, 4MOQetZOntg, and Yr3chUDu6XU.",
+    "scope_notes": "Preemptive declarative benchmark covering Halo Fountain CR 601.2h/602.2b arbitrary payment order (untapping itself before tapping itself after Holdout Settlement taps it in CR 601.2g, vs rejecting 'untap two tapped creatures' with only one creature), Palantir of Orthanc's CR 118.12 optional draw cost blocked by Narset's CR 101.2/118.3/614.17b prohibition vs legally paid through Notion Thief's CR 118.11/614.6 replacement, Powerbalance spell-MV checks on split cards (Wear // Tear blocked vs Catch // Release legal, no Fuse from library per CR 702.102a) plus Etali, Primal Conqueror exiling past land-Adventure Lindblum // Mage Siege under CR 715.4 then casting Mage Siege via CR 715.3a/601.3e, Urianger Augurelt double Play Arcanum non-stacking {2} cost reductions (CR 601.2b) and Cloudshift flicker severing CR 607.2a/400.7 linked exile access, and Panglacial Wurm castability under Aven Mindcensor's top-4 search replacement (CR 614.6, 701.23a, 701.23f)."
+  },
+  "required_capabilities": [
+    "abilities.cost-payment-any-order-601-2h-602-2b",
+    "casting.palantir-cost-prohibition-vs-replacement-118-12",
+    "casting.panglacial-wurm-search-subset-701-23f",
+    "casting.powerbalance-etali-split-adventure-601-3e",
+    "casting.separate-exile-permissions-nonstacking-and-flicker-400-7"
+  ],
+  "cards": {
+    "halo_fountain": {
+      "name": "Halo Fountain",
+      "oracle_id": "36a9de4c-8073-475d-8679-e50844eef09e",
+      "mana_cost": "{2}{W}",
+      "type_line": "Artifact",
+      "oracle_text": "{W}, {T}, Untap a tapped creature you control: Create a 1/1 green and white Citizen creature token.\n{W}{W}, {T}, Untap two tapped creatures you control: Draw a card.\n{W}{W}{W}{W}{W}, {T}, Untap fifteen tapped creatures you control: You win the game."
+    },
+    "holdout_settlement": {
+      "name": "Holdout Settlement",
+      "oracle_id": "e6b77545-de5c-4f4a-b7ea-83498fb33ba8",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}. ({C} represents colorless mana.)\n{T}, Tap an untapped creature you control: Add one mana of any color."
+    },
+    "majestic_metamorphosis": {
+      "name": "Majestic Metamorphosis",
+      "oracle_id": "5779d9b2-4de1-4aa4-a56d-0da05146743a",
+      "mana_cost": "{2}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Until end of turn, target artifact or creature becomes a 4/4 Angel artifact creature and gains flying.\nDraw a card."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "palantir": {
+      "name": "Palantír of Orthanc",
+      "oracle_id": "7798a4d9-1c1d-48e6-b9a2-ecd6aec1efa7",
+      "mana_cost": "{3}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "At the beginning of your end step, put an influence counter on Palantír of Orthanc and scry 2. Then target opponent may have you draw a card. If that player doesn't, you mill X cards, where X is the number of influence counters on Palantír of Orthanc, and that player loses life equal to the total mana value of those cards."
+    },
+    "narset": {
+      "name": "Narset, Parter of Veils",
+      "oracle_id": "ab26fbe2-e808-48b9-8d0d-3fbb6c3d554f",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Legendary Planeswalker — Narset",
+      "oracle_text": "Each opponent can't draw more than one card each turn.\n−2: Look at the top four cards of your library. You may reveal a noncreature, nonland card from among them and put it into your hand. Put the rest on the bottom of your library in a random order."
+    },
+    "notion_thief": {
+      "name": "Notion Thief",
+      "oracle_id": "f8dab16e-1d50-443e-9431-8b6f1cf61c9c",
+      "mana_cost": "{2}{U}{B}",
+      "type_line": "Creature — Human Rogue",
+      "oracle_text": "Flash\nIf an opponent would draw a card except the first one they draw in each of their draw steps, instead that player skips that draw and you draw a card.",
+      "power": "3",
+      "toughness": "1"
+    },
+    "everdream": {
+      "name": "Everdream",
+      "oracle_id": "5b17d3c5-6085-416e-9afd-8ed0639ae7d2",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Draw a card.\nSplice onto instant or sorcery {2}{U} (As you cast an instant or sorcery spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
+    },
+    "maelstrom_pulse": {
+      "name": "Maelstrom Pulse",
+      "oracle_id": "95ce305f-34bc-4d6d-b7ba-ffd4b2a25336",
+      "mana_cost": "{1}{B}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy target nonland permanent and all other permanents with the same name as that permanent."
+    },
+    "powerbalance": {
+      "name": "Powerbalance",
+      "oracle_id": "8be368dc-6212-4627-989e-077eea78f30d",
+      "mana_cost": "{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever an opponent casts a spell, you may reveal the top card of your library. If you do, you may cast that card without paying its mana cost if the two spells have the same mana value."
+    },
+    "centaur_courser": {
+      "name": "Centaur Courser",
+      "oracle_id": "2f5bf099-2e01-4e1c-9ebf-0ce0ac66939e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Centaur Warrior",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "rhystic_study": {
+      "name": "Rhystic Study",
+      "oracle_id": "53236dd7-845a-444c-96d5-f41ed7325d8f",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}."
+    },
+    "wear_tear": {
+      "name": "Wear // Tear",
+      "oracle_id": "9842734c-1eac-4509-a731-4c22017ae586",
+      "mana_cost": "{1}{R} // {W}",
+      "type_line": "Instant // Instant",
+      "oracle_text": "Wear ({1}{R}, Instant): Destroy target artifact.\nFuse (You may cast one or both halves of this card from your hand.)\n//\nTear ({W}, Instant): Destroy target enchantment.\nFuse (You may cast one or both halves of this card from your hand.)"
+    },
+    "catch_release": {
+      "name": "Catch // Release",
+      "oracle_id": "a7df5dc0-2564-4288-bc53-59affd896f79",
+      "mana_cost": "{1}{U}{R} // {4}{R}{W}",
+      "type_line": "Sorcery // Sorcery",
+      "oracle_text": "Catch ({1}{U}{R}, Sorcery): Gain control of target permanent until end of turn. Untap it. It gains haste until end of turn.\nFuse (You may cast one or both halves of this card from your hand.)\n//\nRelease ({4}{R}{W}, Sorcery): Each player sacrifices an artifact, a creature, an enchantment, a land, and a planeswalker of their choice.\nFuse (You may cast one or both halves of this card from your hand.)"
+    },
+    "etali": {
+      "name": "Etali, Primal Conqueror // Etali, Primal Sickness",
+      "oracle_id": "7514e401-7aa1-405d-9f7a-312b4e630cc2",
+      "mana_cost": "{5}{R}{R}",
+      "type_line": "Legendary Creature — Elder Dinosaur // Legendary Creature — Phyrexian Elder Dinosaur",
+      "oracle_text": "Etali, Primal Conqueror ({5}{R}{R}, Legendary Creature — Elder Dinosaur): Trample\nWhen Etali enters, each player exiles cards from the top of their library until they exile a nonland card. You may cast any number of spells from among the nonland cards exiled this way without paying their mana costs.\n{9}{G/P}: Transform Etali. Activate only as a sorcery.\n//\nEtali, Primal Sickness (Legendary Creature — Phyrexian Elder Dinosaur): Trample, indestructible\nWhenever Etali deals combat damage to a player, they get that many poison counters. (A player with ten or more poison counters loses the game.)",
+      "power": "7",
+      "toughness": "7"
+    },
+    "lindblum_mage_siege": {
+      "name": "Lindblum, Industrial Regency // Mage Siege",
+      "oracle_id": "4cc014f3-05e0-442e-9dee-03eab1aa65a3",
+      "mana_cost": " // {2}{R}",
+      "type_line": "Land — Town // Instant — Adventure",
+      "oracle_text": "Lindblum, Industrial Regency (, Land — Town): This land enters tapped.\n{T}: Add {R}.\n//\nMage Siege ({2}{R}, Instant — Adventure): Create a 0/1 black Wizard creature token with \"Whenever you cast a noncreature spell, this token deals 1 damage to each opponent.\""
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "urianger": {
+      "name": "Urianger Augurelt",
+      "oracle_id": "7ca584e7-4621-4b4e-a381-a0051acbf66a",
+      "mana_cost": "{W}{U}",
+      "type_line": "Legendary Creature — Elf Advisor",
+      "oracle_text": "Whenever you play a land from exile or cast a spell from exile, you gain 2 life.\nDraw Arcanum — {T}: Look at the top card of your library. You may exile it face down.\nPlay Arcanum — {T}: Until end of turn, you may play cards exiled with Urianger Augurelt. Spells you cast this way cost {2} less to cast.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "scryb_ranger": {
+      "name": "Scryb Ranger",
+      "oracle_id": "d1961110-575b-4a1b-9cee-db0e1f0fdbc1",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Faerie Ranger",
+      "oracle_text": "Flash\nFlying, protection from blue\nReturn a Forest you control to its owner's hand: Untap target creature. Activate only once each turn.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "cloudshift": {
+      "name": "Cloudshift",
+      "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature you control, then return that card to the battlefield under your control."
+    },
+    "muldrotha": {
+      "name": "Muldrotha, the Gravetide",
+      "oracle_id": "e4625704-1d52-44e4-804f-2f45644d76ac",
+      "mana_cost": "{3}{B}{G}{U}",
+      "type_line": "Legendary Creature — Elemental Avatar",
+      "oracle_text": "During each of your turns, you may play a land and cast a permanent spell of each permanent type from your graveyard. (If a card has multiple permanent types, choose one as you play it.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "panglacial_wurm": {
+      "name": "Panglacial Wurm",
+      "oracle_id": "49d4aef7-d2d1-4f66-bc2a-79ec8cc96565",
+      "mana_cost": "{5}{G}{G}",
+      "type_line": "Creature — Wurm",
+      "oracle_text": "Trample\nWhile you're searching your library, you may cast this card from your library.",
+      "power": "9",
+      "toughness": "5"
+    },
+    "aven_mindcensor": {
+      "name": "Aven Mindcensor",
+      "oracle_id": "d9517c5d-66d0-4178-96fb-a8c04f311ad8",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Bird Wizard",
+      "oracle_text": "Flash\nFlying\nIf an opponent would search a library, that player searches the top four cards of that library instead.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "rampant_growth": {
+      "name": "Rampant Growth",
+      "oracle_id": "8539f295-5d58-4436-a73a-b9277c4c7795",
+      "mana_cost": "{1}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "halo-fountain-601-2h-payment-order-untap-before-tap",
+      "name": "Animated Halo Fountain tapped to Holdout Settlement in CR 601.2g legally untaps then taps itself in CR 601.2h, while 'Untap two tapped creatures' is rejected with only one creature",
+      "summary": "After Majestic Metamorphosis animates Halo Fountain (controlled continuously since turn start) as Player A's sole creature, activating Halo Fountain's first ability ({W}, {T}, Untap a tapped creature you control) follows CR 602.2b and CR 601.2b-i: in CR 601.2g Player A taps Halo Fountain to Holdout Settlement for {W} (CR 605.3b), then in CR 601.2h pays 'Untap a tapped creature' on Halo Fountain BEFORE paying '{T}' on Halo Fountain itself. Attempting its second ability ('Untap two tapped creatures') with only one creature is rejected under CR 118.3 and CR 601.2h even when {W}{W} is available.",
+      "rules": [
+        "118.3",
+        "601.2g",
+        "601.2h",
+        "602.2b",
+        "605.3b",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "halo_fountain",
+            "card": "halo_fountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "holdout_settlement",
+            "card": "holdout_settlement",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "plains_a",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "metamorphosis",
+            "card": "majestic_metamorphosis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "metamorphosis",
+            "target": "halo_fountain",
+            "description": "Player A casts Majestic Metamorphosis ({2}{U}) targeting Halo Fountain."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Majestic Metamorphosis resolves: Halo Fountain becomes a 4/4 Angel artifact creature with flying (no summoning sickness, controlled since start of turn) and Player A draws a_lib1."
+          },
+          "checkpoint": {
+            "id": "halo-fountain-animated-sole-creature",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "halo_fountain",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-tapped",
+                "object": "halo_fountain",
+                "tapped": false
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "halo_fountain",
+            "ability": "untap-two-draw-card",
+            "description": "With Halo Fountain as Player A's sole creature (even with plains_a and holdout_settlement able to produce {W}{W}), Player A attempts Halo Fountain's second ability ({W}{W}, {T}, Untap two tapped creatures you control); rejected under CR 118.3 and CR 601.2h because two distinct tapped creatures are required."
+          },
+          "checkpoint": {
+            "id": "second-ability-rejected-single-creature",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "insufficient-tapped-creatures-for-untap-two-cost"
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "halo_fountain",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "halo_fountain",
+            "ability": "untap-one-create-citizen",
+            "description": "Player A activates Halo Fountain's first ability ({W}, {T}, Untap a tapped creature you control): in CR 601.2g/602.2b taps holdout_settlement and halo_fountain to add {W} (CR 605.3b), then in CR 601.2h pays {W}, pays 'Untap a tapped creature' by untapping halo_fountain first, and then pays '{T}' by tapping halo_fountain."
+          },
+          "checkpoint": {
+            "id": "first-ability-paid-untap-before-tap",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "holdout_settlement",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "halo_fountain",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "plains_a",
+                "tapped": false
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "halo_fountain:untap-one-create-citizen"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Halo Fountain's first ability resolves, creating a 1/1 green and white Citizen creature token."
+          },
+          "checkpoint": {
+            "id": "citizen-token-created",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Citizen",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "non-random-costs-payable-in-any-order-at-601-2h",
+          "rules": [
+            "601.2g",
+            "601.2h",
+            "602.2b",
+            "605.3b"
+          ],
+          "description": "After tapping animated Halo Fountain to Holdout Settlement in CR 601.2g, Player A may pay 'Untap a tapped creature' before '{T}' on Halo Fountain in CR 601.2h."
+        },
+        {
+          "id": "single-creature-cannot-pay-untap-two-creatures",
+          "rules": [
+            "118.3",
+            "601.2h",
+            "733.1"
+          ],
+          "description": "A cost requiring untapping two tapped creatures cannot be satisfied by a single creature and is rejected under CR 118.3."
+        }
+      ]
+    },
+    {
+      "id": "palantir-118-12-cost-narset-prohibition-vs-notion-thief-replacement",
+      "name": "Palantir of Orthanc's CR 118.12 optional opponent draw cost is unpayable under Narset's prohibition (CR 101.2, 118.3) forcing mill and life loss, but IS legally payable through Notion Thief's replacement (CR 118.11, 614.6)",
+      "summary": "Palantir of Orthanc's end-step trigger ('target opponent may have you draw a card. If that player doesn't, you mill X cards...') establishes an optional cost paid during resolution (CR 118.12). After Player A has already drawn a card this turn, Player B's Narset, Parter of Veils prohibits Player A from drawing another card (CR 101.2), making the draw cost impossible to pay (CR 118.3, 614.17b) so Player A must mill Panglacial Wurm (MV 7) and Player B loses 7 life. After Narset is destroyed and Player B controls Notion Thief, Notion Thief replaces rather than prohibits Player A's end-step draw (CR 614.6); under CR 118.11 and CR 118.12, Player B legally pays the cost (drawing the card instead) and avoids milling and life loss.",
+      "rules": [
+        "101.2",
+        "117.3b",
+        "118.3",
+        "118.11",
+        "118.12",
+        "614.6",
+        "614.17b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "palantir",
+            "card": "palantir",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "narset",
+            "card": "narset",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 5
+            }
+          },
+          {
+            "alias": "a_swamp",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_island",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_island1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_island2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_swamp1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_swamp2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "everdream",
+            "card": "everdream",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "maelstrom_pulse",
+            "card": "maelstrom_pulse",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "notion_thief",
+            "card": "notion_thief",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib2_wurm",
+            "card": "panglacial_wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib4_muldrotha",
+            "card": "muldrotha",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_lib5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "b_lib1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "everdream",
+            "description": "Player A casts Everdream ({1}{U}) to explicitly draw 1 card on Turn 4."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Everdream resolves; Player A draws a_lib1, reaching Narset's 1-card-per-turn cap."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END",
+            "description": "Game advances to Player A's Turn 4 end step; Palantir of Orthanc triggers targeting Player B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Palantir trigger puts its 1st influence counter on Palantir and scries 2 (leaving a_lib2_wurm MV 7 on top). Narset prohibits Player A from drawing another card this turn (CR 101.2), so Player B cannot legally pay the CR 118.12 cost (CR 118.3); Player A mills a_lib2_wurm (MV 7) and Player B loses 7 life (20 -> 13)."
+          },
+          "checkpoint": {
+            "id": "narset-blocks-palantir-draw-forces-mill",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "palantir",
+                "counters": {
+                  "influence": 1
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib2_wurm",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 13
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 5 (Player B draws b_lib1 and passes)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 6 precombat main phase (Player A draws a_lib3 for turn)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_swamp",
+            "description": "Player A taps a_swamp to add {B}."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_forest",
+            "description": "Player A taps a_forest to add {G}."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_island",
+            "description": "Player A taps a_island to add {U}, providing {U}{B}{G} to pay {1}{B}{G}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "maelstrom_pulse",
+            "target": "narset",
+            "description": "Player A casts Maelstrom Pulse ({1}{B}{G}) targeting Narset, Parter of Veils."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Maelstrom Pulse resolves, destroying Narset."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority after Maelstrom Pulse resolves (CR 117.3b), giving Player B priority to flash in Notion Thief."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_island1",
+            "description": "Player B taps b_island1 to add {U}."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_island2",
+            "description": "Player B taps b_island2 to add {U}."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_swamp1",
+            "description": "Player B taps b_swamp1 to add {B}."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_swamp2",
+            "description": "Player B taps b_swamp2 to add {B}, providing {U}{U}{B}{B} to pay {2}{U}{B}."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "notion_thief",
+            "description": "Player B flashes in Notion Thief ({2}{U}{B})."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Notion Thief resolves onto the battlefield under Player B's control."
+          }
+        },
+        {
+          "step": 19,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END",
+            "description": "Game advances to Player A's Turn 6 end step; Palantir of Orthanc triggers targeting Player B."
+          }
+        },
+        {
+          "step": 20,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Palantir trigger puts its 2nd influence counter on Palantir and scries 2 (leaving a_lib4_muldrotha MV 6 on top). Player B chooses to pay the CR 118.12 cost 'have you draw a card'; Notion Thief replaces Player A's draw with Player B drawing b_lib2 (CR 614.6), and under CR 118.11 the cost is legally paid so Player A does NOT mill and Player B loses 0 life."
+          },
+          "checkpoint": {
+            "id": "notion-thief-replaces-draw-cost-still-paid",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "choice": "pay-palantir-draw-cost-replaced-by-notion-thief"
+              },
+              {
+                "kind": "object-counters",
+                "object": "palantir",
+                "counters": {
+                  "influence": 2
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib4_muldrotha",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 13
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "prohibition-prevents-paying-118-12-cost",
+          "rules": [
+            "101.2",
+            "118.3",
+            "118.12",
+            "614.17b"
+          ],
+          "description": "Narset's draw prohibition makes the Palantir CR 118.12 optional draw cost impossible to pay (CR 614.17b), forcing the mill and life loss."
+        },
+        {
+          "id": "replacement-effect-still-counts-as-paid-118-11",
+          "rules": [
+            "118.11",
+            "118.12",
+            "614.6"
+          ],
+          "description": "Notion Thief replaces rather than prohibits the draw, so the opponent legally pays Palantir's CR 118.12 cost, draws instead, and prevents mill and life loss."
+        }
+      ]
+    },
+    {
+      "id": "powerbalance-spell-only-mv-and-etali-land-adventure-601-3e",
+      "name": "Powerbalance checks spell-only MV (rejecting Wear // Tear and allowing Catch from Catch // Release), and Etali exiles past land-Adventure Lindblum // Mage Siege under CR 715.4 then casts Mage Siege as a nonland spell via CR 601.3e",
+      "summary": "Against an opponent's 3-MV Centaur Courser, Powerbalance compares the mana value of the two spells (CR 601.3e, 709.3a-b): revealing Wear // Tear (card MV 3, halves MV 2 and 1; Fuse unavailable from library per CR 702.102a) allows casting neither half, while revealing Catch // Release (card MV 9, Catch MV 3) allows casting Catch for free. Separately, Etali, Primal Conqueror's ETB trigger exiles past Lindblum, Industrial Regency // Mage Siege (seen as a Land while exiling per CR 715.4) until hitting nonland Shock, then lets Player A cast both Mage Siege (evaluated as a nonland Instant Adventure via CR 715.3a and CR 601.3e) and Shock without paying their mana costs.",
+      "rules": [
+        "117.3b",
+        "202.3d",
+        "601.3e",
+        "702.102a",
+        "709.3a",
+        "709.3b",
+        "709.4b",
+        "715.3a",
+        "715.3d",
+        "715.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 4
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "powerbalance",
+            "card": "powerbalance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_mtn1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_mtn2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_forest1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_forest2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_forest3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opp_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "everdream",
+            "card": "everdream",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "etali",
+            "card": "etali",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opp_courser_1",
+            "card": "centaur_courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opp_courser_2",
+            "card": "centaur_courser",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "wear_tear",
+            "card": "wear_tear",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "catch_release",
+            "card": "catch_release",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_turn8_draw",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lindblum",
+            "card": "lindblum_mage_siege",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "b_lib_forest",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "opp_courser_1",
+            "description": "During Turn 7 main phase, Player B casts Centaur Courser #1 ({2}{G}, MV 3), triggering Player A's Powerbalance."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "wear_tear",
+            "from_zone": "LIBRARY",
+            "description": "Resolving Powerbalance reveals Wear // Tear (off-stack card MV 3 per CR 709.4b, but Fuse only functions from hand per CR 702.102a, and individual spell halves Wear MV 2 and Tear MV 1 do not match MV 3 under CR 601.3e/709.3a-b); attempting to cast either half or fuse from library is rejected and Powerbalance's trigger finishes resolving."
+          },
+          "checkpoint": {
+            "id": "powerbalance-rejects-wear-tear",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "split-spell-half-mv-mismatch-and-no-fuse-from-library"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wear_tear",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "Active Player B passes priority after Powerbalance's trigger finishes resolving (CR 117.3b), giving Player A priority while opp_courser_1 is still on the stack."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "everdream",
+            "description": "Player A casts Everdream ({1}{U}) at instant speed to draw wear_tear off the top of the library, exposing catch_release on top."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Everdream resolves (Player A draws wear_tear) and opp_courser_1 resolves onto the battlefield."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "opp_courser_2",
+            "description": "Player B casts Centaur Courser #2 ({2}{G}, MV 3), triggering Player A's Powerbalance with Catch // Release on top of Player A's library."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-from-library",
+            "actor": "A",
+            "source": "catch_release",
+            "target": "opp_bears",
+            "from_zone": "LIBRARY",
+            "description": "Powerbalance reveals Catch // Release (combined card MV 9, but Catch spell MV 3 matches Centaur Courser under CR 601.3e and CR 709.3a-b); Player A legally casts Catch targeting opp_bears without paying its mana cost."
+          },
+          "checkpoint": {
+            "id": "powerbalance-casts-catch-for-free",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "catch_release",
+                  "opp_courser_2"
+                ]
+              },
+              {
+                "kind": "spell-mana-value",
+                "object": "catch_release",
+                "mana_value": 3
+              },
+              {
+                "kind": "spell-total-cost",
+                "object": "catch_release",
+                "cost": "{0}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Catch resolves (Player A gains control of opp_bears until end of turn) and opp_courser_2 resolves onto the battlefield."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 8 precombat main phase (Player A draws a_lib_turn8_draw for turn, leaving lindblum on top and a_shock second from top)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_mtn1",
+            "description": "Player A taps a_mtn1 to add {R}."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_mtn2",
+            "description": "Player A taps a_mtn2 to add {R}."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_forest1",
+            "description": "Player A taps a_forest1 to add {G}."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_forest2",
+            "description": "Player A taps a_forest2 to add {G}."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_forest3",
+            "description": "Player A taps a_forest3 to add {G}."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_sol_ring",
+            "description": "Player A taps a_sol_ring to add {C}{C}, providing {R}{R}{G}{G}{G}{C}{C} to pay {5}{R}{R}."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "etali",
+            "description": "Player A casts Etali, Primal Conqueror ({5}{R}{R}) from hand."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Etali enters and its ETB trigger exiles past Lindblum, Industrial Regency // Mage Siege (seen as a Land while exiling per CR 715.4) until hitting nonland a_shock, and exiles from B's library past b_lib_forest to b_lib_bears. During resolution, Player A legally casts BOTH Mage Siege (evaluated as nonland Instant Adventure via CR 715.3a and CR 601.3e) and a_shock (targeting Player B) without paying their mana costs, then both resolve."
+          },
+          "checkpoint": {
+            "id": "etali-exiled-past-lindblum-and-cast-mage-siege-and-shock",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "choice": "cast-mage-siege-as-nonland-adventure-from-etali-exile"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lindblum",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_shock",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Wizard",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "powerbalance-compares-spell-mv-not-offstack-split-mv",
+          "rules": [
+            "202.3d",
+            "601.3e",
+            "702.102a",
+            "709.3a",
+            "709.3b",
+            "709.4b"
+          ],
+          "description": "Powerbalance checks the mana value of the proposed spell on the stack, rejecting both halves of Wear // Tear (cannot Fuse from library) while permitting Catch from Catch // Release."
+        },
+        {
+          "id": "etali-exiles-past-land-adventure-then-casts-adventure-via-601-3e",
+          "rules": [
+            "601.3e",
+            "715.3a",
+            "715.3d",
+            "715.4"
+          ],
+          "description": "Etali sees Lindblum // Mage Siege as a land while exiling (CR 715.4) so it keeps exiling to a nonland card, yet evaluates Mage Siege's nonland Adventure characteristics (CR 715.3a, 601.3e) to allow casting it for free."
+        }
+      ]
+    },
+    {
+      "id": "separate-cast-permissions-do-not-stack-reductions-urianger-muldrotha",
+      "name": "Double-activating Urianger Augurelt's Play Arcanum creates two separate permissions whose {2} reductions do not stack (CR 601.2b), and Cloudshift flickering Urianger severs linked exile access (CR 400.7, 607.2a)",
+      "summary": "Each resolution of Urianger Augurelt's Play Arcanum creates a separate 'until end of turn' permission to play cards exiled with Urianger whose spells cost {2} less. Just as multiple separate graveyard-casting permissions (such as multiple Muldrotha instances) require picking one permission per spell under CR 601.2b, casting Muldrotha, the Gravetide ({3}{B}{G}{U}) from exile can use only one Play Arcanum permission and receives at most a single {2} reduction (total cost {1}{B}{G}{U}, rejecting {B}{G}{U}). Flickering Urianger with Cloudshift creates a new object (CR 400.7), severing its CR 607.2a linked abilities so a later turn's Play Arcanum on the new Urianger cannot cast previously exiled Rhystic Study.",
+      "rules": [
+        "118.7a",
+        "400.7",
+        "601.2b",
+        "601.2f",
+        "607.2a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "urianger",
+            "card": "urianger",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "scryb_ranger",
+            "card": "scryb_ranger",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_a",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_a",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_a",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "plains_a",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cloudshift",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "exile_muldrotha",
+            "card": "muldrotha",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "exile_rhystic",
+            "card": "rhystic_study",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "urianger",
+            "ability": "draw-arcanum",
+            "description": "Player A activates Urianger Augurelt's Draw Arcanum, exiling exile_muldrotha face down (linked to this Urianger instance per CR 607.2a)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Draw Arcanum #1 resolves, moving exile_muldrotha to exile face down."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "scryb_ranger",
+            "target": "urianger",
+            "ability": "untap-target-creature",
+            "description": "Player A activates Scryb Ranger (returning forest_a to hand) to untap Urianger Augurelt."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Scryb Ranger untaps Urianger Augurelt."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "urianger",
+            "ability": "draw-arcanum",
+            "description": "Player A activates Draw Arcanum a second time, exiling exile_rhystic face down."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Draw Arcanum #2 resolves, moving exile_rhystic to exile face down."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 5."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 6 precombat main phase (Urianger untaps, Scryb Ranger resets, Player A draws a_lib3)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "forest_a",
+            "description": "Player A replays forest_a from hand."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "urianger",
+            "ability": "play-arcanum",
+            "description": "Player A activates Urianger Augurelt's Play Arcanum #1."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Play Arcanum #1 resolves, creating permission #1 (play cards exiled with this Urianger until end of turn; spells cast this way cost {2} less)."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "forest_a",
+            "description": "Player A taps forest_a to float {G} before bouncing it to Scryb Ranger."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "scryb_ranger",
+            "target": "urianger",
+            "ability": "untap-target-creature",
+            "description": "Player A activates Scryb Ranger (returning forest_a to hand) targeting Urianger Augurelt."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Scryb Ranger untaps Urianger Augurelt."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "urianger",
+            "ability": "play-arcanum",
+            "description": "Player A activates Urianger Augurelt's Play Arcanum #2."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Play Arcanum #2 resolves, creating a second independent cast-from-exile permission whose {2} cost reduction does not stack with permission #1."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "exile_muldrotha",
+            "from_zone": "EXILE",
+            "description": "Player A attempts to cast Muldrotha, the Gravetide ({3}{B}{G}{U}) from exile for {B}{G}{U} by stacking both Play Arcanum {2} reductions into {4} less; rejected under CR 601.2b and CR 601.2f because a spell can be cast using only one permission."
+          },
+          "checkpoint": {
+            "id": "double-play-arcanum-reductions-do-not-stack",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "separate-cast-permissions-cannot-stack-cost-reductions"
+              },
+              {
+                "kind": "object-zone",
+                "object": "exile_muldrotha",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "island_a",
+            "description": "Player A taps island_a to add {U}."
+          }
+        },
+        {
+          "step": 19,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "swamp_a",
+            "description": "Player A taps swamp_a to add {B}."
+          }
+        },
+        {
+          "step": 20,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "sol_ring",
+            "description": "Player A taps sol_ring to add {C}{C}, combining with floating {G} to provide {C}{C}{B}{G}{U} for {1}{B}{G}{U}."
+          }
+        },
+        {
+          "step": 21,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "exile_muldrotha",
+            "from_zone": "EXILE",
+            "description": "Player A legally casts Muldrotha, the Gravetide from exile using one Play Arcanum permission, paying {1}{B}{G}{U} (reduced by {2} once via CR 118.7a, leaving {C} floating); Urianger triggers to gain 2 life."
+          },
+          "checkpoint": {
+            "id": "muldrotha-cast-with-single-2-reduction",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "exile_muldrotha",
+                "cost": "{1}{B}{G}{U}"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "urianger",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 22,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Urianger's trigger gains 2 life (20 -> 22) and Muldrotha enters the battlefield."
+          }
+        },
+        {
+          "step": 23,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "plains_a",
+            "description": "Player A taps plains_a to add {W} for Cloudshift."
+          }
+        },
+        {
+          "step": 24,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cloudshift",
+            "target": "urianger",
+            "description": "Player A casts Cloudshift ({W}) targeting Urianger Augurelt."
+          }
+        },
+        {
+          "step": 25,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cloudshift exiles and returns Urianger Augurelt as a brand-new object (CR 400.7) with no linked-ability memory of exile_rhystic."
+          }
+        },
+        {
+          "step": 26,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 7 (Turn 6's old Play Arcanum 'until end of turn' permissions expire at Turn 6 cleanup)."
+          }
+        },
+        {
+          "step": 27,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 8 precombat main phase (new Urianger no longer has summoning sickness)."
+          }
+        },
+        {
+          "step": 28,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "urianger",
+            "ability": "play-arcanum",
+            "description": "Player A activates Play Arcanum on the flickered (new) Urianger Augurelt."
+          }
+        },
+        {
+          "step": 29,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The new Urianger's Play Arcanum resolves, granting access only to cards exiled by the new Urianger."
+          }
+        },
+        {
+          "step": 30,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "exile_rhystic",
+            "from_zone": "EXILE",
+            "description": "Player A attempts to cast previously exiled Rhystic Study using the flickered Urianger's Play Arcanum; rejected under CR 400.7 and CR 607.2a because the new Urianger has no linked relation to cards exiled by the previous instance."
+          },
+          "checkpoint": {
+            "id": "flickered-urianger-cannot-cast-previously-exiled-card",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "linked-exile-severed-by-zone-change-400-7"
+              },
+              {
+                "kind": "object-zone",
+                "object": "exile_rhystic",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spell-uses-only-one-casting-permission-601-2b",
+          "rules": [
+            "118.7a",
+            "601.2b",
+            "601.2f"
+          ],
+          "description": "Two resolutions of Play Arcanum create two distinct cast-from-exile permissions; a spell cast from exile uses only one permission and gets only one {2} cost reduction."
+        },
+        {
+          "id": "flickering-urianger-severs-linked-exile-access",
+          "rules": [
+            "400.7",
+            "607.2a"
+          ],
+          "description": "After Cloudshift flickers Urianger Augurelt, the returned object is a new object whose linked Play Arcanum cannot access cards exiled by the prior object once earlier until-end-of-turn permissions end."
+        }
+      ]
+    },
+    {
+      "id": "panglacial-wurm-aven-mindcensor-search-subset-701-23",
+      "name": "Aven Mindcensor restricts Rampant Growth's search to the top 4 cards (CR 614.6, 701.23a), blocking Panglacial Wurm at position 5 while allowing Panglacial Wurm at position 3 (CR 701.23f)",
+      "summary": "When Player A resolves Rampant Growth while opponent Player B controls Aven Mindcensor, Aven Mindcensor's replacement effect restricts the search to the top four cards of Player A's library (CR 614.6, 701.23a). Under CR 701.23f, Panglacial Wurm's 'While you're searching your library' ability still functions for cards inside that searched subset: attempting to cast a Panglacial Wurm sitting at library index 4 (5th card) is rejected, whereas casting a Panglacial Wurm at library index 2 (3rd card) IS legal before Rampant Growth finishes finding a basic land and shuffling.",
+      "rules": [
+        "614.6",
+        "701.23a",
+        "701.23f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 3,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "mindcensor",
+            "card": "aven_mindcensor",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rampant_growth",
+            "card": "rampant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_top",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "forest_pos2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "wurm_pos3",
+            "card": "panglacial_wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "forest_pos4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "wurm_pos5",
+            "card": "panglacial_wurm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rampant_growth",
+            "description": "Player A casts Rampant Growth ({1}{G}), leaving {5}{G}{G} in mana pool."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "wurm_pos5",
+            "from_zone": "LIBRARY",
+            "description": "During Rampant Growth's resolution, Aven Mindcensor replaces the search with searching only the top 4 cards (indices 0-3, CR 614.6, 701.23a); Player A attempts to cast wurm_pos5 at library_index 4 (position 5) and is rejected."
+          },
+          "checkpoint": {
+            "id": "wurm-at-position-5-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "card-outside-aven-mindcensor-top-4-search-subset"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wurm_pos5",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-from-library",
+            "actor": "A",
+            "source": "wurm_pos3",
+            "from_zone": "LIBRARY",
+            "description": "Within the same Mindcensor-restricted search of the top 4 cards, Player A legally casts wurm_pos3 (at library_index 2, position 3) for {5}{G}{G} under CR 701.23f."
+          },
+          "checkpoint": {
+            "id": "wurm-at-position-3-cast-onto-stack",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "wurm_pos3"
+                ]
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "G": 0,
+                  "C": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "forest_top",
+            "description": "Rampant Growth finishes searching the top-4 subset, puts forest_top onto the battlefield tapped, and shuffles Player A's library (CR 701.23f); then wurm_pos3 resolves onto the battlefield while wurm_pos5 remains in the library."
+          },
+          "checkpoint": {
+            "id": "forest-tapped-and-wurm3-on-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "forest_top",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "forest_top",
+                "tapped": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "wurm_pos3",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wurm_pos5",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "search-replacement-limits-castable-panglacial-wurm-subset",
+          "rules": [
+            "614.6",
+            "701.23a",
+            "701.23f"
+          ],
+          "description": "Under Aven Mindcensor, only cards inside the searched top-4 subset can be seen and cast via Panglacial Wurm; cards at position 5 or deeper cannot be cast."
+        }
+      ]
+    }
+  ]
+}

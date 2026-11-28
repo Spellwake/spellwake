@@ -1,0 +1,1002 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/token-exile-cavalier-vs-gerrard-yorion-steal-willbreaker-and-multiplayer-phasing",
+  "title": "Token dies triggers (Cavalier 'if you do' vs Gerrard 'and'), Yorion delayed trigger stolen via Return the Favor, Willbreaker + unpaid Yasova, two Opposition Agents, and multiplayer phasing",
+  "category": "triggers-and-timing",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "110.2",
+        "summary": "A permanent's controller is the player under whose control it entered the battlefield."
+      },
+      {
+        "rule": "110.2a",
+        "summary": "If an effect instructs a player to put an object onto the battlefield without specifying 'under its owner's control', it enters under the control of the player instructed to put it there."
+      },
+      {
+        "rule": "111.8",
+        "summary": "A token that has left the battlefield cannot move to another zone or come back onto the battlefield."
+      },
+      {
+        "rule": "603.3d",
+        "summary": "Targets of a triggered ability are chosen when it is put onto the stack, even if its resolution includes an optional payment."
+      },
+      {
+        "rule": "607.2b",
+        "summary": "A static ability generating an exile replacement effect (such as Opposition Agent) is linked to its companion ability allowing cards exiled by it to be played."
+      },
+      {
+        "rule": "613.10",
+        "summary": "Continuous effects that affect players rather than objects apply in timestamp order after determining objects' characteristics."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When multiple replacement effects apply to the same event, the affected player chooses which applies first."
+      },
+      {
+        "rule": "702.26n",
+        "summary": "If a phased-out permanent phased out under the control of a player who has left a multiplayer game, it phases in during the next untap step after that player's next turn would have begun."
+      },
+      {
+        "rule": "704.3",
+        "summary": "State-based actions are checked before any player receives priority and before triggered abilities are put onto the stack."
+      },
+      {
+        "rule": "704.5d",
+        "summary": "If a token is in a zone other than the battlefield, it ceases to exist as a state-based action."
+      },
+      {
+        "rule": "707.10",
+        "summary": "A player who copies a triggered ability controls the copy on the stack."
+      },
+      {
+        "rule": "723.1a",
+        "summary": "Multiple player-controlling effects affecting the same player overwrite each other; the last one created is the one that works."
+      },
+      {
+        "rule": "723.2",
+        "summary": "Opposition Agent allows a player to control another player for a limited duration while that player searches their library."
+      },
+      {
+        "rule": "723.5",
+        "summary": "While controlling another player, the controlling player makes all choices and decisions the controlled player is allowed to make."
+      },
+      {
+        "rule": "800.4a",
+        "summary": "When a player leaves a multiplayer game, all objects they own leave the game and control-changing effects giving them control end."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 110.2, 110.2a, 111.8, 603.3d, 607.2b, 613.10, 616.1, 702.26n, 704.3, 704.5d, 707.10, 723.1a, 723.2, 723.5, and 800.4a via Keeping It Casual (@keepingitcasualmtg) shorts hhMOkYx3Je4, yt5kgjj3yMY, my05Pl8SQuw, aJ_5NhrULSE, and 0LodbscgYQE.",
+    "scope_notes": "Preemptive declarative benchmark covering token zone-change impossibility on 'if you do' vs 'and' dies triggers, stealing opponent permanents by copying Yorion's delayed return trigger, stack-time targeting triggering Willbreaker despite declining Yasova's payment, timestamp ordering for dual Opposition Agents under CR 613.10 and 723.1a, and CR 702.26n phased-out timing when a controller leaves."
+  },
+  "required_capabilities": [
+    "multiplayer.phased-out-timing-after-player-leaves-702-26n",
+    "replacement.opposition-agent-player-control-timestamps-723-1a",
+    "tokens.dies-trigger-if-you-do-vs-and-111-8",
+    "triggers.copied-yorion-delayed-return-control-110-2",
+    "triggers.single-trigger-targets-before-optional-cost-603-3d"
+  ],
+  "cards": {
+    "electrodup": {
+      "name": "Electroduplicate",
+      "oracle_id": "112f2b3f-32e7-40b1-b80e-0b99184a840c",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a token that's a copy of target creature you control, except it has haste and \"At the beginning of the end step, sacrifice this token.\"\nFlashback {2}{R}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "cavalier": {
+      "name": "Cavalier of Thorns",
+      "oracle_id": "96b909ab-55f1-4cde-a675-2504de3da772",
+      "mana_cost": "{2}{G}{G}{G}",
+      "type_line": "Creature — Elemental Knight",
+      "oracle_text": "Reach\nWhen this creature enters, reveal the top five cards of your library. Put a land card from among them onto the battlefield and the rest into your graveyard.\nWhen this creature dies, you may exile it. If you do, put another target card from your graveyard on top of your library.",
+      "power": "5",
+      "toughness": "6"
+    },
+    "gerrard": {
+      "name": "Gerrard, Weatherlight Hero",
+      "oracle_id": "8a1e8435-16f2-475b-a8a9-7b9f0cf4594a",
+      "mana_cost": "{2}{R}{W}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "First strike\nWhen Gerrard dies, exile it and return to the battlefield all artifact and creature cards in your graveyard that were put there from the battlefield this turn.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "yorion": {
+      "name": "Yorion, Sky Nomad",
+      "oracle_id": "e15504a7-2b67-4185-b916-172145f10b19",
+      "mana_cost": "{3}{W/U}{W/U}",
+      "type_line": "Legendary Creature — Bird Serpent",
+      "oracle_text": "Companion — Your starting deck contains at least twenty cards more than the minimum deck size. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\nFlying\nWhen Yorion enters, exile any number of other nonland permanents you own and control. Return those cards to the battlefield at the beginning of the next end step.",
+      "power": "4",
+      "toughness": "5"
+    },
+    "return_favor": {
+      "name": "Return the Favor",
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "mana_cost": "{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Spree (Choose one or more additional costs.)\n+ {1} — Copy target instant spell, sorcery spell, activated ability, or triggered ability. You may choose new targets for the copy.\n+ {1} — Change the target of target spell or ability with a single target."
+    },
+    "willbreaker": {
+      "name": "Willbreaker",
+      "oracle_id": "7c365041-806f-42d6-a2ff-40e20dd8e9f0",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Whenever a creature an opponent controls becomes the target of a spell or ability you control, gain control of that creature for as long as you control this creature.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "yasova": {
+      "name": "Yasova Dragonclaw",
+      "oracle_id": "75dc0995-f89e-4a2c-b30b-9b5a07c21183",
+      "mana_cost": "{2}{G}",
+      "type_line": "Legendary Creature — Human Warrior",
+      "oracle_text": "Trample\nAt the beginning of combat on your turn, you may pay {1}{U/R}{U/R}. If you do, gain control of target creature an opponent controls with power less than Yasova Dragonclaw's power until end of turn, untap that creature, and it gains haste until end of turn.",
+      "power": "4",
+      "toughness": "2"
+    },
+    "opp_agent": {
+      "name": "Opposition Agent",
+      "oracle_id": "1f438b8f-fe23-4f3b-ab2e-f6c33676c462",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Human Rogue",
+      "oracle_text": "Flash\nYou control your opponents while they're searching their libraries.\nWhile an opponent is searching their library, they exile each card they find. You may play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any color to cast them.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "misty": {
+      "name": "Misty Rainforest",
+      "oracle_id": "09dd85aa-47bc-4713-a9b9-8b52ff2285ed",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Forest or Island card, put it onto the battlefield, then shuffle."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "conscripts": {
+      "name": "Zealous Conscripts",
+      "oracle_id": "1dae6f39-2cbd-485c-b190-017a26401fd4",
+      "mana_cost": "{4}{R}",
+      "type_line": "Creature — Human Warrior",
+      "oracle_text": "Haste\nWhen this creature enters, gain control of target permanent until end of turn. Untap that permanent. It gains haste until end of turn.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "baloth": {
+      "name": "Thunderfoot Baloth",
+      "oracle_id": "f55334d9-1ec2-4667-bf28-5a0384d6f053",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Trample\nLieutenant — As long as you control your commander, this creature gets +2/+2 and other creatures you control get +2/+2 and have trample.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "slip_out": {
+      "name": "Slip Out the Back",
+      "oracle_id": "82506e51-3fe1-446f-83c9-69e67583cefc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Put a +1/+1 counter on target creature. It phases out. (Treat it and anything attached to it as though they don't exist until its controller's next turn.)"
+    },
+    "wrath": {
+      "name": "Wrath of God",
+      "oracle_id": "34515b16-c9a4-4f98-8c77-416a7a523407",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures. They can't be regenerated."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "token-copy-dies-cavalier-fails-if-you-do-while-gerrard-still-returns",
+      "name": "Dying token copy of Cavalier fails 'if you do' exile check (CR 111.8/704.5d), while dying token Gerrard ('exile it and return') still returns creatures",
+      "summary": "When token copies of Cavalier of Thorns and Gerrard die, both tokens cease to exist as SBAs (CR 704.5d) and cannot be exiled from the graveyard (CR 111.8). Token Cavalier's 'you may exile it. If you do' fails its condition (0 card put on top of library), whereas token Gerrard's 'exile it and return...' is unconditional and still returns Grizzly Bears.",
+      "rules": [
+        "111.8",
+        "704.3",
+        "704.5d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 7,
+              "W": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "cavalier",
+            "card": "cavalier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gerrard",
+            "card": "gerrard",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gy_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "dup1",
+            "card": "electrodup",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dup2",
+            "card": "electrodup",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "wrath",
+            "card": "wrath",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dup1",
+            "target": "cavalier",
+            "description": "Player A casts Electroduplicate creating a token copy of Cavalier of Thorns."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Token Cavalier enters."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wrath",
+            "description": "Player A casts Wrath of God while original Gerrard is still in hand, destroying Grizzly Bears, original Cavalier, and the token Cavalier."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A declines original Cavalier's optional exile; token Cavalier ceases to exist via SBA (CR 704.5d) so its dies trigger cannot exile it (CR 111.8), leaving gy_forest in graveyard and bears in graveyard."
+          },
+          "checkpoint": {
+            "id": "token-cavalier-fails-if-you-do",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gy_forest",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gerrard",
+            "description": "Player A casts Gerrard, Weatherlight Hero ({2}{R}{W}) from hand after Wrath of God has resolved."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Original Gerrard enters the battlefield."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dup2",
+            "target": "gerrard",
+            "description": "Player A casts Electroduplicate targeting original Gerrard; when the token copy enters, Legend Rule puts the token Gerrard into graveyard while keeping original Gerrard."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Token Gerrard ceases to exist before its trigger resolves, yet 'exile it and return...' still returns Grizzly Bears (which died this turn) to the battlefield."
+          },
+          "checkpoint": {
+            "id": "token-gerrard-still-returns-creatures",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gerrard",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "token-cannot-satisfy-if-you-do-exile-but-and-clause-executes",
+          "rules": [
+            "111.8",
+            "704.3",
+            "704.5d"
+          ],
+          "description": "Because dead tokens vanish under CR 704.5d and cannot move zones under CR 111.8, 'exile it; if you do' clauses fail while 'exile it and ...' clauses still perform the remaining instructions."
+        }
+      ]
+    },
+    {
+      "id": "yorion-delayed-trigger-copied-by-return-the-favor-steals-exiled-board",
+      "name": "Copying Yorion's delayed end-step return trigger with Return the Favor returns opponent's exiled permanents under your control",
+      "summary": "Yorion's delayed trigger says 'Return those cards to the battlefield' without 'under their owner's control'. When Player B copies that delayed trigger on the stack with Return the Favor (CR 707.10), Player B controls the copy and puts Player A's exiled permanents onto the battlefield under Player B's control (CR 110.2, 110.2a).",
+      "rules": [
+        "110.2",
+        "110.2a",
+        "707.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "yorion",
+            "card": "yorion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears_a",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m_b1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m_b2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m_b3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "return_favor",
+            "card": "return_favor",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "yorion",
+            "description": "Player A casts Yorion, Sky Nomad."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Yorion enters and exiles Player A's Grizzly Bears, setting up the delayed end-step return trigger."
+          },
+          "checkpoint": {
+            "id": "bears-exiled-by-yorion",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_a",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Beginning of end step puts Yorion's delayed return trigger on the stack."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "return_favor",
+            "target": "yorion",
+            "description": "Player B taps three Mountains to cast Return the Favor (copy mode, {1}{R}{R}) targeting Yorion's delayed triggered ability."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player B's copy of the delayed trigger resolves first, returning Player A's Grizzly Bears to the battlefield under Player B's control (CR 110.2, 110.2a)."
+          },
+          "checkpoint": {
+            "id": "player-b-steals-bears-via-copied-delayed-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_a",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "bears_a",
+                "controller": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "copied-return-trigger-without-owner-clause-returns-under-copier-control",
+          "rules": [
+            "110.2",
+            "110.2a",
+            "707.10"
+          ],
+          "description": "A copied return trigger that omits 'under their owner's control' returns the linked exiled cards under the copy controller's control."
+        }
+      ]
+    },
+    {
+      "id": "willbreaker-triggers-on-yasova-even-when-payment-declined",
+      "name": "Yasova Dragonclaw's single combat trigger targets opponent's creature on stack even if unpaid, triggering Willbreaker to steal it",
+      "summary": "Yasova Dragonclaw's combat trigger ('you may pay {1}{U/R}{U/R}. If you do, gain control of target creature...') is a single triggered ability, not a reflexive trigger. Under CR 603.3d, the target is chosen when the trigger goes on the stack, immediately triggering Willbreaker to gain control of Grizzly Bears even though Player A has 0 mana and declines to pay.",
+      "rules": [
+        "603.3d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "willbreaker",
+            "card": "willbreaker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "yasova",
+            "card": "yasova",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_BEGIN",
+            "description": "Beginning of combat puts Yasova's trigger on stack targeting Player B's 2/2 Grizzly Bears (power < 4), triggering Willbreaker."
+          },
+          "checkpoint": {
+            "id": "willbreaker-triggers-immediately-on-target",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "willbreaker",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Willbreaker resolves first gaining control of Grizzly Bears; Yasova's trigger then fails to resolve (bears_b is no longer controlled by an opponent) without Player A ever paying {1}{U/R}{U/R}."
+          },
+          "checkpoint": {
+            "id": "player-a-keeps-bears-without-paying-yasova",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "bears_b",
+                "controller": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "non-reflexive-optional-pay-triggers-still-target-on-stack",
+          "rules": [
+            "603.3d"
+          ],
+          "description": "A triggered ability formatted 'you may pay [cost]. If you do, [effect on target]' chooses its target when placed on the stack, firing target-watching triggers regardless of payment."
+        }
+      ]
+    },
+    {
+      "id": "two-opposition-agents-latest-timestamp-controls-search-and-exile",
+      "name": "With two Opposition Agents on the battlefield, the newest timestamp controls the searching player and exiles with their own Agent",
+      "summary": "Player A controls Opposition Agent (ts 1) and Player B controls Opposition Agent (ts 2). When Player C cracks Misty Rainforest, both agents attempt to control Player C; under CR 613.10, 723.1a, 723.2, and 723.5, the newest player-controlling effect overwrites earlier ones so Player B controls Player C and chooses Player B's own Opposition Agent replacement effect (CR 616.1, 607.2b) to exile the Forest.",
+      "rules": [
+        "607.2b",
+        "613.10",
+        "616.1",
+        "723.1a",
+        "723.2",
+        "723.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "C",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "agent_a",
+            "card": "opp_agent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "agent_b",
+            "card": "opp_agent",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 2
+          },
+          {
+            "alias": "misty",
+            "card": "misty",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_forest",
+            "card": "forest",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "C",
+            "source": "misty",
+            "sacrifice": "misty",
+            "description": "Player C sacrifices Misty Rainforest to search their library."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "B",
+            "order": [
+              "agent_b",
+              "agent_a"
+            ],
+            "description": "Player B controls Player C during the search (latest timestamp under CR 613.10, 723.1a, 723.2, 723.5) and chooses agent_b's exile replacement first (CR 616.1)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player B finds Player C's Forest and exiles it linked to Player B's Opposition Agent (CR 607.2b) so Player B (not Player A) may play it."
+          },
+          "checkpoint": {
+            "id": "forest-exiled-by-newest-opposition-agent",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c_forest",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "choice-accepted",
+                "choice": "playable-by-player-B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "nonlayer-player-control-effects-follow-timestamp-order",
+          "rules": [
+            "607.2b",
+            "613.10",
+            "616.1",
+            "723.1a",
+            "723.2",
+            "723.5"
+          ],
+          "description": "When multiple Opposition Agents compete to control a searching opponent, the newest timestamp controls the player (CR 613.10, 723.1a, 723.2, 723.5) and chooses which Agent exiles the found card linked to that Agent (CR 616.1, 607.2b)."
+        }
+      ]
+    },
+    {
+      "id": "multiplayer-phased-out-stolen-creature-stays-phased-out-until-departed-turn",
+      "name": "When a controller who stole and phased out an opponent's creature leaves the game, it returns to owner's control but waits until after their missed turn to phase in",
+      "summary": "In a 3-player game (turn order A -> B -> C), Player A steals Player B's Thunderfoot Baloth with Zealous Conscripts, Player C phases it out with Slip Out the Back, and Player A leaves the game. Under CR 800.4a control immediately reverts to Player B, but under CR 702.26n it stays phased out during Player B's untap step and phases in only on the untap step of the turn after when Player A's next turn would have begun.",
+      "rules": [
+        "702.26n",
+        "800.4a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "conscripts",
+            "card": "conscripts",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "baloth",
+            "card": "baloth",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "slip_out",
+            "card": "slip_out",
+            "owner": "C",
+            "controller": "C",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_b1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_b2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_c1",
+            "card": "forest",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "conscripts",
+            "target": "baloth",
+            "description": "Player A casts Zealous Conscripts gaining control of Player B's Thunderfoot Baloth."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Zealous Conscripts resolves and gives Player A control of Thunderfoot Baloth."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "C",
+            "source": "slip_out",
+            "target": "baloth",
+            "description": "Player C casts Slip Out the Back targeting Thunderfoot Baloth while Player A controls it."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Thunderfoot Baloth phases out while under Player A's control."
+          },
+          "checkpoint": {
+            "id": "baloth-phased-out-under-player-a",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "baloth",
+                "phased_out": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "A",
+            "description": "Player A leaves the game; control of Thunderfoot Baloth reverts to Player B (CR 800.4a), but it remains phased out."
+          },
+          "checkpoint": {
+            "id": "baloth-reverts-to-b-but-still-phased-out",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": false
+              },
+              {
+                "kind": "object-controller",
+                "object": "baloth",
+                "controller": "B"
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "baloth",
+                "phased_out": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's turn (Player B draws lib_b1); Baloth does NOT phase in yet because Player A's next turn slot has not passed."
+          },
+          "checkpoint": {
+            "id": "baloth-still-phased-out-on-player-b-first-turn",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "baloth",
+                "phased_out": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player C's turn (Player C draws lib_c1); still phased out."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance past where Player A's turn would have begun into Player B's next untap step (Player B draws lib_b2); Baloth now phases back in under CR 702.26n."
+          },
+          "checkpoint": {
+            "id": "baloth-phases-in-after-departed-turn-slot",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "baloth",
+                "phased_out": false
+              },
+              {
+                "kind": "object-controller",
+                "object": "baloth",
+                "controller": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "phased-out-permanent-waits-past-departed-controllers-turn-slot",
+          "rules": [
+            "702.26n",
+            "800.4a"
+          ],
+          "description": "When a player leaves the game while controlling a phased-out permanent owned by another player, control reverts immediately under 800.4a while phasing in waits for the untap step after the departed player's next turn would have begun under 702.26n."
+        }
+      ]
+    }
+  ]
+}

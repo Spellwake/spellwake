@@ -1,0 +1,565 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/princess-yue-orvar-mirage-saga-and-earthbending-copies",
+  "title": "Layer 1 copiable values: Clever Impersonator + Princess Yue + Orvar, Mirage Mirror keeping Urza's Saga Layer 6 grants, and Cackling Counterpart ignoring Song + Earthbending",
+  "category": "copy-effects",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "115.1a",
+        "summary": "An instant or sorcery spell is targeted if its spell ability uses 'target [something]'; each target chosen on cast must match that quality (e.g., Twiddle legally targets a noncreature land)."
+      },
+      {
+        "rule": "613.1a",
+        "summary": "Layer 1 applies rules and effects that modify copiable values."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing effects."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action unless buffed above 0 toughness (e.g., by Glorious Anthem)."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "If a player controls two or more legendary permanents with the same name, they choose one and put the rest into their owners' graveyards."
+      },
+      {
+        "rule": "707.2",
+        "summary": "When copying an object, the copy acquires the copiable values of the original object's characteristics, ignoring non-copy continuous effects in Layers 2 through 7 and counters."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 115.1a, 613.1a, 613.1d, 613.1f, 704.5f, 704.5j, and 707.2 via Keeping It Casual (@keepingitcasualmtg) shorts 2-2G7lHPGAk, jA1Lbo_zVn8, and 7BzBKmUUd2g.",
+    "scope_notes": "Preemptive declarative benchmark verifying strict separation between Layer 1 copiable values and higher-layer effects: Princess Yue's Moon transformation (targeted legally by Twiddle with Glorious Anthem keeping the uncopied 0/0 Clever Impersonator token alive at 1/1), Mirage Mirror retaining Layer 6 Saga chapter grants after re-copying, and Cackling Counterpart ignoring Song of the Dryads and Earthbending."
+  },
+  "required_capabilities": [
+    "copy.layer-1-ignores-higher-layer-modifications-707-2",
+    "copy.mirage-mirror-retains-layer-6-saga-grants",
+    "copy.princess-yue-moon-effect-not-copiable-for-orvar"
+  ],
+  "cards": {
+    "impersonator": {
+      "name": "Clever Impersonator",
+      "oracle_id": "d4ec0df9-a4a3-48cf-a0aa-b1aea5c49142",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any nonland permanent on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "yue": {
+      "name": "Princess Yue",
+      "oracle_id": "08c59e5e-d01c-49b7-a812-8ea75e9e945d",
+      "mana_cost": "{2}{U}",
+      "type_line": "Legendary Creature — Human Noble Ally",
+      "oracle_text": "When Princess Yue dies, if she was a nonland creature, return this card to the battlefield tapped under your control. She's a land named Moon. She gains \"{T}: Add {C}.\" (She's still legendary.)\n{T}: Scry 2.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "orvar": {
+      "name": "Orvar, the All-Form",
+      "oracle_id": "276c4643-13ad-43bf-840b-08c025ebc065",
+      "mana_cost": "{3}{U}",
+      "type_line": "Legendary Creature — Shapeshifter",
+      "oracle_text": "Changeling\nWhenever you cast an instant or sorcery spell, if it targets one or more other permanents you control, create a token that's a copy of one of those permanents.\nWhen a spell or ability an opponent controls causes you to discard this card, create a token that's a copy of target permanent.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "twiddle": {
+      "name": "Twiddle",
+      "oracle_id": "773ad2ef-5acc-49ea-8d85-056330e87039",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "You may tap or untap target artifact, creature, or land."
+    },
+    "glorious_anthem": {
+      "name": "Glorious Anthem",
+      "oracle_id": "e3886fe8-9b76-4613-8891-4ec74657c087",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures you control get +1/+1."
+    },
+    "mirror": {
+      "name": "Mirage Mirror",
+      "oracle_id": "6a84eda1-7e72-4b5a-849f-b6e177565aeb",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{2}: This artifact becomes a copy of target artifact, creature, enchantment, or land until end of turn."
+    },
+    "saga": {
+      "name": "Urza's Saga",
+      "oracle_id": "4c6a0c30-b547-4eff-8ff4-0ca25803c076",
+      "mana_cost": "",
+      "type_line": "Enchantment Land — Urza's Saga",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — This Saga gains \"{T}: Add {C}.\"\nII — This Saga gains \"{2}, {T}: Create a 0/0 colorless Construct artifact creature token with 'This token gets +1/+1 for each artifact you control.'\"\nIII — Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "song": {
+      "name": "Song of the Dryads",
+      "oracle_id": "7c3944fa-7c86-4979-85a9-86196aa94594",
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant permanent\nEnchanted permanent is a colorless Forest land."
+    },
+    "earthbend": {
+      "name": "Earthbending Lesson",
+      "oracle_id": "5e113f0f-4469-4276-82e1-0a804f3de444",
+      "mana_cost": "{3}{G}",
+      "type_line": "Sorcery — Lesson",
+      "oracle_text": "Earthbend 4. (Target land you control becomes a 0/0 creature with haste that's still a land. Put four +1/+1 counters on it. When it dies or is exiled, return it to the battlefield tapped.)"
+    },
+    "counterpart": {
+      "name": "Cackling Counterpart",
+      "oracle_id": "9e2adca5-f39c-4a09-bcce-8238ebac2c4a",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Create a token that's a copy of target creature you control.\nFlashback {5}{U}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "clever-impersonator-princess-yue-moon-copied-by-orvar",
+      "name": "Orvar copying a Clever Impersonator returned as Moon creates a regular Clever Impersonator token, not a land named Moon",
+      "summary": "Clever Impersonator copies Princess Yue, dies to the Legend Rule (CR 704.5j), and returns as a noncreature land named Moon via Yue's trigger (declining to copy anything). Because Moon's land type and name change are non-copiable continuous effects (CR 707.2), legally targeting the Moon land with Twiddle (CR 115.1a) triggers Orvar to create a token copy of printed 0/0 Clever Impersonator; declining its clone replacement, Glorious Anthem keeps the token alive at 1/1 (avoiding SBA CR 704.5f) as a Clever Impersonator creature token rather than a land named Moon.",
+      "rules": [
+        "115.1a",
+        "613.1a",
+        "704.5f",
+        "704.5j",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "yue",
+            "card": "yue",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "orvar",
+            "card": "orvar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "glorious_anthem",
+            "card": "glorious_anthem",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "impersonator",
+            "card": "impersonator",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "twiddle",
+            "card": "twiddle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "impersonator",
+            "description": "Player A casts Clever Impersonator choosing to enter as a copy of Princess Yue."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Impersonator enters as Princess Yue, Legend Rule puts Impersonator into graveyard, and Yue's dies trigger returns Impersonator tapped as a legendary land named Moon (declining its clone replacement)."
+          },
+          "checkpoint": {
+            "id": "impersonator-is-land-named-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "impersonator",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "impersonator",
+                "name": "Moon"
+              },
+              {
+                "kind": "object-types",
+                "object": "impersonator",
+                "types": [
+                  "Land"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "twiddle",
+            "target": "impersonator",
+            "description": "Player A casts Twiddle legally targeting the noncreature Moon land (Clever Impersonator), triggering Orvar."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Orvar's trigger resolves creating a token copy of Clever Impersonator's Layer 1 copiable values (printed 0/0 Clever Impersonator Shapeshifter, declining its clone replacement; Glorious Anthem buffs it to 1/1 so it survives SBA CR 704.5f, NOT a land named Moon)."
+          },
+          "checkpoint": {
+            "id": "orvar-token-copies-clever-impersonator-not-moon",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "orvar",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Clever Impersonator",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Clever Impersonator",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Moon",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "princess-yue-moon-transformation-is-not-copiable",
+          "rules": [
+            "613.1a",
+            "707.2"
+          ],
+          "description": "Continuous effects setting name, Land type, and mana ability on return do not alter Layer 1 copiable values."
+        }
+      ]
+    },
+    {
+      "id": "mirage-mirror-keeps-urzas-saga-chapter-abilities-after-becoming-construct",
+      "name": "Mirage Mirror retains Layer 6 abilities gained from Urza's Saga Chapters I and II after later copying Grizzly Bears in Layer 1",
+      "summary": "Urza's Saga Chapters I and II create indefinite Layer 6 continuous effects granting activated abilities to the permanent. When Mirage Mirror previously copied Urza's Saga and received those Layer 6 grants, activating Mirage Mirror to become a copy of Grizzly Bears changes only Layer 1 (CR 613.1a), preserving both granted abilities in Layer 6.",
+      "rules": [
+        "613.1a",
+        "613.1f",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "mirror",
+            "card": "mirror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "resolved_chapter_grants": [
+              "tap-add-c",
+              "create-construct-token"
+            ]
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "saga",
+            "card": "saga",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mirror",
+            "target": "bears",
+            "ability": "become-copy-until-eot",
+            "description": "Player A activates Mirage Mirror targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mirage Mirror becomes a 2/2 Grizzly Bears in Layer 1 while retaining its Layer 6 Urza's Saga chapter abilities."
+          },
+          "checkpoint": {
+            "id": "mirror-is-bear-with-saga-abilities",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "mirror",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "mirror",
+                "abilities": [
+                  "tap-add-c",
+                  "create-construct-token"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer-1-copy-change-preserves-layer-6-granted-abilities",
+          "rules": [
+            "613.1a",
+            "613.1f"
+          ],
+          "description": "Changing a permanent's Layer 1 copiable values does not remove independent Layer 6 continuous effects already granting it abilities."
+        }
+      ]
+    },
+    {
+      "id": "song-of-dryads-earthbending-lesson-ignored-by-cackling-counterpart",
+      "name": "Cackling Counterpart targeting a Song of the Dryads + Earthbending Lesson Grizzly Bears creates a plain green 2/2 Grizzly Bears token",
+      "summary": "Song of the Dryads turns Grizzly Bears into a colorless Forest land (Layers 4-6), and Earthbending Lesson animates it into a 0/0 haste land creature with four +1/+1 counters (Layers 4, 6, 7b, 7c). Cackling Counterpart copies only Layer 1 copiable values (CR 707.2), creating a green 2/2 Grizzly Bears creature token with no land type, no haste, and 0 counters.",
+      "rules": [
+        "613.1a",
+        "613.1d",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 4,
+              "U": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "song",
+            "card": "song",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bears",
+            "timestamp_order": 2
+          },
+          {
+            "alias": "earthbend",
+            "card": "earthbend",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "counterpart",
+            "card": "counterpart",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "earthbend",
+            "target": "bears",
+            "description": "Player A casts Earthbending Lesson targeting the Forest-enchanted Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Earthbending Lesson turns the Forest Bears into a 0/0 land creature with haste and four +1/+1 counters (4/4)."
+          },
+          "checkpoint": {
+            "id": "original-bears-is-4-4-earthbent-forest",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-types",
+                "object": "bears",
+                "types": [
+                  "Land",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counters": {
+                  "+1/+1": 4
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "counterpart",
+            "target": "bears",
+            "description": "Player A casts Cackling Counterpart targeting the earthbent Grizzly Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cackling Counterpart creates a token copy of Layer 1 Grizzly Bears: a plain 2/2 green Bear creature."
+          },
+          "checkpoint": {
+            "id": "counterpart-token-is-plain-2-2-grizzly-bears",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "copy-ignores-aura-type-changes-animation-and-counters",
+          "rules": [
+            "613.1a",
+            "707.2"
+          ],
+          "description": "Copying an enchanted and animated permanent ignores Song of the Dryads, Earthbending animation, and +1/+1 counters."
+        }
+      ]
+    }
+  ]
+}

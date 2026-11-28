@@ -1,0 +1,1542 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/deadpool-layer3-text-swaps-swirl-and-volraths-licid",
+  "title": "Deadpool Layer 3 text-box swaps (ETB, Myriad, True Polymorph, Sarkhan, Mutate, Morph, DFC, Dawnsire Station), Swirl the Mists + Aragorn + Defiler of Faith, and Volrath's Shapeshifter + Dominating Licid",
+  "category": "layers-and-sagas",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "109.1",
+        "summary": "An object is an ability on the stack, a card, a copy of a card, a token, a spell, a permanent, or an emblem."
+      },
+      {
+        "rule": "118.7c",
+        "summary": "A colored mana cost reduction reduces that color component and spills excess into generic mana unless restricted."
+      },
+      {
+        "rule": "201.5b",
+        "summary": "When an object gains an ability that refers to the original source by name, those self-references mean the gaining object."
+      },
+      {
+        "rule": "205.1a",
+        "summary": "Some effects set an object's card type, replacing any existing card types unless retention wording is used (so Sarkhan's +1 removes Planeswalker while animated)."
+      },
+      {
+        "rule": "306.5b",
+        "summary": "A planeswalker has the intrinsic replacement ability to enter with its printed starting loyalty counters; non-planeswalkers do not."
+      },
+      {
+        "rule": "405.5",
+        "summary": "When all players pass in succession, the top (last-added) spell or ability on the stack resolves (LIFO)."
+      },
+      {
+        "rule": "606.2",
+        "summary": "An activated ability with a loyalty symbol in its cost is a loyalty ability, which can be activated by non-planeswalkers that gain it."
+      },
+      {
+        "rule": "606.3",
+        "summary": "A player may activate a loyalty ability of a permanent they control only once per turn at sorcery speed during a main phase of their turn."
+      },
+      {
+        "rule": "606.6",
+        "summary": "A loyalty ability with a negative loyalty cost can't be activated unless the permanent has at least that many loyalty counters on it."
+      },
+      {
+        "rule": "612.2",
+        "summary": "A text-changing effect changes color words used as color words in text boxes without changing colored mana symbols."
+      },
+      {
+        "rule": "612.5",
+        "summary": "Exchanging the text boxes of two objects replaces all rules text of each object with the rules text of the other in Layer 3."
+      },
+      {
+        "rule": "612.6",
+        "summary": "Volrath's Shapeshifter's full-text effect is a Layer 3 text-changing effect covering name, mana cost, color indicator, type line, rules text, and P/T."
+      },
+      {
+        "rule": "613.1",
+        "summary": "Continuous effects are applied strictly in layer order (Layer 1 through Layer 7); an effect gained in Layer 3 cannot retroactively apply in Layer 2."
+      },
+      {
+        "rule": "613.1a",
+        "summary": "Layer 1 applies rules and effects that modify copiable values."
+      },
+      {
+        "rule": "613.1b",
+        "summary": "Layer 2 applies control-changing effects before Layer 3 text-changing effects."
+      },
+      {
+        "rule": "613.1c",
+        "summary": "Layer 3 applies text-changing effects."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing effects."
+      },
+      {
+        "rule": "613.2a",
+        "summary": "Layer 1a applies copy effects and merged-permanent characteristic rules."
+      },
+      {
+        "rule": "613.2b",
+        "summary": "Layer 1b applies face-down permanent characteristics."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "As-enters effects such as Deadpool's text-box exchange are replacement effects that do not target and apply before ETB triggers or SBAs."
+      },
+      {
+        "rule": "700.7",
+        "summary": "An ability referring to 'this [characteristic]' still refers to that object even if it lacks that characteristic."
+      },
+      {
+        "rule": "702.37e",
+        "summary": "Turning a face-down permanent face up via Morph requires that it would actually have a morph cost if face up."
+      },
+      {
+        "rule": "702.116a",
+        "summary": "Myriad creates tapped attacking token copies of the attacking creature for each other opponent."
+      },
+      {
+        "rule": "702.140a",
+        "summary": "Mutate allows a player to cast a creature spell for its mutate cost targeting a non-Human creature they own so they merge on resolution."
+      },
+      {
+        "rule": "702.140e",
+        "summary": "A mutated permanent has all abilities of each card and token representing it, merged in Layer 1a."
+      },
+      {
+        "rule": "702.184a",
+        "summary": "Station is an activated sorcery-speed ability that taps another untapped creature to put charge counters equal to its power on this permanent."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "Under the legend rule SBA, a player controlling two or more legendary permanents with the same name keeps one and puts the rest into graveyards."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying an object copies only its Layer 1 copiable values, not Layer 3 text-changing effects."
+      },
+      {
+        "rule": "712.18",
+        "summary": "Transforming a double-faced permanent does not make it a new object, so ongoing Layer 3 continuous effects persist."
+      },
+      {
+        "rule": "721.2a",
+        "summary": "A station striation {N+}[abilities] grants those abilities as long as the permanent has N or more charge counters."
+      },
+      {
+        "rule": "721.2b",
+        "summary": "A station striation {N+}[abilities][P/T] grants those abilities and makes the permanent a creature with base P/T as long as it has N or more charge counters."
+      },
+      {
+        "rule": "730.2a",
+        "summary": "A merged permanent has the characteristics of its topmost component in Layer 1a plus merged abilities."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 109.1, 118.7c, 201.5b, 205.1a, 306.5b, 405.5, 606.2, 606.3, 606.6, 612.2, 612.5, 612.6, 613.1, 613.1a-d, 613.1f, 613.2a-b, 614.1c, 700.7, 702.37e, 702.116a, 702.140a, 702.140e, 702.184a, 704.5j, 707.2, 712.18, 721.2a-b, and 730.2a via Keeping It Casual (@keepingitcasualmtg) videos d-U1KJstBWc, MsBWtVamXso, 2jP18QhTcyA, 8Op_JKnDjNs, and d7hoNvaAG4M (Case 3).",
+    "scope_notes": "Preemptive declarative benchmark covering Layer 3 text-box exchanges (Deadpool vs ETBs, Myriad copies, True Polymorph, animated Planeswalkers, Mutate piles, face-down Morph, transforming DFCs, and Station Spacecrafts), Layer 3 color-word rewrites leaving mana symbols intact (Swirl the Mists + Aragorn + Defiler of Faith), and Layer 3 full-text changes failing to apply Layer 2 control (Volrath's Shapeshifter + Dominating Licid)."
+  },
+  "required_capabilities": [
+    "layers.layer3-color-word-rewrite-preserves-mana-symbols-612-2",
+    "layers.layer3-full-text-cannot-apply-layer2-control-612-6",
+    "layers.layer3-text-swap-above-layer1-copy-mutate-morph-dfc-612-5",
+    "layers.layer3-text-swap-station-striations-721-2b"
+  ],
+  "cards": {
+    "deadpool": {
+      "name": "Deadpool, Trading Card",
+      "oracle_id": "4b96c22a-0d5b-44fd-b326-5f3ffcc3917b",
+      "mana_cost": "{2}{B}{R}",
+      "type_line": "Legendary Creature — Mutant Mercenary Hero",
+      "oracle_text": "As Deadpool enters, you may exchange his text box and another creature's.\nAt the beginning of your upkeep, you lose 3 life.\n{3}, Sacrifice this creature: Each other player draws a card.",
+      "power": "5",
+      "toughness": "3"
+    },
+    "rec_sage": {
+      "name": "Reclamation Sage",
+      "oracle_id": "032ec6e2-6cc3-4a97-9cc7-3233f5e11904",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Elf Shaman",
+      "oracle_text": "When this creature enters, you may destroy target artifact or enchantment.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "blade_of_selves": {
+      "name": "Blade of Selves",
+      "oracle_id": "9c329f3d-4d0a-4012-8aa6-92afdd120a52",
+      "mana_cost": "{2}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature has myriad. (Whenever it attacks, for each opponent other than defending player, you may create a token copy that's tapped and attacking that player or a planeswalker they control. Exile the tokens at end of combat.)\nEquip {4}"
+    },
+    "true_polymorph": {
+      "name": "True Polymorph",
+      "oracle_id": "8d24e181-74c1-4913-a18a-59378ec7d9e7",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Target artifact or creature becomes a copy of another target artifact or creature."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sarkhan": {
+      "name": "Sarkhan the Masterless",
+      "oracle_id": "67dbc5dd-6d05-43e7-83f7-70e10eb54807",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Legendary Planeswalker — Sarkhan",
+      "oracle_text": "Whenever a creature attacks you or a planeswalker you control, each Dragon you control deals 1 damage to that creature.\n+1: Until end of turn, each planeswalker you control becomes a 4/4 red Dragon creature and gains flying.\n−3: Create a 4/4 red Dragon creature token with flying."
+    },
+    "cloudpiercer": {
+      "name": "Cloudpiercer",
+      "oracle_id": "ed7885bf-c557-4328-b1a4-54780b2315f4",
+      "mana_cost": "{4}{R}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Mutate {3}{R} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\nReach\nWhenever this creature mutates, you may discard a card. If you do, draw a card.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "llanowar_elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "ainok_tracker": {
+      "name": "Ainok Tracker",
+      "oracle_id": "bf84a598-12d3-406d-8eeb-40592e782b87",
+      "mana_cost": "{5}{R}",
+      "type_line": "Creature — Dog Scout",
+      "oracle_text": "First strike\nMorph {4}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "huntmaster": {
+      "name": "Huntmaster of the Fells // Ravager of the Fells",
+      "oracle_id": "582328cd-660d-47a4-bb23-e91e80b9a907",
+      "mana_cost": "{2}{R}{G}",
+      "type_line": "Creature — Human Werewolf // Creature — Werewolf",
+      "oracle_text": "Huntmaster of the Fells ({2}{R}{G}, Creature — Human Werewolf): Whenever this creature enters or transforms into Huntmaster of the Fells, create a 2/2 green Wolf creature token and you gain 2 life.\nAt the beginning of each upkeep, if no spells were cast last turn, transform this creature.\n//\nRavager of the Fells (, Creature — Werewolf): Trample\nWhenever this creature transforms into Ravager of the Fells, it deals 2 damage to target opponent or planeswalker and 2 damage to up to one target creature that player or that planeswalker's controller controls.\nAt the beginning of each upkeep, if a player cast two or more spells last turn, transform this creature.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "moonmist": {
+      "name": "Moonmist",
+      "oracle_id": "2c306e87-e3c8-4066-9be5-570e2f2d6bad",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Transform all Humans. Prevent all combat damage that would be dealt this turn by creatures other than Werewolves and Wolves. (Only double-faced cards can be transformed.)"
+    },
+    "dawnsire": {
+      "name": "Dawnsire, Sunstar Dreadnought",
+      "oracle_id": "afc9436b-8cad-4916-929d-ff33a37b42d5",
+      "mana_cost": "{5}",
+      "type_line": "Legendary Artifact — Spacecraft",
+      "oracle_text": "Station (Tap another creature you control: Put charge counters equal to its power on this Spacecraft. Station only as a sorcery. It's an artifact creature at 20+.)\n10+ | Whenever you attack, Dawnsire deals 100 damage to up to one target creature or planeswalker.\n20+ | Flying",
+      "power": "20",
+      "toughness": "20"
+    },
+    "desolation_twin": {
+      "name": "Desolation Twin",
+      "oracle_id": "c0cb1f37-1679-42c7-a794-81e088157eeb",
+      "mana_cost": "{10}",
+      "type_line": "Creature — Eldrazi",
+      "oracle_text": "When you cast this spell, create a 10/10 colorless Eldrazi creature token.",
+      "power": "10",
+      "toughness": "10"
+    },
+    "swirl_the_mists": {
+      "name": "Swirl the Mists",
+      "oracle_id": "eed742c3-006f-475c-aa62-41f971d328cb",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "As this enchantment enters, choose a color word.\nAll instances of color words in the text of spells and permanents are changed to the chosen color word."
+    },
+    "aragorn": {
+      "name": "Aragorn, the Uniter",
+      "oracle_id": "3f31c423-d45c-4c3e-b7d4-ca125be0f92c",
+      "mana_cost": "{R}{G}{W}{U}",
+      "type_line": "Legendary Creature — Human Noble",
+      "oracle_text": "Whenever you cast a white spell, create a 1/1 white Human Soldier creature token.\nWhenever you cast a blue spell, scry 2.\nWhenever you cast a red spell, Aragorn deals 3 damage to target opponent.\nWhenever you cast a green spell, target creature gets +4/+4 until end of turn.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "defiler_of_faith": {
+      "name": "Defiler of Faith",
+      "oracle_id": "88ac2d09-7993-4bce-8aae-b2683c5c25a5",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Phyrexian Human",
+      "oracle_text": "Vigilance\nAs an additional cost to cast white permanent spells, you may pay 2 life. Those spells cost {W} less to cast if you paid life this way. This effect reduces only the amount of white mana you pay.\nWhenever you cast a white permanent spell, create a 1/1 white Soldier creature token.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "rigo": {
+      "name": "Rigo, Streetwise Mentor",
+      "oracle_id": "1f42a809-bbfc-4225-9c31-f7d0fa8fa17a",
+      "mana_cost": "{G/W}{W}{W/U}",
+      "type_line": "Legendary Creature — Cat Citizen",
+      "oracle_text": "Rigo enters with a shield counter on it. (If it would be dealt damage or destroyed, remove a shield counter from it instead.)\nWhenever you attack a player or planeswalker with one or more creatures with power 1 or less, draw a card.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "volrath": {
+      "name": "Volrath's Shapeshifter",
+      "oracle_id": "16e9a4ee-0398-4e76-bc7e-dd2d52056aaf",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Creature — Phyrexian Shapeshifter",
+      "oracle_text": "As long as the top card of your graveyard is a creature card, this creature has the full text of that card and has the text \"{2}: Discard a card.\" (This creature has that card's name, mana cost, color, types, abilities, power, and toughness.)\n{2}: Discard a card.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "dominating_licid": {
+      "name": "Dominating Licid",
+      "oracle_id": "ae2804c6-fb38-4845-ae21-7f41a766cbba",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Creature — Licid",
+      "oracle_text": "{1}{U}{U}, {T}: This creature loses this ability and becomes an Aura enchantment with enchant creature. Attach it to target creature. You may pay {U} to end this effect.\nYou control enchanted creature.",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "deadpool-layer3-etb-myriad-legend-rule-and-true-polymorph",
+      "name": "Deadpool Layer 3 text swap grants stolen ETB, Myriad copies Layer 1 Deadpool before Legend Rule, and True Polymorph sits under Layer 3",
+      "summary": "Deadpool, Trading Card exchanges text boxes with Reclamation Sage as an entering replacement effect (CR 614.1c, CR 612.5, CR 613.1c), triggering Reclamation Sage's ETB. When equipped with Blade of Selves and attacking, the Myriad token copies Layer 1 printed Deadpool (CR 707.2), exchanges text boxes with Player C's Grizzly Bears as it enters before dying to the Legend Rule (CR 704.5j), leaving Grizzly Bears permanently with Deadpool's text box. Casting True Polymorph on original Deadpool updates Layer 1a while its Layer 3 text-box swap remains on top.",
+      "rules": [
+        "612.5",
+        "613.1a",
+        "613.1c",
+        "613.2a",
+        "614.1c",
+        "702.116a",
+        "704.5j",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "R": 1,
+              "U": 2,
+              "C": 10
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "deadpool",
+            "card": "deadpool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "true_polymorph",
+            "card": "true_polymorph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "blade",
+            "card": "blade_of_selves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rec_sage",
+            "card": "rec_sage",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sol_ring",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_c",
+            "card": "bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "deadpool",
+            "description": "Player A casts Deadpool, Trading Card."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "source": "deadpool",
+            "target": "rec_sage",
+            "description": "As Deadpool enters (without targeting), Player A chooses to exchange Deadpool's text box with Reclamation Sage's text box; Deadpool's stolen ETB triggers targeting Sol Ring."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Deadpool's stolen Reclamation Sage ETB resolves and destroys Player B's Sol Ring."
+          },
+          "checkpoint": {
+            "id": "deadpool-triggers-stolen-etb-and-swaps-text-boxes",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sol_ring",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "deadpool",
+                "abilities": [
+                  "etb-destroy-artifact-or-enchantment"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "deadpool",
+                "abilities": [
+                  "upkeep-lose-3-life"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "rec_sage",
+                "abilities": [
+                  "upkeep-lose-3-life",
+                  "sacrifice-others-draw"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "blade",
+            "target": "deadpool",
+            "ability": "equip",
+            "description": "Player A equips Blade of Selves to Deadpool."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Blade of Selves attaches to Deadpool."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to Player A's next combat so Deadpool has no summoning sickness, then enter Declare Attackers."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "deadpool",
+            "target": "B",
+            "description": "Deadpool attacks Player B, triggering Myriad to create a tapped attacking token copy of Layer 1 Deadpool attacking Player C."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Myriad token enters as original Deadpool, swaps text boxes with Player C's Grizzly Bears, and immediately dies to the Legend Rule SBA (keeping original Deadpool)."
+          },
+          "checkpoint": {
+            "id": "myriad-token-swaps-and-dies-leaving-bears-with-deadpool-text",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "deadpool",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bears_c",
+                "abilities": [
+                  "upkeep-lose-3-life",
+                  "sacrifice-others-draw"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "true_polymorph",
+            "targets": [
+              "deadpool",
+              "bears_c"
+            ],
+            "description": "Player A casts True Polymorph making original Deadpool a Layer 1a copy of Grizzly Bears."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "True Polymorph resolves: Deadpool copies Grizzly Bears in Layer 1a (2/2 green Bear) while its Layer 3 text-box exchange with Reclamation Sage still applies on top."
+          },
+          "checkpoint": {
+            "id": "true-polymorph-layer1-under-deadpool-layer3-swap",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "deadpool",
+                "name": "Grizzly Bears"
+              },
+              {
+                "kind": "object-stats",
+                "object": "deadpool",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "deadpool",
+                "abilities": [
+                  "etb-destroy-artifact-or-enchantment"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "deadpool-layer3-invisible-to-layer1-copies-and-overrides-layer1-overwrites",
+          "rules": [
+            "612.5",
+            "613.1a",
+            "613.1c",
+            "707.2"
+          ],
+          "description": "Myriad copies Deadpool's Layer 1 printed text (allowing a fresh swap before the Legend Rule), and True Polymorph's Layer 1a copy effect still sits underneath Deadpool's Layer 3 text-box swap."
+        }
+      ]
+    },
+    {
+      "id": "deadpool-layer3-sarkhan-loyalty-mutate-morph-and-dfc",
+      "name": "Deadpool Layer 3 swap with animated Sarkhan (0 starting loyalty, +1 legal), Mutate pile, face-down Morph (locked), and transforming DFC",
+      "summary": "Activating Sarkhan the Masterless's +1 during Player A's main phase (CR 606.3) turns Sarkhan into a 4/4 red Dragon creature with flying (losing Planeswalker per CR 205.1a). Swapping Deadpool's text box with animated Sarkhan gives Deadpool loyalty abilities with 0 starting loyalty counters (CR 306.5b, 606.2, 606.3), making -3 illegal (CR 606.6) while +1 is legal. Mutating Cloudpiercer onto Llanowar Elves (CR 702.140a) and swapping gives Deadpool the combined Layer 1a text box (CR 613.2a, 702.140e, 730.2a). Swapping with face-down Ainok Tracker blocks turning it face up via Morph (CR 702.37e). Resolving Deadpool #4's swap with Huntmaster of the Fells before Moonmist is cast (CR 405.5) verifies Layer 3 text persistence across transformation into Ravager of the Fells (CR 712.18).",
+      "rules": [
+        "205.1a",
+        "306.5b",
+        "405.5",
+        "606.2",
+        "606.3",
+        "606.6",
+        "612.5",
+        "613.1c",
+        "613.2a",
+        "613.2b",
+        "702.37e",
+        "702.140a",
+        "702.140e",
+        "712.18",
+        "730.2a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4,
+              "R": 5,
+              "C": 11
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 5,
+              "G": 3,
+              "C": 10
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "deadpool_1",
+            "card": "deadpool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "deadpool_2",
+            "card": "deadpool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "deadpool_3",
+            "card": "deadpool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "deadpool_4",
+            "card": "deadpool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sarkhan",
+            "card": "sarkhan",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 5
+            }
+          },
+          {
+            "alias": "elves",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cloudpiercer",
+            "card": "cloudpiercer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ainok_fd",
+            "card": "ainok_tracker",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "huntmaster",
+            "card": "huntmaster",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "moonmist",
+            "card": "moonmist",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "sarkhan",
+            "ability": "plus-1-animate-planeswalkers",
+            "description": "During Player A's precombat main phase, Player A legally activates Sarkhan the Masterless's +1 loyalty ability (CR 606.3)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sarkhan's +1 resolves: Sarkhan becomes a 4/4 red Dragon creature with flying until end of turn, losing the Planeswalker card type under CR 205.1a."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "deadpool_1",
+            "description": "Player A casts Deadpool #1 and as it enters exchanges text boxes with animated Sarkhan the Masterless."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Deadpool #1 enters with Sarkhan's text box and 0 loyalty counters (not a planeswalker)."
+          },
+          "checkpoint": {
+            "id": "deadpool-gets-sarkhan-loyalty-abilities-with-zero-loyalty",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "deadpool_1",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "deadpool_1",
+                "counters": {
+                  "loyalty": 0
+                }
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "deadpool_1",
+                "abilities": [
+                  "loyalty-plus-1",
+                  "loyalty-minus-3"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "deadpool_1",
+            "ability": "loyalty-minus-3",
+            "description": "Player A attempts to activate Sarkhan's -3 loyalty ability on Deadpool #1 with 0 loyalty counters (illegal under CR 606.6)."
+          },
+          "checkpoint": {
+            "id": "deadpool-minus-3-rejected-at-zero-loyalty",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "insufficient-loyalty-counters"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "deadpool_1",
+            "ability": "loyalty-plus-1",
+            "description": "Player A legally activates Sarkhan's +1 loyalty ability on non-planeswalker Deadpool #1 at sorcery speed (CR 606.2, 606.3)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Deadpool #1 gains 1 loyalty counter."
+          },
+          "checkpoint": {
+            "id": "deadpool-plus-1-succeeds-for-one-loyalty",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "deadpool_1",
+                "counters": {
+                  "loyalty": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cloudpiercer",
+            "target": "elves",
+            "ability": "mutate",
+            "description": "Player A casts Cloudpiercer for its Mutate {3}{R} cost targeting non-Human Llanowar Elves (CR 702.140a)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cloudpiercer merges on top of Llanowar Elves as a single mutated permanent combining both cards' abilities in Layer 1a (CR 613.2a, 702.140e, 730.2a); Player A declines the optional discard-draw mutate trigger."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "deadpool_2",
+            "description": "Player A casts Deadpool #2, swapping text boxes with the mutated Cloudpiercer/Llanowar Elves pile (keeping Deadpool #2 under Legend Rule)."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Deadpool #2 acquires the combined Layer 1a text of both Cloudpiercer and Llanowar Elves."
+          },
+          "checkpoint": {
+            "id": "deadpool-gains-full-mutated-pile-abilities",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "deadpool_2",
+                "abilities": [
+                  "reach",
+                  "mutate-discard-draw",
+                  "tap-add-g"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "deadpool_3",
+            "description": "Player A casts Deadpool #3, swapping text boxes with face-down Ainok Tracker (keeping Deadpool #3 under Legend Rule)."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Deadpool #3 gets a blank text box from face-down Layer 1b characteristics while face-down Ainok Tracker receives Deadpool's text box in Layer 3."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "B",
+            "source": "ainok_fd",
+            "ability": "morph-turn-face-up",
+            "description": "Player B attempts the Morph special action to turn Ainok Tracker face up for {4}{R}."
+          },
+          "checkpoint": {
+            "id": "face-down-ainok-cannot-morph-because-layer3-overrides-face-up-text",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "no-morph-cost-when-face-up"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "ainok_fd",
+                "face_down": true
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "ainok_fd",
+                "abilities": [
+                  "upkeep-lose-3-life"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "deadpool_4",
+            "description": "Player A casts Deadpool #4, swapping text boxes with front-face Huntmaster of the Fells (keeping Deadpool #4 under Legend Rule)."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Deadpool #4 resolves and exchanges text boxes with front-face Huntmaster of the Fells in Layer 3 before Moonmist is cast (CR 405.5)."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "moonmist",
+            "description": "Player B casts Moonmist transforming Huntmaster of the Fells (still a Human Werewolf) into Ravager of the Fells."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Huntmaster transforms into 4/4 Ravager of the Fells without becoming a new object (CR 712.18), so Deadpool's Layer 3 text box still overrides Ravager's back-face text."
+          },
+          "checkpoint": {
+            "id": "transformed-ravager-still-has-deadpool-text-box",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "huntmaster",
+                "name": "Ravager of the Fells"
+              },
+              {
+                "kind": "object-stats",
+                "object": "huntmaster",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "huntmaster",
+                "abilities": [
+                  "upkeep-lose-3-life",
+                  "sacrifice-others-draw"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "huntmaster",
+                "abilities": [
+                  "trample"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer3-text-swap-persists-over-face-down-morph-and-dfc-transform",
+          "rules": [
+            "612.5",
+            "613.1c",
+            "702.37e",
+            "712.18"
+          ],
+          "description": "Deadpool's Layer 3 text-box exchange prevents turning a swapped face-down Morph creature face up via Morph and continues overriding a DFC's rules text after it transforms."
+        }
+      ]
+    },
+    {
+      "id": "deadpool-swaps-text-box-with-stationed-dawnsire-spacecraft",
+      "name": "Deadpool swapping text boxes with 20-charge Dawnsire de-animates Dawnsire and lets Deadpool station up to 20/20 flying",
+      "summary": "When Deadpool, Trading Card exchanges text boxes with a stationed Dawnsire, Sunstar Dreadnought (20 charge counters) in Layer 3 (CR 612.5, CR 613.1c), Dawnsire loses its Station striations before Layer 4 and reverts to a noncreature Legendary Artifact - Spacecraft (while still able to activate Deadpool's sacrifice ability via CR 700.7). Deadpool gains Station (CR 702.184a, CR 109.1), gains the 100-damage attack trigger at 10+ charge counters (CR 721.2a, CR 201.5b), and becomes a 20/20 flyer at 20+ charge counters (CR 721.2b).",
+      "rules": [
+        "109.1",
+        "201.5b",
+        "612.5",
+        "613.1c",
+        "613.1d",
+        "700.7",
+        "702.184a",
+        "721.2a",
+        "721.2b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "dawnsire",
+            "card": "dawnsire",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "charge": 20
+            }
+          },
+          {
+            "alias": "deadpool",
+            "card": "deadpool",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "twin_1",
+            "card": "desolation_twin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "twin_2",
+            "card": "desolation_twin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "deadpool",
+            "description": "Player A casts Deadpool, Trading Card."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "source": "deadpool",
+            "target": "dawnsire",
+            "description": "As Deadpool enters, Player A exchanges text boxes with stationed Dawnsire, Sunstar Dreadnought."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Deadpool enters with Dawnsire's Station text box while Dawnsire receives Deadpool's text box in Layer 3, losing its 20+ creature animation before Layer 4."
+          },
+          "checkpoint": {
+            "id": "dawnsire-deanimates-and-deadpool-gains-station",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "dawnsire",
+                "types": [
+                  "Artifact"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "dawnsire",
+                "counters": {
+                  "charge": 20
+                }
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "dawnsire",
+                "abilities": [
+                  "upkeep-lose-3-life",
+                  "sacrifice-others-draw"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "deadpool",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "deadpool",
+                "power": 5,
+                "toughness": 3
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "deadpool",
+                "abilities": [
+                  "station"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "deadpool",
+            "target": "twin_1",
+            "ability": "station",
+            "description": "Player A activates Station on Deadpool tapping Desolation Twin #1 (power 10) to put 10 charge counters on Deadpool."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Deadpool reaches 10 charge counters, unlocking the 10+ attack trigger (CR 721.2a, CR 201.5b) while remaining 5/3 without flying."
+          },
+          "checkpoint": {
+            "id": "deadpool-at-10-charge-unlocks-100-damage-trigger",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "deadpool",
+                "counters": {
+                  "charge": 10
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "deadpool",
+                "power": 5,
+                "toughness": 3
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "deadpool",
+                "abilities": [
+                  "attack-deal-100-damage"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "deadpool",
+                "abilities": [
+                  "flying"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "deadpool",
+            "target": "twin_2",
+            "ability": "station",
+            "description": "Player A activates Station on Deadpool tapping Desolation Twin #2 (power 10) to bring Deadpool to 20 charge counters."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "At 20 charge counters (CR 721.2b), Deadpool gains flying and has base power and toughness 20/20 despite not being a Spacecraft."
+          },
+          "checkpoint": {
+            "id": "deadpool-at-20-charge-becomes-20-20-flyer",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "deadpool",
+                "counters": {
+                  "charge": 20
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "deadpool",
+                "power": 20,
+                "toughness": 20
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "deadpool",
+                "abilities": [
+                  "flying",
+                  "attack-deal-100-damage"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer3-station-swap-deanimates-spacecraft-and-animates-nonspacecraft",
+          "rules": [
+            "612.5",
+            "613.1c",
+            "700.7",
+            "702.184a",
+            "721.2a",
+            "721.2b"
+          ],
+          "description": "Removing Station striations in Layer 3 reverts Dawnsire to a noncreature artifact even with 20 charge counters, while Deadpool can legally station to 10+ and 20+ striations without being a Spacecraft."
+        }
+      ]
+    },
+    {
+      "id": "swirl-the-mists-color-words-aragorn-four-triggers-and-defiler-of-faith",
+      "name": "Swirl the Mists naming blue fires all four Aragorn triggers on Rigo while nullifying Defiler of Faith's {W} cost reduction",
+      "summary": "Under CR 612.2, Swirl the Mists (choosing 'blue') replaces every color word in text boxes with 'blue' without altering colored mana symbols. Casting blue permanent spell Rigo, Streetwise Mentor triggers all four of Aragorn, the Uniter's abilities (making a blue Human Soldier token) and Defiler of Faith's blue Soldier token trigger. However, Defiler of Faith's cost reduction now reads 'cost {W} less... reduces only the amount of blue mana you pay', so under CR 118.7c paying 2 life reduces Rigo's cost by 0 mana.",
+      "rules": [
+        "118.7c",
+        "612.2",
+        "613.1c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "W": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "swirl",
+            "card": "swirl_the_mists",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "aragorn",
+            "card": "aragorn",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "defiler",
+            "card": "defiler_of_faith",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rigo",
+            "card": "rigo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rigo",
+            "description": "With Swirl the Mists set to 'blue', Player A casts Rigo, Streetwise Mentor ({G/W}{W}{W/U}) and elects to pay 2 life for Defiler of Faith's optional additional cost."
+          },
+          "checkpoint": {
+            "id": "defiler-reduction-is-zero-and-all-five-cast-triggers-fire",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "source": "rigo",
+                "mana": "{G/W}{W}{W/U}",
+                "life": 2
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "trigger-count",
+                "source": "aragorn",
+                "count": 4
+              },
+              {
+                "kind": "trigger-count",
+                "source": "defiler",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All four Aragorn triggers (blue Human Soldier token, scry 2, 3 damage to Player B, +4/+4 to Aragorn), Defiler's blue Soldier token trigger, and Rigo resolve."
+          },
+          "checkpoint": {
+            "id": "blue-tokens-damage-and-buff-applied",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "object-stats",
+                "object": "aragorn",
+                "power": 9,
+                "toughness": 9
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "rigo",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "text-change-rewrites-color-words-not-mana-symbols",
+          "rules": [
+            "118.7c",
+            "612.2",
+            "613.1c"
+          ],
+          "description": "Swirl the Mists rewrites all color words including token colors and trigger colors to blue, but leaves {W} symbols unchanged, making Defiler of Faith's blue-only {W} reduction reduce 0 mana."
+        }
+      ]
+    },
+    {
+      "id": "volraths-shapeshifter-dominating-licid-layer3-text-after-layer2-control",
+      "name": "Volrath's Shapeshifter with Dominating Licid on top of graveyard attaches as an Aura without taking control (Layer 2 before Layer 3)",
+      "summary": "Volrath's Shapeshifter's full-text ability is a Layer 3 text-changing effect (CR 612.6, CR 613.1c), not a Layer 1 copy effect. After discarding Dominating Licid and activating its Licid ability to attach Volrath's Shapeshifter as an Aura to Player B's Grizzly Bears, Layer 4 turns it into an Aura attached to Grizzly Bears and Layer 6 removes the Licid activated ability, but Layer 2 (CR 613.1, CR 613.1b) has already been evaluated before Volrath's Shapeshifter gains 'You control enchanted creature' in Layer 3, so Player B keeps control of Grizzly Bears.",
+      "rules": [
+        "612.6",
+        "613.1",
+        "613.1b",
+        "613.1c",
+        "613.1d",
+        "613.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "volrath",
+            "card": "volrath",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "licid",
+            "card": "dominating_licid",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "volrath",
+            "ability": "discard-card",
+            "description": "Player A activates Volrath's Shapeshifter's '{2}: Discard a card' ability discarding Dominating Licid to the top of Player A's graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dominating Licid is now the top card of Player A's graveyard; Volrath's Shapeshifter gains Dominating Licid's full text in Layer 3."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "volrath",
+            "target": "bears",
+            "ability": "licid-attach",
+            "description": "Player A activates Dominating Licid's '{1}{U}{U}, {T}' ability on Volrath's Shapeshifter targeting Player B's Grizzly Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Volrath's Shapeshifter becomes an Aura enchantment with enchant creature attached to Grizzly Bears, but Layer 2 has already passed before Layer 3 grants 'You control enchanted creature'."
+          },
+          "checkpoint": {
+            "id": "volrath-attached-as-aura-but-player-b-retains-control-of-bears",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "volrath",
+                "types": [
+                  "Enchantment"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "volrath",
+                "subtypes": [
+                  "Aura"
+                ]
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "volrath",
+                "attached_to": "bears"
+              },
+              {
+                "kind": "object-controller",
+                "object": "bears",
+                "controller": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer3-full-text-never-applies-control-change-in-layer2",
+          "rules": [
+            "612.6",
+            "613.1",
+            "613.1b",
+            "613.1c"
+          ],
+          "description": "Because Layer 2 control-changing effects apply strictly before Layer 3 text-changing effects (CR 613.1), Volrath's Shapeshifter gaining Dominating Licid's text in Layer 3 never changes control of the enchanted creature."
+        }
+      ]
+    }
+  ]
+}

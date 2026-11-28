@@ -1,0 +1,802 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/tifa-about-face-layer7d-keyword-counter-timestamps-and-arixmethes-toxicrene",
+  "title": "Tifa + About Face Layer 7d P/T swap math (2/9), keyword counter Layer 6 timestamps (Kathril + Abigale), Dress Down + Saga + Doubling Season, and Arixmethes + Toxicrene",
+  "category": "layers-and-sagas",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "305.2",
+        "summary": "A player can normally play one land during their turn; however, continuous effects such as Exploration may increase this number."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "A resolving spell or ability follows its instructions in the order written, establishing distinct timestamps for sequential continuous effects."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding effects, keyword counters, and ability-removing effects."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies effects and counters that modify power and/or toughness without setting base values."
+      },
+      {
+        "rule": "613.4d",
+        "summary": "Layer 7d applies effects that switch a creature's power and toughness, always after Layer 7c modifications."
+      },
+      {
+        "rule": "613.6",
+        "summary": "An effect that begins applying in an earlier layer continues to apply even if the ability generating it is removed in a later layer."
+      },
+      {
+        "rule": "613.7",
+        "summary": "Within a layer or sublayer without dependency, continuous effects apply in timestamp order."
+      },
+      {
+        "rule": "613.7c",
+        "summary": "Each counter receives a timestamp as it is put on an object or player, so later Layer 6 ability removal negates earlier keyword counters while counters placed afterward grant their abilities."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read '[This permanent] enters with . . . ,' 'As [this permanent] enters . . . ,' or '[This permanent] enters as . . .' are replacement effects."
+      },
+      {
+        "rule": "614.12",
+        "summary": "ETB replacement effects evaluate a permanent's characteristics as it would exist on the battlefield under existing continuous effects such as Dress Down."
+      },
+      {
+        "rule": "614.16",
+        "summary": "Replacement effects that apply 'if an effect would put one or more counters on a permanent' also apply to counters placed by replacement effects such as CR 714.3a."
+      },
+      {
+        "rule": "701.10b",
+        "summary": "Doubling a creature's power creates a Layer 7c +X/+0 effect where X is its power at the time that ability resolves."
+      },
+      {
+        "rule": "704.5s",
+        "summary": "A Saga permanent sacrifices as an SBA only if it has one or more chapter abilities and lore counters >= its final chapter number."
+      },
+      {
+        "rule": "714.3a",
+        "summary": "Each Saga without read ahead has the intrinsic ability 'This Saga enters with a lore counter on it.' This ability creates a replacement effect (see rule 614.1c)."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 305.2, 608.2c, 613.1d, 613.1f, 613.4c, 613.4d, 613.6, 613.7, 613.7c, 614.1c, 614.12, 614.16, 701.10b, 704.5s, and 714.3a via Keeping It Casual (@keepingitcasualmtg) shorts 0eepTH7HHuA, u6yMlFQpGVs, 5R7GRknWF30 (updated for CR 2026-09-25 714.3a intrinsic Saga replacement ability), and video ZUYYl7lYDac.",
+    "scope_notes": "Preemptive declarative benchmark covering Layer 7c doubler snapshots before Layer 7d P/T swaps, Layer 6 keyword counter timestamps vs sequential ability removal (CR 613.7c), Dress Down stripping a creature Saga's intrinsic CR 714.3a replacement ability during CR 614.12 lookahead for 0 lore counters, and Layer 4 Arixmethes vs Layer 6 Toxicrene."
+  },
+  "required_capabilities": [
+    "layers.keyword-counter-timestamps-layer6-613-7c",
+    "layers.layer-4-survives-layer-6-removal-613-6",
+    "layers.pt-doubler-7c-before-swap-7d-701-10b",
+    "sagas.intrinsic-etb-lore-removed-by-dress-down-614-12-and-714-3a"
+  ],
+  "cards": {
+    "tifa": {
+      "name": "Tifa Lockhart",
+      "oracle_id": "878df304-9d6d-4ce9-b65b-1439c251f3e0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Legendary Creature — Human Monk",
+      "oracle_text": "Trample\nLandfall — Whenever a land you control enters, double Tifa Lockhart's power until end of turn.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "about_face": {
+      "name": "About Face",
+      "oracle_id": "8a810017-06ac-4824-bc2f-a7d303d58ad7",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Switch target creature's power and toughness until end of turn."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "exploration": {
+      "name": "Exploration",
+      "oracle_id": "0c2841bb-038c-4fbf-8360-bc0a1522b58d",
+      "mana_cost": "{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may play an additional land on each of your turns."
+    },
+    "kathril": {
+      "name": "Kathril, Aspect Warper",
+      "oracle_id": "730897a9-3ead-4990-9492-1a2040d8ccac",
+      "mana_cost": "{2}{W}{B}{G}",
+      "type_line": "Legendary Creature — Nightmare Insect",
+      "oracle_text": "When Kathril enters, put a flying counter on any creature you control if a creature card in your graveyard has flying. Repeat this process for first strike, double strike, deathtouch, hexproof, indestructible, lifelink, menace, reach, trample, and vigilance. Then put a +1/+1 counter on Kathril for each counter put on a creature this way.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "abigale": {
+      "name": "Abigale, Eloquent First-Year",
+      "oracle_id": "48a773d0-c433-4463-b50f-b6d4604a042c",
+      "mana_cost": "{W/B}{W/B}",
+      "type_line": "Legendary Creature — Bird Bard",
+      "oracle_text": "Flying, first strike, lifelink\nWhen Abigale enters, up to one other target creature loses all abilities. Put a flying counter, a first strike counter, and a lifelink counter on that creature.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "recluse": {
+      "name": "Deadly Recluse",
+      "oracle_id": "6b941291-1802-4ced-9869-39fa43825550",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Spider",
+      "oracle_text": "Reach (This creature can block creatures with flying.)\nDeathtouch (Any amount of damage this deals to a creature is enough to destroy it.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "abom": {
+      "name": "Abomination of Llanowar",
+      "oracle_id": "5146ba3f-2c5f-4a86-95d7-a34ce1e842b0",
+      "mana_cost": "{1}{B}{G}",
+      "type_line": "Legendary Creature — Elf Horror",
+      "oracle_text": "Vigilance; menace (This creature can't be blocked except by two or more creatures.)\nAbomination of Llanowar's power and toughness are each equal to the number of Elves you control plus the number of Elf cards in your graveyard.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "crusher": {
+      "name": "Plated Crusher",
+      "oracle_id": "411f3ea6-36ad-4bbc-8cde-e79662a08ee9",
+      "mana_cost": "{4}{G}{G}{G}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Trample\nHexproof (This creature can't be the target of spells or abilities your opponents control.)",
+      "power": "7",
+      "toughness": "6"
+    },
+    "oketra": {
+      "name": "Oketra the True",
+      "oracle_id": "646e68c8-cc42-4d6c-8363-a18b10a10eae",
+      "mana_cost": "{3}{W}",
+      "type_line": "Legendary Creature — God",
+      "oracle_text": "Double strike, indestructible\nOketra can't attack or block unless you control at least three other creatures.\n{3}{W}: Create a 1/1 white Warrior creature token with vigilance.",
+      "power": "3",
+      "toughness": "6"
+    },
+    "bahamut": {
+      "name": "Summon: Bahamut",
+      "oracle_id": "fe9f6825-597b-4d80-ab7c-f4ee4e824b6f",
+      "mana_cost": "{9}",
+      "type_line": "Enchantment Creature — Saga Dragon",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after IV.)\nI, II — Destroy up to one target nonland permanent.\nIII — Draw two cards.\nIV — Mega Flare — This creature deals damage equal to the total mana value of other permanents you control to each opponent.\nFlying",
+      "power": "9",
+      "toughness": "9"
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "doubling_season": {
+      "name": "Doubling Season",
+      "oracle_id": "01546b7d-a233-4176-8843-d732074dc5b6",
+      "mana_cost": "{4}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead."
+    },
+    "arixmethes": {
+      "name": "Arixmethes, Slumbering Isle",
+      "oracle_id": "caeb39ee-f0bb-4305-9e8b-b30ba0a74c78",
+      "mana_cost": "{2}{G}{U}",
+      "type_line": "Legendary Creature — Kraken",
+      "oracle_text": "Arixmethes enters tapped with five slumber counters on it.\nAs long as Arixmethes has a slumber counter on it, it's a land. (It's not a creature.)\nWhenever you cast a spell, you may remove a slumber counter from Arixmethes.\n{T}: Add {G}{U}.",
+      "power": "12",
+      "toughness": "12"
+    },
+    "toxicrene": {
+      "name": "Toxicrene",
+      "oracle_id": "fbfe98f0-110b-4d4b-9240-2767b08acf68",
+      "mana_cost": "{3}{G}",
+      "type_line": "Creature — Tyranid",
+      "oracle_text": "Reach, deathtouch\nHypertoxic Miasma — All lands have \"{T}: Add one mana of any color\" and lose all other abilities.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "hexmage": {
+      "name": "Vampire Hexmage",
+      "oracle_id": "fcb2a95b-cef0-4b29-8b2b-538f380aff2b",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Vampire Shaman",
+      "oracle_text": "First strike\nSacrifice this creature: Remove all counters from target permanent.",
+      "power": "2",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "tifa-about-face-four-landfall-doublers-yields-2-9",
+      "name": "About Face on Tifa Lockhart (1/2) followed by 4 Landfall doublers produces a 2/9 (not 32/1 or 2/16)",
+      "summary": "About Face switches Tifa's P/T in Layer 7d (making 1/2 into 2/1). With three Explorations allowing 4 land plays this turn (CR 305.2), playing four lands sequentially triggers Tifa's Landfall 4 times; each trigger snapshots current power (2) and adds a Layer 7c +2/+0 effect (CR 701.10b). Re-evaluating from base 1/2 in Layer 7c then swapping in Layer 7d gives 2/3, 2/5, 2/7, and finally 2/9.",
+      "rules": [
+        "305.2",
+        "613.4c",
+        "613.4d",
+        "701.10b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tifa",
+            "card": "tifa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "exp1",
+            "card": "exploration",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "exp2",
+            "card": "exploration",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "exp3",
+            "card": "exploration",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "about_face",
+            "card": "about_face",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "land1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "land2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "land3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "land4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "about_face",
+            "target": "tifa",
+            "description": "Player A casts About Face switching Tifa Lockhart's power and toughness."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "About Face resolves; Tifa is now 2/1."
+          },
+          "checkpoint": {
+            "id": "tifa-swapped-to-2-1",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "tifa",
+                "power": 2,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "land1",
+            "description": "Player A plays Forest #1 (land play 1 of 4 via three Explorations), triggering Tifa's Landfall #1."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Landfall #1 sees power 2 and adds Layer 7c +2/+0 (base 1/2 -> 3/2, swapped to 2/3 in Layer 7d)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "land2",
+            "description": "Player A plays Forest #2 (land play 2 of 4), triggering Tifa's Landfall #2."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Landfall #2 sees power 2 and adds Layer 7c +2/+0 (total +4/+0 -> 5/2, swapped to 2/5 in Layer 7d)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "land3",
+            "description": "Player A plays Forest #3 (land play 3 of 4), triggering Tifa's Landfall #3."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Landfall #3 sees power 2 and adds Layer 7c +2/+0 (total +6/+0 -> 7/2, swapped to 2/7 in Layer 7d)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "land4",
+            "description": "Player A plays Forest #4 (land play 4 of 4), triggering Tifa's Landfall #4."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "After all 4 Landfall triggers resolve (+8/+0 in Layer 7c -> 9/2, swapped in Layer 7d), Tifa is a 2/9."
+          },
+          "checkpoint": {
+            "id": "tifa-ends-as-2-9-not-32-1-or-2-16",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "tifa",
+                "power": 2,
+                "toughness": 9
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer-7c-power-doublers-always-apply-before-layer-7d-swap",
+          "rules": [
+            "613.4c",
+            "613.4d",
+            "701.10b"
+          ],
+          "description": "Power-doubling effects snapshot current power at resolution into a Layer 7c +X/+0 modifier that applies prior to Layer 7d P/T switches."
+        }
+      ]
+    },
+    {
+      "id": "abigale-layer6-wipe-negates-older-keyword-counters-then-adds-newer-counters",
+      "name": "Abigale wipes Kathril's earlier menace/deathtouch/indestructible/hexproof counters via Layer 6 timestamps (CR 613.7c), leaving only newer flying, first strike, and lifelink",
+      "summary": "Kathril, Aspect Warper has earlier menace, deathtouch, indestructible, and hexproof keyword counters (CR 613.7c) plus eight +1/+1 counters. When Abigale, Eloquent First-Year resolves in written order (CR 608.2c), 'loses all abilities' gets timestamp T wiping all earlier keyword counters (even though the counters stay on Kathril), and then Abigale adds flying, first strike, and lifelink counters at timestamp T+1.",
+      "rules": [
+        "608.2c",
+        "613.1f",
+        "613.7",
+        "613.7c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "kathril",
+            "card": "kathril",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "menace": 1,
+              "deathtouch": 1,
+              "indestructible": 1,
+              "hexproof": 1,
+              "+1/+1": 8
+            },
+            "timestamp_order": 1
+          },
+          {
+            "alias": "abigale",
+            "card": "abigale",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "abigale",
+            "target": "kathril",
+            "description": "Player A casts Abigale, Eloquent First-Year targeting Kathril with its ETB trigger."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Abigale removes all abilities at timestamp T (wiping earlier menace/deathtouch/indestructible/hexproof counters), then places flying, first strike, and lifelink counters at timestamp T+1."
+          },
+          "checkpoint": {
+            "id": "kathril-loses-menace-keeps-only-abigale-counters",
+            "assertions": [
+              {
+                "kind": "object-abilities-absent",
+                "object": "kathril",
+                "abilities": [
+                  "menace",
+                  "deathtouch",
+                  "indestructible",
+                  "hexproof"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "kathril",
+                "abilities": [
+                  "flying",
+                  "first-strike",
+                  "lifelink"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "kathril",
+                "counters": {
+                  "menace": 1,
+                  "deathtouch": 1,
+                  "indestructible": 1,
+                  "hexproof": 1,
+                  "flying": 1,
+                  "first-strike": 1,
+                  "lifelink": 1,
+                  "+1/+1": 8
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "keyword-counters-obey-layer6-timestamps-against-ability-removal",
+          "rules": [
+            "608.2c",
+            "613.1f",
+            "613.7",
+            "613.7c"
+          ],
+          "description": "Keyword counters placed before an ability-removing effect stop granting abilities while remaining on the permanent, whereas counters placed afterward grant their abilities (CR 613.7c)."
+        }
+      ]
+    },
+    {
+      "id": "dress-down-strips-saga-intrinsic-lore-ability-for-zero-counters-and-survives",
+      "name": "Summon: Bahamut entering under Dress Down + Doubling Season gets 0 lore counters (CR 714.3a + 614.12) and does not sacrifice",
+      "summary": "Under CR 714.3a, each Saga without read ahead has the intrinsic ability 'This Saga enters with a lore counter on it,' which creates a replacement effect (CR 614.1c). Under CR 614.12 lookahead, Dress Down ('Creatures lose all abilities') removes Summon: Bahamut's intrinsic CR 714.3a ability as it enters, so Bahamut enters with 0 lore counters, Doubling Season (CR 614.16) has no counter placement to double, no chapter triggers fire, and CR 704.5s does not sacrifice Bahamut because it has zero chapter abilities.",
+      "rules": [
+        "613.1f",
+        "614.1c",
+        "614.12",
+        "614.16",
+        "704.5s",
+        "714.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 9
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 9,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "dress_down",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "doubling_season",
+            "card": "doubling_season",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bahamut",
+            "card": "bahamut",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bahamut",
+            "description": "Player A casts Summon: Bahamut while Dress Down and Doubling Season are both on the battlefield."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "During CR 614.12 lookahead, Dress Down removes Summon: Bahamut's intrinsic CR 714.3a ability, so it enters with 0 lore counters (nothing for Doubling Season to double under CR 614.16), triggers no chapters, and is not sacrificed under CR 704.5s."
+          },
+          "checkpoint": {
+            "id": "bahamut-has-0-lore-and-survives-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bahamut",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bahamut",
+                "counters": {
+                  "lore": 0
+                }
+              },
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "bahamut"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "bahamut"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dress-down-removes-intrinsic-saga-lore-ability-and-zero-chapter-sagas-survive",
+          "rules": [
+            "613.1f",
+            "614.1c",
+            "614.12",
+            "614.16",
+            "704.5s",
+            "714.3a"
+          ],
+          "description": "Because CR 714.3a is an intrinsic replacement ability, Dress Down removes it during CR 614.12 lookahead so creature Sagas enter with 0 lore counters (leaving nothing for Doubling Season to double), and Sagas with 0 chapter abilities never sacrifice under CR 704.5s."
+        }
+      ]
+    },
+    {
+      "id": "arixmethes-layer4-land-survives-toxicrene-layer6-until-hexmage-removes-counters",
+      "name": "Arixmethes stays a Land under Toxicrene (Layer 4 before Layer 6) until Vampire Hexmage removes slumber counters",
+      "summary": "While Arixmethes, Slumbering Isle has slumber counters, its Layer 4 static ability makes it a Land (CR 613.1d). Toxicrene's Layer 6 ability-removal wipes Arixmethes's printed abilities (including its cast trigger), but under CR 613.6 cannot undo Layer 4. Removing the slumber counters externally via Vampire Hexmage turns off Layer 4, restoring Arixmethes as a 12/12 Kraken.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "arixmethes",
+            "card": "arixmethes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "slumber": 5
+            }
+          },
+          {
+            "alias": "toxicrene",
+            "card": "toxicrene",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hexmage",
+            "card": "hexmage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "With 5 slumber counters on Arixmethes and Toxicrene on the battlefield, verify Arixmethes is still a Land."
+          },
+          "checkpoint": {
+            "id": "arixmethes-remains-land-under-toxicrene",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "arixmethes",
+                "types": [
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "arixmethes",
+                "abilities": [
+                  "tap-add-any-color"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "hexmage",
+            "target": "arixmethes",
+            "sacrifice": "hexmage",
+            "description": "Player A sacrifices Vampire Hexmage removing all slumber counters from Arixmethes."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "With 0 slumber counters, Arixmethes stops being a Land in Layer 4, dodges Toxicrene in Layer 6, and becomes a 12/12 Kraken creature."
+          },
+          "checkpoint": {
+            "id": "arixmethes-wakes-as-12-12-creature",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "arixmethes",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "arixmethes",
+                "power": 12,
+                "toughness": 12
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer-6-land-ability-wipe-never-reverts-arixmethes-to-creature",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "613.6"
+          ],
+          "description": "Because Arixmethes becomes a Land in Layer 4 before Toxicrene removes land abilities in Layer 6, it stays a Land until its slumber counters are removed."
+        }
+      ]
+    }
+  ]
+}

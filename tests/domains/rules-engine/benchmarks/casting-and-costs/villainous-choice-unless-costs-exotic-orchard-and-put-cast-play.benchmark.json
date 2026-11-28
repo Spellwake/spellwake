@@ -1,0 +1,1373 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/villainous-choice-unless-costs-exotic-orchard-and-put-cast-play",
+  "title": "Villainous choice with empty hand vs Rottenmouth Viper unless-costs, Tamiyo blocking unless-costs, Exotic Orchard CR 106.7 resolution checks, and Put vs Cast vs Play timing and land prohibitions",
+  "category": "casting-and-costs",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.1",
+        "summary": "Whenever a card's text directly contradicts the general rules, the card takes precedence for that specific situation (such as permitting playing a land during an ability's resolution)."
+      },
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something and another effect says it cannot happen, the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "101.3",
+        "summary": "Any part of an instruction that is impossible to perform (such as discarding from an empty hand after a villainous choice) is ignored."
+      },
+      {
+        "rule": "106.5",
+        "summary": "If an ability would produce one or more mana of an undefined type, it produces no mana instead."
+      },
+      {
+        "rule": "106.7",
+        "summary": "The type of mana a permanent 'could produce' includes any mana its ability would produce if it resolved right now, taking replacement effects into account while ignoring costs and activation restrictions; activating Exotic Orchard when opponents control no colored-mana lands is legal and produces no mana."
+      },
+      {
+        "rule": "118.3",
+        "summary": "A player cannot pay a cost without having the necessary resources or legal permission to pay it fully."
+      },
+      {
+        "rule": "118.12",
+        "summary": "Effects formatted as '[A player] may [action]. If [they don't], [effect]' define that action as an optional cost."
+      },
+      {
+        "rule": "118.12a",
+        "summary": "An '[effect] unless [a player does something]' clause treats the 'unless' action as a cost to avoid the effect."
+      },
+      {
+        "rule": "305.1",
+        "summary": "Default land-play permission allows playing a land from hand during your main phase when the stack is empty."
+      },
+      {
+        "rule": "305.2",
+        "summary": "A player can normally play one land during their turn."
+      },
+      {
+        "rule": "305.2a",
+        "summary": "To determine whether a player can play a land, compare the number of lands they can play this turn with the number already played (including lands played during resolution of spells or abilities)."
+      },
+      {
+        "rule": "305.2b",
+        "summary": "A player cannot play a land for any reason if they have already reached their land-play limit for the turn."
+      },
+      {
+        "rule": "305.3",
+        "summary": "A player cannot play a land for any reason if it is not their turn."
+      },
+      {
+        "rule": "305.4",
+        "summary": "Putting a land onto the battlefield via an effect is not playing a land and does not count against land-play limits or turn restrictions."
+      },
+      {
+        "rule": "305.9",
+        "summary": "A land card can be played only as a land and cannot be cast as a spell."
+      },
+      {
+        "rule": "502.3",
+        "summary": "During a player's untap step, only the active player untaps permanents they control; other players' tapped lands remain tapped unless an effect untaps them."
+      },
+      {
+        "rule": "601.1a",
+        "summary": "'Playing a card' means playing it as a land or casting it as a spell, whichever is appropriate."
+      },
+      {
+        "rule": "608.2d",
+        "summary": "When an effect offers choices during resolution, a player normally cannot choose an option that is illegal or impossible, except as explicitly overridden (such as CR 701.55b)."
+      },
+      {
+        "rule": "608.2g",
+        "summary": "If an effect specifically instructs or allows a player to cast a spell during resolution, they do so following CR 601.2a-i immediately during resolution without waiting for main-phase timing or priority."
+      },
+      {
+        "rule": "701.18b",
+        "summary": "To play a card means to play it as a land or cast it as a spell, subject to explicit land-play prohibitions."
+      },
+      {
+        "rule": "701.55a",
+        "summary": "Facing a villainous choice means choosing option A or option B, then performing all actions in the chosen option; it is not a CR 118.12 cost."
+      },
+      {
+        "rule": "701.55b",
+        "summary": "While facing a villainous choice, a player may choose an option that is illegal or impossible and perform as much of it as possible; this is an explicit exception to rule 608.2d."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "A player with 0 or less life loses the game as a state-based action."
+      },
+      {
+        "rule": "733.1",
+        "summary": "If a player starts to take an action (such as choosing an unavailable color on resolution) and cannot legally complete it, the illegal action is reversed."
+      },
+      {
+        "rule": "903.4",
+        "summary": "In Commander, a commander's color identity determines what colors of mana Command Tower can produce."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 101.1, 101.2, 101.3, 106.5, 106.7, 118.3, 118.12, 118.12a, 305.1-305.4, 305.9, 502.3, 601.1a, 608.2d, 608.2g, 701.18b, 701.55a-b, 704.5a, 733.1, and 903.4 via Keeping It Casual (@keepingitcasualmtg) shorts xfZt3fSDB2E, FJniioKPIls, p232xKlHE1o, and CTUrNtG69Zs.",
+    "scope_notes": "Preemptive declarative benchmark covering villainous choices vs 'unless' costs with an empty hand, Tamiyo Collector of Tales blocking Rottenmouth Viper's unless-cost payment, Exotic Orchard resolution checks across Gemstone Caverns, Command Tower, Spire of Industry, and Vivid Crag, and Put vs Cast vs Play duration timing and land-play prohibitions."
+  },
+  "required_capabilities": [
+    "casting.put-cast-play-duration-and-land-prohibitions-305-2b",
+    "costs.tamiyo-blocks-unless-cost-payment-118-12a",
+    "costs.villainous-choice-vs-unless-cost-701-55a",
+    "mana.exotic-orchard-could-produce-resolution-check-106-7"
+  ],
+  "cards": {
+    "dr_eggman": {
+      "name": "Dr. Eggman",
+      "oracle_id": "fb68c1ae-a129-4c17-81fa-be5da2c32ec5",
+      "mana_cost": "{2}{U}{B}{R}",
+      "type_line": "Legendary Creature — Human Scientist",
+      "oracle_text": "Flying\nAt the beginning of your end step, draw a card. Then each opponent faces a villainous choice — That player discards a card, or you may put a Construct, Robot, or Vehicle card from your hand onto the battlefield.",
+      "power": "3",
+      "toughness": "6"
+    },
+    "davros": {
+      "name": "Davros, Dalek Creator",
+      "oracle_id": "25c0bbc8-b0c3-4166-967f-e8b096487a6c",
+      "mana_cost": "{1}{U}{B}{R}",
+      "type_line": "Legendary Artifact Creature — Alien Scientist",
+      "oracle_text": "Menace\nAt the beginning of your end step, create a 3/3 black Dalek artifact creature token with menace if an opponent lost 3 or more life this turn. Then each opponent who lost 3 or more life this turn faces a villainous choice — You draw a card, or that player discards a card.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "rottenmouth_viper": {
+      "name": "Rottenmouth Viper",
+      "oracle_id": "2c75623c-59f4-4449-ab43-9d1225185ad9",
+      "mana_cost": "{5}{B}",
+      "type_line": "Creature — Elemental Snake",
+      "oracle_text": "As an additional cost to cast this spell, you may sacrifice any number of nonland permanents. This spell costs {1} less to cast for each permanent sacrificed this way.\nWhenever this creature enters or attacks, put a blight counter on it. Then for each blight counter on it, each opponent loses 4 life unless that player sacrifices a nonland permanent of their choice or discards a card.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "sleek_schooner": {
+      "name": "Sleek Schooner",
+      "oracle_id": "3284010f-aeb2-493e-9252-3b953a192a94",
+      "mana_cost": "{3}",
+      "type_line": "Artifact — Vehicle",
+      "oracle_text": "Crew 1 (Tap any number of creatures you control with total power 1 or more: This Vehicle becomes an artifact creature until end of turn.)",
+      "power": "4",
+      "toughness": "3"
+    },
+    "tamiyo": {
+      "name": "Tamiyo, Collector of Tales",
+      "oracle_id": "75d56a0a-2f64-4e80-b83e-85942d3e6dd7",
+      "mana_cost": "{2}{G}{U}",
+      "type_line": "Legendary Planeswalker — Tamiyo",
+      "oracle_text": "Spells and abilities your opponents control can't cause you to discard cards or sacrifice permanents.\n+1: Choose a nonland card name, then reveal the top four cards of your library. Put all cards with the chosen name from among them into your hand and the rest into your graveyard.\n−3: Return target card from your graveyard to your hand."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "exotic_orchard": {
+      "name": "Exotic Orchard",
+      "oracle_id": "27b047e3-0d41-45e2-98e9-9391d7923a1e",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add one mana of any color that a land an opponent controls could produce."
+    },
+    "command_tower": {
+      "name": "Command Tower",
+      "oracle_id": "0895c9b7-ae7d-4bb3-af17-3b75deb50a25",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add one mana of any color in your commander's color identity."
+    },
+    "hidetsugu_kairi": {
+      "name": "Hidetsugu and Kairi",
+      "oracle_id": "18591d9e-c9f5-4ae8-aee1-8580bc8fa600",
+      "mana_cost": "{2}{U}{U}{B}",
+      "type_line": "Legendary Creature — Ogre Demon Dragon",
+      "oracle_text": "Flying\nWhen Hidetsugu and Kairi enters, draw three cards, then put two cards from your hand on top of your library in any order.\nWhen Hidetsugu and Kairi dies, exile the top card of your library. Target opponent loses life equal to its mana value. If it's an instant or sorcery card, you may cast it without paying its mana cost.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "spire_of_industry": {
+      "name": "Spire of Industry",
+      "oracle_id": "55a519b4-61cb-448a-875b-4d6dbe00580f",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{T}, Pay 1 life: Add one mana of any color. Activate only if you control an artifact."
+    },
+    "vivid_crag": {
+      "name": "Vivid Crag",
+      "oracle_id": "d8e2efe0-33a4-4303-9e83-ac42ea5df8cb",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped with two charge counters on it.\n{T}: Add {R}.\n{T}, Remove a charge counter from this land: Add one mana of any color."
+    },
+    "gemstone_caverns": {
+      "name": "Gemstone Caverns",
+      "oracle_id": "c0adbddc-b070-4c5f-afe0-0474c72a9251",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "If this card is in your opening hand and you're not the starting player, you may begin the game with Gemstone Caverns on the battlefield with a luck counter on it. If you do, exile a card from your hand.\n{T}: Add {C}. If Gemstone Caverns has a luck counter on it, instead add one mana of any color."
+    },
+    "burgeoning": {
+      "name": "Burgeoning",
+      "oracle_id": "88cf4c1a-5863-45fc-b76d-7ad33b175b2b",
+      "mana_cost": "{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever an opponent plays a land, you may put a land card from your hand onto the battlefield."
+    },
+    "soulless_jailer": {
+      "name": "Soulless Jailer",
+      "oracle_id": "7866ab01-22f3-4d87-bdb0-c0ae0e91ffc9",
+      "mana_cost": "{2}",
+      "type_line": "Artifact Creature — Phyrexian Golem",
+      "oracle_text": "Permanent cards in graveyards can't enter the battlefield.\nPlayers can't cast noncreature spells from graveyards or exile.",
+      "power": "0",
+      "toughness": "4"
+    },
+    "titania": {
+      "name": "Titania, Protector of Argoth",
+      "oracle_id": "d0ade00d-a496-441d-9b7e-7dc033d3292c",
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Legendary Creature — Elemental",
+      "oracle_text": "When Titania enters, return target land card from your graveyard to the battlefield.\nWhenever a land you control is put into a graveyard from the battlefield, create a 5/3 green Elemental creature token.",
+      "power": "5",
+      "toughness": "3"
+    },
+    "etali": {
+      "name": "Etali, Primal Storm",
+      "oracle_id": "078def07-ae5d-4591-8db6-d156834aab97",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Legendary Creature — Elder Dinosaur",
+      "oracle_text": "Whenever Etali attacks, exile the top card of each player's library, then you may cast any number of spells from among those cards without paying their mana costs.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "djeru_hazoret": {
+      "name": "Djeru and Hazoret",
+      "oracle_id": "2c0061ab-4123-4b0c-8286-3207e8f9497d",
+      "mana_cost": "{2}{R}{R}{W}",
+      "type_line": "Legendary Creature — Human God",
+      "oracle_text": "As long as you have one or fewer cards in hand, Djeru and Hazoret has vigilance and haste.\nWhenever Djeru and Hazoret attacks, look at the top six cards of your library. You may exile a legendary creature card from among them. Put the rest on the bottom of your library in a random order. Until end of turn, you may cast the exiled card without paying its mana cost.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "kudo": {
+      "name": "Kudo, King Among Bears",
+      "oracle_id": "070d22cf-2eed-4d04-b932-4b8339ea9b7a",
+      "mana_cost": "{G}{W}",
+      "type_line": "Legendary Creature — Bear",
+      "oracle_text": "Other creatures have base power and toughness 2/2 and are Bears in addition to their other types.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "gix": {
+      "name": "Gix, Yawgmoth Praetor",
+      "oracle_id": "928d977e-cff0-4e0e-83bb-16d73a754f35",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Legendary Creature — Phyrexian Praetor",
+      "oracle_text": "Whenever a creature deals combat damage to one of your opponents, its controller may pay 1 life. If they do, they draw a card.\n{4}{B}{B}{B}, Discard X cards: Exile the top X cards of target opponent's library. You may play lands and cast spells from among cards exiled this way without paying their mana costs.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "seedborn_muse": {
+      "name": "Seedborn Muse",
+      "oracle_id": "463865bc-087e-477b-9e86-84e77f1ad931",
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Creature — Spirit",
+      "oracle_text": "Untap all permanents you control during each other player's untap step.",
+      "power": "2",
+      "toughness": "4"
+    }
+  },
+  "cases": [
+    {
+      "id": "villainous-choice-empty-hand-vs-rottenmouth-viper-unless-cost",
+      "name": "Opponent with empty hand loses 4 life to Rottenmouth Viper's unless-cost, yet legally picks impossible discard on Dr. Eggman and Davros villainous choices",
+      "summary": "Under CR 118.12a and 118.3, Rottenmouth Viper's 'loses 4 life unless that player sacrifices a nonland permanent or discards a card' defines a cost that an opponent with 0 cards in hand and 0 nonland permanents cannot pay, forcing 4 life loss. By contrast, Dr. Eggman and Davros, Dalek Creator present a villainous choice (CR 701.55a-b, an explicit exception to CR 608.2d) rather than a cost, so that same opponent legally chooses 'discards a card' with 0 cards in hand (performing as much as possible, i.e., nothing, per CR 701.55b and 101.3), denying Sleek Schooner and Davros's card draw.",
+      "rules": [
+        "101.3",
+        "118.3",
+        "118.12",
+        "118.12a",
+        "608.2d",
+        "701.55a",
+        "701.55b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "dr_eggman",
+            "card": "dr_eggman",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "davros",
+            "card": "davros",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "viper",
+            "card": "rottenmouth_viper",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "schooner",
+            "card": "sleek_schooner",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "opp_island",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "viper",
+            "description": "Player A casts Rottenmouth Viper ({5}{B})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rottenmouth Viper enters, puts 1 blight counter on itself, and its ETB resolves: Player B has 0 cards in hand and 0 nonland permanents, so Player B cannot pay the CR 118.12a cost (CR 118.3) and loses 4 life."
+          },
+          "checkpoint": {
+            "id": "rottenmouth-viper-forces-4-life-loss",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "viper",
+                "counters": {
+                  "blight": 1
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Player A's end step; Dr. Eggman and Davros, Dalek Creator (seeing Player B lost 4 life) both trigger."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "B",
+            "description": "Dr. Eggman's trigger resolves: Player A draws a_lib1, then Player B faces a villainous choice (CR 701.55a) and legally chooses 'That player discards a card' despite having 0 cards (ignored per CR 101.3)."
+          },
+          "checkpoint": {
+            "id": "eggman-villainous-discard-accepted-denies-vehicle",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "choice": "discard-card-with-empty-hand"
+              },
+              {
+                "kind": "object-zone",
+                "object": "schooner",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "B",
+            "description": "Davros's trigger resolves: Player A creates a 3/3 Dalek token, then Player B faces a villainous choice and again legally chooses 'that player discards a card' with 0 cards in hand (ignored per CR 101.3), preventing Player A from drawing."
+          },
+          "checkpoint": {
+            "id": "davros-villainous-discard-accepted-denies-draw",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "choice": "discard-card-with-empty-hand"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Dalek",
+                "count": 1
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "villainous-choice-allows-impossible-option-unlike-unless-cost",
+          "rules": [
+            "101.3",
+            "118.3",
+            "118.12a",
+            "608.2d",
+            "701.55a",
+            "701.55b"
+          ],
+          "description": "Under CR 701.55b (an explicit exception to CR 608.2d), a player can choose an impossible option during a villainous choice and perform as much as possible, whereas an unpayable 'unless' cost under CR 118.12a cannot be chosen to avoid the consequence."
+        }
+      ]
+    },
+    {
+      "id": "tamiyo-collector-of-tales-blocks-rottenmouth-viper-unless-cost",
+      "name": "Tamiyo, Collector of Tales prevents paying Rottenmouth Viper's discard-or-sacrifice unless-cost, forcing lethal life loss",
+      "summary": "Under CR 118.12a, Rottenmouth Viper's 'unless that player sacrifices a nonland permanent of their choice or discards a card' is an optional cost. Tamiyo, Collector of Tales prohibits opponents' abilities from causing Player A to discard or sacrifice (CR 101.2), rendering the cost unpayable under CR 118.3 even when Player A has both a nonland permanent and a card in hand. Player A loses 4 life three times (12 life total) and loses the game at 0 life (CR 704.5a).",
+      "rules": [
+        "101.2",
+        "118.3",
+        "118.12a",
+        "704.5a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 12
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 7,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "tamiyo",
+            "card": "tamiyo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 5
+            }
+          },
+          {
+            "alias": "sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "counterspell",
+            "card": "counterspell",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "viper",
+            "card": "rottenmouth_viper",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "blight": 2
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "source": "viper",
+            "target": "A",
+            "description": "Player B attacks Player A with Rottenmouth Viper (2 blight counters), triggering its attack ability."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Rottenmouth Viper puts a 3rd blight counter on itself; for each of the 3 counters, Tamiyo prohibits Player B's ability from causing Player A to discard Counterspell or sacrifice Sol Ring (CR 101.2, 118.3, 118.12a), so Player A loses 4 life three times (12 total)."
+          },
+          "checkpoint": {
+            "id": "tamiyo-blocks-unless-payment-forcing-12-life-loss",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "viper",
+                "counters": {
+                  "blight": 3
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "sol_ring",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "counterspell",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "State-based action CR 704.5a eliminates Player A at 0 life."
+          },
+          "checkpoint": {
+            "id": "player-a-loses-at-0-life",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "anti-discard-and-sacrifice-static-blocks-paying-unless-cost",
+          "rules": [
+            "101.2",
+            "118.3",
+            "118.12a"
+          ],
+          "description": "An effect prohibiting opponents' abilities from causing you to discard or sacrifice prevents paying an opponent's CR 118.12a 'unless' cost, forcing the default consequence."
+        }
+      ]
+    },
+    {
+      "id": "exotic-orchard-resolution-output-costs-restrictions-and-replacements",
+      "name": "Exotic Orchard checks CR 106.7 resolution output: blocked by Gemstone Caverns replacement and Command Tower identity, but ignores Spire restriction and Vivid Crag cost",
+      "summary": "In a four-player Commander pod isolating each opponent land in turn, CR 106.7 checks what colors of mana an opponent's land's mana ability would produce if it resolved right now: Gemstone Caverns with 0 luck counters yields only colorless via its conditional replacement (0 colors for Exotic Orchard); Command Tower yields only its controller's commander's UB color identity (CR 903.4); Spire of Industry with 0 artifacts still yields all five colors (activation restriction ignored); and Vivid Crag with 0 charge counters still yields all five colors (cost ignored).",
+      "rules": [
+        "106.7",
+        "903.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40
+          },
+          {
+            "id": "B",
+            "life": 40
+          },
+          {
+            "id": "C",
+            "life": 40
+          },
+          {
+            "id": "D",
+            "life": 40
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 2,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "orchard",
+            "card": "exotic_orchard",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gemstone",
+            "card": "gemstone_caverns",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "luck": 0
+            }
+          },
+          {
+            "alias": "b_commander",
+            "card": "hidetsugu_kairi",
+            "owner": "B",
+            "controller": "B",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "cmd_tower",
+            "card": "command_tower",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "spire",
+            "card": "spire_of_industry",
+            "owner": "C",
+            "controller": "C",
+            "zone": "HAND"
+          },
+          {
+            "alias": "vivid_crag",
+            "card": "vivid_crag",
+            "owner": "D",
+            "controller": "D",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "orchard",
+            "ability": "add-blue",
+            "description": "Only opponent land is Player B's Gemstone Caverns with 0 luck counters (conditional replacement produces only {C}); Player A attempts to produce {U} with Exotic Orchard."
+          },
+          "checkpoint": {
+            "id": "gemstone-caverns-no-luck-yields-no-color",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "no-opponent-land-could-produce-colored-mana"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "U": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "play-land",
+            "actor": "B",
+            "source": "cmd_tower",
+            "description": "Player B (commander Hidetsugu and Kairi, color identity UB per CR 903.4) plays Command Tower."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "orchard",
+            "ability": "add-green",
+            "description": "Player A attempts to produce {G} from Exotic Orchard against Player B's Command Tower; rejected because {G} is outside Player B's UB commander color identity."
+          },
+          "checkpoint": {
+            "id": "command-tower-limits-orchard-to-commander-identity",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "color-not-in-opponents-commander-identity"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "orchard",
+            "ability": "add-black",
+            "description": "Player A activates Exotic Orchard for {B}, which Command Tower could produce under Player B's UB color identity."
+          },
+          "checkpoint": {
+            "id": "command-tower-produces-matching-ub-color",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "B": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "B",
+            "description": "Player B leaves the game (removing Gemstone Caverns and Command Tower), then turn advances to Player C's main phase (Exotic Orchard untaps on Player A's intervening turn)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "play-land",
+            "actor": "C",
+            "source": "spire",
+            "description": "Player C (controlling 0 artifacts) plays Spire of Industry."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "orchard",
+            "ability": "add-green",
+            "description": "Player A activates Exotic Orchard for {G}: legal under CR 106.7 because Spire of Industry's 'Activate only if you control an artifact' restriction is ignored when evaluating resolution output."
+          },
+          "checkpoint": {
+            "id": "spire-of-industry-restriction-ignored-yields-green",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "C",
+            "description": "Player C leaves the game (removing Spire of Industry), then turn advances to Player D's main phase with Exotic Orchard untapped."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "play-land",
+            "actor": "D",
+            "source": "vivid_crag",
+            "description": "Player D plays Vivid Crag and subsequently has 0 charge counters on it."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "orchard",
+            "ability": "add-white",
+            "description": "With Vivid Crag at 0 charge counters as the only opponent land, Player A activates Exotic Orchard for {W}: legal under CR 106.7 because removing a charge counter is a cost and costs are ignored."
+          },
+          "checkpoint": {
+            "id": "vivid-crag-zero-counters-cost-ignored-yields-white",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "W": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "could-produce-evaluates-resolution-replacements-ignoring-costs-and-restrictions",
+          "rules": [
+            "106.7",
+            "903.4"
+          ],
+          "description": "CR 106.7 evaluates what mana an opponent's land ability would produce upon resolution right now, honoring conditional replacements and commander identity while ignoring costs and activation restrictions."
+        }
+      ]
+    },
+    {
+      "id": "put-vs-cast-vs-play-duration-timing-and-land-prohibitions",
+      "name": "Put bypasses land-play limits but not Soulless Jailer; Cast rejects lands; no-duration Play/Cast bypasses timing but never CR 305.2b or 305.3",
+      "summary": "Contrasts 'put' (Burgeoning bypasses CR 305.3 via CR 305.4, yet Soulless Jailer still stops Titania returning a graveyard land per CR 101.2), 'cast' (Etali casts an exiled creature during combat per CR 608.2g but cannot cast an exiled land per CR 305.9), duration-bounded 'cast' (Djeru and Hazoret's 'until end of turn' enforces main-phase timing for Kudo), and no-duration 'play' (Gix allows playing an exiled land during your own combat when a land play remains, but never after hitting your land limit under CR 305.2b or on an opponent's turn under CR 305.3).",
+      "rules": [
+        "101.2",
+        "305.1",
+        "305.2",
+        "305.2b",
+        "305.3",
+        "305.4",
+        "305.9",
+        "601.1a",
+        "608.2g",
+        "701.18b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "burgeoning",
+            "card": "burgeoning",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "etali",
+            "card": "etali",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "djeru_hazoret",
+            "card": "djeru_hazoret",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gix",
+            "card": "gix",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp5",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp6",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp7",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_land_t5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_land_burgeoning",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "titania",
+            "card": "titania",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "discard1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "discard2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "discard3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_land_gy",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_lib_bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "kudo",
+            "card": "kudo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_draw_t7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "soulless_jailer",
+            "card": "soulless_jailer",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_land_hand",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_land0",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_land1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_draw_t6",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_land2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib_land3",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "a_land_t5",
+            "description": "Player A plays a_land_t5 as their one land play for Turn 5 (CR 305.1, 305.2)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "titania",
+            "description": "Player A casts Titania, Protector of Argoth ({3}{G}{G}); its ETB targets a_land_gy in graveyard."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Titania's ETB resolves, but Soulless Jailer ('Permanent cards in graveyards can't enter the battlefield') stops a_land_gy from returning under CR 101.2."
+          },
+          "checkpoint": {
+            "id": "soulless-jailer-blocks-titania-put-from-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_land_gy",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers; Player A attacks with Etali, Primal Storm and Djeru and Hazoret."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "description": "Etali's trigger (no duration) exiles a_lib_bears (Creature) and b_lib_land0 (Land): Player A legally casts a_lib_bears during combat resolution (CR 608.2g), while b_lib_land0 cannot be cast as a spell (CR 305.9)."
+          },
+          "checkpoint": {
+            "id": "etali-casts-creature-in-combat-but-not-land",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "a_lib_bears"
+                ]
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib_land0",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "a_lib_bears resolves onto the battlefield, then Djeru and Hazoret's trigger resolves exiling Kudo, King Among Bears with duration 'Until end of turn'."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "kudo",
+            "from_zone": "EXILE",
+            "description": "Still in Combat, Player A attempts to cast Kudo via Djeru and Hazoret; rejected because 'Until end of turn' enforces normal creature timing."
+          },
+          "checkpoint": {
+            "id": "duration-cast-enforces-main-phase-timing",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "duration-permission-respects-sorcery-timing"
+              },
+              {
+                "kind": "object-zone",
+                "object": "kudo",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "gix",
+            "target": "B",
+            "description": "Still in Turn 5 Combat (with 0 land plays remaining), Player A activates Gix ({4}{B}{B}{B}, X=1, discarding discard1) exiling b_lib_land1 (Forest) with no duration; CR 305.2b still prohibits playing b_lib_land1."
+          },
+          "checkpoint": {
+            "id": "gix-no-duration-still-blocked-by-305-2b-land-limit",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_lib_land1",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to Postcombat Main with empty stack; Player A legally casts Kudo from exile via Djeru and Hazoret and resolves it."
+          },
+          "checkpoint": {
+            "id": "kudo-cast-legally-in-postcombat-main",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kudo",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's Turn 6 Precombat Main (b_lib_draw_t6 drawn); Player B plays b_land_hand, triggering Player A's Burgeoning, which legally puts a_land_burgeoning onto the battlefield on Player B's turn (CR 305.4)."
+          },
+          "checkpoint": {
+            "id": "burgeoning-puts-land-on-opponents-turn",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_land_burgeoning",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "gix",
+            "target": "B",
+            "description": "On Player B's Turn 6, Player A activates Gix (X=1, discarding discard2) exiling b_lib_land2 (Forest); CR 305.3 prohibits playing a land on an opponent's turn even with no duration."
+          },
+          "checkpoint": {
+            "id": "gix-no-duration-blocked-on-opponents-turn-305-3",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_lib_land2",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's Turn 7 Declare Attackers with 0 lands played yet this turn; Player A activates Gix (X=1, discarding discard3) exiling b_lib_land3 (Forest) and legally plays b_lib_land3 during combat via no-duration Play permission (CR 601.1a, 608.2g, 701.18b)."
+          },
+          "checkpoint": {
+            "id": "gix-plays-land-in-own-combat-when-land-play-remains",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_lib_land3",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "put-ignores-land-play-limits-but-not-cant-enter-effects",
+          "rules": [
+            "101.2",
+            "305.4"
+          ],
+          "description": "Putting a land onto the battlefield does not count as playing a land, yet explicit 'can't enter the battlefield' restrictions like Soulless Jailer still prevent it."
+        },
+        {
+          "id": "no-duration-play-bypasses-main-phase-timing-never-305-2b-or-305-3",
+          "rules": [
+            "305.1",
+            "305.2b",
+            "305.3",
+            "305.9",
+            "608.2g",
+            "701.18b"
+          ],
+          "description": "No-duration 'play' permissions allow playing a land outside a main phase on your turn if a land play remains, but never override CR 305.2b (no land plays left) or CR 305.3 (opponent's turn)."
+        }
+      ]
+    }
+  ]
+}

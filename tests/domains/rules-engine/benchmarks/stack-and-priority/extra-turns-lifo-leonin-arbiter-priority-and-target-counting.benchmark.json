@@ -1,0 +1,690 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/extra-turns-lifo-leonin-arbiter-priority-and-target-counting",
+  "title": "Extra turn LIFO ordering (Nexus of Fate + Twincast), Leonin Arbiter special-action priority reset + Cloudshift, Return the Favor target counting vs Bolt Bend, and Dualcaster loop exit",
+  "category": "stack-and-priority",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "115.3",
+        "summary": "If a spell or ability uses the word 'target' in multiple places, the same object or player can be chosen once for each instance of the word 'target'."
+      },
+      {
+        "rule": "115.9a",
+        "summary": "An object that checks whether a spell has a single target counts target instances, not distinct target objects."
+      },
+      {
+        "rule": "116.2d",
+        "summary": "Paying a cost to ignore a static effect like Leonin Arbiter for a duration is a special action that does not use the stack."
+      },
+      {
+        "rule": "117.3c",
+        "summary": "If a player takes a special action while they have priority, that player receives priority afterward and a new round of priority passes is required before the top stack object resolves."
+      },
+      {
+        "rule": "117.4",
+        "summary": "The top object on the stack resolves only when all players pass priority in succession without taking any action."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of or relation to its previous existence."
+      },
+      {
+        "rule": "500.7",
+        "summary": "Extra turns are added immediately after the current turn; if multiple extra turns are created, the most recently created extra turn occurs first (LIFO)."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a resolving spell or ability are illegal, it does not resolve and is put into its owner's graveyard (or ceases to exist if a copy)."
+      },
+      {
+        "rule": "707.10c",
+        "summary": "A copy effect that says 'you may choose new targets for the copy' never forces the controller to change an illegal target."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 115.3, 115.9a, 116.2d, 117.3c, 117.4, 400.7, 500.7, 608.2b, and 707.10c via Keeping It Casual (@keepingitcasualmtg) shorts al00ME-zkuE, OKM5T3xqNn8, oZWdjMXyNYo, and US5XMkKL1B8.",
+    "scope_notes": "Preemptive declarative benchmark covering LIFO extra-turn queuing, special-action priority round resets allowing Cloudshift to refresh Leonin Arbiter, multi-mode target instance counting against single-target redirectors, and keeping an illegal target on a spell copy to exit a loop."
+  },
+  "required_capabilities": [
+    "priority.special-action-resets-priority-round-117-3c",
+    "stack.copy-may-keep-illegal-target-707-10c",
+    "stack.target-instance-counting-same-object-115-9a",
+    "turn-structure.extra-turns-lifo-500-7"
+  ],
+  "cards": {
+    "nexus": {
+      "name": "Nexus of Fate",
+      "oracle_id": "6c1d22d4-f28e-4041-a9b6-1575e8929b61",
+      "mana_cost": "{5}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Take an extra turn after this one.\nIf Nexus of Fate would be put into a graveyard from anywhere, reveal Nexus of Fate and shuffle it into its owner's library instead."
+    },
+    "twincast": {
+      "name": "Twincast",
+      "oracle_id": "8f878efc-850f-43d2-a6fe-5ea8d1dd5afb",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Copy target instant or sorcery spell. You may choose new targets for the copy."
+    },
+    "arbiter": {
+      "name": "Leonin Arbiter",
+      "oracle_id": "a33f6070-590c-4be8-9180-b1ac2608cbc4",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Cat Cleric",
+      "oracle_text": "Players can't search libraries. Any player may pay {2} for that player to ignore this effect until end of turn.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "field_ruin": {
+      "name": "Field of Ruin",
+      "oracle_id": "f825c98f-a327-440b-8c0d-ebe02e23bfb7",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{2}, {T}, Sacrifice this land: Destroy target nonbasic land an opponent controls. Each player searches their library for a basic land card, puts it onto the battlefield, then shuffles."
+    },
+    "cloudshift": {
+      "name": "Cloudshift",
+      "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature you control, then return that card to the battlefield under your control."
+    },
+    "swords": {
+      "name": "Swords to Plowshares",
+      "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller gains life equal to its power."
+    },
+    "return_favor": {
+      "name": "Return the Favor",
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "mana_cost": "{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Spree (Choose one or more additional costs.)\n+ {1} — Copy target instant spell, sorcery spell, activated ability, or triggered ability. You may choose new targets for the copy.\n+ {1} — Change the target of target spell or ability with a single target."
+    },
+    "bolt_bend": {
+      "name": "Bolt Bend",
+      "oracle_id": "c20a96f7-aa5a-4c15-b8b1-806685c99b27",
+      "mana_cost": "{3}{R}",
+      "type_line": "Instant",
+      "oracle_text": "This spell costs {3} less to cast if you control a creature with power 4 or greater.\nChange the target of target spell or ability with a single target."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "dualcaster": {
+      "name": "Dualcaster Mage",
+      "oracle_id": "8eb7c0a5-6190-40de-b473-2d1daa3bbe28",
+      "mana_cost": "{1}{R}{R}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Flash\nWhen this creature enters, copy target instant or sorcery spell. You may choose new targets for the copy.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "counterpart": {
+      "name": "Cackling Counterpart",
+      "oracle_id": "9e2adca5-f39c-4a09-bcce-8238ebac2c4a",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Create a token that's a copy of target creature you control.\nFlashback {5}{U}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "see_double": {
+      "name": "See Double",
+      "oracle_id": "144d0817-348c-4171-aa7e-3468b23cf97d",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "This spell can't be copied.\nChoose one. If an opponent has eight or more cards in their graveyard, you may choose both instead.\n• Copy target spell. You may choose new targets for the copy. (A copy of a permanent spell becomes a token.)\n• Create a token that's a copy of target creature."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "extra-turns-resolve-lifo-nexus-of-fate-vs-twincast",
+      "name": "Twincast copying Nexus of Fate resolves first, so original Nexus of Fate resolves second and gives Player A their extra turn FIRST (LIFO)",
+      "summary": "Player A casts Nexus of Fate and Player B responds with Twincast copying it. Twincast's copy resolves first, queuing Player B's extra turn; Player A's original Nexus of Fate resolves second, inserting Player A's extra turn immediately after the current turn (CR 500.7). Player A takes the next turn first, then Player B takes their extra turn.",
+      "rules": [
+        "500.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "nexus",
+            "card": "nexus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "twincast",
+            "card": "twincast",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "nexus",
+            "description": "Player A casts Nexus of Fate."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "twincast",
+            "target": "nexus",
+            "description": "Player B casts Twincast copying Nexus of Fate."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Twincast resolves and its Nexus copy creates Player B's extra turn; then Player A's Nexus resolves creating Player A's extra turn on top (LIFO). Including current Turn 7 (A), the turn sequence is A, A (extra), B (extra), B (normal)."
+          },
+          "checkpoint": {
+            "id": "extra-turns-ordered-a-then-b",
+            "assertions": [
+              {
+                "kind": "turn-order",
+                "order": [
+                  "A",
+                  "A",
+                  "B",
+                  "B"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance from Turn 7 to Turn 8 (Player A's extra turn); current active turn is A, followed by B's extra turn and B's normal turn."
+          },
+          "checkpoint": {
+            "id": "player-a-takes-extra-turn-first",
+            "assertions": [
+              {
+                "kind": "turn-order",
+                "order": [
+                  "A",
+                  "B",
+                  "B"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "most-recently-created-extra-turn-occurs-first",
+          "rules": [
+            "500.7"
+          ],
+          "description": "Extra turns follow strict LIFO ordering: the last extra-turn effect to resolve occurs immediately after the current turn."
+        }
+      ]
+    },
+    {
+      "id": "leonin-arbiter-special-action-resets-priority-for-cloudshift",
+      "name": "Paying {2} to ignore Leonin Arbiter resets priority, allowing Cloudshift to flicker Arbiter into a new object requiring another {2}",
+      "summary": "With Field of Ruin's ability on the stack, Player B pays {2} as a special action to ignore Leonin Arbiter (CR 116.2d). Under CR 117.3c and 117.4, taking a special action prevents immediate resolution and starts a new priority round. Player A receives priority, casts Cloudshift on Leonin Arbiter, and the returned Arbiter is a new object (CR 400.7) whose search prevention Player B has not paid to ignore.",
+      "rules": [
+        "116.2d",
+        "117.3c",
+        "117.4",
+        "400.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "arbiter",
+            "card": "arbiter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "field_ruin",
+            "card": "field_ruin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cloudshift",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opp_nonbasic",
+            "card": "field_ruin",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "field_ruin",
+            "target": "opp_nonbasic",
+            "description": "Player A activates Field of Ruin targeting Player B's nonbasic land and passes priority."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "special-action",
+            "actor": "B",
+            "source": "arbiter",
+            "description": "Player B pays {2} as a special action to ignore Leonin Arbiter, resetting the priority round under CR 117.3c."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cloudshift",
+            "target": "arbiter",
+            "description": "Player A receives priority again and casts Cloudshift targeting Leonin Arbiter."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cloudshift flickers Leonin Arbiter into a brand-new object (CR 400.7); Field of Ruin then resolves and Player B (with 0 mana left) cannot search."
+          },
+          "checkpoint": {
+            "id": "player-b-blocked-from-searching-by-new-arbiter",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "arbiter",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "opp_nonbasic",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_forest",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "special-action-grants-fresh-priority-window-and-flicker-resets-tax",
+          "rules": [
+            "116.2d",
+            "117.3c",
+            "117.4",
+            "400.7"
+          ],
+          "description": "Taking a special action resets the consecutive priority pass requirement, and flickering Leonin Arbiter creates a new permanent not covered by prior payments."
+        }
+      ]
+    },
+    {
+      "id": "return-the-favor-both-modes-on-same-spell-counts-as-two-targets",
+      "name": "Return the Favor with both Spree modes targeting the same Swords to Plowshares has 2 targets and cannot be targeted by Bolt Bend",
+      "summary": "Under CR 115.3 and 115.9a, each separate instance of the word 'target' counts as a target even when both modes point to the same object. Choosing both modes of Return the Favor targeting Swords to Plowshares gives it 2 targets, making Bolt Bend ('single target') illegal.",
+      "rules": [
+        "115.3",
+        "115.9a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "R": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 4
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears_a",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_b",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swords",
+            "card": "swords",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "return_favor",
+            "card": "return_favor",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt_bend",
+            "card": "bolt_bend",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "swords",
+            "target": "bears_b",
+            "description": "Player A casts Swords to Plowshares targeting Player B's Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "return_favor",
+            "targets": [
+              "swords",
+              "swords"
+            ],
+            "description": "Player B casts Return the Favor paying both Spree modes, both targeting Swords to Plowshares."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "bolt_bend",
+            "target": "return_favor",
+            "description": "Player A attempts to cast Bolt Bend targeting Return the Favor; rejected because Return the Favor has 2 targets under CR 115.9a."
+          },
+          "checkpoint": {
+            "id": "bolt-bend-rejected-for-two-targets",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "not-single-target"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt_bend",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "single-target-checks-target-instances-not-unique-objects",
+          "rules": [
+            "115.3",
+            "115.9a"
+          ],
+          "description": "A spell with two target clauses pointing at the same object has two targets, not a single target."
+        }
+      ]
+    },
+    {
+      "id": "dualcaster-mage-keeps-illegal-target-to-break-copy-loop",
+      "name": "Dualcaster Mage copying Cackling Counterpart may keep an illegal target under CR 707.10c to fizzle and exit the loop",
+      "summary": "When Dualcaster Mage copies Cackling Counterpart (whose original target left the battlefield or is no longer legal), 'you may choose new targets for the copy' never forces selecting a legal target (CR 707.10c). Keeping the illegal target causes the copy to fail to resolve under CR 608.2b, breaking the loop cleanly instead of drawing the game.",
+      "rules": [
+        "608.2b",
+        "707.10c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3,
+              "R": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "counterpart",
+            "card": "counterpart",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dualcaster",
+            "card": "dualcaster",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "swords",
+            "card": "swords",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "counterpart",
+            "target": "bears",
+            "description": "Player A casts Cackling Counterpart targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "swords",
+            "target": "bears",
+            "description": "Player B casts Swords to Plowshares exiling Grizzly Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Swords to Plowshares resolves, exiling Grizzly Bears so Cackling Counterpart's target is now illegal."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dualcaster",
+            "description": "Player A casts Dualcaster Mage, whose ETB trigger copies Cackling Counterpart; Player A declines to change targets under CR 707.10c."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both the copy and original Cackling Counterpart fail to resolve due to illegal target (CR 608.2b), terminating without creating an infinite loop."
+          },
+          "checkpoint": {
+            "id": "copy-fizzles-cleanly-without-looping",
+            "assertions": [
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dualcaster",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Dualcaster Mage",
+                "count": 0
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "may-choose-new-targets-allows-keeping-illegal-target",
+          "rules": [
+            "608.2b",
+            "707.10c"
+          ],
+          "description": "Spell-copy effects with optional target re-selection allow preserving an illegal target so the copy fizzles instead of forcing a mandatory loop."
+        }
+      ]
+    }
+  ]
+}

@@ -5,7 +5,7 @@
   "category": "layers-and-sagas",
   "execution_status": "pending-engine",
   "execution_receipt": null,
-  "review_status": "pending-independent-review",
+  "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
     "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
@@ -16,11 +16,19 @@
       },
       {
         "rule": "613.1f",
-        "summary": "Layer 6 applies ability-removing effects (Humility removes all abilities from all creatures, including Opalescence and itself once Humility is a creature)."
+        "summary": "Layer 6 applies ability-removing effects (Humility removes all abilities from all creatures, including itself once Humility is animated into a creature; a single Opalescence is not itself a creature)."
       },
       {
         "rule": "613.1g",
-        "summary": "Layer 7 applies power- and toughness-changing effects; sublayer 7b applies P/T-setting effects in timestamp order."
+        "summary": "Layer 7 applies power- and toughness-changing effects."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies effects that set power and/or toughness to a specific number or value in timestamp order."
+      },
+      {
+        "rule": "613.6",
+        "summary": "If an effect starts applying in an earlier layer, it continues to apply in later applicable layers even if the ability generating it is removed in an intermediate layer."
       },
       {
         "rule": "613.7",
@@ -58,8 +66,8 @@
     {
       "id": "opalescence-then-humility",
       "name": "Opalescence enters first, then Humility enters second",
-      "summary": "In Layer 4 Opalescence animates Humility; in Layer 6 Humility removes all creature abilities (including its own, though its continuous effect already began applying); in Layer 7b Humility has the later timestamp so Humility becomes 1/1.",
-      "rules": ["613.1d", "613.1f", "613.1g", "613.7"],
+      "summary": "In Layer 4 Opalescence animates Humility; in Layer 6 Humility removes all creature abilities (including its own, though its continuous effect already began applying per CR 613.6); in Layer 7b (CR 613.4b) Humility has the later timestamp so Humility becomes 1/1.",
+      "rules": ["613.1d", "613.1f", "613.1g", "613.4b", "613.6", "613.7"],
       "initial_state": {
         "players": [
           { "id": "p1", "life": 20, "mana_pool": { "W": 4 } },
@@ -122,7 +130,7 @@
         },
         {
           "id": "later-timestamp-wins-layer-7b",
-          "rules": ["613.1g", "613.7"],
+          "rules": ["613.1g", "613.4b", "613.7"],
           "description": "With Opalescence entering before Humility, Humility's Layer 7b 1/1 effect applies after Opalescence's mana-value P/T effect."
         }
       ]
@@ -130,8 +138,8 @@
     {
       "id": "humility-then-opalescence",
       "name": "Humility enters first, then Opalescence enters second",
-      "summary": "In Layer 4 Opalescence animates Humility; in Layer 6 Humility removes abilities from creatures; in Layer 7b Opalescence has the later timestamp so Humility becomes a 4/4 creature with no abilities.",
-      "rules": ["613.1d", "613.1f", "613.1g", "613.7"],
+      "summary": "In Layer 4 Opalescence animates Humility; in Layer 6 Humility removes abilities from creatures (continuing into Layer 7b per CR 613.6); in Layer 7b (CR 613.4b) Opalescence has the later timestamp so Humility becomes a 4/4 creature with no abilities.",
+      "rules": ["613.1d", "613.1f", "613.1g", "613.4b", "613.6", "613.7"],
       "initial_state": {
         "players": [
           { "id": "p1", "life": 20, "mana_pool": { "W": 4 } },
@@ -188,8 +196,8 @@
       "invariants": [
         {
           "id": "layer-6-removal-does-not-cancel-layer-7b-effect",
-          "rules": ["613.1f", "613.1g"],
-          "description": "Even though Humility loses its own ability in Layer 6, both Humility and Opalescence continue applying in Layer 7b."
+          "rules": ["613.1f", "613.1g", "613.4b", "613.6"],
+          "description": "Even though Humility loses its own ability in Layer 6, both Humility and Opalescence continue applying in Layer 7b under CR 613.6."
         },
         {
           "id": "opalescence-later-timestamp-sets-4-4",

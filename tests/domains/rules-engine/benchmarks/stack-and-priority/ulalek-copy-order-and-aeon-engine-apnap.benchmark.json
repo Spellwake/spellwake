@@ -1,0 +1,387 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/ulalek-copy-order-and-aeon-engine-apnap",
+  "title": "Ulalek sequential spell-then-ability copy stack order and Aeon Engine APNAP turn-order reversal",
+  "category": "stack-and-priority",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.4",
+        "summary": "When multiple players take simultaneous actions or order triggers, choices follow active-player, non-active-player (APNAP) turn order."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "Multiple triggered abilities waiting for priority are placed on the stack in current APNAP turn order, resolving in reverse (LIFO) order."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Leaves-the-battlefield triggers (including dies triggers) look back in time, so two Blood Artists dying simultaneously each trigger twice for four total triggers."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "Resolving effects execute sequential clauses in the exact written order."
+      },
+      {
+        "rule": "707.10",
+        "summary": "Copying spells and abilities on the stack places each copy onto the stack as it is created."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 101.4, 603.3b, 603.10a, 608.2c, and 707.10 via Keeping It Casual (@keepingitcasualmtg) rules shorts on Ulalek, Fused Atrocity stack ordering and Aeon Engine APNAP reversal.",
+    "scope_notes": "Preemptive declarative benchmark verifying strict sequential spell-then-ability stack copy ordering and dynamic turn-order lookup for APNAP trigger placement."
+  },
+  "required_capabilities": [
+    "stack.sequential-spell-then-ability-copy",
+    "triggers.apnap-dynamic-turn-order-reversal"
+  ],
+  "cards": {
+    "ulalek": {
+      "name": "Ulalek, Fused Atrocity",
+      "oracle_id": "9f6828e3-39d9-45d9-9bf1-0e3737a0321e",
+      "mana_cost": "{C/W}{C/U}{C/B}{C/R}{C/G}",
+      "type_line": "Legendary Creature \u2014 Eldrazi",
+      "oracle_text": "Devoid (This card has no color.)\nWhenever you cast an Eldrazi spell, you may pay {C}{C}. If you do, copy all spells you control, then copy all other activated and triggered abilities you control. You may choose new targets for the copies. (Mana abilities can't be copied.)",
+      "power": "2",
+      "toughness": "5"
+    },
+    "drowner": {
+      "name": "Drowner of Hope",
+      "oracle_id": "2b3f2e85-5ea4-44d6-86e8-e8ce6d4f98c0",
+      "mana_cost": "{5}{U}",
+      "type_line": "Creature \u2014 Eldrazi",
+      "oracle_text": "Devoid (This card has no color.)\nWhen this creature enters, create two 1/1 colorless Eldrazi Scion creature tokens. They have \"Sacrifice this token: Add {C}.\"\nSacrifice an Eldrazi Scion: Tap target creature.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "eldritch_immunity": {
+      "name": "Eldritch Immunity",
+      "oracle_id": "7dce1e8c-5cfd-4626-9f23-7bb3f1b10c1e",
+      "mana_cost": "{C}",
+      "type_line": "Kindred Instant \u2014 Eldrazi",
+      "oracle_text": "Target creature you control gains protection from each color until end of turn.\nOverload {4}{C} (You may cast this spell for its overload cost. If you do, change \"target\" in its text to \"each.\")"
+    },
+    "wrath": {
+      "name": "Wrath of God",
+      "oracle_id": "34515b16-c9a4-4f98-8c77-416a7a523407",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures. They can't be regenerated."
+    },
+    "blood_artist": {
+      "name": "Blood Artist",
+      "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature \u2014 Vampire",
+      "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "mirage_mirror": {
+      "name": "Mirage Mirror",
+      "oracle_id": "6a84eda1-7e72-4b5a-849f-b6e177565aeb",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{2}: This artifact becomes a copy of target artifact, creature, enchantment, or land until end of turn."
+    },
+    "aeon_engine": {
+      "name": "Aeon Engine",
+      "oracle_id": "af471455-6b9f-4c14-bb90-a74a44ecd247",
+      "mana_cost": "{5}",
+      "type_line": "Artifact",
+      "oracle_text": "This artifact enters tapped.\n{T}, Exile this artifact: Reverse the game's turn order. (For example, if play had proceeded clockwise around the table, it now goes counterclockwise.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "ulalek-copies-spells-before-abilities-stacking-trigger-on-top",
+      "name": "Ulalek copies all spells first and all other abilities second, forcing copied Ulalek triggers above copied Drowner of Hope",
+      "summary": "With Drowner of Hope, an Ulalek trigger, Eldritch Immunity, and a second Ulalek trigger on the stack, paying {C}{C} for the top Ulalek trigger copies all spells first (placing copied Drowner of Hope and Eldritch Immunity on the stack) and THEN copies all other abilities (placing the copied Ulalek trigger on TOP, CR 608.2c, 707.10). Copied Drowner of Hope cannot resolve before the copied Ulalek trigger.",
+      "rules": [
+        "608.2c",
+        "707.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 8,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ulalek",
+            "card": "ulalek",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "drowner",
+            "card": "drowner",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "immunity",
+            "card": "eldritch_immunity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "drowner",
+            "description": "Player A casts Drowner of Hope, putting Ulalek's cast trigger #1 on the stack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "immunity",
+            "target": "ulalek",
+            "description": "Holding priority, Player A casts Eldritch Immunity, putting Ulalek's cast trigger #2 on top of the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "ability": "ulalek-pay-cc-copy-stack",
+            "description": "Ulalek trigger #2 resolves and Player A pays {C}{C}: copies spells first (drowner, immunity), then copies Ulalek trigger #1 on top."
+          },
+          "checkpoint": {
+            "id": "copied-trigger-forced-above-copied-spells",
+            "assertions": [
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "ulalek:trigger-copy-1",
+                  "drowner:spell-copy",
+                  "immunity:spell-copy",
+                  "immunity",
+                  "ulalek:trigger-1",
+                  "drowner"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ulalek-cannot-interleave-spell-copies-above-ability-copies",
+          "rules": [
+            "608.2c",
+            "707.10"
+          ],
+          "description": "Ulalek must place all copied spells onto the stack before placing any copied abilities, so ability copies always resolve first."
+        }
+      ]
+    },
+    {
+      "id": "aeon-engine-reverses-turn-order-flipping-apnap-blood-artist-triggers",
+      "name": "Activating Aeon Engine before Wrath of God reverses 3-player APNAP order so Player B's Blood Artist triggers resolve before Player C's",
+      "summary": "In a 3-player game (normal turn order A -> B -> C), active player A casts Wrath of God while C controls Blood Artist and B activates Mirage Mirror to copy Blood Artist. Activating Aeon Engine reverses turn order to A -> C -> B. Wrath of God destroys both Blood Artists simultaneously, creating four dies triggers (CR 603.10a). Under CR 101.4 and 603.3b, C's two triggers go on the stack first (bottom) and B's two triggers go on top to resolve first.",
+      "rules": [
+        "101.4",
+        "603.3b",
+        "603.10a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 1,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "C",
+            "life": 1
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wrath",
+            "card": "wrath",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "artist_c",
+            "card": "blood_artist",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mirror_b",
+            "card": "mirage_mirror",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "engine_b",
+            "card": "aeon_engine",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wrath",
+            "description": "Active player A casts Wrath of God."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "mirror_b",
+            "target": "artist_c",
+            "ability": "copy-until-eot",
+            "description": "In response, Player B activates Mirage Mirror copying C's Blood Artist."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "engine_b",
+            "ability": "reverse-turn-order",
+            "description": "Player B taps and exiles Aeon Engine to reverse turn order from A -> B -> C to A -> C -> B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Aeon Engine's activated ability resolves, reversing turn order from A -> B -> C to A -> C -> B."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Mirage Mirror's activated ability resolves, becoming a copy of C's Blood Artist until end of turn."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Wrath of God resolves, destroying both Blood Artists simultaneously; under CR 603.10a each triggers twice (4 total triggers), placed in reversed APNAP order (C's 2 on bottom, B's 2 on top)."
+          },
+          "checkpoint": {
+            "id": "reversed-apnap-places-b-triggers-on-top",
+            "assertions": [
+              {
+                "kind": "turn-order",
+                "order": [
+                  "A",
+                  "C",
+                  "B"
+                ]
+              },
+              {
+                "kind": "stack-order",
+                "top_to_bottom": [
+                  "mirror_b:dies-drain-1",
+                  "mirror_b:dies-drain-2",
+                  "artist_c:dies-drain-1",
+                  "artist_c:dies-drain-2"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player B's top Blood Artist trigger resolves first targeting Player C, eliminating C before C's triggers can resolve."
+          },
+          "checkpoint": {
+            "id": "player-b-survives-player-c-eliminated",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "C",
+                "alive": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "apnap-uses-live-turn-order",
+          "rules": [
+            "101.4",
+            "603.3b",
+            "603.10a"
+          ],
+          "description": "APNAP trigger placement must consult the current turn order after turn-reversal effects like Aeon Engine."
+        }
+      ]
+    }
+  ]
+}

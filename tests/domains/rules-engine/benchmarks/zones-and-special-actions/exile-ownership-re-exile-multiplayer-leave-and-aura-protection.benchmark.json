@@ -1,0 +1,1220 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/exile-ownership-re-exile-multiplayer-leave-and-aura-protection",
+  "title": "Shared exile ownership without controllers, Pull from Eternity + Rest in Peace re-exile, multiplayer leave-game control cleanup, and Aura non-targeting vs Protection",
+  "category": "zones-and-special-actions",
+  "execution_status": "pending-engine",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "108.4",
+        "summary": "A card does not have a controller unless it represents a permanent on the battlefield or a spell on the stack."
+      },
+      {
+        "rule": "109.4",
+        "summary": "Only objects on the stack or on the battlefield have a controller; objects in other zones (including exile) are not controlled by any player."
+      },
+      {
+        "rule": "109.5",
+        "summary": "The words 'you' and 'your' on an object with no controller refer to that object's owner."
+      },
+      {
+        "rule": "110.1",
+        "summary": "A permanent is a card or token on the battlefield."
+      },
+      {
+        "rule": "303.4f",
+        "summary": "When an Aura enters the battlefield without being cast, its controller chooses a legal object or player for it to enchant without targeting."
+      },
+      {
+        "rule": "400.1",
+        "summary": "There are normally seven zones; library, hand, and graveyard belong to individual players, while the other zones (including exile) are shared by all players."
+      },
+      {
+        "rule": "400.8",
+        "summary": "If an object in the exile zone is exiled, it does not change zones, but becomes a new object that has just been exiled."
+      },
+      {
+        "rule": "406.1",
+        "summary": "The exile zone is essentially a holding area for exiled objects."
+      },
+      {
+        "rule": "406.2",
+        "summary": "To exile an object is to put it into the exile zone from whatever zone it is currently in."
+      },
+      {
+        "rule": "406.7",
+        "summary": "If an object in the exile zone becomes exiled, it does not change zones, but becomes a new object that has just been exiled."
+      },
+      {
+        "rule": "607.2",
+        "summary": "Linked abilities require one ability to explicitly refer to objects acted on by the other; referencing any exiled card with a counter is not linked."
+      },
+      {
+        "rule": "616.1",
+        "summary": "If two or more replacement effects would modify the same event, the affected object's controller (or owner if it has no controller) chooses which applies first."
+      },
+      {
+        "rule": "702.11d",
+        "summary": "Hexproof from a quality prevents targeting by spells or abilities of that quality controlled by opponents, but does not prevent non-targeted Aura attachment."
+      },
+      {
+        "rule": "702.16c",
+        "summary": "A permanent with protection from a quality cannot be enchanted by Auras with that quality, even when attached without targeting."
+      },
+      {
+        "rule": "702.18a",
+        "summary": "Shroud prevents targeting by any spells or abilities, but does not prevent non-targeted Aura attachment."
+      },
+      {
+        "rule": "800.4a",
+        "summary": "When a player leaves a multiplayer game, all objects they own leave the game, all effects giving them control of objects end, and remaining objects they control are exiled."
+      },
+      {
+        "rule": "800.4c",
+        "summary": "If a control-changing effect ends and the object's default controller has already left the game with no other control effect applying, the object is immediately exiled."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from CR 108.4, 109.4, 109.5, 110.1, 303.4f, 400.1, 400.8, 406.1, 406.2, 406.7, 607.2, 616.1, 702.11d, 702.16c, 702.18a, 800.4a, and 800.4c via Keeping It Casual shorts Sof-MQMm2Yk, Z_umB37fgOg, rvgjBKVfpws (Scenario 2), dkFjiEAXzmQ, and O6L_kq9XPKo (Scenario 3).",
+    "scope_notes": "Preemptive declarative benchmark covering shared controllerless exile, CR 406.7 exile-to-exile new-object creation, multiplayer CR 800.4a vs CR 800.4c control cleanup when players leave, and CR 303.4f non-targeted Aura attachment contrasting Shroud/Hexproof against Protection."
+  },
+  "required_capabilities": [
+    "auras.non-targeted-entry-vs-shroud-hexproof-protection-303-4f",
+    "exile.re-exile-creates-new-object-406-7",
+    "exile.shared-controllerless-ownership-109-5",
+    "multiplayer.player-leaves-control-cleanup-800-4"
+  ],
+  "cards": {
+    "reanimate": {
+      "name": "Reanimate",
+      "oracle_id": "a044474a-cd72-4e9d-bd8d-a08f2de9cdc0",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value."
+    },
+    "eternal_scourge": {
+      "name": "Eternal Scourge",
+      "oracle_id": "c8b0436e-16d2-4d48-a894-454d69a3743b",
+      "mana_cost": "{3}",
+      "type_line": "Creature — Eldrazi Horror",
+      "oracle_text": "You may cast this card from exile.\nWhen this creature becomes the target of a spell or ability an opponent controls, exile this creature.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "swords": {
+      "name": "Swords to Plowshares",
+      "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller gains life equal to its power."
+    },
+    "dauthi_voidwalker": {
+      "name": "Dauthi Voidwalker",
+      "oracle_id": "f1c2dbe2-fbe0-4058-bdf1-91d1b1832786",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Dauthi Rogue",
+      "oracle_text": "Shadow (This creature can block or be blocked by only creatures with shadow.)\nIf a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it.\n{T}, Sacrifice this creature: Choose an exiled card an opponent owns with a void counter on it. You may play it this turn without paying its mana cost.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "war_doctor": {
+      "name": "The War Doctor",
+      "oracle_id": "d97553bf-6763-4a7b-8d82-1b438a22aa62",
+      "mana_cost": "{2}{R}{W}",
+      "type_line": "Legendary Creature — Time Lord Doctor",
+      "oracle_text": "Whenever one or more other permanents phase out and whenever one or more other cards are put into exile from anywhere, put a time counter on The War Doctor.\nWhenever The War Doctor attacks, it deals damage equal to the number of time counters on it to any target. If a creature dealt damage this way would die this turn, exile it instead.",
+      "power": "3",
+      "toughness": "5"
+    },
+    "pull_from_eternity": {
+      "name": "Pull from Eternity",
+      "oracle_id": "2903bd66-6948-445b-a18a-12e2ce1a86c3",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Put target face-up exiled card into its owner's graveyard."
+    },
+    "rest_in_peace": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    },
+    "act_of_treason": {
+      "name": "Act of Treason",
+      "oracle_id": "9d08af23-9f4a-4097-9abc-3b17475ab744",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn. (It can attack and {T} this turn.)"
+    },
+    "sower": {
+      "name": "Sower of Temptation",
+      "oracle_id": "5881aac2-4f31-45cb-bdb5-64a29ec23316",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Creature — Faerie Wizard",
+      "oracle_text": "Flying\nWhen this creature enters, gain control of target creature for as long as this creature remains on the battlefield.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sun_titan": {
+      "name": "Sun Titan",
+      "oracle_id": "b2e950fb-cb7e-40a0-a311-5bbdd0477b29",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "Vigilance\nWhenever this creature enters or attacks, you may return target permanent card with mana value 3 or less from your graveyard to the battlefield.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "pacifism": {
+      "name": "Pacifism",
+      "oracle_id": "5f5e0b10-c8cf-450c-bfd3-bcb0528ec330",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature can't attack or block."
+    },
+    "mist_leopard": {
+      "name": "Mist Leopard",
+      "oracle_id": "49cade2f-92ab-48c8-aed3-d52ab3263506",
+      "mana_cost": "{3}{G}",
+      "type_line": "Creature — Cat",
+      "oracle_text": "Shroud (This creature can't be the target of spells or abilities.)",
+      "power": "3",
+      "toughness": "2"
+    },
+    "knight_of_malice": {
+      "name": "Knight of Malice",
+      "oracle_id": "b89d912a-65a0-4bc9-9e1d-ff8317458a72",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "First strike (This creature deals combat damage before creatures without first strike.)\nHexproof from white (This creature can't be the target of white spells or abilities your opponents control.)\nThis creature gets +1/+0 as long as any player controls a white permanent.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "black_knight": {
+      "name": "Black Knight",
+      "oracle_id": "9456c5b6-946d-403a-8ed0-dff9f921d98c",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "First strike (This creature deals combat damage before creatures without first strike.)\nProtection from white (This creature can't be blocked, targeted, dealt damage, or enchanted by anything white.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "shared-exile-has-no-controller-eternal-scourge-and-opposing-dauthi-voidwalkers",
+      "name": "Shared exile has no controller: stolen Eternal Scourge is castable only by its owner, and opposing Dauthi Voidwalkers share void-countered cards",
+      "summary": "Exile is a single shared zone (CR 400.1, 406.1) whose cards have no controller (CR 108.4, 109.4, 110.1). Under CR 109.5, 'you' on Eternal Scourge in exile refers to its owner (Player B), not its last battlefield controller (Player A via Reanimate). Separately, because Dauthi Voidwalker's replacement effect and activated ability are not linked (CR 607.2), Player A's Dauthi Voidwalker can legally choose Player C's exiled card (even when Player C applied Player B's Dauthi Voidwalker replacement effect under CR 616.1), granting Player A permission to cast c_bears from exile this turn without paying its mana cost.",
+      "rules": [
+        "108.4",
+        "109.4",
+        "109.5",
+        "110.1",
+        "400.1",
+        "406.1",
+        "607.2",
+        "616.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "reanimate",
+            "card": "reanimate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "eternal_scourge",
+            "card": "eternal_scourge",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "swords",
+            "card": "swords",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "voidwalker_a",
+            "card": "dauthi_voidwalker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "voidwalker_b",
+            "card": "dauthi_voidwalker",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_bears",
+            "card": "bears",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "reanimate",
+            "target": "eternal_scourge",
+            "description": "Player A casts Reanimate returning Player B's Eternal Scourge to the battlefield under Player A's control."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Eternal Scourge enters under Player A's control; Player A loses 3 life."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "swords",
+            "target": "eternal_scourge",
+            "description": "Player B casts Swords to Plowshares targeting Eternal Scourge, triggering Eternal Scourge to exile itself."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Eternal Scourge exiles itself; Swords to Plowshares fizzles."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "eternal_scourge",
+            "from_zone": "EXILE",
+            "description": "Player A attempts to cast Eternal Scourge from exile; rejected under CR 108.4, 109.4, and 109.5 because cards in exile have no controller and 'you' refers to owner Player B."
+          },
+          "checkpoint": {
+            "id": "former-controller-cannot-cast-opponents-eternal-scourge-from-exile",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "exiled-card-you-refers-to-owner"
+              },
+              {
+                "kind": "object-zone",
+                "object": "eternal_scourge",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder",
+            "target": "c_bears",
+            "description": "Player A casts Murder destroying Player C's Grizzly Bears."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "C",
+            "order": [
+              "voidwalker_b-exile-with-void"
+            ],
+            "description": "Under CR 616.1, Player C chooses Player B's Dauthi Voidwalker replacement effect to exile c_bears into shared exile with a void counter."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "c_bears is exiled with 1 void counter in the shared exile zone (CR 400.1, 406.1)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "voidwalker_a",
+            "ability": "play-void-exiled-card",
+            "sacrifice": "voidwalker_a",
+            "search_choice": "c_bears",
+            "description": "Player A taps and sacrifices voidwalker_a, legally choosing c_bears (exiled by voidwalker_b) because Voidwalker's abilities are not linked (CR 607.2)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "voidwalker_a's activated ability resolves, choosing c_bears and granting Player A permission to play c_bears from exile this turn without paying its mana cost."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "c_bears",
+            "from_zone": "EXILE",
+            "description": "Player A casts c_bears from exile without paying its mana cost using voidwalker_a's granted play permission."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "c_bears resolves from the stack onto the battlefield under Player A's control."
+          },
+          "checkpoint": {
+            "id": "opposing-voidwalker-plays-shared-exile-void-card",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "c_bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "c_bears",
+                "controller": "A"
+              }
+            ]
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's main phase."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "eternal_scourge",
+            "from_zone": "EXILE",
+            "description": "Owner Player B legally casts Eternal Scourge from exile."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Eternal Scourge enters the battlefield under owner Player B's control."
+          },
+          "checkpoint": {
+            "id": "owner-casts-eternal-scourge-from-exile",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "eternal_scourge",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "eternal_scourge",
+                "controller": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "exile-is-shared-and-controllerless",
+          "rules": [
+            "108.4",
+            "109.4",
+            "109.5",
+            "400.1",
+            "406.1",
+            "607.2"
+          ],
+          "description": "Exiled cards belong to one shared zone without a controller: 'you' refers to owner, and unlinked exile-referencing abilities see all matching exiled cards."
+        }
+      ]
+    },
+    {
+      "id": "pull-from-eternity-and-rest-in-peace-re-exiles-as-new-object-triggering-war-doctor",
+      "name": "Pull from Eternity replaced by Rest in Peace re-exiles an exiled card as a new object (CR 406.7), clearing time counters and triggering The War Doctor",
+      "summary": "When Pull from Eternity tries to move a face-up exiled card with 2 time counters to its owner's graveyard while Rest in Peace is on the battlefield, Rest in Peace replaces the move with exiling it instead. Under CR 406.7 and CR 400.8, the card does not change zones, yet becomes a new object that has just been exiled (clearing its time counters) and triggers The War Doctor under CR 406.2.",
+      "rules": [
+        "400.8",
+        "406.2",
+        "406.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "war_doctor",
+            "card": "war_doctor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "time": 0
+            }
+          },
+          {
+            "alias": "rest_in_peace",
+            "card": "rest_in_peace",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "suspended_bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE",
+            "counters": {
+              "time": 2
+            }
+          },
+          {
+            "alias": "pull_from_eternity",
+            "card": "pull_from_eternity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pull_from_eternity",
+            "target": "suspended_bears",
+            "description": "Player A casts Pull from Eternity targeting face-up exiled suspended_bears (which has 2 time counters)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rest in Peace replaces moving suspended_bears to the graveyard with exiling it instead (CR 406.7, 400.8), and also exiles resolving Pull from Eternity; suspended_bears becomes a new exiled object with 0 time counters and The War Doctor triggers for both re-exiled suspended_bears and exiled Pull from Eternity."
+          },
+          "checkpoint": {
+            "id": "re-exiled-card-clears-counters-and-triggers-war-doctor",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "suspended_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "suspended_bears",
+                "counters": {
+                  "time": 0
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "pull_from_eternity",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "war_doctor",
+                "ability": "card-exiled-add-time-counter",
+                "count": 2
+              },
+              {
+                "kind": "object-counters",
+                "object": "war_doctor",
+                "counters": {
+                  "time": 2
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "exile-to-exile-creates-new-exiled-object-406-7",
+          "rules": [
+            "400.8",
+            "406.2",
+            "406.7"
+          ],
+          "description": "Re-exiling an already-exiled card keeps it in exile without changing zones, yet makes it a new object that has just been exiled, resetting counters and firing 'put into exile from anywhere' triggers."
+        }
+      ]
+    },
+    {
+      "id": "multiplayer-reanimate-plus-act-of-treason-exiles-creature-when-default-controller-left",
+      "name": "Multiplayer CR 800.4c: Reanimated creature stolen by Act of Treason is exiled when Act of Treason ends after default controller leaves",
+      "summary": "In a 3-player game, Player B puts Player A's Grizzly Bears onto the battlefield via Reanimate (making Player B its default controller). Player C steals it with Act of Treason and eliminates Player B. Under CR 800.4a, Grizzly Bears stays on the battlefield under Player C's control when Player B leaves. When Act of Treason expires at cleanup, no other control effect applies and default controller Player B has left the game, so CR 800.4c immediately exiles Grizzly Bears rather than returning it to owner Player A.",
+      "rules": [
+        "800.4a",
+        "800.4c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 4,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "C",
+            "life": 20,
+            "mana_pool": {
+              "R": 3
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "reanimate",
+            "card": "reanimate",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "act_of_treason",
+            "card": "act_of_treason",
+            "owner": "C",
+            "controller": "C",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "reanimate",
+            "target": "a_bears",
+            "description": "Player B casts Reanimate targeting Player A's Grizzly Bears, making Player B its default controller."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "a_bears enters the battlefield under Player B's default control; Player B loses 2 life (life 2)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player C's main phase."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "C",
+            "source": "act_of_treason",
+            "target": "a_bears",
+            "description": "Player C casts Act of Treason stealing a_bears until end of turn."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player C gains temporary control of a_bears with haste."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "B",
+            "description": "Player C attacks and defeats Player B in combat; Player B leaves the game while Player C controls a_bears."
+          },
+          "checkpoint": {
+            "id": "bears-survives-under-stealer-when-reanimator-leaves",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "a_bears",
+                "controller": "C"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "CLEANUP",
+            "description": "Cleanup step: Act of Treason's control-changing effect ends; because default controller Player B left the game and no other control effect applies, CR 800.4c immediately exiles a_bears."
+          },
+          "checkpoint": {
+            "id": "bears-exiled-at-cleanup-under-cr-800-4c",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_bears",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "default-controller-gone-exiles-object-when-temporary-control-ends",
+          "rules": [
+            "800.4a",
+            "800.4c"
+          ],
+          "description": "When a temporary control-changing effect expires and the permanent's default controller has already left the game, CR 800.4c immediately exiles it rather than returning it to its owner."
+        }
+      ]
+    },
+    {
+      "id": "layered-sower-of-temptation-reverts-to-original-controller-after-intermediate-stealer-leaves",
+      "name": "Layered Sower of Temptation (CR 800.4a): creature reverts to original controller Player A after intermediate stealer Player B leaves and Player C's Sower dies",
+      "summary": "In a 3-player game, Player A owns and casts Grizzly Bears (default controller Player A). Player B steals it with Sower of Temptation, then Player C steals it with a second Sower of Temptation. When Player B leaves the game, CR 800.4a ends Player B's control-changing effect while Grizzly Bears stays under Player C's control. When Player A later destroys Player C's Sower of Temptation, Grizzly Bears returns to default controller Player A instead of being exiled.",
+      "rules": [
+        "800.4a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 4
+            }
+          },
+          {
+            "id": "C",
+            "life": 20,
+            "mana_pool": {
+              "U": 4
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sower_b",
+            "card": "sower",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sower_c",
+            "card": "sower",
+            "owner": "C",
+            "controller": "C",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "sower_b",
+            "target": "a_bears",
+            "description": "Player B casts Sower of Temptation stealing Player A's Grizzly Bears via control-changing effect."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player B controls a_bears via sower_b."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player C's main phase."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "C",
+            "source": "sower_c",
+            "target": "a_bears",
+            "description": "Player C casts Sower of Temptation stealing a_bears from Player B."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player C controls a_bears via sower_c."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "B",
+            "description": "Player B concedes and leaves the game; CR 800.4a removes sower_b and ends Player B's control-changing effect while a_bears stays with Player C."
+          },
+          "checkpoint": {
+            "id": "bears-stays-under-c-when-intermediate-stealer-leaves",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "a_bears",
+                "controller": "C"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's main phase."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder",
+            "target": "sower_c",
+            "description": "Player A casts Murder destroying Player C's Sower of Temptation."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "sower_c dies, ending Player C's control effect; a_bears reverts to its original default controller Player A."
+          },
+          "checkpoint": {
+            "id": "bears-reverts-to-original-controller-a-not-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "a_bears",
+                "controller": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "intermediate-control-effect-ends-cleanly-on-player-leave",
+          "rules": [
+            "800.4a"
+          ],
+          "description": "When an intermediate stealer leaves the game, their control-changing effect ends cleanly and the permanent returns to its live default controller once later control effects end."
+        }
+      ]
+    },
+    {
+      "id": "sun-titan-returns-pacifism-bypassing-shroud-and-hexproof-but-blocked-by-protection",
+      "name": "Sun Titan returning Pacifism bypasses Shroud (Mist Leopard) and Hexproof from white (Knight of Malice) via CR 303.4f, but is blocked by Protection from white (Black Knight) via CR 702.16c",
+      "summary": "When Sun Titan returns an Aura (Pacifism) directly from the graveyard to the battlefield without casting it, CR 303.4f chooses what it enchants without targeting, legally attaching to Mist Leopard (Shroud, CR 702.18a) or Knight of Malice (Hexproof from white, CR 702.11d). However, Protection from white on Black Knight still bars attachment under CR 702.16c because a permanent with protection from white cannot be enchanted by white Auras.",
+      "rules": [
+        "303.4f",
+        "702.11d",
+        "702.16c",
+        "702.18a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "sun_titan",
+            "card": "sun_titan",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pacifism_1",
+            "card": "pacifism",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "pacifism_2",
+            "card": "pacifism",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "mist_leopard",
+            "card": "mist_leopard",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "knight_of_malice",
+            "card": "knight_of_malice",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "black_knight",
+            "card": "black_knight",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sun_titan",
+            "description": "Player A casts Sun Titan."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Sun Titan resolves onto the battlefield and puts its ETB trigger targeting pacifism_1 in Player A's graveyard onto the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "A",
+            "source": "pacifism_1",
+            "target": "black_knight",
+            "description": "As Sun Titan's ETB trigger resolves returning pacifism_1 via CR 303.4f, Player A attempts to choose Black Knight (Protection from white) as the enchanted creature; rejected under CR 702.16c even without targeting."
+          },
+          "checkpoint": {
+            "id": "protection-from-white-blocks-non-targeted-pacifism",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "protection-prevents-enchanting"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "mist_leopard",
+            "description": "Player A legally chooses Mist Leopard (Shroud) under CR 303.4f and CR 702.18a, attaching pacifism_1 directly without targeting."
+          },
+          "checkpoint": {
+            "id": "pacifism-attaches-to-shroud-mist-leopard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pacifism_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "pacifism_1",
+                "attached_to": "mist_leopard"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance from Player A's Turn 6 to Player B's Turn 7 (Player B draws b_lib_1 and passes)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance from Player B's Turn 7 to Player A's Turn 8 (Player A draws a_lib_1; Sun Titan can now attack)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "sun_titan->B"
+            ],
+            "description": "Player A attacks with Sun Titan, putting its attack trigger targeting pacifism_2 in Player A's graveyard onto the stack."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "knight_of_malice",
+            "description": "As pacifism_2 enters via CR 303.4f, Player A legally chooses Knight of Malice (Hexproof from white, CR 702.11d) without targeting."
+          },
+          "checkpoint": {
+            "id": "pacifism-attaches-to-hexproof-from-white-knight-of-malice",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pacifism_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "pacifism_2",
+                "attached_to": "knight_of_malice"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "non-targeted-aura-bypasses-shroud-hexproof-not-protection",
+          "rules": [
+            "303.4f",
+            "702.11d",
+            "702.16c",
+            "702.18a"
+          ],
+          "description": "Returning an Aura directly to the battlefield bypasses targeting restrictions (Shroud and Hexproof from white) under CR 303.4f, but Protection still prevents enchantment under CR 702.16c."
+        }
+      ]
+    }
+  ]
+}
