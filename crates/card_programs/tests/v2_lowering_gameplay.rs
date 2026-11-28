@@ -43,6 +43,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Druid".to_string(),
         "Elemental".to_string(),
         "Elf".to_string(),
+        "Giant".to_string(),
         "Goblin".to_string(),
         "Human".to_string(),
         "Knight".to_string(),
@@ -50,6 +51,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Peasant".to_string(),
         "Pirate".to_string(),
         "Rogue".to_string(),
+        "Shaman".to_string(),
         "Shapeshifter".to_string(),
         "Soldier".to_string(),
         "Spirit".to_string(),
@@ -4617,4 +4619,407 @@ fn gate4_engine_e1_e2_and_b1_b4_live_gameplay() {
         ObjectZone::Battlefield,
         "B4: delayed end-step trigger must find the tagged Bear in Exile and return it to the battlefield"
     );
+}
+
+#[test]
+fn stage4a_slice_a1_filtered_mana_production_and_restrictions() {
+    use spellwake_engine::mana::{ManaAbilityRef, ManaRestriction, RestrictedManaSpend};
+
+    let first_mana_id = |game: &GameState, card: u64| {
+        game.execution()
+            .programs()
+            .find(|&(c, _)| c == CardId(card))
+            .expect("program")
+            .1
+            .mana
+            .first()
+            .expect("mana ability")
+            .id
+    };
+
+    let vocab = test_vocab();
+
+    // 1. Mox Amber: 0 mana with no colored legendary creature/planeswalker, {G} when controlling one.
+    let mox_amber = compile_card(
+        &vocab,
+        "Mox Amber",
+        "Legendary Artifact",
+        Some("{0}"),
+        None,
+        "{T}: Add one mana of any color among legendary creatures and planeswalkers you control.",
+    );
+    let green_legend = compile_card(
+        &vocab,
+        "Nissa, Vastwood Seer",
+        "Legendary Creature \u{2014} Elf",
+        Some("{2}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    // Test empty domain first: tapping Mox Amber produces 0 mana without error.
+    let game_empty = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: mox_amber.clone(),
+        }],
+        &[],
+    );
+    let mox_id = object(&game_empty, 1).id();
+    let res_empty = advance(
+        &game_empty,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: mox_id,
+            ability: ManaAbilityRef::Printed(first_mana_id(&game_empty, 1)),
+        },
+    );
+    assert!(
+        res_empty.mana_production().unwrap().produced.is_empty(),
+        "Mox Amber with no colored legendary creatures/planeswalkers must produce 0 mana"
+    );
+
+    // Now with a green legendary creature: Mox Amber offers only Green and adds {G}.
+    let mut game_mox = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mox_amber,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: green_legend,
+            },
+        ],
+        &[],
+    );
+    let mox_id2 = object(&game_mox, 1).id();
+    let mox_ab2 = first_mana_id(&game_mox, 1);
+    game_mox = advance(
+        &game_mox,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: mox_id2,
+            ability: ManaAbilityRef::Printed(mox_ab2),
+        },
+    )
+    .into_state();
+    game_mox = reply(&game_mox, DecisionReply::ManaColor(ManaType::Green));
+    assert_eq!(
+        game_mox.execution().mana(ALICE, ManaType::Green),
+        1.into(),
+        "Mox Amber must add {{G}} when controlling a green legendary creature"
+    );
+
+    // 2. Chrome Mox: Imprint ETB exiles a red card from hand, then {T} adds {R}.
+    let chrome_mox = compile_card(
+        &vocab,
+        "Chrome Mox",
+        "Artifact",
+        Some("{0}"),
+        None,
+        "Imprint \u{2014} When this artifact enters, you may exile a nonartifact, nonland card from your hand.\n{T}: Add one mana of any of the exiled card's colors.",
+    );
+    let red_spell = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let mut game_cmox = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: chrome_mox,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: red_spell,
+            },
+        ],
+        &[],
+    );
+    let cmox_hand_id = object(&game_cmox, 1).id();
+    game_cmox = advance(
+        &game_cmox,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: cmox_hand_id,
+            target: None,
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    // Resolve Chrome Mox -> enters battlefield, puts Imprint ETB trigger on stack.
+    game_cmox = resolve_top(&game_cmox);
+    // Resolve Imprint ETB -> accept optional exile and pick Lightning Bolt.
+    game_cmox = resolve_top(&game_cmox);
+    if game_cmox.pending_decision().is_some() {
+        game_cmox = reply(
+            &game_cmox,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+        );
+    }
+    if game_cmox.pending_decision().is_some() {
+        let bolt_id = object(&game_cmox, 2).id();
+        game_cmox = reply(
+            &game_cmox,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bolt_id])),
+        );
+    }
+    assert_eq!(
+        object(&game_cmox, 2).zone(),
+        ObjectZone::Exile,
+        "Chrome Mox ETB must exile the imprinted card"
+    );
+    let cmox_bf_id = object(&game_cmox, 1).id();
+    let cmox_ab = first_mana_id(&game_cmox, 1);
+    game_cmox = advance(
+        &game_cmox,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: cmox_bf_id,
+            ability: ManaAbilityRef::Printed(cmox_ab),
+        },
+    )
+    .into_state();
+    game_cmox = reply(&game_cmox, DecisionReply::ManaColor(ManaType::Red));
+    assert_eq!(
+        game_cmox.execution().mana(ALICE, ManaType::Red),
+        1.into(),
+        "Chrome Mox must produce {{R}} matching the imprinted red card"
+    );
+
+    // 3. Relic of Sauron: {T}: Add two mana in any combination of {U}, {B}, and/or {R}.
+    let relic = compile_card(
+        &vocab,
+        "Relic of Sauron",
+        "Artifact",
+        Some("{4}"),
+        None,
+        "{T}: Add two mana in any combination of {U}, {B}, and/or {R}.\n{3}, {T}: Draw two cards, then discard a card.",
+    );
+    let mut game_relic = start_game(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Battlefield { controller: ALICE },
+            program: relic,
+        }],
+        &[],
+    );
+    let relic_id = object(&game_relic, 1).id();
+    let relic_ab = first_mana_id(&game_relic, 1);
+    // Reject illegal color {G}.
+    let bad_bundle = BTreeMap::from([(ManaType::Green, 2.into())]);
+    assert!(
+        game_relic
+            .advance(GameInput {
+                basis: game_relic.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::ActivateManaWithBundle {
+                    source: relic_id,
+                    ability: ManaAbilityRef::Printed(relic_ab),
+                    bundle: bad_bundle,
+                },
+            })
+            .is_err(),
+        "Relic of Sauron must reject {{G}} outside {{U}}/{{B}}/{{R}}"
+    );
+    // Accept valid combination {U}{R}.
+    let good_bundle = BTreeMap::from([(ManaType::Blue, 1.into()), (ManaType::Red, 1.into())]);
+    game_relic = advance(
+        &game_relic,
+        ALICE,
+        GameCommand::ActivateManaWithBundle {
+            source: relic_id,
+            ability: ManaAbilityRef::Printed(relic_ab),
+            bundle: good_bundle,
+        },
+    )
+    .into_state();
+    assert_eq!(game_relic.execution().mana(ALICE, ManaType::Blue), 1.into());
+    assert_eq!(game_relic.execution().mana(ALICE, ManaType::Red), 1.into());
+
+    // 4. Rosheen Meanderer: {T}: Add {C}{C}{C}{C}. Spend this mana only on costs that contain {X}.
+    let rosheen = compile_card(
+        &vocab,
+        "Rosheen Meanderer",
+        "Legendary Creature \u{2014} Giant Shaman",
+        Some("{3}{R/G}"),
+        Some(("4", "4")),
+        "{T}: Add {C}{C}{C}{C}. Spend this mana only on costs that contain {X}.",
+    );
+    let fireball = compile_card(
+        &vocab,
+        "Blaze",
+        "Sorcery",
+        Some("{X}{R}"),
+        None,
+        "Blaze deals X damage to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Iron Bear",
+        "Artifact Creature \u{2014} Bear",
+        Some("{2}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "{T}: Add {R}.",
+    );
+    let mut game_rosheen = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: rosheen,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: fireball,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+        ],
+        &[],
+    );
+    // Advance to Alice's next PrecombatMain so Rosheen has no summoning sickness.
+    for _ in 0..80 {
+        if game_rosheen
+            .turn()
+            .is_some_and(|t| t.position().number >= 3 && t.position().step == Step::PrecombatMain)
+        {
+            break;
+        }
+        game_rosheen = pass(&game_rosheen);
+    }
+    let mtn_id = object(&game_rosheen, 4).id();
+    let mtn_ab = first_mana_id(&game_rosheen, 4);
+    game_rosheen = advance(
+        &game_rosheen,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: mtn_id,
+            ability: ManaAbilityRef::Printed(mtn_ab),
+        },
+    )
+    .into_state();
+    let rosheen_id = object(&game_rosheen, 1).id();
+    let rosheen_ab = first_mana_id(&game_rosheen, 1);
+    game_rosheen = advance(
+        &game_rosheen,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: rosheen_id,
+            ability: ManaAbilityRef::Printed(rosheen_ab),
+        },
+    )
+    .into_state();
+    // Cannot spend Rosheen's restricted mana on non-X Iron Bear.
+    let bear_id = object(&game_rosheen, 3).id();
+    assert!(
+        game_rosheen
+            .advance(GameInput {
+                basis: game_rosheen.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::CastWithResources {
+                    spell: bear_id,
+                    target: None,
+                    payment: CastingPayment {
+                        mana: pay_mana(&[(ManaType::Colourless, 2)]),
+                        restricted_mana: vec![RestrictedManaSpend {
+                            mana_type: ManaType::Colourless,
+                            restriction: ManaRestriction::CostContainingX,
+                            amount: 2.into(),
+                        }],
+                        ..Default::default()
+                    },
+                },
+            })
+            .is_err(),
+        "Rosheen Meanderer mana must not pay for a spell without {{X}}"
+    );
+    // Can spend Rosheen's {C}{C}{C}{C} + {R} to cast Blaze for X=4 at Bob!
+    let blaze_id = object(&game_rosheen, 2).id();
+    game_rosheen = advance(
+        &game_rosheen,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: blaze_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                chosen_x: Some(4.into()),
+                mana: pay_mana(&[(ManaType::Red, 1), (ManaType::Colourless, 4)]),
+                restricted_mana: vec![RestrictedManaSpend {
+                    mana_type: ManaType::Colourless,
+                    restriction: ManaRestriction::CostContainingX,
+                    amount: 4.into(),
+                }],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_rosheen = resolve_top(&game_rosheen);
+    assert_eq!(
+        life(&game_rosheen, BOB),
+        16.into(),
+        "Rosheen Meanderer mana must cast Blaze for X=4 dealing 4 damage to Bob"
+    );
+
+    // 5. Arcane Signet & Command Tower compile & lower with CommanderColorIdentity.
+    let arcane_signet = compile_card(
+        &vocab,
+        "Arcane Signet",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{T}: Add one mana of any color in your commander's color identity.",
+    );
+    assert_eq!(arcane_signet.mana.len(), 1);
+    let command_tower = compile_card(
+        &vocab,
+        "Command Tower",
+        "Land",
+        None,
+        None,
+        "{T}: Add one mana of any color in your commander's color identity.",
+    );
+    assert_eq!(command_tower.mana.len(), 1);
 }

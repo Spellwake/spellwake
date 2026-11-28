@@ -2366,6 +2366,42 @@ pub(crate) fn selector_matches_permanent(
     )
     .contains(&candidate)
 }
+/// Collect all colored mana types present among battlefield permanents matching `selector`.
+pub(crate) fn colors_among_permanents(
+    cards: &GameObjects,
+    evaluated: &EvaluatedCharacteristics,
+    source: ObjectId,
+    controller: SeatId,
+    selector: &PermanentSelector,
+    name_rules: &NameRules,
+) -> BTreeSet<crate::mana::ManaType> {
+    let battlefield = cards
+        .iter()
+        .filter(|card| card.zone() == ObjectZone::Battlefield)
+        .map(|card| card.id())
+        .collect();
+    select_affected(
+        selector,
+        source,
+        controller,
+        &evaluated.objects,
+        &battlefield,
+        name_rules,
+        None,
+        None,
+    )
+    .into_iter()
+    .filter_map(|id| evaluated.objects.get(&id))
+    .flat_map(|obj| obj.current_colors.iter().copied())
+    .map(|color| match color {
+        Color::White => crate::mana::ManaType::White,
+        Color::Blue => crate::mana::ManaType::Blue,
+        Color::Black => crate::mana::ManaType::Black,
+        Color::Red => crate::mana::ManaType::Red,
+        Color::Green => crate::mana::ManaType::Green,
+    })
+    .collect()
+}
 fn last_imprinted_creature(
     source: ObjectId,
     objects: &BTreeMap<ObjectId, ObjectCharacteristics>,

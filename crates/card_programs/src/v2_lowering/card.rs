@@ -233,6 +233,56 @@ struct FaceLayoutFlags {
     allow_disturb: bool,
 }
 
+fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
+    let effects_read = |effects: &[v2::Effect]| {
+        effects.iter().any(|eff| match eff {
+            v2::Effect::MutatePlayer {
+                mutation:
+                    v2::PlayerMutation::AddMana(v2::ManaSpec::ColorFromDomain {
+                        domain: v2::ManaColorDomain::ExiledWithSelf,
+                        ..
+                    }),
+                ..
+            } => true,
+            v2::Effect::ZoneOp { subject, .. } => matches!(
+                subject,
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheExiledCard)
+            ),
+            _ => false,
+        })
+    };
+    face.statics.iter().any(|st| {
+        matches!(
+            st,
+            v2::StaticAbility::VisibilityRule {
+                kind: v2::VisibilityKind::LookAtExiledWithSelf,
+                ..
+            } | v2::StaticAbility::ZoneCastPermission {
+                subject: Some(v2::SubjectRef::Anaphora(v2::AnaphoraRef::TheExiledCard)),
+                ..
+            }
+        ) || matches!(
+            st,
+            v2::StaticAbility::ZoneCastPermission {
+                filter: Some(f),
+                ..
+            } if f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+        ) || matches!(
+            st,
+            v2::StaticAbility::SubjectRule {
+                rule: v2::SubjectStaticRule::CopyActivatedAbilities(f),
+                ..
+            } if f.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+        )
+    }) || face.abilities.iter().any(|ab| match ab {
+        v2::Ability::Activated { body, .. }
+        | v2::Ability::Triggered { body, .. }
+        | v2::Ability::Loyalty { body, .. }
+        | v2::Ability::SagaChapter { body, .. } => effects_read(body),
+        _ => false,
+    })
+}
+
 fn lower_face_v2_inner(
     card: &InventoryCard,
     face: &CatalogFace,
@@ -251,6 +301,7 @@ fn lower_face_v2_inner(
         && compiled.keywords.is_empty()
         && compiled.statics.is_empty()
         && compiled.replacements.is_empty();
+    ctx.link_exiles_to_source = face_reads_exiled_with_self(compiled);
     let is_spell = matches!(program.kind, ProgramKind::Spell(_));
 
     // Wire Siege defeated trigger (exile defeated Siege, then cast transformed).

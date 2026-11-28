@@ -3044,7 +3044,7 @@ fn v2_wave8_compositional_grammar_deep_ir_assertions() {
             )
     ));
 
-    // 6. Command Tower fails closed honestly (ManaSpec::AnyColor has no commander color identity qualifier)
+    // 6. Command Tower compiles strictly to ManaSpec::ColorFromDomain(CommanderColorIdentity), never unconstrained AnyColor
     let tower = compile_card_v2(
         &CardInput {
             oracle_id: "command-tower",
@@ -3058,7 +3058,21 @@ fn v2_wave8_compositional_grammar_deep_ir_assertions() {
         },
         &vocab,
     );
-    assert!(!tower.strictly_compiled);
+    assert!(tower.strictly_compiled);
+    assert!(matches!(
+        tower.faces[0].abilities.as_slice(),
+        [Ability::Activated { body, .. }]
+            if matches!(
+                body.as_slice(),
+                [Effect::MutatePlayer {
+                    mutation: PlayerMutation::AddMana(ManaSpec::ColorFromDomain {
+                        amount: ValueExpr::Const(1),
+                        domain: spellwake_oracle_compiler::v2::ir::ManaColorDomain::CommanderColorIdentity,
+                    }),
+                    ..
+                }]
+            )
+    ));
     // Plain `Add one mana of any color.` still compiles faithfully to ManaSpec::AnyColor
     let paradise = compile_v2_strict(
         "Birds of Paradise",
@@ -3493,7 +3507,7 @@ fn v2_wave9_compositional_grammar_deep_ir_assertions() {
             )
     ));
 
-    // 9. Rosheen Meanderer fails closed honestly (SpendOnlyColorOnX(EMPTY) proxy purged)
+    // 9. Rosheen Meanderer compiles strictly to ManaSpendPurpose::CostsContainingX (never SpendOnlyColorOnX(EMPTY) proxy)
     let rosheen = compile_card_v2(
         &CardInput {
             oracle_id: "rosheen-meanderer",
@@ -3507,7 +3521,20 @@ fn v2_wave9_compositional_grammar_deep_ir_assertions() {
         },
         &vocab,
     );
-    assert!(!rosheen.strictly_compiled);
+    assert!(rosheen.strictly_compiled);
+    assert!(matches!(
+        rosheen.faces[0].abilities.as_slice(),
+        [Ability::Activated { body, .. }]
+            if body.iter().any(|e| matches!(
+                e,
+                Effect::MutatePlayer {
+                    mutation: PlayerMutation::ManaRule(ManaRuleKind::SpendPurpose(
+                        spellwake_oracle_compiler::v2::ir::ManaSpendPurpose::CostsContainingX
+                    )),
+                    ..
+                }
+            ))
+    ));
     let _ = ManaRuleKind::SpendOnlyColorOnX(ColorMask::EMPTY);
 
     // 10. Goblin Recruiter -> ZoneOp(Move, Top + AnyOrder)

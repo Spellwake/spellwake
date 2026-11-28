@@ -342,7 +342,7 @@ fn lower_exile(
     let destination = EngineZoneDest::Exile {
         face_down: is_face_down,
         viewer: is_face_down.then_some(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
-        link_to_source: false,
+        link_to_source: ctx.link_exiles_to_source,
         delayed_return: None,
         link_group: None,
     };

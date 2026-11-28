@@ -5052,6 +5052,7 @@ impl EffectWindow {
             | crate::mana::ManaRestriction::ArtifactSpellOrAnyAbility
             | crate::mana::ManaRestriction::ActivatedAbility
             | crate::mana::ManaRestriction::NotSpellFromHand => true,
+            crate::mana::ManaRestriction::CostContainingX => has_x_cost,
             crate::mana::ManaRestriction::CreatureSpellOrAbility
             | crate::mana::ManaRestriction::CreatureAbility => source.is_creature(),
             crate::mana::ManaRestriction::EquipmentOrEquipAbility => source

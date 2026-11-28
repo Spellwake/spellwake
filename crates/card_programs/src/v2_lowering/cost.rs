@@ -1797,6 +1797,77 @@ fn try_lower_mana_spec_outputs(
             }
             _ => Ok(None),
         },
+        v2::ManaSpec::ColorFromDomain { amount, domain } => {
+            if !matches!(amount, v2::ValueExpr::Const(1)) {
+                return Ok(None);
+            }
+            match domain {
+                v2::ManaColorDomain::CommanderColorIdentity => {
+                    Ok(Some(vec![ManaOutput::SpecialColor(
+                        SpecialColorYield::CommanderColorIdentity,
+                    )]))
+                }
+                v2::ManaColorDomain::OpponentsLandCouldProduce => {
+                    Ok(Some(vec![ManaOutput::SpecialColor(
+                        SpecialColorYield::OpponentsLandColors,
+                    )]))
+                }
+                v2::ManaColorDomain::Among(filter) => {
+                    let subj = v2::SubjectRef::Each(filter.clone());
+                    let Ok(sel) = lower_permanent_selector(&subj, ctx) else {
+                        return Ok(None);
+                    };
+                    Ok(Some(vec![ManaOutput::SpecialColor(
+                        SpecialColorYield::ColorsAmong(Box::new(sel)),
+                    )]))
+                }
+                v2::ManaColorDomain::ExiledWithSelf => Ok(Some(vec![ManaOutput::SpecialColor(
+                    SpecialColorYield::ExiledWithSource,
+                )])),
+                v2::ManaColorDomain::ProducedBySubject(_) => Ok(None),
+            }
+        }
+        v2::ManaSpec::AnyCombination { amount, choices } => {
+            let v2::ValueExpr::Const(n) = amount else {
+                return Ok(None);
+            };
+            let Ok(amt) = u8::try_from(*n) else {
+                return Ok(None);
+            };
+            if amt == 0 || choices.is_empty() {
+                return Ok(None);
+            }
+            let mut colors = BTreeSet::new();
+            for ch in choices {
+                let Ok(bundle) = lower_v2_mana_bundle(ch) else {
+                    return Ok(None);
+                };
+                if bundle.len() == 1
+                    && let Some((&mt, qty)) = bundle.iter().next()
+                    && mt != ManaType::Colourless
+                    && *qty == RulesInteger::from(1)
+                {
+                    colors.insert(mt);
+                } else {
+                    return Ok(None);
+                }
+            }
+            if colors.is_empty() {
+                return Ok(None);
+            }
+            if amt == 1 {
+                return Ok(Some(vec![ManaOutput::ChooseColor {
+                    amount: 1.into(),
+                    colors,
+                }]));
+            }
+            Ok(Some(vec![ManaOutput::SpecialColor(
+                SpecialColorYield::ColorCombination {
+                    amount: amt,
+                    colors,
+                },
+            )]))
+        }
         v2::ManaSpec::DifferentColors(v2::ValueExpr::Const(2)) => {
             Ok(Some(vec![ManaOutput::TwoColors { distinct: true }]))
         }
@@ -2077,6 +2148,18 @@ fn lower_mana_spend_purpose(
                 pred,
             )))
         }
+        v2::ManaSpendPurpose::CostsContainingX => Some(ManaOutputRestriction::Fixed(
+            ManaRestriction::CostContainingX,
+        )),
+        v2::ManaSpendPurpose::CostsContainingColorless => {
+            let pred = ManaSpendPredicate {
+                allow_cost_containing_colorless: true,
+                ..Default::default()
+            };
+            Some(ManaOutputRestriction::Fixed(ManaRestriction::Predicate(
+                pred,
+            )))
+        }
         v2::ManaSpendPurpose::AnyOf(purposes) => {
             if purposes.is_empty() {
                 return None;
@@ -2167,6 +2250,14 @@ fn append_purpose_to_predicate(
         }
         v2::ManaSpendPurpose::Foretell => {
             pred.special_actions.insert(ManaSpecialAction::Foretell);
+            Some(())
+        }
+        v2::ManaSpendPurpose::CostsContainingX => {
+            pred.allow_cost_containing_x = true;
+            Some(())
+        }
+        v2::ManaSpendPurpose::CostsContainingColorless => {
+            pred.allow_cost_containing_colorless = true;
             Some(())
         }
         v2::ManaSpendPurpose::AnyOf(inner) => {

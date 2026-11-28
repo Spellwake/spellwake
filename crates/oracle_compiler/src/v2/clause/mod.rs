@@ -1783,6 +1783,37 @@ fn parse_single_clause(
         }
         return Err(ts.err("expected mana spend purpose after `This mana can't be spent to`"));
     }
+    if ts.eat_phrase(&["spend", "this", "mana", "only", "on"]) {
+        if ts.eat_phrase(&["costs", "that", "contain"])
+            && let Some(mc) = ts.eat_mana_cost()
+        {
+            if mc.symbols == [crate::v2::ir::ManaSymbol::VariableX] {
+                return Ok((
+                    vec![mutate_player(
+                        PlayerRef::You,
+                        PlayerMutation::ManaRule(ManaRuleKind::SpendPurpose(
+                            crate::v2::ir::ManaSpendPurpose::CostsContainingX,
+                        )),
+                        Duration::Instant,
+                    )],
+                    Some(PlayerRef::You),
+                ));
+            }
+            if mc.symbols == [crate::v2::ir::ManaSymbol::Colorless] {
+                return Ok((
+                    vec![mutate_player(
+                        PlayerRef::You,
+                        PlayerMutation::ManaRule(ManaRuleKind::SpendPurpose(
+                            crate::v2::ir::ManaSpendPurpose::CostsContainingColorless,
+                        )),
+                        Duration::Instant,
+                    )],
+                    Some(PlayerRef::You),
+                ));
+            }
+        }
+        return Err(ts.err("expected mana spend purpose after `Spend this mana only on`"));
+    }
     if ts.eat_phrase(&["spend", "this", "mana", "only", "to"]) {
         if ts.eat_phrase(&["cast", "spells", "from"]) {
             let zref = parse_zone_ref(ts)?;

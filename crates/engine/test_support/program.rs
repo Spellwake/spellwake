@@ -13112,6 +13112,13 @@ fn mana_output_view(output: &ManaOutput) -> Value {
             SpecialColorYield::CommanderColorIdentity => json!({"tag":"CommanderColorIdentity"}),
             SpecialColorYield::ChosenPlayerColor => json!({"tag":"ChosenPlayerColor"}),
             SpecialColorYield::OpponentsLandColors => json!({"tag":"OpponentsLandColors"}),
+            SpecialColorYield::ColorsAmong(permanents) => {
+                json!({"tag":"ColorsAmong","permanents":selector(permanents)})
+            }
+            SpecialColorYield::ExiledWithSource => json!({"tag":"ExiledWithSource"}),
+            SpecialColorYield::ColorCombination { amount, colors } => {
+                json!({"tag":"ColorCombination","amount":amount,"colors":colors.iter().map(|kind|format!("{kind:?}")).collect::<Vec<_>>()})
+            }
             SpecialColorYield::EntryChosenColor { fixed } => {
                 json!({"tag":"EntryChosenColor","fixed":format!("{fixed:?}")})
             }

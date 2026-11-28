@@ -75,6 +75,10 @@ pub(crate) struct LowerCtx<'a> {
     /// Nesting depth inside structured control flow (`BranchCondition`, etc.) where
     /// `lower_step_with_target_dispatch` must NOT promote `acc` into `FixedTargetClause`.
     pub inside_control_flow_depth: usize,
+    /// True when another ability or static on this face reads cards exiled with this source
+    /// (CR 607 linked abilities, e.g. Imprint / Chrome Mox / Pit of Offerings), so exile ops
+    /// emit `link_to_source: true`.
+    pub link_exiles_to_source: bool,
 }
 
 /// How `"If you didn't put a card into <zone> this way"` observes whether a prior zone move succeeded.
@@ -118,6 +122,7 @@ impl<'a> LowerCtx<'a> {
             has_only_single_ability: false,
             last_zone_put: None,
             inside_control_flow_depth: 0,
+            link_exiles_to_source: false,
         }
     }
 

@@ -448,123 +448,167 @@ impl EffectWindow {
                 self.restriction_allows_ability(rule, current, cost, false, None)
             })
         };
-        let spend =
-            match (&mana_cost, &selected) {
-                (_, ManaOutput::SpecialColor(SpecialColorYield::HybridFilter { colors })) => {
-                    let spend = pay(&ManaCost::generic(1.into()))?;
-                    if spend.len() != 1 || !colors.contains(&spend[0].mana_type) {
-                        return Err(EffectError::IllegalHybridManaPayment);
-                    }
-                    let values = bundle.ok_or(EffectError::IllegalManaBundle)?;
-                    if values.is_empty()
-                        || values
-                            .iter()
-                            .any(|(kind, amount)| !colors.contains(kind) || !amount.is_positive())
-                        || values
-                            .values()
-                            .fold(RulesInteger::from(0), |sum, amount| sum.plus(amount))
-                            != 2.into()
-                    {
-                        return Err(EffectError::IllegalManaBundle);
-                    }
-                    spend
+        let spend = match (&mana_cost, &selected) {
+            (_, ManaOutput::SpecialColor(SpecialColorYield::HybridFilter { colors })) => {
+                let spend = pay(&ManaCost::generic(1.into()))?;
+                if spend.len() != 1 || !colors.contains(&spend[0].mana_type) {
+                    return Err(EffectError::IllegalHybridManaPayment);
                 }
-                (Some(cost), ManaOutput::Dynamic(DynamicManaYield::GreatestCreaturePower)) => {
-                    pay(cost)?
-                }
-                (Some(cost), ManaOutput::TwoColors { distinct }) => {
-                    let spend = pay(cost)?;
-                    let values = bundle.ok_or(EffectError::IllegalManaBundle)?;
-                    if *distinct {
-                        if values.len() != 2
-                            || values.iter().any(|(kind, amount)| {
-                                *kind == ManaType::Colourless || *amount != 1.into()
-                            })
-                        {
-                            return Err(EffectError::IllegalManaBundle);
-                        }
-                    } else if values.iter().any(|(kind, amount)| {
-                        *kind == ManaType::Colourless || !amount.is_positive()
-                    }) || values
+                let values = bundle.ok_or(EffectError::IllegalManaBundle)?;
+                if values.is_empty()
+                    || values
+                        .iter()
+                        .any(|(kind, amount)| !colors.contains(kind) || !amount.is_positive())
+                    || values
                         .values()
                         .fold(RulesInteger::from(0), |sum, amount| sum.plus(amount))
                         != 2.into()
+                {
+                    return Err(EffectError::IllegalManaBundle);
+                }
+                spend
+            }
+            (Some(cost), ManaOutput::Dynamic(DynamicManaYield::GreatestCreaturePower)) => {
+                pay(cost)?
+            }
+            (
+                Some(cost),
+                ManaOutput::SpecialColor(SpecialColorYield::ColorCombination { amount, colors }),
+            ) => {
+                let spend = pay(cost)?;
+                let values = bundle.ok_or(EffectError::IllegalManaBundle)?;
+                if values.is_empty()
+                    || values
+                        .iter()
+                        .any(|(kind, qty)| !colors.contains(kind) || !qty.is_positive())
+                    || values
+                        .values()
+                        .fold(RulesInteger::from(0), |sum, qty| sum.plus(qty))
+                        != RulesInteger::from(i64::from(*amount))
+                {
+                    return Err(EffectError::IllegalManaBundle);
+                }
+                spend
+            }
+            (Some(cost), ManaOutput::TwoColors { distinct }) => {
+                let spend = pay(cost)?;
+                let values = bundle.ok_or(EffectError::IllegalManaBundle)?;
+                if *distinct {
+                    if values.len() != 2
+                        || values.iter().any(|(kind, amount)| {
+                            *kind == ManaType::Colourless || *amount != 1.into()
+                        })
                     {
                         return Err(EffectError::IllegalManaBundle);
                     }
-                    spend
-                }
-                (Some(cost), _) => {
-                    if bundle.is_some() {
-                        return Err(EffectError::IllegalManaBundle);
-                    }
-                    pay(cost)?
-                }
-                (None, ManaOutput::CounterBased(CounterManaYield::RemoveStorageCounters)) => {
-                    if payment.is_some() || !restricted.is_empty() {
-                        return Err(EffectError::InvalidManaPayment(
-                            ManaPaymentError::WrongTotal,
-                        ));
-                    }
-                    let values = bundle.ok_or(EffectError::IllegalManaBundle)?;
-                    if values.iter().any(|(kind, amount)| {
-                        *kind != ManaType::Colourless || !amount.is_positive()
-                    }) {
-                        return Err(EffectError::IllegalManaBundle);
-                    }
-                    let amount = values
-                        .get(&ManaType::Colourless)
-                        .cloned()
-                        .unwrap_or_else(|| 0.into());
-                    let available = self
-                        .characteristics
-                        .storage
-                        .get(&source)
-                        .cloned()
-                        .unwrap_or_else(|| 0.into());
-                    if amount > available {
-                        return Err(EffectError::IllegalManaBundle);
-                    }
-                    Vec::new()
-                }
-                (None, ManaOutput::TwoColors { distinct }) => {
-                    if payment.is_some() || !restricted.is_empty() {
-                        return Err(EffectError::InvalidManaPayment(
-                            ManaPaymentError::WrongTotal,
-                        ));
-                    }
-                    let values = bundle.ok_or(EffectError::IllegalManaBundle)?;
-                    if *distinct {
-                        if values.len() != 2
-                            || values.iter().any(|(kind, amount)| {
-                                *kind == ManaType::Colourless || *amount != 1.into()
-                            })
-                        {
-                            return Err(EffectError::IllegalManaBundle);
-                        }
-                    } else if values.iter().any(|(kind, amount)| {
-                        *kind == ManaType::Colourless || !amount.is_positive()
-                    }) || values
+                } else if values
+                    .iter()
+                    .any(|(kind, amount)| *kind == ManaType::Colourless || !amount.is_positive())
+                    || values
                         .values()
                         .fold(RulesInteger::from(0), |sum, amount| sum.plus(amount))
                         != 2.into()
+                {
+                    return Err(EffectError::IllegalManaBundle);
+                }
+                spend
+            }
+            (Some(cost), _) => {
+                if bundle.is_some() {
+                    return Err(EffectError::IllegalManaBundle);
+                }
+                pay(cost)?
+            }
+            (None, ManaOutput::CounterBased(CounterManaYield::RemoveStorageCounters)) => {
+                if payment.is_some() || !restricted.is_empty() {
+                    return Err(EffectError::InvalidManaPayment(
+                        ManaPaymentError::WrongTotal,
+                    ));
+                }
+                let values = bundle.ok_or(EffectError::IllegalManaBundle)?;
+                if values
+                    .iter()
+                    .any(|(kind, amount)| *kind != ManaType::Colourless || !amount.is_positive())
+                {
+                    return Err(EffectError::IllegalManaBundle);
+                }
+                let amount = values
+                    .get(&ManaType::Colourless)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into());
+                let available = self
+                    .characteristics
+                    .storage
+                    .get(&source)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into());
+                if amount > available {
+                    return Err(EffectError::IllegalManaBundle);
+                }
+                Vec::new()
+            }
+            (
+                None,
+                ManaOutput::SpecialColor(SpecialColorYield::ColorCombination { amount, colors }),
+            ) => {
+                if payment.is_some() || !restricted.is_empty() {
+                    return Err(EffectError::InvalidManaPayment(
+                        ManaPaymentError::WrongTotal,
+                    ));
+                }
+                let values = bundle.ok_or(EffectError::IllegalManaBundle)?;
+                if values.is_empty()
+                    || values
+                        .iter()
+                        .any(|(kind, qty)| !colors.contains(kind) || !qty.is_positive())
+                    || values
+                        .values()
+                        .fold(RulesInteger::from(0), |sum, qty| sum.plus(qty))
+                        != RulesInteger::from(i64::from(*amount))
+                {
+                    return Err(EffectError::IllegalManaBundle);
+                }
+                Vec::new()
+            }
+            (None, ManaOutput::TwoColors { distinct }) => {
+                if payment.is_some() || !restricted.is_empty() {
+                    return Err(EffectError::InvalidManaPayment(
+                        ManaPaymentError::WrongTotal,
+                    ));
+                }
+                let values = bundle.ok_or(EffectError::IllegalManaBundle)?;
+                if *distinct {
+                    if values.len() != 2
+                        || values.iter().any(|(kind, amount)| {
+                            *kind == ManaType::Colourless || *amount != 1.into()
+                        })
                     {
                         return Err(EffectError::IllegalManaBundle);
                     }
-                    Vec::new()
+                } else if values
+                    .iter()
+                    .any(|(kind, amount)| *kind == ManaType::Colourless || !amount.is_positive())
+                    || values
+                        .values()
+                        .fold(RulesInteger::from(0), |sum, amount| sum.plus(amount))
+                        != 2.into()
+                {
+                    return Err(EffectError::IllegalManaBundle);
                 }
-                (None, _) => {
-                    if bundle.is_some() {
-                        return Err(EffectError::IllegalManaBundle);
-                    }
-                    if payment.is_some() || !restricted.is_empty() {
-                        return Err(EffectError::InvalidManaPayment(
-                            ManaPaymentError::WrongTotal,
-                        ));
-                    }
-                    Vec::new()
+                Vec::new()
+            }
+            (None, _) => {
+                if bundle.is_some() {
+                    return Err(EffectError::IllegalManaBundle);
                 }
-            };
+                if payment.is_some() || !restricted.is_empty() {
+                    return Err(EffectError::InvalidManaPayment(
+                        ManaPaymentError::WrongTotal,
+                    ));
+                }
+                Vec::new()
+            }
+        };
         let window = match &parent {
             ManaParent::Priority => {
                 self.window
@@ -1062,7 +1106,101 @@ impl EffectWindow {
                         append,
                     ))
                 }
-                SpecialColorYield::HybridFilter { .. } => {
+                SpecialColorYield::ColorsAmong(selector) => {
+                    let eval_world = next.evaluated_characteristics()?;
+                    let colors = crate::characteristics::colors_among_permanents(
+                        next.window.cards(),
+                        &eval_world,
+                        source,
+                        actor,
+                        &selector,
+                        &next.name_rules,
+                    );
+                    if colors.is_empty() {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            BTreeMap::new(),
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        return Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ));
+                    }
+                    let frame = ManaColorChoice {
+                        revision,
+                        source,
+                        ability,
+                        chooser: actor,
+                        amount: 1.into(),
+                        colors,
+                    };
+                    next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                        frame: frame.clone(),
+                        parent,
+                        controller_damage: None,
+                        triggered: false,
+                        activation_controller: None,
+                        restriction: resolved_restriction,
+                        sacrificed_source: None,
+                    })));
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Pending { frame },
+                        append,
+                    ))
+                }
+                SpecialColorYield::ExiledWithSource => {
+                    let eval_world = next.evaluated_characteristics()?;
+                    let colors = next.exiled_with_source_colors(source, &eval_world);
+                    if colors.is_empty() {
+                        let production = next.credit_mana_at_cut(
+                            source,
+                            ability,
+                            (actor, actor),
+                            BTreeMap::new(),
+                            resolved_restriction,
+                            false,
+                            None,
+                            &mut append,
+                        )?;
+                        return Ok(ManaActivationProgress::new(
+                            next,
+                            ManaActivationResult::Complete { production },
+                            append,
+                        ));
+                    }
+                    let frame = ManaColorChoice {
+                        revision,
+                        source,
+                        ability,
+                        chooser: actor,
+                        amount: 1.into(),
+                        colors,
+                    };
+                    next.pending_work = Some(PendingWork::ManaColor(Box::new(ManaColorWork {
+                        frame: frame.clone(),
+                        parent,
+                        controller_damage: None,
+                        triggered: false,
+                        activation_controller: None,
+                        restriction: resolved_restriction,
+                        sacrificed_source: None,
+                    })));
+                    Ok(ManaActivationProgress::new(
+                        next,
+                        ManaActivationResult::Pending { frame },
+                        append,
+                    ))
+                }
+                SpecialColorYield::HybridFilter { .. }
+                | SpecialColorYield::ColorCombination { .. } => {
                     let production = next.credit_mana_at_cut(
                         source,
                         ability,

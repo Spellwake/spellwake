@@ -22,7 +22,9 @@ mod world;
 mod world_eval;
 
 pub use colors::{Color, ColorFilter, ColorOperation, StaticColorOperand};
-pub(crate) use evaluation::{count_permanents, evaluate, selector_matches_permanent};
+pub(crate) use evaluation::{
+    colors_among_permanents, count_permanents, evaluate, selector_matches_permanent,
+};
 pub use static_rules::*;
 pub use types::*;
 pub(crate) use world_eval::{

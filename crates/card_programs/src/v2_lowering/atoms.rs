@@ -312,6 +312,8 @@ fn collect_choice_bundles(
             Ok(())
         }
         v2::ManaSpec::AnyColor { .. }
+        | v2::ManaSpec::ColorFromDomain { .. }
+        | v2::ManaSpec::AnyCombination { .. }
         | v2::ManaSpec::DifferentColors(_)
         | v2::ManaSpec::ChosenColor(_)
         | v2::ManaSpec::ThatColor(_)
@@ -359,6 +361,12 @@ pub(crate) fn lower_mana_spec(
             } else {
                 Err(LoweringError::Unsupported("v2:mana-spec:any-combination"))
             }
+        }
+        v2::ManaSpec::ColorFromDomain { .. } => {
+            Err(LoweringError::Unsupported("v2:mana-spec:color-from-domain"))
+        }
+        v2::ManaSpec::AnyCombination { .. } => {
+            Err(LoweringError::Unsupported("v2:mana-spec:any-combination"))
         }
         v2::ManaSpec::DifferentColors(amount) => {
             let lowered = lower_value_expr(amount, ctx)?;
@@ -438,7 +446,10 @@ pub(crate) fn lower_mana_spec(
                         amount: lowered_scale,
                     })
                 }
-                v2::ManaSpec::ThatColor(_) | v2::ManaSpec::Scaled { .. } => {
+                v2::ManaSpec::ThatColor(_)
+                | v2::ManaSpec::Scaled { .. }
+                | v2::ManaSpec::ColorFromDomain { .. }
+                | v2::ManaSpec::AnyCombination { .. } => {
                     Err(LoweringError::Unsupported("v2:mana-spec:nested-scaled"))
                 }
             }

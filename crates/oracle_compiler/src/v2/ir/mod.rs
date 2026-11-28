@@ -33,6 +33,16 @@ pub enum Duration {
     Permanent,
 }
 
+/// Typed color domain for dynamically-restricted mana production.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ManaColorDomain {
+    CommanderColorIdentity,
+    Among(Box<ObjectFilter>),
+    ExiledWithSelf,
+    OpponentsLandCouldProduce,
+    ProducedBySubject(Box<SubjectRef>),
+}
+
 /// Typed mana production specification.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ManaSpec {
@@ -41,6 +51,14 @@ pub enum ManaSpec {
     AnyColor {
         amount: ValueExpr,
         single_color: bool,
+    },
+    ColorFromDomain {
+        amount: ValueExpr,
+        domain: ManaColorDomain,
+    },
+    AnyCombination {
+        amount: ValueExpr,
+        choices: Vec<ManaCost>,
     },
     DifferentColors(ValueExpr),
     ChosenColor(ValueExpr),
@@ -52,13 +70,15 @@ pub enum ManaSpec {
     },
 }
 
-/// Typed mana spend purpose for `Spend this mana only to ...`.
+/// Typed mana spend purpose for `Spend this mana only to ...` or `Spend this mana only on ...`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ManaSpendPurpose {
     CastSpells(Option<ObjectFilter>),
     CastFromZone(ZoneKind),
     ActivateAbilities(Option<ObjectFilter>),
     Foretell,
+    CostsContainingX,
+    CostsContainingColorless,
     AnyOf(Vec<ManaSpendPurpose>),
 }
 

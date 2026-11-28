@@ -838,6 +838,9 @@ fn rewrite_mana_output(change: CreatureTypeTextChange, output: &mut ManaOutput) 
             }
             rewrite_mana_output(change, output);
         }
+        ManaOutput::SpecialColor(crate::mana::SpecialColorYield::ColorsAmong(quality)) => {
+            selector(change, quality);
+        }
         ManaOutput::Fixed(_)
         | ManaOutput::ChooseColor { .. }
         | ManaOutput::Triggered(_)
