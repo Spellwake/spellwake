@@ -99,7 +99,17 @@ fn parse_min_mana_floor_sentence(ts: &mut TokenStream<'_>) -> Option<u8> {
     let cp = ts.checkpoint();
     let _ = ts.eat_period();
     if ts.eat_phrase(&["this", "effect", "can't", "reduce", "the"])
-        && (ts.eat_phrase(&["mana", "in", "that", "cost", "to", "less", "than"])
+        && (ts.eat_phrase(&[
+            "mana",
+            "in",
+            "that",
+            "ability's",
+            "activation",
+            "cost",
+            "to",
+            "less",
+            "than",
+        ]) || ts.eat_phrase(&["mana", "in", "that", "cost", "to", "less", "than"])
             || ts.eat_phrase(&["amount", "of", "mana", "to", "less", "than"])
             || ts.eat_phrase(&["cost", "to", "less", "than"]))
         && let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
@@ -205,10 +215,152 @@ fn parse_activation_cost_modifier_static(
     }
     ts.restore(cp);
 
-    // 2b. `<Category/Keyword> costs you pay cost {M} less/more [for each ...].`
+    // 2a. `Enchanted/Equipped <type>'s activated abilities cost {M} less/more to activate` (`Power Artifact`)
+    {
+        let ecp = ts.checkpoint();
+        if ts.eat_any_word(&["enchanted", "equipped"])
+            && let Some(noun_types) =
+                ts.peek_word()
+                    .and_then(|w| match w.to_ascii_lowercase().as_str() {
+                        "artifact's" => Some(crate::ast::CardTypeMask::ARTIFACT),
+                        "creature's" => Some(crate::ast::CardTypeMask::CREATURE),
+                        "land's" => Some(crate::ast::CardTypeMask::LAND),
+                        "enchantment's" => Some(crate::ast::CardTypeMask::ENCHANTMENT),
+                        "planeswalker's" => Some(crate::ast::CardTypeMask::PLANESWALKER),
+                        "permanent's" => Some(crate::ast::CardTypeMask::EMPTY),
+                        _ => None,
+                    })
+        {
+            ts.next_word();
+            if ts.eat_phrase(&["activated", "abilities", "cost"])
+                && let Some(delta) = ts.eat_mana_cost()
+            {
+                let less = if ts.eat_phrase(&["less", "to", "activate"]) {
+                    Some(true)
+                } else if ts.eat_phrase(&["more", "to", "activate"]) {
+                    Some(false)
+                } else {
+                    None
+                };
+                if let Some(less) = less {
+                    let min_mana = parse_min_mana_floor_sentence(ts);
+                    return Ok(StaticAbility::ActivationCostModifier {
+                        scope: ActivationCostScope::OfObjects {
+                            filter: Box::new(ObjectFilter {
+                                any_types: noun_types,
+                                any_permanent: noun_types.is_empty(),
+                                predicates: vec![FilterPredicate::AttachedTo(Box::new(
+                                    SubjectRef::SelfObject,
+                                ))],
+                                ..Default::default()
+                            }),
+                            except_mana: false,
+                        },
+                        activator: None,
+                        delta,
+                        less,
+                        scale: None,
+                        min_mana,
+                        condition,
+                    });
+                }
+            }
+        }
+        ts.restore(ecp);
+    }
+
+    // 2a2. `The first activated ability [of <flt>] you activate [during your turn | each turn] [that targets <tgt>] costs {M} less/more to activate`
+    // (`Professor Hojo`, `Tezzeret, Betrayer of Flesh`)
+    {
+        let fcp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "first", "activated", "ability"]) {
+            let source_filter = if ts.eat_word("of") {
+                try_parse(ts, parse_attached_or_object_filter).ok()
+            } else {
+                None
+            };
+            if ts.eat_phrase(&["you", "activate"]) {
+                let mut turn_cond = ConditionExpr::Flag(ConditionFlag::FirstTimeEachTurn);
+                if ts.eat_phrase(&["during", "your", "turn"]) {
+                    turn_cond = ConditionExpr::And(
+                        Box::new(turn_cond),
+                        Box::new(ConditionExpr::Flag(ConditionFlag::IsYourTurn)),
+                    );
+                } else {
+                    let _ = ts.eat_phrase(&["each", "turn"]);
+                }
+                let target_filter = if ts.eat_phrase(&["that", "targets"]) {
+                    try_parse(ts, parse_attached_or_object_filter).ok()
+                } else {
+                    None
+                };
+                if ts.eat_word("costs")
+                    && let Some(delta) = ts.eat_mana_cost()
+                {
+                    let less = if ts.eat_phrase(&["less", "to", "activate"]) {
+                        Some(true)
+                    } else if ts.eat_phrase(&["more", "to", "activate"]) {
+                        Some(false)
+                    } else {
+                        None
+                    };
+                    if let Some(less) = less {
+                        let min_mana = parse_min_mana_floor_sentence(ts);
+                        let scope = if let Some(tgt) = target_filter {
+                            ActivationCostScope::Targeting {
+                                equip_only: false,
+                                source_filter: source_filter.map(Box::new),
+                                target_filter: Box::new(tgt),
+                            }
+                        } else if let Some(src) = source_filter {
+                            ActivationCostScope::OfObjects {
+                                filter: Box::new(src),
+                                except_mana: false,
+                            }
+                        } else {
+                            ActivationCostScope::Any { except_mana: false }
+                        };
+                        return Ok(StaticAbility::ActivationCostModifier {
+                            scope,
+                            activator: Some(PlayerRef::You),
+                            delta,
+                            less,
+                            scale: None,
+                            min_mana,
+                            condition: Some(and_cond(condition, turn_cond)),
+                        });
+                    }
+                }
+            }
+        }
+        ts.restore(fcp);
+    }
+
+    // 2b. `<Category/Keyword> costs <payer> pay cost {M} less/more [for each ...].`
     // Covers `Equip/Cycling/Boast/Ninjutsu/Unearth/Encore/Exhaust/Power-up costs you pay cost {M} less`
     // and spell alternative-cost reductions (`Dash`, `Flashback`, `Blitz`: `Warbringer`, `Catalyst Stone`, `Henzie`).
     {
+        let eat_costs_payer = |ts: &mut TokenStream<'_>| -> Option<(PlayerRef, Option<crate::ast::ControllerRelation>)> {
+            let pcp = ts.checkpoint();
+            if ts.eat_phrase(&["costs", "you", "pay", "cost"]) {
+                return Some((PlayerRef::You, Some(crate::ast::ControllerRelation::You)));
+            }
+            ts.restore(pcp);
+            if ts.eat_phrase(&["costs", "your", "opponents", "pay", "cost"])
+                || ts.eat_phrase(&["costs", "opponents", "pay", "cost"])
+            {
+                return Some((
+                    PlayerRef::EachOpponent,
+                    Some(crate::ast::ControllerRelation::Opponents),
+                ));
+            }
+            ts.restore(pcp);
+            if ts.eat_phrase(&["costs", "players", "pay", "cost"]) {
+                return Some((PlayerRef::EachPlayer, None));
+            }
+            ts.restore(pcp);
+            None
+        };
         const COST_CATEGORIES: &[(&str, ActivationAbilityCategory)] = &[
             ("equip", ActivationAbilityCategory::Equip),
             ("boast", ActivationAbilityCategory::Boast),
@@ -223,7 +375,7 @@ fn parse_activation_cost_modifier_static(
         for (word, kind) in COST_CATEGORIES {
             let ccp = ts.checkpoint();
             if ts.eat_word(word)
-                && ts.eat_phrase(&["costs", "you", "pay", "cost"])
+                && let Some((activator, _)) = eat_costs_payer(ts)
                 && let Some(delta) = ts.eat_mana_cost()
             {
                 let less_opt = if ts.eat_word("less") {
@@ -241,7 +393,7 @@ fn parse_activation_cost_modifier_static(
                             kind: *kind,
                             source_filter: None,
                         },
-                        activator: Some(PlayerRef::You),
+                        activator: Some(activator),
                         delta,
                         less,
                         scale,
@@ -260,7 +412,7 @@ fn parse_activation_cost_modifier_static(
         for (word, kw) in SPELL_KW_COSTS {
             let ccp = ts.checkpoint();
             if ts.eat_word(word)
-                && ts.eat_phrase(&["costs", "you", "pay", "cost"])
+                && let Some((_, ctrl)) = eat_costs_payer(ts)
                 && let Some(delta) = ts.eat_mana_cost()
             {
                 let less_opt = if ts.eat_word("less") {
@@ -276,7 +428,7 @@ fn parse_activation_cost_modifier_static(
                     return Ok(StaticAbility::CostModifier {
                         subject: ObjectFilter {
                             any_spell: true,
-                            controller: Some(crate::ast::ControllerRelation::You),
+                            controller: ctrl,
                             required_keywords: vec![*kw],
                             ..Default::default()
                         },
@@ -403,6 +555,18 @@ fn parse_activation_cost_modifier_static(
                 if !except_mana {
                     except_mana = eat_except_mana_abilities(ts);
                 }
+                let where_x = {
+                    let wcp = ts.checkpoint();
+                    if ts.eat_comma()
+                        && ts.eat_phrase(&["where", "x", "is"])
+                        && let Ok(val) = try_parse(ts, parse_static_value_expr)
+                    {
+                        Some(val)
+                    } else {
+                        ts.restore(wcp);
+                        None
+                    }
+                };
                 let min_mana = parse_min_mana_floor_sentence(ts);
                 let scope = if let Some(tgt) = target_filter {
                     let equip_only = match category {
@@ -437,7 +601,7 @@ fn parse_activation_cost_modifier_static(
                 } else {
                     ActivationCostScope::Any { except_mana }
                 };
-                return Ok(StaticAbility::ActivationCostModifier {
+                let inner = StaticAbility::ActivationCostModifier {
                     scope,
                     activator,
                     delta,
@@ -445,6 +609,14 @@ fn parse_activation_cost_modifier_static(
                     scale,
                     min_mana,
                     condition: merge_cond(condition, extra_cond),
+                };
+                return Ok(match where_x {
+                    Some(expr) => StaticAbility::BindVariable {
+                        var: VarName::X,
+                        expr,
+                        inner: Box::new(inner),
+                    },
+                    None => inner,
                 });
             }
         }
@@ -584,10 +756,68 @@ pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> 
             Some(crate::v2::lexer::TokenKind::Period)
         ));
 
+    // Strip trailing `. Otherwise, <alt static ability>` (compositional across leading & trailing conditions)
+    if let Some((dot_idx, else_start)) = find_otherwise_split(ts.tokens, ts.pos, end_trim) {
+        let first_slice = &ts.tokens[ts.pos..dot_idx];
+        let else_slice = &ts.tokens[else_start..end_trim];
+        let extracted: Option<(usize, ConditionExpr)> = if let Some(ref c) = condition {
+            Some((first_slice.len(), c.clone()))
+        } else if let Some(ala_idx) = find_as_long_as(first_slice, 0, first_slice.len())
+            && ala_idx > 0
+        {
+            let mut cond_ts = ts.sub_stream(&first_slice[ala_idx + 3..], ts.stage);
+            parse_static_condition(&mut cond_ts)
+                .ok()
+                .filter(|_| cond_ts.is_eof())
+                .map(|c| (ala_idx, c))
+        } else if first_slice.len() > 3
+            && ["during", "your", "turn"]
+                .iter()
+                .enumerate()
+                .all(|(i, &w)| {
+                    matches!(
+                        first_slice[first_slice.len() - 3 + i].kind,
+                        crate::v2::lexer::TokenKind::Word(tok) if tok.eq_ignore_ascii_case(w)
+                    )
+                })
+        {
+            Some((
+                first_slice.len() - 3,
+                ConditionExpr::Flag(ConditionFlag::IsYourTurn),
+            ))
+        } else if let Some(if_idx) = (1..first_slice.len()).find(|&idx| {
+            matches!(
+                first_slice[idx].kind,
+                crate::v2::lexer::TokenKind::Word(w) if w.eq_ignore_ascii_case("if")
+            )
+        }) {
+            let mut cond_ts = ts.sub_stream(&first_slice[if_idx + 1..], ts.stage);
+            parse_static_condition(&mut cond_ts)
+                .ok()
+                .filter(|_| cond_ts.is_eof())
+                .map(|c| (if_idx, c))
+        } else {
+            None
+        };
+        if let Some((body_len, cond_expr)) = extracted {
+            let mut body_ts = ts.sub_stream(&first_slice[..body_len], ts.stage);
+            let mut else_ts = ts.sub_stream(else_slice, ts.stage);
+            if let Ok(first_st) = parse_static_core(&mut body_ts, Some(cond_expr.clone()))
+                && body_ts.is_eof()
+                && let Ok(else_st) =
+                    parse_static_core(&mut else_ts, Some(ConditionExpr::Not(Box::new(cond_expr))))
+                && else_ts.is_eof()
+            {
+                ts.commit_substream_eof(ts.tokens.len(), &else_ts);
+                return Ok(StaticAbility::Compound(vec![first_st, else_st]));
+            }
+        }
+    }
+
     // Strip trailing `, where X is <ValueExpr>` binder (including comma inside preceding quote)
     if let Some((body_end, expr_start)) = find_where_x_is(ts.tokens, ts.pos, end_trim) {
         let mut expr_ts = ts.sub_stream(&ts.tokens[expr_start..end_trim], ts.stage);
-        if let Ok(expr) = parse_value_expr(&mut expr_ts)
+        if let Ok(expr) = parse_static_value_expr(&mut expr_ts)
             && expr_ts.is_eof()
         {
             let mut body_ts = ts.sub_stream(&ts.tokens[ts.pos..body_end], ts.stage);
@@ -772,6 +1002,20 @@ pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> 
             continue;
         }
         ts.restore(tcp);
+        if let Some(extra) = parse_retain_attachment_sentence(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if ts.peek_phrase(&["you", "may", "spend", "mana"])
+            && let Ok(extra) = try_parse(ts, |s| parse_player_static_ability(s, base_cond.clone()))
+        {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
         if ts.peek_phrase(&["as", "long", "as"])
             && let Ok(extra) = try_parse(ts, parse_static_ability)
         {
@@ -792,11 +1036,82 @@ pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> 
     Ok(wrap_compound(parts))
 }
 
+fn find_otherwise_split(
+    tokens: &[crate::v2::lexer::Token<'_>],
+    start: usize,
+    end: usize,
+) -> Option<(usize, usize)> {
+    use crate::v2::lexer::TokenKind;
+    if end < start + 4 {
+        return None;
+    }
+    for i in start..=end - 3 {
+        if matches!(tokens[i].kind, TokenKind::Period)
+            && matches!(tokens[i + 1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("otherwise"))
+            && matches!(tokens[i + 2].kind, TokenKind::Comma)
+            && i + 3 < end
+        {
+            return Some((i, i + 3));
+        }
+    }
+    None
+}
+
+fn parse_retain_attachment_sentence(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let rcp = ts.checkpoint();
+    if ts.eat_phrase(&["this", "effect", "doesn't", "remove"])
+        && (ts.eat_tilde()
+            || (try_parse(ts, parse_object_filter).is_ok()
+                && ts.eat_phrase(&["that", "are", "already", "attached", "to", "it"]))
+            || (ts.eat_phrase(&["auras", "already", "attached", "to"])
+                && opt(ts, parse_subject_ref).is_some())
+            || ts.eat_word("auras"))
+    {
+        return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+    }
+    ts.restore(rcp);
+    None
+}
+
 fn parse_if_you_cast_a_spell_this_way(
     ts: &mut TokenStream<'_>,
     condition: Option<ConditionExpr>,
 ) -> Option<StaticAbility> {
     let acp = ts.checkpoint();
+    // `If/When you cast a/an <flt> this way, it gains (<kws> [until end of turn] | "<quoted>")`
+    if ts.eat_any_phrase(&[&["if", "you", "cast"], &["when", "you", "cast"]])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && ts.eat_phrase(&["this", "way"])
+        && ts.eat_comma()
+        && ts.eat_phrase(&["it", "gains"])
+    {
+        let cast_cond = Some(and_cond(
+            condition.clone(),
+            ConditionExpr::EventCheck(EventCheckKind::PriorObjectEvent(
+                crate::v2::ir::PriorActionKind::CastThisWay,
+            )),
+        ));
+        if let Some(quoted) = ts.next_quoted()
+            && let Ok(ability) = ts.compile_quoted_permanent_ability(quoted)
+        {
+            return Some(StaticAbility::GrantAbility {
+                subject: SubjectRef::Group(Box::new(flt)),
+                ability: Box::new(ability),
+                condition: cast_cond,
+            });
+        }
+        if let Ok((keywords, _)) = try_parse(ts, parse_keyword_list)
+            && !keywords.is_empty()
+        {
+            let _ = ts.eat_phrase(&["until", "end", "of", "turn"]);
+            return Some(StaticAbility::GrantKeywords {
+                subject: SubjectRef::Group(Box::new(flt)),
+                keywords,
+                condition: cast_cond,
+            });
+        }
+    }
+    ts.restore(acp);
     if ts.eat_phrase(&["if", "you", "cast", "a", "spell", "this", "way"]) && ts.eat_comma() {
         if ts.eat_phrase(&[
             "you", "may", "cast", "it", "as", "though", "it", "had", "flash",
@@ -970,24 +1285,45 @@ fn parse_if_you_do_static_companion(ts: &mut TokenStream<'_>) -> Option<StaticAb
     let cp = ts.checkpoint();
     if ts.eat_phrase(&["if", "you", "do"]) && ts.eat_comma() {
         let body_cp = ts.checkpoint();
-        if (ts.eat_word("it") || ts.eat_tilde()) && ts.eat_phrase(&["enters", "with"]) {
-            let count = if ts.eat_any_word(&["a", "an"]) {
+        let subj_opt = if ts.eat_word("it") || ts.eat_tilde() {
+            Some(SubjectRef::SelfObject)
+        } else if ts.eat_phrase(&["that", "creature"]) {
+            Some(SubjectRef::Anaphora(
+                crate::v2::ir::AnaphoraRef::ThatCreature,
+            ))
+        } else if ts.eat_phrase(&["that", "permanent"]) {
+            Some(SubjectRef::Anaphora(
+                crate::v2::ir::AnaphoraRef::ThatPermanent,
+            ))
+        } else {
+            None
+        };
+        if let Some(subject) = subj_opt
+            && ts.eat_phrase(&["enters", "with"])
+        {
+            let mut additional = ts.eat_phrase(&["an", "additional"]);
+            let count = if additional || ts.eat_any_word(&["a", "an"]) {
                 ValueExpr::Const(1)
+            } else if ts.eat_phrase(&["that", "many"]) {
+                ValueExpr::PriorActionCount(crate::v2::ir::PriorActionKind::ThatMany)
             } else if let Ok(v) = try_parse(ts, parse_value_expr) {
                 v
             } else {
                 ts.restore(cp);
                 return None;
             };
+            if ts.eat_word("additional") {
+                additional = true;
+            }
             if let Ok(kind) = try_parse(ts, crate::v2::filter::parse_counter_kind)
                 && ts.eat_any_word(&["counter", "counters"])
                 && ts.eat_phrase(&["on", "it"])
             {
                 return Some(StaticAbility::EntersWithCountersStatic {
-                    subject: SubjectRef::SelfObject,
+                    subject,
                     kind,
                     count,
-                    additional: false,
+                    additional,
                     condition: None,
                 });
             }
@@ -1199,6 +1535,29 @@ fn parse_static_core_inner(
                 && ts.eat_comma()
             {
                 let optional = ts.eat_phrase(&["you", "may"]);
+                let half_cp = ts.checkpoint();
+                if ts.eat_phrase(&["sacrifice", "half", "the"])
+                    && let Ok(flt) = try_parse(ts, parse_object_filter)
+                {
+                    let rounding = if ts.eat_rounded_modifier() == Some(true) {
+                        crate::ast::Rounding::Up
+                    } else {
+                        crate::ast::Rounding::Down
+                    };
+                    return Ok(StaticAbility::AdditionalCost {
+                        costs: vec![crate::v2::ir::Cost::Sacrifice {
+                            count: ValueExpr::Div {
+                                expr: Box::new(ValueExpr::Count(Box::new(flt.clone()))),
+                                denom: 2,
+                                rounding,
+                            },
+                            filter: flt,
+                        }],
+                        optional,
+                        spell_filter,
+                    });
+                }
+                ts.restore(half_cp);
                 if let Ok(costs) = try_parse(ts, parse_cost_list)
                     && !costs.is_empty()
                 {
@@ -1359,12 +1718,24 @@ fn parse_static_core_inner(
             return Ok(StaticAbility::GlobalFlag(StaticFlagKind::AnyNumberInDeck));
         }
         let mut saw_name = false;
-        while let Some(w) = ts.peek_word() {
-            if w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-                || matches!(
-                    w,
-                    "of" | "the" | "in" | "and" | "to" | "for" | "with" | "from" | "on"
-                )
+        loop {
+            let ncp = ts.checkpoint();
+            if ts.eat_comma() {
+                if ts
+                    .peek_word()
+                    .is_some_and(|w| w.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+                {
+                    continue;
+                }
+                ts.restore(ncp);
+                break;
+            }
+            if let Some(w) = ts.peek_word()
+                && (w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    || matches!(
+                        w,
+                        "of" | "the" | "in" | "and" | "to" | "for" | "with" | "from" | "on"
+                    ))
             {
                 ts.next_word();
                 saw_name = true;
@@ -1665,6 +2036,7 @@ fn parse_static_core_inner(
                         ..Default::default()
                     };
                 }
+                let mut extra_zones: Vec<crate::v2::ir::ZoneRef> = Vec::new();
                 if zone.is_none() && ts.eat_word("from") {
                     if ts.eat_word("among") {
                         let _ = ts.eat_word("the");
@@ -1677,6 +2049,19 @@ fn parse_static_core_inner(
                     } else {
                         let _ = ts.eat_phrase(&["the", "top", "of"]);
                         zone = opt(ts, parse_zone_ref);
+                        while zone.is_some() {
+                            let zcp = ts.checkpoint();
+                            if ts.eat_word("or") {
+                                let _ = ts.eat_word("from");
+                                let _ = ts.eat_phrase(&["the", "top", "of"]);
+                                if let Ok(z2) = try_parse(ts, parse_zone_ref) {
+                                    extra_zones.push(z2);
+                                    continue;
+                                }
+                            }
+                            ts.restore(zcp);
+                            break;
+                        }
                     }
                 }
                 let _ = ts.eat_phrase(&["this", "turn"]);
@@ -1699,14 +2084,37 @@ fn parse_static_core_inner(
                 } else {
                     None
                 };
-                return Ok(StaticAbility::ZoneCastPermission {
+                let merged = merge_cond(condition, extra_cond);
+                let mode = CastPermissionMode::OncePerTurn { free, alt_cost };
+                if extra_zones.is_empty() {
+                    return Ok(StaticAbility::ZoneCastPermission {
+                        player: PlayerRef::You,
+                        filter: Some(filter),
+                        subject: None,
+                        zone,
+                        mode,
+                        condition: merged,
+                    });
+                }
+                let mut perms = vec![StaticAbility::ZoneCastPermission {
                     player: PlayerRef::You,
-                    filter: Some(filter),
+                    filter: Some(filter.clone()),
                     subject: None,
                     zone,
-                    mode: CastPermissionMode::OncePerTurn { free, alt_cost },
-                    condition: merge_cond(condition, extra_cond),
-                });
+                    mode: mode.clone(),
+                    condition: merged.clone(),
+                }];
+                for z in extra_zones {
+                    perms.push(StaticAbility::ZoneCastPermission {
+                        player: PlayerRef::You,
+                        filter: Some(filter.clone()),
+                        subject: None,
+                        zone: Some(z),
+                        mode: mode.clone(),
+                        condition: merged.clone(),
+                    });
+                }
+                return Ok(StaticAbility::Compound(perms));
             }
         }
         ts.restore(cp);
@@ -1794,19 +2202,8 @@ fn parse_static_core_inner(
     if let Some(st) = parse_keyword_cost_formula(ts) {
         return Ok(st);
     }
-    {
-        let rcp = ts.checkpoint();
-        if ts.eat_phrase(&["this", "effect", "doesn't", "remove"])
-            && (ts.eat_tilde()
-                || (try_parse(ts, parse_object_filter).is_ok()
-                    && ts.eat_phrase(&["that", "are", "already", "attached", "to", "it"]))
-                || (ts.eat_phrase(&["auras", "already", "attached", "to"])
-                    && opt(ts, parse_subject_ref).is_some())
-                || ts.eat_word("auras"))
-        {
-            return Ok(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
-        }
-        ts.restore(rcp);
+    if let Some(st) = parse_retain_attachment_sentence(ts) {
+        return Ok(st);
     }
     // `Those spells cost {M} less/more to cast if you paid life this way.`
     {
@@ -1917,6 +2314,24 @@ fn parse_static_core_inner(
                         player,
                         restriction: PlayerRestrictionKind::CantCastMoreThanOnePerTurn,
                         condition,
+                    });
+                }
+                ts.restore(cm_cp);
+                if ts.eat_phrase(&["cast", "more", "than"])
+                    && let Some(n) = ts.next_number(false).and_then(|v| u16::try_from(v).ok())
+                    && let Ok(flt) = try_parse(ts, parse_object_filter)
+                    && ts.eat_phrase(&["each", "turn"])
+                {
+                    let cast_cond = ConditionExpr::PlayerTurnEvent {
+                        player,
+                        event: crate::v2::ir::TurnEventKind::SpellCast,
+                        filter: Some(Box::new(flt.clone())),
+                        min_count: n,
+                    };
+                    return Ok(StaticAbility::CantCastSpellsMatching {
+                        player,
+                        filter: flt,
+                        condition: Some(and_cond(condition, cast_cond)),
                     });
                 }
                 ts.restore(cm_cp);
@@ -2476,15 +2891,25 @@ fn parse_static_core_inner(
         return Ok(st);
     }
 
-    // 0d. `[Combat] damage can't be prevented`
-    if ts.eat_phrase(&["damage", "can't", "be", "prevented"])
-        || ts.eat_phrase(&["combat", "damage", "can't", "be", "prevented"])
+    // 0d. `[Combat] damage [that would be dealt by <subj>] can't be prevented`
     {
-        return Ok(StaticAbility::RuleRestriction {
-            subject: None,
-            rule: RuleRestrictionKind::DamageCantBePrevented,
-            condition,
-        });
+        let dcp = ts.checkpoint();
+        let _ = ts.eat_word("combat");
+        if ts.eat_word("damage") {
+            let subj = if ts.eat_phrase(&["that", "would", "be", "dealt", "by"]) {
+                try_parse(ts, parse_subject_ref).ok()
+            } else {
+                None
+            };
+            if ts.eat_phrase(&["can't", "be", "prevented"]) {
+                return Ok(StaticAbility::RuleRestriction {
+                    subject: subj,
+                    rule: RuleRestrictionKind::DamageCantBePrevented,
+                    condition,
+                });
+            }
+        }
+        ts.restore(dcp);
     }
     {
         let lcp = ts.checkpoint();

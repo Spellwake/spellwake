@@ -10,11 +10,12 @@ use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
 use crate::vocab::lookup_card_type;
 
-use super::post_modifiers::{parse_single_stat_kind, parse_stat_comparison};
+use super::post_modifiers::{
+    parse_filter_keyword_list, parse_single_stat_kind, parse_stat_comparison,
+};
 use super::{
-    eat_phrase_groups, eat_phrase_table, parse_counter_kind, parse_keyword_list,
-    parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref, push_exclude_filter,
-    push_shares_property, push_stat_bound,
+    eat_phrase_groups, eat_phrase_table, parse_counter_kind, parse_object_filter, parse_player_ref,
+    parse_subject_ref, parse_zone_ref, push_exclude_filter, push_shares_property, push_stat_bound,
 };
 
 fn color_arity_from_count(n: i32) -> ColorArity {
@@ -182,9 +183,84 @@ pub(super) fn try_parse_extended_post_modifier(
     if ts.eat_any_phrase(&[
         &["that", "player", "has", "drawn", "this", "turn"],
         &["an", "opponent", "has", "drawn", "this", "turn"],
+        &["they", "drew", "this", "way"],
+        &["you", "drew", "this", "way"],
+        &["that", "player", "drew", "this", "way"],
+        &["they", "drew", "this", "turn"],
+        &["that", "player", "drew", "this", "turn"],
+        &["an", "opponent", "drew", "this", "turn"],
     ]) {
         flt.predicates.push(FilterPredicate::DrawnThisTurn);
         return Ok(true);
+    }
+    // Compositional `(you | they | that player) put (into | onto) <zone_ref> this way`
+    {
+        let pcp = ts.checkpoint();
+        let _ = ts.eat_any_phrase(&[&["you"], &["they"], &["that", "player"]]);
+        if ts.eat_word("put")
+            && ts.eat_any_word(&["into", "onto"])
+            && let Ok(zr) = try_parse(ts, parse_zone_ref)
+            && ts.eat_phrase(&["this", "way"])
+        {
+            flt.zones.push(zr);
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::ReturnedThisWay,
+            ));
+            return Ok(true);
+        }
+        ts.restore(pcp);
+    }
+    // Reduced relative clause: `(you | they | that player | your opponent | an opponent | that opponent) chose`
+    const PLAYER_CHOSE: &[(&[&str], PlayerRef)] = &[
+        (&["your", "opponent", "chose"], PlayerRef::AnyOpponent),
+        (&["an", "opponent", "chose"], PlayerRef::AnyOpponent),
+        (&["that", "opponent", "chose"], PlayerRef::ThatPlayer),
+        (&["that", "player", "chose"], PlayerRef::ThatPlayer),
+        (&["they", "chose"], PlayerRef::ThatPlayer),
+        (&["you", "chose"], PlayerRef::You),
+    ];
+    if let Some(chooser) = eat_phrase_table(ts, PLAYER_CHOSE) {
+        flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+            PriorActionKind::ChosenThisWay,
+        ));
+        flt.predicates
+            .push(FilterPredicate::OfChosenPlayer(chooser));
+        return Ok(true);
+    }
+    // Reduced relative clauses: `(it | ~) (can | could) enchant`, `it targets`, `that spell (can | could) target`
+    {
+        let ecp = ts.checkpoint();
+        let subj_opt = if ts.eat_word("it") {
+            Some(SubjectRef::Anaphora(AnaphoraRef::It))
+        } else if ts.eat_tilde() {
+            Some(SubjectRef::SelfObject)
+        } else {
+            None
+        };
+        if let Some(subj) = subj_opt {
+            if ts.eat_any_word(&["can", "could"]) && ts.eat_word("enchant") {
+                flt.predicates
+                    .push(FilterPredicate::AttachedTo(Box::new(subj)));
+                return Ok(true);
+            }
+            if ts.eat_word("targets") {
+                flt.predicates
+                    .push(FilterPredicate::TargetsSubject(Box::new(subj)));
+                return Ok(true);
+            }
+        }
+        ts.restore(ecp);
+        if ts.eat_phrase(&["that", "spell"])
+            && ts.eat_any_word(&["can", "could"])
+            && ts.eat_word("target")
+        {
+            flt.predicates
+                .push(FilterPredicate::TargetsSubject(Box::new(
+                    SubjectRef::Anaphora(AnaphoraRef::ThatSpell),
+                )));
+            return Ok(true);
+        }
+        ts.restore(ecp);
     }
     if ts.eat_any_phrase(&[
         &["they", "discarded", "this", "way"],
@@ -488,6 +564,32 @@ pub(super) fn try_parse_extended_post_modifier(
         flt.predicates.push(FilterPredicate::InChosenPile);
         return Ok(true);
     }
+    if ts.eat_any_phrase(&[
+        &["in", "the", "other", "piles"],
+        &["in", "the", "other", "pile"],
+    ]) {
+        push_exclude_filter(
+            flt,
+            ObjectFilter {
+                predicates: vec![FilterPredicate::InChosenPile],
+                ..Default::default()
+            },
+        );
+        return Ok(true);
+    }
+    // `among <object_filter>` domain scoping for `with different names/powers among <flt>`
+    if flt.flags.contains(FilterFlags::DIFFERENT_NAMES)
+        || flt.flags.contains(FilterFlags::DIFFERENT_POWERS)
+    {
+        let acp = ts.checkpoint();
+        if ts.eat_word("among")
+            && let Ok(scope) = try_parse(ts, parse_object_filter)
+        {
+            flt.predicates.push(FilterPredicate::AnyOf(vec![scope]));
+            return Ok(true);
+        }
+        ts.restore(acp);
+    }
 
     // 4. `[,] except [for] <subject/filter>` (strictly guarded against CopyException and CantBeBlockedExceptBy)
     {
@@ -587,7 +689,14 @@ pub(super) fn try_parse_extended_post_modifier(
         ts.restore(wcp);
     }
 
-    // 6-7. Extended `with` / `that's` / `that` clauses
+    // 6-7. Extended `[and] with` / `that's` / `that` clauses
+    {
+        let aw_cp = ts.checkpoint();
+        if ts.eat_phrase(&["and", "with"]) && try_parse_extended_with_body(ts, flt)? {
+            return Ok(true);
+        }
+        ts.restore(aw_cp);
+    }
     type RelParser = fn(&mut TokenStream<'_>, &mut ObjectFilter) -> PResult<bool>;
     const REL_DISPATCH: &[(&str, RelParser)] = &[
         ("with", try_parse_extended_with_body),
@@ -605,11 +714,37 @@ pub(super) fn try_parse_extended_post_modifier(
         }
     }
 
-    // 8. `whose coin comes up (heads|tails)`
+    // 8. `whose coin comes up (heads|tails)` & `whose power and toughness (are|aren't) equal`
     if ts.eat_phrase(&["whose", "coin", "comes", "up"]) && ts.eat_any_word(&["heads", "tails"]) {
         flt.predicates.push(FilterPredicate::AffectedByPriorAction(
             PriorActionKind::DieRollResult,
         ));
+        return Ok(true);
+    }
+    if ts.eat_phrase(&["whose", "power", "and", "toughness", "aren't", "equal"]) {
+        let mut eq_pt = ObjectFilter::default();
+        push_stat_bound(
+            &mut eq_pt,
+            StatKind::Power,
+            CompareOp::Eq,
+            ValueExpr::ObjectStat {
+                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                stat: StatKind::Toughness,
+            },
+        );
+        push_exclude_filter(flt, eq_pt);
+        return Ok(true);
+    }
+    if ts.eat_phrase(&["whose", "power", "and", "toughness", "are", "equal"]) {
+        push_stat_bound(
+            flt,
+            StatKind::Power,
+            CompareOp::Eq,
+            ValueExpr::ObjectStat {
+                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                stat: StatKind::Toughness,
+            },
+        );
         return Ok(true);
     }
 
@@ -635,43 +770,118 @@ pub(super) fn try_parse_extended_post_modifier(
 }
 
 fn try_parse_extended_with_body(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> PResult<bool> {
-    // `with power/toughness greater/less than (that creature's|its|~'s) [base] (power|toughness)`
+    // `with <stat> <op> (<possessive_subj> [base] <stat> | <subj>)`
     {
-        let bcp = ts.checkpoint();
-        if let Some(stat) = parse_single_stat_kind(ts) {
-            let op_opt = if ts.eat_phrase(&["greater", "than"]) {
-                Some(CompareOp::Gt)
-            } else if ts.eat_phrase(&["less", "than"]) {
-                Some(CompareOp::Lt)
-            } else {
-                None
-            };
-            if let Some(op) = op_opt {
-                let subj_opt = if ts.eat_any_phrase(&[
+        const COMP_OPS: &[(&[&str], CompareOp)] = &[
+            (&["equal", "to", "or", "greater", "than"], CompareOp::Ge),
+            (&["equal", "to", "or", "less", "than"], CompareOp::Le),
+            (&["greater", "than", "or", "equal", "to"], CompareOp::Ge),
+            (&["less", "than", "or", "equal", "to"], CompareOp::Le),
+            (&["greater", "than"], CompareOp::Gt),
+            (&["less", "than"], CompareOp::Lt),
+            (&["equal", "to"], CompareOp::Eq),
+        ];
+        const POSS_ANAPH: &[(&[&[&str]], AnaphoraRef)] = &[
+            (
+                &[
+                    &["the", "enchanted", "creature's"],
+                    &["enchanted", "creature's"],
+                ],
+                AnaphoraRef::EnchantedCreature,
+            ),
+            (
+                &[
+                    &["the", "enchanted", "permanent's"],
+                    &["enchanted", "permanent's"],
+                ],
+                AnaphoraRef::EnchantedPermanent,
+            ),
+            (
+                &[
+                    &["the", "equipped", "creature's"],
+                    &["equipped", "creature's"],
+                ],
+                AnaphoraRef::EquippedCreature,
+            ),
+            (
+                &[
+                    &["the", "exploited", "creature's"],
+                    &["the", "sacrificed", "creature's"],
+                    &["the", "sacrificed", "permanent's"],
+                ],
+                AnaphoraRef::SacrificedObject,
+            ),
+            (
+                &[
+                    &["the", "exiled", "card's"],
+                    &["the", "exiled", "creature's"],
+                ],
+                AnaphoraRef::ExiledObject,
+            ),
+            (
+                &[&["the", "discarded", "card's"]],
+                AnaphoraRef::DiscardedObject,
+            ),
+            (
+                &[&["the", "destroyed", "creature's"]],
+                AnaphoraRef::DestroyedObject,
+            ),
+            (&[&["the", "revealed", "card's"]], AnaphoraRef::RevealedCard),
+            (
+                &[
+                    &["the", "chosen", "creature's"],
+                    &["the", "chosen", "permanent's"],
+                    &["the", "chosen", "card's"],
+                ],
+                AnaphoraRef::SameTarget,
+            ),
+            (&[&["that", "spell's"]], AnaphoraRef::ThatSpell),
+            (
+                &[
                     &["that", "creature's"],
                     &["that", "permanent's"],
                     &["its"],
                     &["their"],
-                ]) {
-                    Some(SubjectRef::Anaphora(AnaphoraRef::ThatCreature))
-                } else if ts.eat_tilde() && ts.eat_word("'s") {
-                    Some(SubjectRef::SelfObject)
-                } else {
-                    None
-                };
-                if let Some(subj) = subj_opt {
-                    let rhs_stat = parse_single_stat_kind(ts).unwrap_or(stat);
-                    push_stat_bound(
-                        flt,
+                ],
+                AnaphoraRef::ThatCreature,
+            ),
+        ];
+        let bcp = ts.checkpoint();
+        if let Some(stat) = parse_single_stat_kind(ts)
+            && let Some(op) = eat_phrase_table(ts, COMP_OPS)
+        {
+            let subj_opt = if let Some(anaph) = eat_phrase_groups(ts, POSS_ANAPH) {
+                Some(SubjectRef::Anaphora(anaph))
+            } else if ts.eat_tilde() && ts.eat_word("'s") {
+                Some(SubjectRef::SelfObject)
+            } else {
+                None
+            };
+            if let Some(subj) = subj_opt {
+                let rhs_stat = parse_single_stat_kind(ts).unwrap_or(stat);
+                push_stat_bound(
+                    flt,
+                    stat,
+                    op,
+                    ValueExpr::ObjectStat {
+                        subject: Box::new(subj),
+                        stat: rhs_stat,
+                    },
+                );
+                return Ok(true);
+            }
+            // Bare subject comparison (`with mana value less than or equal to that Aura`)
+            if let Ok(ref_subj) = try_parse(ts, parse_subject_ref) {
+                push_stat_bound(
+                    flt,
+                    stat,
+                    op,
+                    ValueExpr::ObjectStat {
+                        subject: Box::new(ref_subj),
                         stat,
-                        op,
-                        ValueExpr::ObjectStat {
-                            subject: Box::new(subj),
-                            stat: rhs_stat,
-                        },
-                    );
-                    return Ok(true);
-                }
+                    },
+                );
+                return Ok(true);
             }
         }
         ts.restore(bcp);
@@ -999,17 +1209,40 @@ fn try_parse_extended_with_body(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter
 }
 
 fn try_parse_thats_predicate(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> PResult<bool> {
-    if let Some(combat) = eat_phrase_table(
-        ts,
-        &[
-            (&["attacking"], CombatState::Attacking),
-            (&["blocking"], CombatState::Blocking),
-        ],
-    ) && let Ok(tgt) = try_parse(ts, parse_subject_ref)
     {
+        let ccp = ts.checkpoint();
+        if let Some(combat) = eat_phrase_table(
+            ts,
+            &[
+                (&["attacking"], CombatState::Attacking),
+                (&["blocking"], CombatState::Blocking),
+            ],
+        ) && let Ok(tgt) = try_parse(ts, parse_subject_ref)
+        {
+            flt.combat = Some(combat);
+            flt.predicates
+                .push(FilterPredicate::TargetsSubject(Box::new(tgt)));
+            return Ok(true);
+        }
+        ts.restore(ccp);
+    }
+    if ts.eat_phrase(&["tapped", "and", "attacking"]) {
+        flt.tapped = Some(true);
+        flt.combat = Some(CombatState::Attacking);
+        return Ok(true);
+    }
+    const BARE_COMBAT: &[(&[&str], CombatState)] = &[
+        (
+            &["attacking", "or", "blocking"],
+            CombatState::AttackingOrBlocking,
+        ),
+        (&["attacking"], CombatState::Attacking),
+        (&["blocking"], CombatState::Blocking),
+        (&["blocked"], CombatState::Blocked),
+        (&["unblocked"], CombatState::Unblocked),
+    ];
+    if let Some(combat) = eat_phrase_table(ts, BARE_COMBAT) {
         flt.combat = Some(combat);
-        flt.predicates
-            .push(FilterPredicate::TargetsSubject(Box::new(tgt)));
         return Ok(true);
     }
     if let Some(flag) = eat_phrase_table(
@@ -1218,15 +1451,167 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         return Ok(false);
     }
 
-    // `that shares? a permanent type with <subj>` / `that shares? one of those types with <subj>`
+    // `that shares? a <property> with <subj>` (also reachable via `except those that ...`)
+    const THAT_SHARES_WITH: &[(&[&[&str]], SharedProperty)] = &[
+        (
+            &[
+                &["shares", "a", "creature", "type", "with"],
+                &["share", "a", "creature", "type", "with"],
+            ],
+            SharedProperty::CreatureType,
+        ),
+        (
+            &[
+                &["shares", "a", "color", "with"],
+                &["share", "a", "color", "with"],
+            ],
+            SharedProperty::Color,
+        ),
+        (
+            &[
+                &["shares", "a", "card", "type", "with"],
+                &["share", "a", "card", "type", "with"],
+            ],
+            SharedProperty::CardType,
+        ),
+        (
+            &[
+                &["shares", "a", "land", "type", "with"],
+                &["share", "a", "land", "type", "with"],
+            ],
+            SharedProperty::LandType,
+        ),
+        (
+            &[
+                &["shares", "a", "permanent", "type", "with"],
+                &["share", "a", "permanent", "type", "with"],
+                &["shares", "one", "of", "those", "types", "with"],
+                &["share", "one", "of", "those", "types", "with"],
+            ],
+            SharedProperty::PermanentType,
+        ),
+    ];
+    {
+        let scp = ts.checkpoint();
+        if let Some(property) = eat_phrase_groups(ts, THAT_SHARES_WITH)
+            && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+        {
+            push_shares_property(flt, property, ref_subj, false);
+            return Ok(true);
+        }
+        ts.restore(scp);
+    }
+
+    // `that (can | could) enchant <subj>`, `that (~ | it) (can | could) enchant`, `that (the | that) spell (can | could) target`
+    {
+        let ecp = ts.checkpoint();
+        if ts.eat_any_word(&["can", "could"])
+            && ts.eat_word("enchant")
+            && let Ok(host) = try_parse(ts, parse_subject_ref)
+        {
+            flt.predicates
+                .push(FilterPredicate::AttachedTo(Box::new(host)));
+            return Ok(true);
+        }
+        ts.restore(ecp);
+        let subj_opt = if ts.eat_tilde() {
+            Some(SubjectRef::SelfObject)
+        } else if ts.eat_word("it") {
+            Some(SubjectRef::Anaphora(AnaphoraRef::It))
+        } else {
+            None
+        };
+        if let Some(subj) = subj_opt
+            && ts.eat_any_word(&["can", "could"])
+            && ts.eat_word("enchant")
+        {
+            flt.predicates
+                .push(FilterPredicate::AttachedTo(Box::new(subj)));
+            return Ok(true);
+        }
+        ts.restore(ecp);
+        if ts.eat_any_phrase(&[&["the", "spell"], &["that", "spell"]])
+            && ts.eat_any_word(&["can", "could"])
+            && ts.eat_word("target")
+        {
+            flt.predicates
+                .push(FilterPredicate::TargetsSubject(Box::new(
+                    SubjectRef::Anaphora(AnaphoraRef::ThatSpell),
+                )));
+            return Ok(true);
+        }
+        ts.restore(ecp);
+    }
+
+    // `that <controller/owner clause>` (e.g. `each land they own that you control`)
+    const THAT_CTRL: &[(&[&[&str]], ControllerRelation)] = &[
+        (&[&["you", "don't", "control"]], ControllerRelation::NotYou),
+        (&[&["you", "control"]], ControllerRelation::You),
+        (
+            &[&["your", "opponents", "control"], &["opponents", "control"]],
+            ControllerRelation::Opponents,
+        ),
+        (
+            &[&["an", "opponent", "controls"]],
+            ControllerRelation::Opponent,
+        ),
+        (
+            &[&["the", "active", "player", "controls"]],
+            ControllerRelation::ActivePlayer,
+        ),
+        (
+            &[&["they", "control"], &["that", "player", "controls"]],
+            ControllerRelation::ThatPlayer,
+        ),
+    ];
+    if let Some(ctrl) = eat_phrase_groups(ts, THAT_CTRL) {
+        flt.controller = Some(ctrl);
+        return Ok(true);
+    }
+    const THAT_OWNER: &[(&[&[&str]], ControllerRelation)] = &[
+        (&[&["you", "own"]], ControllerRelation::OwnerYou),
+        (
+            &[&["they", "own"], &["that", "player", "owns"]],
+            ControllerRelation::OwnerThatPlayer,
+        ),
+    ];
+    if let Some(owner) = eat_phrase_groups(ts, THAT_OWNER) {
+        flt.owner = Some(owner);
+        return Ok(true);
+    }
+
+    // `that you [cycled or] discarded this turn`
     if ts.eat_any_phrase(&[
-        &["shares", "a", "permanent", "type", "with"],
-        &["share", "a", "permanent", "type", "with"],
-        &["shares", "one", "of", "those", "types", "with"],
-        &["share", "one", "of", "those", "types", "with"],
+        &["you", "cycled", "or", "discarded", "this", "turn"],
+        &["you", "discarded", "this", "turn"],
+        &["you've", "discarded", "this", "turn"],
     ]) {
-        let ref_subj = parse_subject_ref(ts)?;
-        push_shares_property(flt, SharedProperty::PermanentType, ref_subj, false);
+        flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+            PriorActionKind::DiscardedThisWay,
+        ));
+        return Ok(true);
+    }
+
+    // `that (wasn't | weren't | hasn't been | haven't been) chosen this way [by any player]`
+    if ts.eat_any_phrase(&[
+        &["wasn't", "chosen", "this", "way"],
+        &["weren't", "chosen", "this", "way"],
+        &["hasn't", "been", "chosen", "this", "way"],
+        &["haven't", "been", "chosen", "this", "way"],
+    ]) {
+        let _ = ts.eat_phrase(&["by", "any", "player"]);
+        flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+            PriorActionKind::NotChosenThisWay,
+        ));
+        return Ok(true);
+    }
+    if ts.eat_any_phrase(&[
+        &["has", "been", "chosen", "this", "way"],
+        &["have", "been", "chosen", "this", "way"],
+    ]) {
+        flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+            PriorActionKind::ChosenThisWay,
+        ));
         return Ok(true);
     }
 
@@ -1265,7 +1650,7 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
             return Ok(true);
         }
         if ts.eat_word("have")
-            && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
+            && let Ok((kws, _)) = try_parse(ts, parse_filter_keyword_list)
         {
             flt.forbidden_keywords
                 .extend(kws.into_iter().map(|k| k.kind));
@@ -1274,13 +1659,36 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         return Ok(false);
     }
 
-    // `that crewed (it|~|<subj>) this turn` (`Mindlink Mech`, `Subterranean Schooner`, `Getaway Car`)
+    // `that (crewed|convoked|saddled) (it|~|this spell|<subj>) [this turn]`
     {
         let ccp = ts.checkpoint();
         if ts.eat_word("crewed")
             && (ts.eat_word("it") || ts.eat_tilde() || try_parse(ts, parse_subject_ref).is_ok())
             && ts.eat_phrase(&["this", "turn"])
         {
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::TappedThisWay,
+            ));
+            return Ok(true);
+        }
+        ts.restore(ccp);
+        if ts.eat_word("convoked")
+            && (ts.eat_word("it")
+                || ts.eat_tilde()
+                || ts.eat_phrase(&["this", "spell"])
+                || try_parse(ts, parse_subject_ref).is_ok())
+        {
+            let _ = ts.eat_phrase(&["this", "turn"]);
+            flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                PriorActionKind::TappedThisWay,
+            ));
+            return Ok(true);
+        }
+        ts.restore(ccp);
+        if ts.eat_word("saddled")
+            && (ts.eat_word("it") || ts.eat_tilde() || try_parse(ts, parse_subject_ref).is_ok())
+        {
+            let _ = ts.eat_phrase(&["this", "turn"]);
             flt.predicates.push(FilterPredicate::AffectedByPriorAction(
                 PriorActionKind::TappedThisWay,
             ));
@@ -1368,6 +1776,18 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         }
         const WAS_PRIOR_ACTIONS: &[(&[&[&str]], PriorActionKind)] = &[
             (
+                &[&["exiled", "this", "way"]],
+                PriorActionKind::ExiledThisWay,
+            ),
+            (
+                &[&["returned", "this", "way"]],
+                PriorActionKind::ReturnedThisWay,
+            ),
+            (
+                &[&["tapped", "this", "way"]],
+                PriorActionKind::TappedThisWay,
+            ),
+            (
                 &[&["destroyed", "this", "way"]],
                 PriorActionKind::DestroyedThisWay,
             ),
@@ -1379,14 +1799,17 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
                 &[&["revealed", "this", "way"]],
                 PriorActionKind::RevealedThisWay,
             ),
-            (&[&["cast", "this", "way"]], PriorActionKind::CastThisWay),
+            (
+                &[&["cast", "this", "way"], &["cast", "this", "turn"]],
+                PriorActionKind::CastThisWay,
+            ),
             (
                 &[&["created", "this", "way"]],
                 PriorActionKind::CreatedThisWay,
             ),
             (&[&["chosen", "this", "way"]], PriorActionKind::ThatMany),
             (
-                &[&["milled", "this", "way"]],
+                &[&["milled", "this", "way"], &["milled", "this", "turn"]],
                 PriorActionKind::MilledThisWay,
             ),
         ];

@@ -2,16 +2,18 @@
 
 use crate::ast::{CardTypeMask, CombatState, CompareOp, ControllerRelation, PlayerStatKind};
 use crate::v2::filter::{
-    parse_counter_kind, parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref,
+    parse_counter_kind, parse_keyword_kind, parse_object_filter, parse_player_ref,
+    parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
-    AnaphoraRef, ConditionExpr, CountSpec, CounterTriggerKind, FilterConditionKind, FilterFlags,
-    FilterPredicate, ObjectFilter, ObjectStateKind, PlayerConditionKind, PlayerObjectTriggerKind,
-    PlayerRef, PlayerTriggerKind, PriorActionKind, SubjectConditionKind, SubjectRef,
-    SubjectTriggerKind, TriggerEvent, ValueExpr, ZoneKind, ZoneOwner, ZoneRef,
+    AnaphoraRef, ConditionExpr, CountSpec, CounterTriggerKind, EventCheckKind, FilterConditionKind,
+    FilterFlags, FilterPredicate, ObjectFilter, ObjectStateKind, PlayerConditionKind,
+    PlayerObjectTriggerKind, PlayerRef, PlayerTriggerKind, PriorActionKind, SubjectConditionKind,
+    SubjectRef, SubjectTriggerKind, TriggerEvent, ValueExpr, ZoneKind, ZoneOwner, ZoneRef,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
+use crate::v2::value::parse_value_expr;
 
 fn subject_filter_mut(subject: &mut SubjectRef) -> Option<&mut ObjectFilter> {
     match subject {
@@ -93,6 +95,19 @@ pub(super) fn eat_subject_post_qualifiers(
                             flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
                             let host_cond = ConditionExpr::SubjectCheck {
                                 subject: Box::new(SubjectRef::Anaphora(host_anaph)),
+                                kind: SubjectConditionKind::DealtDamageThisTurn {
+                                    combat_only: false,
+                                },
+                            };
+                            extra_cond = Some(super::merge_cond(extra_cond, host_cond));
+                            continue;
+                        }
+                    } else if let Ok(src_flt) = try_parse(ts, parse_object_filter) {
+                        let saw_turn_after = ts.eat_phrase(&["this", "turn"]);
+                        if saw_turn_first || saw_turn_after {
+                            flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
+                            let host_cond = ConditionExpr::SubjectCheck {
+                                subject: Box::new(SubjectRef::Group(Box::new(src_flt))),
                                 kind: SubjectConditionKind::DealtDamageThisTurn {
                                     combat_only: false,
                                 },
@@ -921,12 +936,27 @@ pub(super) fn parse_subject_trigger_verb(
         ));
     }
     if ts.eat_any_phrase(&[&["becomes", "tapped"], &["become", "tapped"]]) {
+        let tap_cond = {
+            let tcp = ts.checkpoint();
+            if ts.eat_phrase(&["to", "pay"])
+                && ts.eat_any_word(&["a", "an"])
+                && let Ok(kw) = try_parse(ts, parse_keyword_kind)
+                && ts.eat_word("cost")
+            {
+                Some(ConditionExpr::EventCheck(EventCheckKind::KeywordCostPaid(
+                    kw,
+                )))
+            } else {
+                ts.restore(tcp);
+                None
+            }
+        };
         return Ok((
             vec![TriggerEvent::SubjectState {
                 subject,
                 event: SubjectTriggerKind::BecomesTapped,
             }],
-            None,
+            tap_cond,
         ));
     }
     if ts.eat_any_phrase(&[&["becomes", "untapped"], &["become", "untapped"]]) {
@@ -955,23 +985,38 @@ pub(super) fn parse_subject_trigger_verb(
                 op,
                 rhs: Box::new(ValueExpr::Const(n)),
             });
+            let source_opt = {
+                let bcp = ts.checkpoint();
+                if ts.eat_word("by") {
+                    if ts.eat_phrase(&["a", "single", "source"]) {
+                        Some(SubjectRef::Group(Box::default()))
+                    } else if let Ok(src) = try_parse(ts, parse_subject_ref) {
+                        Some(src)
+                    } else {
+                        ts.restore(bcp);
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
             if excess {
                 return Ok((
                     vec![TriggerEvent::DealsExcessDamage {
                         combat_only,
                         noncombat_only,
-                        source: None,
+                        source: source_opt,
                         target: Some(subject),
                     }],
                     extra_cond,
                 ));
             }
-            if noncombat_only {
+            if noncombat_only || source_opt.is_some() {
                 return Ok((
                     vec![TriggerEvent::DealsDamage {
-                        combat_only: false,
-                        noncombat_only: true,
-                        source: None,
+                        combat_only,
+                        noncombat_only,
+                        source: source_opt,
                         target: Some(subject),
                     }],
                     extra_cond,
@@ -998,6 +1043,23 @@ pub(super) fn parse_subject_trigger_verb(
                 vec![TriggerEvent::BecomesTarget {
                     subject,
                     source: flt,
+                }],
+                None,
+            ));
+        }
+        ts.restore(acp);
+        if ts.eat_any_word(&["a", "an"])
+            && let Ok(kw) = try_parse(ts, parse_keyword_kind)
+            && ts.eat_word("ability")
+        {
+            return Ok((
+                vec![TriggerEvent::BecomesTarget {
+                    subject,
+                    source: ObjectFilter {
+                        is_ability: true,
+                        predicates: vec![FilterPredicate::HasNamedAbility(kw)],
+                        ..Default::default()
+                    },
                 }],
                 None,
             ));
@@ -1079,6 +1141,23 @@ pub(super) fn parse_subject_trigger_verb(
                 } else {
                     None
                 };
+                {
+                    let eq_cp = ts.checkpoint();
+                    if ts.eat_phrase(&["equal", "to"])
+                        && let Ok(val) = try_parse(ts, parse_value_expr)
+                    {
+                        let eq_cond = ConditionExpr::Compare {
+                            lhs: Box::new(ValueExpr::PriorActionCount(
+                                PriorActionKind::DealtDamageThisWay,
+                            )),
+                            op: CompareOp::Eq,
+                            rhs: Box::new(val),
+                        };
+                        dmg_who_cond = Some(super::merge_cond(dmg_who_cond, eq_cond));
+                    } else {
+                        ts.restore(eq_cp);
+                    }
+                }
                 let ev = if excess {
                     TriggerEvent::DealsExcessDamage {
                         combat_only,

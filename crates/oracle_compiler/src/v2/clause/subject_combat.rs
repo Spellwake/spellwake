@@ -279,6 +279,18 @@ pub(super) fn parse_subject_cant(
         || ts.eat_phrase(&["get", "counters"])
     {
         ObjectMutation::ApplyRule(RuleRestrictionKind::CantHaveCountersPutOn)
+    } else if ts.eat_any_phrase(&[&["have", "or", "gain"], &["have"]])
+        && let Ok((kws, _)) = try_parse(ts, crate::v2::filter::parse_keyword_list)
+    {
+        let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+        return Ok(vec![apply_continuous(
+            StaticAbility::SubjectRule {
+                subject,
+                rule: crate::v2::ir::SubjectStaticRule::CantHaveOrGainKeywords(kws),
+                condition: None,
+            },
+            duration,
+        )]);
     } else if ts.eat_phrase(&["be", "cast"]) || ts.eat_phrase(&["be", "played"]) {
         ObjectMutation::ApplyRule(RuleRestrictionKind::CantBeCast)
     } else {
@@ -656,7 +668,10 @@ pub(super) fn parse_extra_subject_predicates(
                 {
                     keywords = kws;
                 }
-                let keep_existing_types = ts.eat_in_addition_to_other_types();
+                if ts.eat_word("named") {
+                    super::player_verbs_ext::eat_proper_name_words(ts);
+                }
+                let keep_existing_types = super::eat_in_addition_to_other_types_any(ts);
                 let duration = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
                 let mut out = Vec::new();
                 if !colors.is_empty() {
@@ -756,6 +771,9 @@ pub(super) fn parse_extra_subject_predicates(
                     && let Ok((kws, _)) = try_parse(ts, crate::v2::filter::parse_keyword_list)
                 {
                     keywords = kws;
+                }
+                if ts.eat_word("named") {
+                    super::player_verbs_ext::eat_proper_name_words(ts);
                 }
                 if base_pt.is_some() || !add_types.is_empty() || !subtypes.is_empty() {
                     let duration = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);

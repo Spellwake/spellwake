@@ -243,6 +243,20 @@ pub(super) fn parse_static_subject_tail(
             }
             ts.restore(has_cp);
         }
+        // `[it/they] loses/lose all creature types` (`Curse of Conformity`)
+        {
+            let lose_ct_cp = ts.checkpoint();
+            let _ = ts.eat_any_word(&["it", "they"]);
+            if ts.eat_any_word(&["loses", "lose"]) && ts.eat_phrase(&["all", "creature", "types"]) {
+                parts.push(StaticAbility::SetSubtypes {
+                    subject: subject.clone(),
+                    subtypes: Vec::new(),
+                    keep_existing: false,
+                });
+                continue;
+            }
+            ts.restore(lose_ct_cp);
+        }
         // `[it/they] loses/lose <kws>` (distinct from `loses all ...`)
         {
             let lose_cp = ts.checkpoint();
@@ -320,9 +334,11 @@ pub(super) fn parse_static_subject_tail(
         let _ = ts.eat_comma();
         let _ = ts.eat_word("and");
         // Trailing `[, ] [and] equip [<subtype|type>] {M}` after `"<quoted>"`
+        // Guard against hijacking `and equip abilities you activate cost ...` (`Nahiri, Storm of Stone`).
         if ts
             .peek_word()
             .is_some_and(|w| w.eq_ignore_ascii_case("equip"))
+            && !ts.peek_phrase(&["equip", "abilities"])
         {
             if let Ok((keywords, _)) = try_parse(ts, parse_keyword_list) {
                 parts.push(StaticAbility::GrantKeywords {
@@ -615,7 +631,19 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
     if ts.eat_phrase(&["be", "the", "targets", "of"])
         || ts.eat_phrase(&["be", "the", "target", "of"])
     {
-        let src = parse_object_filter(ts)?;
+        let mut src = parse_object_filter(ts)?;
+        let ocp = ts.checkpoint();
+        if ts.eat_phrase(&["or", "abilities", "from"])
+            && let Ok(mut src2) = try_parse(ts, parse_object_filter)
+        {
+            src2.is_ability = true;
+            src = ObjectFilter {
+                predicates: vec![crate::v2::ir::FilterPredicate::AnyOf(vec![src, src2])],
+                ..Default::default()
+            };
+        } else {
+            ts.restore(ocp);
+        }
         return Ok(RuleRestrictionKind::CantBeTargetedBy(Box::new(src)));
     }
     if ts.eat_phrase(&["attack", "or", "block"]) {

@@ -1,8 +1,6 @@
 //! Extended compositional [`ConditionExpr`] grammar families for `v2`.
 
-use crate::ast::{
-    CardTypeMask, CompareOp, ControllerRelation, PlayerStatKind, StatKind, TurnStepAst,
-};
+use crate::ast::{CardTypeMask, CompareOp, PlayerStatKind, StatKind, TurnStepAst};
 use crate::v2::filter::{
     parse_keyword_kind, parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref,
 };
@@ -252,6 +250,16 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
     }
     const STEP_CHECKS: &[(&[&str], TurnStepAst, bool)] = &[
         (
+            &["it's", "your", "precombat", "main", "phase"],
+            TurnStepAst::PrecombatMain,
+            false,
+        ),
+        (
+            &["it's", "your", "postcombat", "main", "phase"],
+            TurnStepAst::PostcombatMain,
+            false,
+        ),
+        (
             &["it's", "your", "main", "phase"],
             TurnStepAst::MainPhase,
             false,
@@ -265,6 +273,17 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
             &["it's", "not", "your", "main", "phase"],
             TurnStepAst::MainPhase,
             true,
+        ),
+        (&["it's", "your", "upkeep"], TurnStepAst::Upkeep, false),
+        (
+            &["it's", "your", "draw", "step"],
+            TurnStepAst::DrawStep,
+            false,
+        ),
+        (
+            &["it's", "your", "end", "step"],
+            TurnStepAst::EndStep,
+            false,
         ),
     ];
     for &(phrase, step, neg) in STEP_CHECKS {
@@ -820,7 +839,7 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
         ts.restore(ncp);
     }
 
-    // `<player> [didn't] <verb> [no] <flt> this way`
+    // `<player> [didn't] <verb> [no | <count_cmp>] <flt> [<zone_dest>] this way`
     {
         let pcp = ts.checkpoint();
         const PLAYER_PRIOR_VERBS: &[(&[&str], PriorActionKind)] = &[
@@ -839,19 +858,49 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
             (&["mill"], PriorActionKind::MilledThisWay),
             (&["mills"], PriorActionKind::MilledThisWay),
             (&["milled"], PriorActionKind::MilledThisWay),
+            (&["exile"], PriorActionKind::ExiledThisWay),
+            (&["exiles"], PriorActionKind::ExiledThisWay),
+            (&["exiled"], PriorActionKind::ExiledThisWay),
+            (&["destroy"], PriorActionKind::DestroyedThisWay),
+            (&["destroys"], PriorActionKind::DestroyedThisWay),
+            (&["destroyed"], PriorActionKind::DestroyedThisWay),
+            (&["tap"], PriorActionKind::TappedThisWay),
+            (&["taps"], PriorActionKind::TappedThisWay),
+            (&["tapped"], PriorActionKind::TappedThisWay),
+            (&["create"], PriorActionKind::CreatedThisWay),
+            (&["creates"], PriorActionKind::CreatedThisWay),
+            (&["created"], PriorActionKind::CreatedThisWay),
+            (&["cast"], PriorActionKind::CastThisWay),
+            (&["casts"], PriorActionKind::CastThisWay),
+            (&["choose"], PriorActionKind::ChosenThisWay),
+            (&["chooses"], PriorActionKind::ChosenThisWay),
+            (&["chose"], PriorActionKind::ChosenThisWay),
         ];
         if try_parse(ts, parse_player_ref).is_ok() {
             let neg = ts.eat_any_word(&["didn't", "don't", "doesn't"]);
             if let Some(action) = eat_table(ts, PLAYER_PRIOR_VERBS) {
                 let is_no = ts.eat_word("no");
-                if let Ok(flt) = try_parse(ts, parse_object_filter)
-                    && ts.eat_phrase(&["this", "way"])
-                {
-                    let base = ConditionExpr::PriorActionMatched {
-                        action,
-                        filter: Box::new(flt),
-                    };
-                    return Ok(if neg || is_no { not_cond(base) } else { base });
+                let count_cmp = if is_no {
+                    None
+                } else {
+                    super::extended_extra::parse_counted_prefix(ts)
+                };
+                if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
+                    let _ = crate::v2::parser::opt(ts, crate::v2::filter::parse_zone_dest);
+                    if ts.eat_phrase(&["this", "way"]) {
+                        if let Some((op, n)) = count_cmp {
+                            flt.predicates
+                                .push(FilterPredicate::AffectedByPriorAction(action));
+                            let base =
+                                cmp_cond(ValueExpr::Count(Box::new(flt)), op, ValueExpr::Const(n));
+                            return Ok(if neg { not_cond(base) } else { base });
+                        }
+                        let base = ConditionExpr::PriorActionMatched {
+                            action,
+                            filter: Box::new(flt),
+                        };
+                        return Ok(if neg || is_no { not_cond(base) } else { base });
+                    }
                 }
             }
         }
@@ -917,36 +966,45 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
         ts.restore(wcp);
     }
 
-    // `creatures you control have total toughness/power <N> or greater`
+    // `(<flt> | those creatures | those permanents | those cards) have total <stat> <N> (or greater | or more | or less | or fewer)`
     {
         let tcp = ts.checkpoint();
-        if ts.eat_phrase(&["creatures", "you", "control", "have", "total"]) {
-            let stat = if ts.eat_word("toughness") {
-                Some(StatKind::Toughness)
-            } else if ts.eat_word("power") {
-                Some(StatKind::Power)
-            } else {
-                None
-            };
-            if let Some(stat) = stat
-                && let Some(n) = ts.next_number(false)
-                && ts.eat_any_phrase(&[&["or", "greater"], &["or", "more"]])
-            {
-                let flt = ObjectFilter {
-                    any_types: CardTypeMask::CREATURE,
-                    controller: Some(ControllerRelation::You),
-                    ..Default::default()
-                };
-                return Ok(cmp_cond(
-                    ValueExpr::AggregateStat {
-                        op: AggregateOp::Sum,
-                        stat,
-                        filter: Box::new(flt),
-                    },
-                    CompareOp::Ge,
-                    ValueExpr::Const(n),
-                ));
-            }
+        let flt_opt = if ts.eat_phrase(&["those", "creatures"]) {
+            Some(ObjectFilter {
+                any_types: CardTypeMask::CREATURE,
+                predicates: vec![FilterPredicate::AmongPriorCards],
+                ..Default::default()
+            })
+        } else if ts.eat_phrase(&["those", "permanents"]) {
+            Some(ObjectFilter {
+                any_permanent: true,
+                predicates: vec![FilterPredicate::AmongPriorCards],
+                ..Default::default()
+            })
+        } else if ts.eat_phrase(&["those", "cards"]) {
+            Some(ObjectFilter {
+                any_card: true,
+                predicates: vec![FilterPredicate::AmongPriorCards],
+                ..Default::default()
+            })
+        } else {
+            try_parse(ts, parse_object_filter).ok()
+        };
+        if let Some(flt) = flt_opt
+            && ts.eat_any_phrase(&[&["have", "total"], &["has", "total"]])
+            && let Some(stat) = eat_stat_kind(ts)
+            && let Some(n) = ts.next_number(false)
+        {
+            let op = eat_suffix_cmp_op(ts, true, true);
+            return Ok(cmp_cond(
+                ValueExpr::AggregateStat {
+                    op: AggregateOp::Sum,
+                    stat,
+                    filter: Box::new(flt),
+                },
+                op,
+                ValueExpr::Const(n),
+            ));
         }
         ts.restore(tcp);
     }

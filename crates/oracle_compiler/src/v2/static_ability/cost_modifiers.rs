@@ -216,6 +216,43 @@ pub(super) fn parse_cost_modifier(
         inline_cond = Some(ConditionExpr::Flag(ConditionFlag::IsYourTurn));
     }
 
+    // Optional relative clauses after caster (`that share(s) a <prop> with <subj>`, `that target(s) <subj>`)
+    {
+        let rcp = ts.checkpoint();
+        if ts.eat_any_phrase(&[&["that", "share", "a"], &["that", "shares", "a"]]) {
+            let prop = if ts.eat_phrase(&["card", "type"]) {
+                Some(crate::v2::ir::SharedProperty::CardType)
+            } else if ts.eat_word("color") {
+                Some(crate::v2::ir::SharedProperty::Color)
+            } else if ts.eat_phrase(&["creature", "type"]) {
+                Some(crate::v2::ir::SharedProperty::CreatureType)
+            } else if ts.eat_phrase(&["permanent", "type"]) {
+                Some(crate::v2::ir::SharedProperty::PermanentType)
+            } else {
+                None
+            };
+            if let Some(property) = prop
+                && ts.eat_word("with")
+                && let Ok(reference) = try_parse(ts, crate::v2::filter::parse_subject_ref)
+            {
+                flt.predicates.push(FilterPredicate::SharesPropertyWith {
+                    property,
+                    reference: Box::new(reference),
+                    negated: false,
+                });
+            } else {
+                ts.restore(rcp);
+            }
+        } else if ts.eat_any_phrase(&[&["that", "target"], &["that", "targets"]])
+            && let Ok(tgt) = try_parse(ts, crate::v2::filter::parse_subject_ref)
+        {
+            flt.predicates
+                .push(FilterPredicate::TargetsSubject(Box::new(tgt)));
+        } else {
+            ts.restore(rcp);
+        }
+    }
+
     if let Some(n) = nth_spell {
         flt.predicates
             .push(FilterPredicate::NthSpellCastThisTurn(n));
@@ -223,6 +260,32 @@ pub(super) fn parse_cost_modifier(
 
     if !(ts.eat_word("cost") || ts.eat_word("costs")) {
         return Err(ts.err("expected `cost` or `costs` in cost modifier"));
+    }
+
+    // `<flt> cost(s) an additional <cost> to cast` (`Terror of the Peaks`)
+    {
+        let acp = ts.checkpoint();
+        if ts.eat_phrase(&["an", "additional"]) {
+            let cost_opt = if let Ok(amt) = try_parse(ts, crate::v2::value::parse_value_expr)
+                && ts.eat_word("life")
+            {
+                Some(vec![crate::v2::ir::Cost::PayLife(amt)])
+            } else {
+                try_parse(ts, crate::v2::cost::parse_cost_list)
+                    .ok()
+                    .filter(|c| !c.is_empty())
+            };
+            if let Some(costs) = cost_opt
+                && ts.eat_phrase(&["to", "cast"])
+            {
+                return Ok(StaticAbility::AdditionalCost {
+                    costs,
+                    optional: false,
+                    spell_filter: Some(flt),
+                });
+            }
+        }
+        ts.restore(acp);
     }
 
     let delta = ts

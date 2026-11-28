@@ -50,16 +50,25 @@ pub fn parse_cost_list(ts: &mut TokenStream<'_>) -> PResult<Vec<Cost>> {
             }
             ts.restore(lcp);
         }
-        // Conjoined sacrifice/exile targets (`Sacrifice a Swamp and a Forest`, `Exile two cards from your graveyard and ~`)
+        // Conjoined sacrifice/exile/discard targets (`Sacrifice a Swamp and a Forest`,
+        // `Exile two cards from your graveyard and ~`, `Discard an Island card and another card`)
         if matches!(
             costs.last(),
             Some(
-                Cost::Sacrifice { .. } | Cost::SacrificeSelf | Cost::Exile { .. } | Cost::ExileSelf
+                Cost::Sacrifice { .. }
+                    | Cost::SacrificeSelf
+                    | Cost::Exile { .. }
+                    | Cost::ExileSelf
+                    | Cost::Discard { .. }
             )
         ) {
             let is_exile = matches!(costs.last(), Some(Cost::Exile { .. } | Cost::ExileSelf));
+            let discard_random = match costs.last() {
+                Some(Cost::Discard { random, .. }) => Some(*random),
+                _ => None,
+            };
             let scp = ts.checkpoint();
-            if ts.eat_tilde() || ts.eat_word("it") {
+            if discard_random.is_none() && (ts.eat_tilde() || ts.eat_word("it")) {
                 costs.push(if is_exile {
                     Cost::ExileSelf
                 } else {
@@ -80,7 +89,13 @@ pub fn parse_cost_list(ts: &mut TokenStream<'_>) -> PResult<Vec<Cost>> {
                 ValueExpr::Const(1)
             };
             if let Ok(filter) = try_parse(ts, parse_object_filter) {
-                costs.push(if is_exile {
+                costs.push(if let Some(random) = discard_random {
+                    Cost::Discard {
+                        count,
+                        filter: Some(filter),
+                        random,
+                    }
+                } else if is_exile {
                     Cost::Exile {
                         count,
                         filter,
@@ -363,6 +378,19 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
                 && let Ok(zone) = try_parse(ts, parse_zone_ref)
             {
                 return Ok(Cost::ExileTop { zone, count });
+            }
+            ts.restore(t_cp);
+            // `the top <N> <filter> of <zone>` (e.g. `the top three black cards of your graveyard`)
+            if let Some(n) = ts.next_number(false)
+                && let Ok(filter) = try_parse(ts, parse_object_filter)
+                && ts.eat_word("of")
+                && let Ok(zone) = try_parse(ts, parse_zone_ref)
+            {
+                return Ok(Cost::Exile {
+                    count: ValueExpr::Const(n),
+                    filter,
+                    from: vec![zone],
+                });
             }
             ts.restore(t_cp);
             if let Ok(filter) = try_parse(ts, parse_object_filter)

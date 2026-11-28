@@ -736,14 +736,18 @@ pub(super) fn try_parse_player_verb_ext(
         ts.restore(cp);
     }
 
-    // 14. `repeat(s) this process [once]`
+    // 14. `repeat(s) this process [once | any number of times | as many times as <player> choose(s)]`
     {
         let cp = ts.checkpoint();
         if ts.eat_any_phrase(&[
             &["repeat", "this", "process"],
             &["repeats", "this", "process"],
         ]) {
-            let _ = ts.eat_word("once");
+            let _ = ts.eat_word("once")
+                || ts.eat_phrase(&["any", "number", "of", "times"])
+                || (ts.eat_phrase(&["as", "many", "times", "as"])
+                    && crate::v2::filter::parse_player_ref(ts).is_ok()
+                    && ts.eat_any_word(&["choose", "chooses"]));
             if ts.is_eof()
                 || matches!(
                     ts.peek().map(|t| &t.kind),
@@ -812,22 +816,55 @@ pub(super) fn try_parse_get_ext(
     None
 }
 
-/// Extended `double(s)` frames: `double your/their life total` and `double the number of each kind of counter you have`.
+/// Extended `double(s)` frames: `double <player>'s life total` and `double the number of each kind of counter you have`.
 pub(super) fn try_parse_double_ext(
     ts: &mut TokenStream<'_>,
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
-    if ts.eat_any_phrase(&[
-        &["your", "life", "total"],
-        &["their", "life", "total"],
-        &["that", "player's", "life", "total"],
-    ]) {
+    const LIFE_OWNER_TABLE: &[(&[&str], Option<PlayerRef>)] = &[
+        (&["your", "life", "total"], None),
+        (&["their", "life", "total"], None),
+        (&["that", "player's", "life", "total"], None),
+        (
+            &["target", "player's", "life", "total"],
+            Some(PlayerRef::TargetPlayer),
+        ),
+        (
+            &["target", "opponent's", "life", "total"],
+            Some(PlayerRef::TargetOpponent),
+        ),
+        (
+            &["each", "player's", "life", "total"],
+            Some(PlayerRef::EachPlayer),
+        ),
+        (
+            &["each", "opponent's", "life", "total"],
+            Some(PlayerRef::EachOpponent),
+        ),
+        (
+            &["its", "controller's", "life", "total"],
+            Some(PlayerRef::ItsController),
+        ),
+        (
+            &["enchanted", "player's", "life", "total"],
+            Some(PlayerRef::EnchantedPlayer),
+        ),
+        (
+            &["defending", "player's", "life", "total"],
+            Some(PlayerRef::DefendingPlayer),
+        ),
+    ];
+    if let Some(target_opt) = LIFE_OWNER_TABLE
+        .iter()
+        .find_map(|&(phrase, p)| ts.eat_phrase(phrase).then_some(p))
+    {
+        let player = target_opt.unwrap_or(actor);
         return Some(Ok((
             vec![Effect::AdjustLife {
-                player: actor,
+                player,
                 amount: ValueExpr::PlayerStat {
-                    player: actor,
+                    player,
                     stat: PlayerStatKind::LifeTotal,
                 },
                 op: LifeOp::Gain,
@@ -906,6 +943,16 @@ pub(super) fn try_parse_roll_ext(
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
+    if ts.eat_word("again") {
+        return Some(Ok((
+            vec![player_action(
+                actor,
+                PlayerActionKind::RepeatProcessOnce,
+                Duration::Instant,
+            )],
+            (),
+        )));
+    }
     let count_expr = if ts.eat_any_word(&["a", "an"]) {
         ValueExpr::Const(1)
     } else if let Ok(v) = try_parse(ts, parse_value_expr) {
@@ -967,6 +1014,28 @@ pub(super) fn try_parse_roll_ext(
             actor,
             ChoiceKind::ChooseCharacteristic(CharacteristicKind::Number),
         ));
+    }
+    let mod_cp = ts.checkpoint();
+    let is_add = ts.eat_phrase(&["and", "add"]);
+    let is_sub = !is_add && ts.eat_phrase(&["and", "subtract"]);
+    if is_add || is_sub {
+        if let Ok(delta) = try_parse(ts, parse_value_expr) {
+            let base = ValueExpr::PriorActionCount(PriorActionKind::DieRollResult);
+            let expr = if is_add {
+                ValueExpr::Add(Box::new(base), Box::new(delta))
+            } else {
+                ValueExpr::Sub(Box::new(base), Box::new(delta))
+            };
+            return Some(Ok((
+                vec![Effect::BindVariable {
+                    var: crate::v2::ir::VarName::X,
+                    expr,
+                    body: out,
+                }],
+                (),
+            )));
+        }
+        ts.restore(mod_cp);
     }
     Some(Ok((out, ())))
 }

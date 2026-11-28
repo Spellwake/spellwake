@@ -79,14 +79,25 @@ const PLAYER_REF_HEAD: &[(&[&[&str]], PlayerRef)] = &[
         &[
             &["the", "player", "with", "the", "lowest", "life", "total"],
             &["a", "player", "with", "the", "lowest", "life", "total"],
+            &[
+                "the", "player", "who", "has", "the", "lowest", "life", "total",
+            ],
+            &["an", "opponent", "with", "the", "lowest", "life", "total"],
+            &["an", "opponent", "with", "the", "least", "life"],
         ],
         PlayerRef::LowestLifePlayer,
     ),
     (
         &[
             &["the", "player", "with", "the", "highest", "life", "total"],
+            &[
+                "the", "player", "who", "has", "the", "highest", "life", "total",
+            ],
             &["the", "player", "with", "the", "most", "life"],
+            &["the", "player", "who", "has", "the", "most", "life"],
             &["a", "player", "with", "the", "most", "life"],
+            &["the", "opponent", "with", "the", "most", "life"],
+            &["an", "opponent", "with", "the", "most", "life"],
         ],
         PlayerRef::HighestLifePlayer,
     ),
@@ -251,12 +262,30 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
             let _ = ts.eat_any_phrase(&[
                 &["or", "tied", "for", "the", "most", "life"],
                 &["or", "tied", "for", "most", "life"],
+                &["among", "your", "opponents"],
+                &["among", "players"],
             ]);
         }
         return Ok(p);
     }
-    if ts.eat_phrase(&[
-        "each", "player", "who", "searched", "their", "library", "this", "way",
+    // Compositional `(the|a|an) (player|opponent) who has the most cards in hand`
+    {
+        let hcp = ts.checkpoint();
+        if ts.eat_any_word(&["the", "a", "an"])
+            && ts.eat_any_word(&["player", "opponent"])
+            && ts.eat_phrase(&["who", "has", "the", "most", "cards", "in", "hand"])
+        {
+            return Ok(PlayerRef::MostObjectsPlayer);
+        }
+        ts.restore(hcp);
+    }
+    if ts.eat_any_phrase(&[
+        &[
+            "each", "player", "who", "searched", "their", "library", "this", "way",
+        ],
+        &[
+            "each", "player", "who", "searched", "a", "library", "this", "way",
+        ],
     ]) {
         return Ok(PlayerRef::SearchedLibraryPlayer);
     }
@@ -329,6 +358,10 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
         &["the", "chosen", "player"],
         &["the", "player", "you", "chose"],
         &["the", "opponent", "you", "chose"],
+        &["a", "player", "of", "your", "choice"],
+        &["an", "opponent", "of", "your", "choice"],
+        &["a", "player", "of", "their", "choice"],
+        &["an", "opponent", "of", "their", "choice"],
     ]) {
         return Ok(PlayerRef::ChosenPlayer);
     }
@@ -1037,16 +1070,15 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
             // Allow Oxford comma inside card-type + subtype lists (`artifact, creature, or enchantment`, `artifacts, enchantments, and/or tokens`)
             if !card_types_seen.is_empty() {
                 if ts.peek_word().is_some_and(|w| {
-                    w.eq_ignore_ascii_case("or")
-                        || w.eq_ignore_ascii_case("and")
-                        || w.eq_ignore_ascii_case("and/or")
+                    w.eq_ignore_ascii_case("or") || w.eq_ignore_ascii_case("and/or")
                 }) && ts.peek_n(1).is_some_and(|t| {
                     matches!(t.kind, TokenKind::Word(nw) if {
                         let nl = nw.to_ascii_lowercase();
                         is_filter_modifier_word(nw, ts.vocab)
                             || matches!(
                                 nl.as_str(),
-                                "token"
+                                "a" | "an"
+                                    | "token"
                                     | "tokens"
                                     | "card"
                                     | "cards"
@@ -1064,6 +1096,21 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
                     pending_or_type = true;
                     continue;
                 }
+                if ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("and"))
+                    && ts.peek_n(1).is_some_and(|t| {
+                        matches!(t.kind, TokenKind::Word(nw) if {
+                            let nl = nw.to_ascii_lowercase();
+                            lookup_color(&nl).is_some()
+                                || lookup_card_type(&nl).is_some()
+                                || ts.vocab.lookup_subtype(&nl).is_some()
+                        })
+                    })
+                {
+                    pending_or_type = true;
+                    continue;
+                }
                 if ts.peek_word().is_some_and(|w| {
                     lookup_card_type(&w.to_ascii_lowercase()).is_some()
                         || ts.vocab.lookup_subtype(&w.to_ascii_lowercase()).is_some()
@@ -1076,9 +1123,7 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
             // Allow Oxford comma inside subtype lists (`Elf, Warrior, or Tyvar`, `Knight, Aura, Equipment, or legendary artifact`)
             if saw_subtype {
                 if ts.peek_word().is_some_and(|w| {
-                    w.eq_ignore_ascii_case("or")
-                        || w.eq_ignore_ascii_case("and")
-                        || w.eq_ignore_ascii_case("and/or")
+                    w.eq_ignore_ascii_case("or") || w.eq_ignore_ascii_case("and/or")
                 }) && ts.peek_n(1).is_some_and(|t| {
                     matches!(t.kind, TokenKind::Word(nw) if {
                         let nl = nw.to_ascii_lowercase();
@@ -1096,6 +1141,21 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
                             )
                     })
                 }) {
+                    pending_or_subtype = true;
+                    continue;
+                }
+                if ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("and"))
+                    && ts.peek_n(1).is_some_and(|t| {
+                        matches!(t.kind, TokenKind::Word(nw) if {
+                            let nl = nw.to_ascii_lowercase();
+                            lookup_color(&nl).is_some()
+                                || lookup_card_type(&nl).is_some()
+                                || ts.vocab.lookup_subtype(&nl).is_some()
+                        })
+                    })
+                {
                     pending_or_subtype = true;
                     continue;
                 }

@@ -489,10 +489,22 @@ pub fn parse_keyword_spec(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
     let kind = parse_keyword_kind(ts)?;
     let param = match kind {
         KeywordKind::Equip => {
-            // `Equip {2}`, `Equip Soldier {1}`, `Equip legendary creature {2}`
+            // `Equip {2}`, `Equip Soldier {1}`, `Equip legendary creature {2}`, `Equip worthy {1}`
             let _ = ts.eat_em_dash();
             if let Ok(costs) = try_parse(ts, parse_cost_list) {
                 Some(KeywordParam::Cost(costs))
+            } else if ts.eat_word("worthy")
+                && let Ok(costs) = try_parse(ts, parse_cost_list)
+            {
+                // CR `worthy` creature batch: legendary non-Villain creature that's red and/or white.
+                let worthy = ObjectFilter {
+                    any_types: CardTypeMask::CREATURE,
+                    required_supertypes: SupertypeMask::LEGENDARY,
+                    forbidden_subtypes: vec!["Villain".to_string()],
+                    any_colors: ColorMask::RED.union(ColorMask::WHITE),
+                    ..Default::default()
+                };
+                Some(KeywordParam::FilterAndCost(Box::new(worthy), costs))
             } else if let Ok(flt) = try_parse(ts, parse_object_filter)
                 && let Ok(costs) = try_parse(ts, parse_cost_list)
             {

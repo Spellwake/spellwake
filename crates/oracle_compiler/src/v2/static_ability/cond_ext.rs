@@ -31,7 +31,7 @@ pub(crate) fn parse_static_condition(ts: &mut TokenStream<'_>) -> PResult<Condit
         ) || ts.peek_word().is_some_and(|w| {
             matches!(
                 w.to_ascii_lowercase().as_str(),
-                "'s" | "player" | "this" | "with" | "of" | "by" | "or" | "and"
+                "'s" | "player" | "this" | "with" | "of" | "by" | "or" | "and" | "that's" | "not"
             )
         });
         if should_probe_longer {
@@ -226,19 +226,270 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
     }
     ts.restore(cp);
 
-    // `no permanents named ~ are on the battlefield`
-    if ts.eat_phrase(&["no", "permanents", "named"])
-        && ts.eat_tilde()
-        && ts.eat_phrase(&["are", "on", "the", "battlefield"])
+    // `no permanents named (~ | <CardName>) are on the battlefield`
+    if ts.eat_phrase(&["no", "permanents", "named"]) {
+        let pred = if ts.eat_tilde() {
+            Some(crate::v2::ir::FilterPredicate::NamedSelf)
+        } else {
+            parse_card_name_words(ts).map(crate::v2::ir::FilterPredicate::Named)
+        };
+        if let Some(p) = pred
+            && ts.eat_phrase(&["are", "on", "the", "battlefield"])
+        {
+            return Ok(ConditionExpr::Compare {
+                lhs: Box::new(ValueExpr::Count(Box::new(ObjectFilter {
+                    any_permanent: true,
+                    predicates: vec![p],
+                    ..Default::default()
+                }))),
+                op: CompareOp::Eq,
+                rhs: Box::new(ValueExpr::Const(0)),
+            });
+        }
+    }
+    ts.restore(cp);
+
+    // `it/~ has <N> or fewer/more <kind> counters on it`
+    if (ts.eat_word("it") || ts.eat_tilde())
+        && ts.eat_word("has")
+        && let Some(n) = ts.next_number(false)
     {
+        let op_opt = if ts.eat_phrase(&["or", "fewer"]) {
+            Some(CompareOp::Le)
+        } else if ts.eat_phrase(&["or", "more"]) {
+            Some(CompareOp::Ge)
+        } else {
+            None
+        };
+        if let Some(op) = op_opt
+            && let Ok(kind) = try_parse(ts, parse_counter_kind)
+            && ts.eat_any_word(&["counter", "counters"])
+            && ts.eat_phrase(&["on", "it"])
+        {
+            return Ok(ConditionExpr::Compare {
+                lhs: Box::new(ValueExpr::CounterCount {
+                    subject: Box::new(SubjectRef::SelfObject),
+                    kind,
+                }),
+                op,
+                rhs: Box::new(ValueExpr::Const(n)),
+            });
+        }
+    }
+    ts.restore(cp);
+
+    // `its/their mana value is <N> or less/greater`
+    if ts.eat_any_word(&["its", "their"])
+        && ts.eat_phrase(&["mana", "value", "is"])
+        && let Some(n) = ts.next_number(false)
+    {
+        let op = if ts.eat_phrase(&["or", "less"]) {
+            CompareOp::Le
+        } else if ts.eat_phrase(&["or", "greater"]) {
+            CompareOp::Ge
+        } else {
+            CompareOp::Eq
+        };
         return Ok(ConditionExpr::Compare {
-            lhs: Box::new(ValueExpr::Count(Box::new(ObjectFilter {
-                any_permanent: true,
-                predicates: vec![crate::v2::ir::FilterPredicate::NamedSelf],
-                ..Default::default()
-            }))),
-            op: CompareOp::Eq,
-            rhs: Box::new(ValueExpr::Const(0)),
+            lhs: Box::new(ValueExpr::ObjectStat {
+                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                stat: StatKind::ManaValue,
+            }),
+            op,
+            rhs: Box::new(ValueExpr::Const(n)),
+        });
+    }
+    ts.restore(cp);
+
+    // `you control a commander that's a <type1> [or <type2>]`
+    if ts.eat_phrase(&["you", "control", "a", "commander", "that's"]) {
+        let _ = ts.eat_any_word(&["a", "an"]);
+        let mut types = crate::ast::CardTypeMask::EMPTY;
+        while let Some(w) = ts.peek_word() {
+            if let Some(ct) = crate::vocab::lookup_card_type(&w.to_ascii_lowercase()) {
+                ts.next_word();
+                types = types.union(ct);
+                let ocp = ts.checkpoint();
+                if ts.eat_word("or") {
+                    let _ = ts.eat_any_word(&["a", "an"]);
+                    continue;
+                }
+                ts.restore(ocp);
+                break;
+            }
+            break;
+        }
+        if !types.is_empty() {
+            return Ok(ConditionExpr::Controls {
+                player: PlayerRef::You,
+                filter: Box::new(ObjectFilter {
+                    any_types: types,
+                    controller: Some(ControllerRelation::You),
+                    flags: FilterFlags::IS_COMMANDER,
+                    ..Default::default()
+                }),
+                min_count: 1,
+            });
+        }
+    }
+    ts.restore(cp);
+
+    // `<N> or more <flt> are blocking it/~`
+    if let Some(n) = ts.next_number(false)
+        && ts.eat_phrase(&["or", "more"])
+        && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+        && ts.eat_phrase(&["are", "blocking"])
+        && (ts.eat_word("it") || ts.eat_tilde())
+    {
+        flt.combat = Some(crate::ast::CombatState::BlockingSelf);
+        return Ok(ConditionExpr::Compare {
+            lhs: Box::new(ValueExpr::Count(Box::new(flt))),
+            op: CompareOp::Ge,
+            rhs: Box::new(ValueExpr::Const(n)),
+        });
+    }
+    ts.restore(cp);
+
+    // `at least <N> other <flt> attack/block`
+    if ts.eat_phrase(&["at", "least"])
+        && let Some(n) = ts.next_number(false)
+        && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+    {
+        let combat = if ts.eat_any_word(&["attack", "attacks"]) {
+            Some(crate::ast::CombatState::Attacking)
+        } else if ts.eat_any_word(&["block", "blocks"]) {
+            Some(crate::ast::CombatState::Blocking)
+        } else {
+            None
+        };
+        if let Some(combat) = combat {
+            flt.combat = Some(combat);
+            flt.flags = flt.flags.union(FilterFlags::EXCLUDE_SELF);
+            return Ok(ConditionExpr::Compare {
+                lhs: Box::new(ValueExpr::Count(Box::new(flt))),
+                op: CompareOp::Ge,
+                rhs: Box::new(ValueExpr::Const(n)),
+            });
+        }
+    }
+    ts.restore(cp);
+
+    // `<flt> [with greater power] also attacks/blocks`
+    if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
+        if ts.eat_phrase(&["with", "greater", "power"]) {
+            flt.stat_bounds.push(crate::v2::ir::StatBound {
+                stat: StatKind::Power,
+                op: CompareOp::Gt,
+                value: Box::new(ValueExpr::ObjectStat {
+                    subject: Box::new(SubjectRef::SelfObject),
+                    stat: StatKind::Power,
+                }),
+            });
+        }
+        if ts.eat_word("also") {
+            let combat = if ts.eat_any_word(&["attacks", "attack"]) {
+                Some(crate::ast::CombatState::Attacking)
+            } else if ts.eat_any_word(&["blocks", "block"]) {
+                Some(crate::ast::CombatState::Blocking)
+            } else {
+                None
+            };
+            if let Some(combat) = combat {
+                flt.combat = Some(combat);
+                flt.flags = flt.flags.union(FilterFlags::EXCLUDE_SELF);
+                return Ok(ConditionExpr::Compare {
+                    lhs: Box::new(ValueExpr::Count(Box::new(flt))),
+                    op: CompareOp::Ge,
+                    rhs: Box::new(ValueExpr::Const(1)),
+                });
+            }
+        }
+    }
+    ts.restore(cp);
+
+    // `<player> controls <N> or fewer/more <flt>`
+    if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+        && ts.eat_any_word(&["controls", "control"])
+        && let Some(n) = ts.next_number(false)
+    {
+        let op_opt = if ts.eat_phrase(&["or", "fewer"]) {
+            Some(CompareOp::Le)
+        } else if ts.eat_phrase(&["or", "more"]) {
+            Some(CompareOp::Ge)
+        } else {
+            None
+        };
+        if let Some(op) = op_opt
+            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+        {
+            flt.controller = Some(match player {
+                PlayerRef::You => ControllerRelation::You,
+                PlayerRef::ThatPlayer => ControllerRelation::ThatPlayer,
+                PlayerRef::AnyOpponent | PlayerRef::EachOpponent => ControllerRelation::Opponent,
+                _ => ControllerRelation::ThatPlayer,
+            });
+            return Ok(ConditionExpr::Compare {
+                lhs: Box::new(ValueExpr::Count(Box::new(flt))),
+                op,
+                rhs: Box::new(ValueExpr::Const(n)),
+            });
+        }
+    }
+    ts.restore(cp);
+
+    // `<player> controls <flt> not named <CardName>`
+    if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+        && ts.eat_any_word(&["controls", "control"])
+        && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+        && ts.eat_phrase(&["not", "named"])
+        && let Some(name) = parse_card_name_words(ts)
+    {
+        flt.predicates
+            .push(crate::v2::ir::FilterPredicate::Exclude(Box::new(
+                SubjectRef::Group(Box::new(ObjectFilter {
+                    predicates: vec![crate::v2::ir::FilterPredicate::Named(name)],
+                    ..Default::default()
+                })),
+            )));
+        return Ok(ConditionExpr::Controls {
+            player,
+            filter: Box::new(flt),
+            min_count: 1,
+        });
+    }
+    ts.restore(cp);
+
+    // `<flt> was exiled with ~['s <kw> ability]`
+    if let Ok(mut flt) = try_parse(ts, parse_object_filter)
+        && ts.eat_phrase(&["was", "exiled", "with"])
+        && ts.eat_tilde()
+    {
+        let kcp = ts.checkpoint();
+        if ts.eat_word("'s") && ts.next_word().is_some() && ts.eat_word("ability") {
+            // consumed optional `'s <kw> ability`
+        } else {
+            ts.restore(kcp);
+        }
+        flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
+        return Ok(ConditionExpr::Compare {
+            lhs: Box::new(ValueExpr::Count(Box::new(flt))),
+            op: CompareOp::Ge,
+            rhs: Box::new(ValueExpr::Const(1)),
+        });
+    }
+    ts.restore(cp);
+
+    // `there are <N> or more card types among cards in your graveyard`
+    if ts.eat_phrase(&["there", "are"])
+        && let Some(n) = ts.next_number(false).and_then(|v| u16::try_from(v).ok())
+        && ts.eat_phrase(&["or", "more", "card", "types"])
+        && ts.eat_phrase(&["among", "cards", "in"])
+        && let Ok(zone) = try_parse(ts, crate::v2::filter::parse_zone_ref)
+    {
+        return Ok(ConditionExpr::ZoneMetric {
+            zone,
+            kind: crate::v2::ir::ZoneMetricKind::DistinctCardTypes,
+            min_count: n,
         });
     }
     ts.restore(cp);
@@ -319,16 +570,30 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
     }
     ts.restore(cp);
 
-    // `<flt> died this turn`
-    if let Ok(flt) = try_parse(ts, parse_object_filter)
-        && ts.eat_phrase(&["died", "this", "turn"])
-    {
-        return Ok(ConditionExpr::PlayerTurnEvent {
-            player: PlayerRef::EachPlayer,
-            event: TurnEventKind::CreatureDied,
-            filter: Some(Box::new(flt)),
-            min_count: 1,
-        });
+    // `<flt> [not named <CardName>] died this turn`
+    if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
+        let ncp = ts.checkpoint();
+        if ts.eat_phrase(&["not", "named"]) {
+            if let Some(name) = parse_card_name_words(ts) {
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::Exclude(Box::new(
+                        SubjectRef::Group(Box::new(ObjectFilter {
+                            predicates: vec![crate::v2::ir::FilterPredicate::Named(name)],
+                            ..Default::default()
+                        })),
+                    )));
+            } else {
+                ts.restore(ncp);
+            }
+        }
+        if ts.eat_phrase(&["died", "this", "turn"]) {
+            return Ok(ConditionExpr::PlayerTurnEvent {
+                player: PlayerRef::EachPlayer,
+                event: TurnEventKind::CreatureDied,
+                filter: Some(Box::new(flt)),
+                min_count: 1,
+            });
+        }
     }
     ts.restore(cp);
 
@@ -423,10 +688,133 @@ fn parse_named_permanent_check_tail(ts: &mut TokenStream<'_>) -> Option<Conditio
     Some(first)
 }
 
+pub(crate) fn parse_card_name_words(ts: &mut TokenStream<'_>) -> Option<String> {
+    let mut parts = Vec::new();
+    while parts.len() < 10 {
+        let step_cp = ts.checkpoint();
+        if ts.eat_comma() {
+            if ts
+                .peek_word()
+                .is_some_and(|w| w.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+            {
+                if let Some(last) = parts.last_mut() {
+                    *last = format!("{last},");
+                }
+                continue;
+            }
+            ts.restore(step_cp);
+            break;
+        }
+        if let Some(w) = ts.peek_word()
+            && (w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                || (!parts.is_empty()
+                    && matches!(
+                        w,
+                        "of" | "the" | "in" | "to" | "for" | "with" | "from" | "on"
+                    )))
+        {
+            ts.next_word();
+            parts.push(w.to_string());
+        } else {
+            break;
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join(" "))
+    }
+}
+
+fn parse_instant_sorcery_or_adventure_filter(ts: &mut TokenStream<'_>) -> Option<ObjectFilter> {
+    let cp = ts.checkpoint();
+    let mut alts: Vec<ObjectFilter> = Vec::new();
+    let parse_one = |ts: &mut TokenStream<'_>| -> Option<ObjectFilter> {
+        let ocp = ts.checkpoint();
+        let _ = ts.eat_any_word(&["a", "an"]);
+        if ts.eat_phrase(&["card", "that", "has", "an", "adventure"])
+            || ts.eat_phrase(&["have", "an", "adventure"])
+        {
+            return Some(ObjectFilter {
+                any_card: true,
+                flags: FilterFlags::HAS_ADVENTURE,
+                ..Default::default()
+            });
+        }
+        ts.restore(ocp);
+        let _ = ts.eat_any_word(&["a", "an"]);
+        if let Some(w) = ts.peek_word()
+            && let Some(ct) = crate::vocab::lookup_card_type(&w.to_ascii_lowercase())
+        {
+            ts.next_word();
+            let _ = ts.eat_any_word(&["card", "cards"]);
+            return Some(ObjectFilter {
+                any_types: ct,
+                any_card: true,
+                ..Default::default()
+            });
+        }
+        ts.restore(ocp);
+        None
+    };
+    let first = parse_one(ts)?;
+    alts.push(first);
+    loop {
+        let scp = ts.checkpoint();
+        let had_comma = ts.eat_comma();
+        let had_conj = ts.eat_any_word(&["or", "and/or", "and"]);
+        if !had_comma && !had_conj {
+            ts.restore(scp);
+            break;
+        }
+        if let Some(next) = parse_one(ts) {
+            alts.push(next);
+            continue;
+        }
+        ts.restore(scp);
+        break;
+    }
+    if alts.len() >= 2 {
+        Some(ObjectFilter {
+            predicates: vec![crate::v2::ir::FilterPredicate::AnyOf(alts)],
+            ..Default::default()
+        })
+    } else {
+        ts.restore(cp);
+        None
+    }
+}
+
 /// Parse a `for each ...` scaling expression for static abilities and cost modifiers.
 pub(crate) fn parse_static_scale_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     let cp = ts.checkpoint();
     if ts.eat_phrase(&["for", "each"]) {
+        // `for each creature that convoked it`
+        if ts.eat_phrase(&["creature", "that", "convoked", "it"]) {
+            return Ok(ValueExpr::ConvokedCount);
+        }
+        // `for each color of the creature it targets`
+        if ts.eat_phrase(&["color", "of", "the", "creature", "it", "targets"]) {
+            return Ok(ValueExpr::ColorCount(Box::new(SubjectRef::Anaphora(
+                AnaphoraRef::ThatCreature,
+            ))));
+        }
+        // `for each card you own in <z1> and in <z2> that's <instant/sorcery/adventure>`
+        {
+            let acp = ts.checkpoint();
+            if ts.eat_phrase(&["card", "you", "own", "in"])
+                && let Ok(z1) = try_parse(ts, crate::v2::filter::parse_zone_ref)
+                && ts.eat_phrase(&["and", "in"])
+                && let Ok(z2) = try_parse(ts, crate::v2::filter::parse_zone_ref)
+                && ts.eat_word("that's")
+                && let Some(mut flt) = parse_instant_sorcery_or_adventure_filter(ts)
+            {
+                flt.owner = Some(ControllerRelation::You);
+                flt.zones = vec![z1, z2];
+                return Ok(ValueExpr::Count(Box::new(flt)));
+            }
+            ts.restore(acp);
+        }
         // `for each other spell that player has cast this turn`
         if ts.eat_phrase(&[
             "other", "spell", "that", "player", "has", "cast", "this", "turn",
@@ -468,5 +856,30 @@ pub(crate) fn parse_static_scale_expr(ts: &mut TokenStream<'_>) -> PResult<Value
 
 /// Parse a static value expression for dynamic P/T and hand-size rules.
 pub(crate) fn parse_static_value_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
+    let cp = ts.checkpoint();
+    // `<N> minus the number of those card types` (`Winter, Misanthropic Guide`)
+    if let Some(n) = ts.next_number(false)
+        && ts.eat_phrase(&["minus", "the", "number", "of"])
+        && ts.eat_phrase(&["those", "card", "types"])
+    {
+        return Ok(ValueExpr::Sub(
+            Box::new(ValueExpr::Const(n)),
+            Box::new(ValueExpr::DistinctCardTypes(crate::v2::ir::ZoneRef {
+                zone: crate::v2::ir::ZoneKind::Graveyard,
+                owner: crate::v2::ir::ZoneOwner::You,
+            })),
+        ));
+    }
+    ts.restore(cp);
+    // `the number of cards in <zone> that are instant cards, sorcery cards, and/or have an Adventure`
+    if ts.eat_phrase(&["the", "number", "of", "cards", "in"])
+        && let Ok(zone) = try_parse(ts, crate::v2::filter::parse_zone_ref)
+        && ts.eat_phrase(&["that", "are"])
+        && let Some(mut flt) = parse_instant_sorcery_or_adventure_filter(ts)
+    {
+        flt.zones = vec![zone];
+        return Ok(ValueExpr::Count(Box::new(flt)));
+    }
+    ts.restore(cp);
     parse_value_expr(ts)
 }

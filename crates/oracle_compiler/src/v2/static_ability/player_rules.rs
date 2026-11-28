@@ -96,6 +96,164 @@ pub(super) fn parse_player_static_ability(
     {
         let cp = ts.checkpoint();
         if let Ok(player) = try_parse(ts, parse_player_ref) {
+            // `<player> who ...` conditional player restrictions (`Ethersworn Canonist`, `Angelic Arbiter`, `Ward of Bones`)
+            {
+                let wcp = ts.checkpoint();
+                if ts.eat_word("who") {
+                    // `who has cast <flt> this turn can't cast additional <flt2>` (`Ethersworn Canonist`)
+                    if ts.eat_phrase(&["has", "cast"])
+                        && let Ok(flt1) = try_parse(ts, parse_object_filter)
+                        && ts.eat_phrase(&["this", "turn", "can't", "cast", "additional"])
+                        && let Ok(flt2) = try_parse(ts, parse_object_filter)
+                    {
+                        let cast_cond = ConditionExpr::PlayerTurnEvent {
+                            player,
+                            event: crate::v2::ir::TurnEventKind::SpellCast,
+                            filter: Some(Box::new(flt1)),
+                            min_count: 1,
+                        };
+                        return Ok(StaticAbility::CantCastSpellsMatching {
+                            player,
+                            filter: flt2,
+                            condition: Some(and_cond(condition, cast_cond)),
+                        });
+                    }
+                    ts.restore(wcp);
+                    let _ = ts.eat_word("who");
+                    // `who cast a spell this turn can't attack with creatures` (`Angelic Arbiter`)
+                    if ts.eat_phrase(&["cast", "a", "spell", "this", "turn"])
+                        && ts.eat_phrase(&["can't", "attack", "with", "creatures"])
+                    {
+                        let cast_cond = ConditionExpr::PlayerTurnEvent {
+                            player,
+                            event: crate::v2::ir::TurnEventKind::SpellCast,
+                            filter: None,
+                            min_count: 1,
+                        };
+                        let ctrl = match player {
+                            PlayerRef::EachOpponent | PlayerRef::AnyOpponent => {
+                                Some(crate::ast::ControllerRelation::Opponent)
+                            }
+                            PlayerRef::You => Some(crate::ast::ControllerRelation::You),
+                            _ => None,
+                        };
+                        return Ok(StaticAbility::RuleRestriction {
+                            subject: Some(SubjectRef::All(Box::new(ObjectFilter {
+                                any_types: crate::ast::CardTypeMask::CREATURE,
+                                controller: ctrl,
+                                ..Default::default()
+                            }))),
+                            rule: RuleRestrictionKind::CantAttack,
+                            condition: Some(and_cond(condition, cast_cond)),
+                        });
+                    }
+                    ts.restore(wcp);
+                    let _ = ts.eat_word("who");
+                    // `who attacked with a creature this turn can't cast spells` (`Angelic Arbiter`)
+                    if ts.eat_phrase(&["attacked", "with", "a", "creature", "this", "turn"])
+                        && ts.eat_phrase(&["can't", "cast", "spells"])
+                    {
+                        let atk_cond = ConditionExpr::PlayerCheck {
+                            player,
+                            kind: crate::v2::ir::PlayerConditionKind::AttackedThisTurn,
+                        };
+                        return Ok(StaticAbility::PlayerRestriction {
+                            player,
+                            restriction: PlayerRestrictionKind::CantCastSpells,
+                            condition: Some(and_cond(condition, atk_cond)),
+                        });
+                    }
+                    ts.restore(wcp);
+                    let _ = ts.eat_word("who");
+                    // `who controls more <flt> than you can't (cast|play) <flt2> [. The same is true for <types>.]` (`Ward of Bones`)
+                    if ts.eat_phrase(&["controls", "more"])
+                        && let Ok(count_flt) = try_parse(ts, parse_object_filter)
+                        && ts.eat_phrase(&["than", "you", "can't"])
+                        && ts.eat_any_word(&["cast", "play"])
+                        && let Ok(cast_flt) = try_parse(ts, parse_object_filter)
+                    {
+                        let more_cond = ConditionExpr::ControlsMoreThan {
+                            player,
+                            other: PlayerRef::You,
+                            filter: Box::new(count_flt),
+                        };
+                        let mut parts = vec![StaticAbility::CantCastSpellsMatching {
+                            player,
+                            filter: cast_flt,
+                            condition: Some(and_cond(condition.clone(), more_cond)),
+                        }];
+                        let scp = ts.checkpoint();
+                        if ts.eat_period() && ts.eat_phrase(&["the", "same", "is", "true", "for"]) {
+                            let mut extra_types = Vec::new();
+                            while let Some(w) = ts.peek_word() {
+                                if let Some(ct) =
+                                    crate::vocab::lookup_card_type(&w.to_ascii_lowercase())
+                                {
+                                    ts.next_word();
+                                    extra_types.push(ct);
+                                    let _ = ts.eat_comma();
+                                    let _ = ts.eat_word("and");
+                                } else {
+                                    break;
+                                }
+                            }
+                            if !extra_types.is_empty() {
+                                for ct in extra_types {
+                                    let cflt = ObjectFilter {
+                                        any_types: ct,
+                                        ..Default::default()
+                                    };
+                                    let sflt = ObjectFilter {
+                                        any_types: ct,
+                                        any_spell: true,
+                                        ..Default::default()
+                                    };
+                                    let mc = ConditionExpr::ControlsMoreThan {
+                                        player,
+                                        other: PlayerRef::You,
+                                        filter: Box::new(cflt),
+                                    };
+                                    parts.push(StaticAbility::CantCastSpellsMatching {
+                                        player,
+                                        filter: sflt,
+                                        condition: Some(and_cond(condition.clone(), mc)),
+                                    });
+                                }
+                            } else {
+                                ts.restore(scp);
+                            }
+                        } else {
+                            ts.restore(scp);
+                        }
+                        return Ok(wrap_compound(parts));
+                    }
+                }
+                ts.restore(wcp);
+            }
+            // `<player> can cast no more than <N> spells each turn` (`Fires of Invention`)
+            {
+                let ncp = ts.checkpoint();
+                if ts.eat_phrase(&["can", "cast", "no", "more", "than"])
+                    && let Some(n) = ts.next_number(false).and_then(|v| u16::try_from(v).ok())
+                    && ts.eat_phrase(&["spells", "each", "turn"])
+                {
+                    let cast_cond = ConditionExpr::PlayerTurnEvent {
+                        player,
+                        event: crate::v2::ir::TurnEventKind::SpellCast,
+                        filter: None,
+                        min_count: n,
+                    };
+                    return Ok(StaticAbility::CantCastSpellsMatching {
+                        player,
+                        filter: ObjectFilter {
+                            any_spell: true,
+                            ..Default::default()
+                        },
+                        condition: Some(and_cond(condition, cast_cond)),
+                    });
+                }
+                ts.restore(ncp);
+            }
             {
                 let alt_cp = ts.checkpoint();
                 let _ = ts.eat_word("may");
@@ -686,6 +844,29 @@ pub(super) fn parse_player_static_ability(
                         &["can", "spend", "mana", "of", "any", "color"],
                     ]);
                 if condition.is_none() && spend_matched {
+                    // `to pay the activation costs of ~'s abilities` (`Manascape Refractor`)
+                    if ts.eat_phrase(&["to", "pay", "the", "activation", "costs", "of"])
+                        && ts.eat_tilde()
+                        && ts.eat_phrase(&["'s", "abilities"])
+                    {
+                        return Ok(StaticAbility::FilterRule {
+                            filter: ObjectFilter {
+                                predicates: vec![crate::v2::ir::FilterPredicate::NamedSelf],
+                                ..Default::default()
+                            },
+                            kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
+                        });
+                    }
+                    // `to activate those abilities` (`Drana and Linvala`)
+                    if ts.eat_phrase(&["to", "activate", "those", "abilities"]) {
+                        return Ok(StaticAbility::FilterRule {
+                            filter: ObjectFilter {
+                                is_ability: true,
+                                ..Default::default()
+                            },
+                            kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
+                        });
+                    }
                     let kind_opt = if ts.eat_phrase(&["to", "cast"]) {
                         Some(FilterStaticKind::SpendManaAsAnyColor)
                     } else if ts.eat_phrase(&["to", "activate", "abilities", "of"]) {
@@ -719,7 +900,23 @@ pub(super) fn parse_player_static_ability(
                                 _ => false,
                             };
                             if player_ok {
-                                return Ok(StaticAbility::FilterRule { filter, kind });
+                                let first = StaticAbility::FilterRule { filter, kind };
+                                // Optional `or to activate abilities of <flt2>` (`Nathan Drake, Treasure Hunter`)
+                                let ocp = ts.checkpoint();
+                                if kind == FilterStaticKind::SpendManaAsAnyColor
+                                    && ts.eat_phrase(&["or", "to", "activate", "abilities", "of"])
+                                    && let Ok(act_flt) = try_parse(ts, parse_object_filter)
+                                {
+                                    return Ok(StaticAbility::Compound(vec![
+                                        first,
+                                        StaticAbility::FilterRule {
+                                            filter: act_flt,
+                                            kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
+                                        },
+                                    ]));
+                                }
+                                ts.restore(ocp);
+                                return Ok(first);
                             }
                         }
                     } else if kind_opt.is_none()
@@ -793,9 +990,24 @@ pub(super) fn parse_player_static_ability(
                             ));
                         }
                         if ts.eat_phrase(&["among", "cards", "you", "exiled"]) {
+                            let mut final_flt = spell_flt;
+                            let hcp = ts.checkpoint();
+                            if ts.eat_phrase(&["that", "have"])
+                                && let Ok(kind) =
+                                    try_parse(ts, crate::v2::filter::parse_counter_kind)
+                                && ts.eat_any_word(&["counter", "counters"])
+                                && ts.eat_phrase(&["on", "them"])
+                            {
+                                let mut f = final_flt.unwrap_or_default();
+                                f.predicates
+                                    .push(crate::v2::ir::FilterPredicate::HasCounterKind(kind));
+                                final_flt = Some(f);
+                            } else {
+                                ts.restore(hcp);
+                            }
                             return Ok(play_from_zone(
                                 player,
-                                spell_flt,
+                                final_flt,
                                 exile_zone(),
                                 false,
                                 true,
@@ -843,6 +1055,9 @@ pub(super) fn parse_player_static_ability(
                     } else {
                         cast_flt.zones.pop().or_else(|| play_flt.zones.pop())
                     };
+                    let is_land_filter = (play_flt.any_types.0 & crate::ast::CardTypeMask::LAND.0)
+                        != 0
+                        || (play_flt.all_types.0 & crate::ast::CardTypeMask::LAND.0) != 0;
                     let is_plain_land = play_flt
                         == ObjectFilter {
                             any_types: crate::ast::CardTypeMask::LAND,
@@ -853,16 +1068,40 @@ pub(super) fn parse_player_static_ability(
                                 all_types: crate::ast::CardTypeMask::LAND,
                                 ..Default::default()
                             };
-                    if is_plain_land && let Some(zone) = zone {
-                        return Ok(play_from_zone(
-                            player,
-                            Some(cast_flt),
-                            zone,
-                            top_only,
-                            true,
-                            true,
-                            condition,
-                        ));
+                    if let Some(zone) = zone {
+                        if is_plain_land {
+                            return Ok(play_from_zone(
+                                player,
+                                Some(cast_flt),
+                                zone,
+                                top_only,
+                                true,
+                                true,
+                                condition,
+                            ));
+                        }
+                        if is_land_filter {
+                            return Ok(StaticAbility::Compound(vec![
+                                play_from_zone(
+                                    player,
+                                    Some(play_flt),
+                                    zone,
+                                    top_only,
+                                    true,
+                                    false,
+                                    condition.clone(),
+                                ),
+                                play_from_zone(
+                                    player,
+                                    Some(cast_flt),
+                                    zone,
+                                    top_only,
+                                    false,
+                                    true,
+                                    condition,
+                                ),
+                            ]));
+                        }
                     }
                 }
                 ts.restore(plcp);
@@ -1057,6 +1296,22 @@ pub(super) fn parse_player_static_ability(
                             break;
                         }
                         let mut mode = CastPermissionMode::CastFromZone;
+                        let mut kw_filter: Option<ObjectFilter> = None;
+                        // `using its <kw> ability` (`Brokkos`, `Detective's Phoenix`, `Sabin`, `Timeline Culler`)
+                        {
+                            let ucp = ts.checkpoint();
+                            if ts.eat_phrase(&["using", "its"])
+                                && let Ok(kw) = try_parse(ts, crate::v2::filter::parse_keyword_kind)
+                                && ts.eat_word("ability")
+                            {
+                                kw_filter = Some(ObjectFilter {
+                                    required_keywords: vec![kw],
+                                    ..Default::default()
+                                });
+                            } else {
+                                ts.restore(ucp);
+                            }
+                        }
                         if ts.eat_word("by") {
                             let costs = parse_cost_list(ts).unwrap_or_default();
                             let _ = ts
@@ -1066,23 +1321,81 @@ pub(super) fn parse_player_static_ability(
                                 mode = CastPermissionMode::AlternativeCost(costs);
                             }
                         }
-                        let extra_cond = if ts.eat_word("if") {
+                        // `, but not from anywhere else` (`Haakon, Stromgald Scourge`)
+                        let not_anywhere_else = {
+                            let ncp = ts.checkpoint();
+                            if ts.eat_comma()
+                                && ts.eat_phrase(&["but", "not", "from", "anywhere", "else"])
+                            {
+                                true
+                            } else {
+                                ts.restore(ncp);
+                                false
+                            }
+                        };
+                        // `if you pay {M} more to cast it [for each <expr>]` (`Risen Executioner`)
+                        let extra_tax = {
+                            let tcp = ts.checkpoint();
+                            if ts.eat_phrase(&["if", "you", "pay"])
+                                && let Some(delta) = ts.eat_mana_cost()
+                                && ts.eat_phrase(&["more", "to", "cast", "it"])
+                            {
+                                let scale = opt(ts, super::cond_ext::parse_static_scale_expr);
+                                Some((delta, scale))
+                            } else {
+                                ts.restore(tcp);
+                                None
+                            }
+                        };
+                        let extra_cond = if extra_tax.is_none() && ts.eat_word("if") {
                             opt(ts, parse_static_condition)
                         } else {
                             None
                         };
                         let merged = merge_cond(condition, extra_cond);
-                        let perms: Vec<StaticAbility> = zones
-                            .into_iter()
+                        let mut perms: Vec<StaticAbility> = zones
+                            .iter()
+                            .copied()
                             .map(|zone| StaticAbility::ZoneCastPermission {
                                 player,
-                                filter: None,
+                                filter: kw_filter.clone(),
                                 subject: Some(SubjectRef::SelfObject),
                                 zone: Some(zone),
                                 mode: mode.clone(),
                                 condition: merged.clone(),
                             })
                             .collect();
+                        if not_anywhere_else && let Some(&first_zone) = zones.first() {
+                            perms.push(StaticAbility::RuleRestriction {
+                                subject: Some(SubjectRef::SelfObject),
+                                rule: RuleRestrictionKind::CantBeCast,
+                                condition: Some(ConditionExpr::Not(Box::new(
+                                    ConditionExpr::InZone {
+                                        subject: Box::new(SubjectRef::SelfObject),
+                                        zone: first_zone,
+                                    },
+                                ))),
+                            });
+                        }
+                        if let Some((delta, scale)) = extra_tax
+                            && let Some(&first_zone) = zones.first()
+                        {
+                            perms.push(StaticAbility::CostModifier {
+                                subject: ObjectFilter {
+                                    any_spell: true,
+                                    predicates: vec![crate::v2::ir::FilterPredicate::NamedSelf],
+                                    ..Default::default()
+                                },
+                                delta,
+                                less: false,
+                                scale,
+                                min_mana: None,
+                                condition: Some(ConditionExpr::CastFromZone {
+                                    subject: Box::new(SubjectRef::SelfObject),
+                                    zone: first_zone,
+                                }),
+                            });
+                        }
                         return Ok(wrap_compound(perms));
                     }
                     if ts.eat_phrase(&["as", "though", "it", "had", "flash"]) {
@@ -1143,6 +1456,35 @@ pub(super) fn parse_player_static_ability(
                         });
                     }
                     ts.restore(f_cp);
+                }
+                // `You may cast spells that have a <kw> ability from <zone>` (`Abandoned Sarcophagus`)
+                {
+                    let acp = ts.checkpoint();
+                    if ts.eat_phrase(&["spells", "that", "have"])
+                        && ts.eat_any_word(&["a", "an"])
+                        && let Ok(kw) = try_parse(ts, crate::v2::filter::parse_keyword_kind)
+                        && ts.eat_phrase(&["ability", "from"])
+                        && let Ok(zone) = try_parse(ts, parse_zone_ref)
+                    {
+                        return Ok(zone_cast_perm(
+                            player,
+                            Some(ObjectFilter {
+                                any_spell: true,
+                                predicates: vec![crate::v2::ir::FilterPredicate::HasNamedAbility(
+                                    kw,
+                                )],
+                                ..Default::default()
+                            }),
+                            Some(zone),
+                            CastPermissionMode::PlayFromZone {
+                                top_only: false,
+                                lands: false,
+                                spells: true,
+                            },
+                            condition,
+                        ));
+                    }
+                    ts.restore(acp);
                 }
                 if let Ok(mut filter) = try_parse(ts, parse_object_filter) {
                     // Support `<flt1> and <flt2>`

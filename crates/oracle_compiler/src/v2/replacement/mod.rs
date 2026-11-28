@@ -56,8 +56,24 @@ pub(super) fn parse_effect_sentences_commit(
             ts.commit_substream_eof(end, &sub);
             let _ = ts.eat_period();
         } else {
-            ts.restore(cp);
-            return None;
+            // Support `If you can't, <eff>` (`Nefarious Lich`)
+            let mut sub2 = ts.sub_stream(&ts.tokens[start..end], crate::v2::ir::ParseStage::Effect);
+            if sub2.eat_phrase(&["if", "you", "can't"])
+                && sub2.eat_comma()
+                && let Ok(effs) = parse_effect_sentence(&mut sub2)
+                && !effs.is_empty()
+                && sub2.is_eof()
+            {
+                out.push(crate::v2::ir::Effect::IfPrevious {
+                    succeeded: false,
+                    body: effs,
+                });
+                ts.commit_substream_eof(end, &sub2);
+                let _ = ts.eat_period();
+            } else {
+                ts.restore(cp);
+                return None;
+            }
         }
     }
     if out.is_empty() {
@@ -109,12 +125,13 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                 || (ts.eat_phrase(&["transforms", "into"]) && ts.eat_tilde()))
             && ts.eat_comma();
         if matched_as {
-            // `As ~ enters, you may have it become a copy of <flt> [, except ...] [. If/When you do, <effs>]`
+            // `As ~ enters, you may have it become a copy of <flt> [until end of turn] [, except ...] [. If/When you do, <effs>]`
             {
                 let ccp = ts.checkpoint();
                 if ts.eat_phrase(&["you", "may", "have", "it", "become", "a", "copy", "of"]) {
                     let _ = ts.eat_word("any");
                     if let Ok(filter) = try_parse(ts, parse_object_filter) {
+                        let until_eot = ts.eat_phrase(&["until", "end", "of", "turn"]);
                         let exceptions = crate::v2::clause::tokens::parse_copy_exceptions(ts);
                         let mut rider = Vec::new();
                         let rcp = ts.checkpoint();
@@ -130,6 +147,23 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                             ts.restore(rcp);
                         }
                         if eat_period_eof(ts) {
+                            if until_eot {
+                                let mut body = vec![crate::v2::ir::Effect::MutateObject {
+                                    subject: SubjectRef::SelfObject,
+                                    mutation: crate::v2::ir::ObjectMutation::BecomeCopy {
+                                        source: Box::new(SubjectRef::Group(Box::new(filter))),
+                                        exceptions,
+                                    },
+                                    duration: crate::v2::ir::Duration::UntilEndOfTurn,
+                                }];
+                                body.extend(rider);
+                                return Ok(Replacement::AsEnters(vec![
+                                    crate::v2::ir::Effect::Optional {
+                                        actor: PlayerRef::You,
+                                        body,
+                                    },
+                                ]));
+                            }
                             if !rider.is_empty() {
                                 return Ok(Replacement::EnterAsCopyWithRider {
                                     optional: true,
@@ -321,6 +355,35 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                     }
                 }
             }
+        }
+        ts.restore(cp);
+    }
+
+    // 0b2. `You may have ~ enter tapped. If you do, <effs>` (`Mariposa Military Base`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["you", "may", "have"])
+            && ts.eat_tilde()
+            && ts.eat_phrase(&["enter", "tapped"])
+            && ts.eat_period()
+            && ts.eat_phrase(&["if", "you", "do"])
+            && ts.eat_comma()
+            && let Some(effs) = parse_effect_sentences_commit(ts)
+            && !effs.is_empty()
+            && eat_period_eof(ts)
+        {
+            let mut body = vec![crate::v2::ir::Effect::MutateObject {
+                subject: SubjectRef::SelfObject,
+                mutation: crate::v2::ir::ObjectMutation::Tap,
+                duration: crate::v2::ir::Duration::Instant,
+            }];
+            body.extend(effs);
+            return Ok(Replacement::AsEnters(vec![
+                crate::v2::ir::Effect::Optional {
+                    actor: PlayerRef::You,
+                    body,
+                },
+            ]));
         }
         ts.restore(cp);
     }
@@ -720,6 +783,7 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
             };
             let kind = parse_counter_kind(ts)?;
             if ts.eat_any_word(&["counters", "counter"]) && ts.eat_phrase(&["on", "it"]) {
+                let _ = ts.eat_word("instead");
                 let _ = ts.eat_period();
                 ts.expect_eof()?;
                 return Ok(Replacement::Rule(
@@ -813,9 +877,19 @@ pub(super) fn parse_enters_with_counters_body(
 ) -> PResult<Replacement> {
     let mut counter_entries: Vec<Replacement> = Vec::new();
     let mut deferred_equal_to = false;
+    let mut pre_additional = false;
     loop {
-        let mut additional = false;
-        let count_opt = if ts.eat_phrase(&["a", "number", "of"]) {
+        let mut additional = pre_additional;
+        let count_opt = if pre_additional {
+            pre_additional = false;
+            if ts.eat_any_word(&["a", "an"]) {
+                Some(ValueExpr::Const(1))
+            } else if let Ok(v) = try_parse(ts, parse_value_expr) {
+                Some(v)
+            } else {
+                Some(ValueExpr::Const(1))
+            }
+        } else if ts.eat_phrase(&["a", "number", "of"]) {
             deferred_equal_to = true;
             None
         } else if ts.eat_phrase(&["an", "additional"]) {
@@ -871,29 +945,32 @@ pub(super) fn parse_enters_with_counters_body(
             let _ = ts.eat_word("and");
             continue;
         }
-        if had_on_it
-            && (ts.eat_phrase(&["plus", "an", "additional"]) || ts.eat_word("and"))
-            && !ts
-                .peek_word()
-                .is_some_and(|w| w.eq_ignore_ascii_case("with"))
-        {
-            let probe_cp = ts.checkpoint();
-            if ts.peek_word().is_some_and(|w| {
-                let l = w.to_ascii_lowercase();
-                l == "a"
-                    || l == "an"
-                    || l == "+1/+1"
-                    || crate::vocab::parse_number_word(&l).is_some()
-            }) || matches!(
-                ts.peek().map(|t| &t.kind),
-                Some(
-                    crate::v2::lexer::TokenKind::Number(_)
-                        | crate::v2::lexer::TokenKind::PtMod(_, _)
-                )
-            ) {
-                continue;
+        if had_on_it {
+            let was_plus_add = ts.eat_phrase(&["plus", "an", "additional"]);
+            if (was_plus_add || ts.eat_word("and"))
+                && !ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("with"))
+            {
+                let probe_cp = ts.checkpoint();
+                if ts.peek_word().is_some_and(|w| {
+                    let l = w.to_ascii_lowercase();
+                    l == "a"
+                        || l == "an"
+                        || l == "+1/+1"
+                        || crate::vocab::parse_number_word(&l).is_some()
+                }) || matches!(
+                    ts.peek().map(|t| &t.kind),
+                    Some(
+                        crate::v2::lexer::TokenKind::Number(_)
+                            | crate::v2::lexer::TokenKind::PtMod(_, _)
+                    )
+                ) {
+                    pre_additional = was_plus_add;
+                    continue;
+                }
+                ts.restore(probe_cp);
             }
-            ts.restore(probe_cp);
         }
         ts.restore(next_cp);
         if !had_on_it {
@@ -943,6 +1020,9 @@ pub(super) fn parse_enters_with_counters_body(
 
 fn parse_enters_scale_expr(ts: &mut TokenStream<'_>) -> Option<ValueExpr> {
     let cp = ts.checkpoint();
+    if ts.eat_phrase(&["for", "each", "creature", "that", "convoked", "it"]) {
+        return Some(ValueExpr::ConvokedCount);
+    }
     if ts.eat_phrase(&["for", "each", "counter", "removed", "this", "way"]) {
         return Some(ValueExpr::PriorActionCount(
             crate::v2::ir::PriorActionKind::CountersRemovedThisWay,

@@ -15,14 +15,48 @@ use crate::v2::value::parse_value_expr;
 use crate::vocab::{Vocabulary, lookup_card_type, lookup_color, lookup_supertype};
 
 use super::{
-    eat_phrase_table, parse_counter_kind, parse_keyword_list, parse_object_filter,
-    parse_player_ref, parse_subject_ref, parse_zone_ref, push_exclude_filter, push_shares_property,
-    push_stat_bound,
+    eat_phrase_table, parse_counter_kind, parse_keyword_list, parse_keyword_spec,
+    parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref, push_exclude_filter,
+    push_shares_property, push_stat_bound,
 };
+
+/// Parse a keyword list inside a filter, also supporting `[,] and/or <keyword>`
+/// (e.g. `flying, first strike, and/or lifelink`).
+pub(super) fn parse_filter_keyword_list(
+    ts: &mut TokenStream<'_>,
+) -> PResult<(Vec<crate::v2::ir::KeywordSpec>, bool)> {
+    let (mut kws, mut is_or) = parse_keyword_list(ts)?;
+    loop {
+        let cp = ts.checkpoint();
+        let _ = ts.eat_comma();
+        if ts.eat_word("and/or")
+            && let Ok(next_kw) = try_parse(ts, parse_keyword_spec)
+        {
+            is_or = true;
+            kws.push(next_kw);
+            continue;
+        }
+        ts.restore(cp);
+        break;
+    }
+    Ok((kws, is_or))
+}
 
 const CTRL_EARLY: &[(&[&str], ControllerRelation)] = &[
     (&["you", "don't", "control"], ControllerRelation::NotYou),
     (&["your", "team", "controls"], ControllerRelation::You),
+    (
+        &["the", "active", "player", "controls"],
+        ControllerRelation::ActivePlayer,
+    ),
+    (
+        &["active", "player", "controls"],
+        ControllerRelation::ActivePlayer,
+    ),
+    (
+        &["the", "defending", "player", "controls"],
+        ControllerRelation::DefendingPlayer,
+    ),
     (
         &["those", "opponents", "control"],
         ControllerRelation::Opponent,
@@ -413,15 +447,53 @@ pub(super) fn parse_filter_post_modifiers(
             flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
             continue;
         }
-        if ts.eat_phrase(&["that", "didn't", "attack", "this", "turn"]) {
-            push_exclude_filter(
-                flt,
-                ObjectFilter {
-                    flags: FilterFlags::ATTACKED_THIS_TURN,
-                    ..Default::default()
-                },
-            );
-            continue;
+        {
+            let nd_cp = ts.checkpoint();
+            if ts.eat_phrase(&["that", "didn't"]) {
+                if ts.eat_phrase(&["attack", "or", "enter"]) {
+                    let _ = ts.eat_phrase(&["the", "battlefield"]);
+                    if ts.eat_phrase(&["this", "turn"]) {
+                        push_exclude_filter(
+                            flt,
+                            ObjectFilter {
+                                flags: FilterFlags::ATTACKED_THIS_TURN,
+                                ..Default::default()
+                            },
+                        );
+                        push_exclude_filter(
+                            flt,
+                            ObjectFilter {
+                                flags: FilterFlags::ENTERED_THIS_TURN,
+                                ..Default::default()
+                            },
+                        );
+                        continue;
+                    }
+                } else if ts.eat_word("enter") {
+                    let _ = ts.eat_phrase(&["the", "battlefield"]);
+                    if ts.eat_phrase(&["this", "turn"]) {
+                        push_exclude_filter(
+                            flt,
+                            ObjectFilter {
+                                flags: FilterFlags::ENTERED_THIS_TURN,
+                                ..Default::default()
+                            },
+                        );
+                        continue;
+                    }
+                } else if ts.eat_word("attack") {
+                    let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
+                    push_exclude_filter(
+                        flt,
+                        ObjectFilter {
+                            flags: FilterFlags::ATTACKED_THIS_TURN,
+                            ..Default::default()
+                        },
+                    );
+                    continue;
+                }
+            }
+            ts.restore(nd_cp);
         }
         // `with <kw> abilities`
         {
@@ -767,6 +839,15 @@ pub(super) fn parse_filter_post_modifiers(
             if ts.eat_phrase(&["other", "than"]) {
                 if ts.eat_tilde() {
                     flt.flags = flt.flags.union(FilterFlags::EXCLUDE_SELF);
+                    let conj_cp = ts.checkpoint();
+                    if ts.eat_any_word(&["and", "or"])
+                        && let Ok(excl_subj2) = try_parse(ts, parse_subject_ref)
+                    {
+                        flt.predicates
+                            .push(FilterPredicate::Exclude(Box::new(excl_subj2)));
+                    } else {
+                        ts.restore(conj_cp);
+                    }
                     continue;
                 }
                 let blocked_zone_or_ordinal = ts.peek_phrase(&["the", "first"])
@@ -1011,6 +1092,43 @@ pub(super) fn parse_filter_post_modifiers(
             );
             continue;
         }
+        if ts.eat_phrase(&["of", "each", "basic", "land", "type"]) {
+            flt.predicates.push(FilterPredicate::HasBasicLandType);
+            push_shares_property(
+                flt,
+                SharedProperty::LandType,
+                SubjectRef::Each(Box::default()),
+                true,
+            );
+            continue;
+        }
+        if ts.eat_phrase(&["of", "each", "land", "type"]) {
+            push_shares_property(
+                flt,
+                SharedProperty::LandType,
+                SubjectRef::Each(Box::default()),
+                true,
+            );
+            continue;
+        }
+        if ts.eat_phrase(&["of", "each", "color"]) {
+            push_shares_property(
+                flt,
+                SharedProperty::Color,
+                SubjectRef::Each(Box::default()),
+                true,
+            );
+            continue;
+        }
+        if ts.eat_phrase(&["of", "each", "creature", "type"]) {
+            push_shares_property(
+                flt,
+                SharedProperty::CreatureType,
+                SubjectRef::Each(Box::default()),
+                true,
+            );
+            continue;
+        }
         if ts.eat_phrase(&["of", "the", "chosen", "color"]) {
             flt.predicates.push(FilterPredicate::OfChosenColor);
             continue;
@@ -1056,15 +1174,23 @@ pub(super) fn parse_filter_post_modifiers(
             &["from", "among", "the", "cards", "milled", "this", "way"],
             &["from", "among", "the", "cards", "exiled", "this", "way"],
             &["from", "among", "the", "cards", "revealed", "this", "way"],
+            &["from", "among", "cards", "milled", "this", "way"],
+            &["from", "among", "cards", "discarded", "this", "way"],
             &["among", "the", "cards", "milled", "this", "way"],
             &["among", "the", "cards", "exiled", "this", "way"],
             &["among", "the", "cards", "revealed", "this", "way"],
             &["from", "among", "them"],
             &["from", "among", "those", "cards"],
+            &["from", "among", "those", "milled", "cards"],
+            &["from", "among", "those", "revealed", "cards"],
             &["from", "among", "the", "milled", "cards"],
             &["from", "among", "the", "exiled", "cards"],
             &["from", "among", "the", "revealed", "cards"],
+            &["from", "among", "the", "discarded", "cards"],
             &["from", "among", "the", "copies"],
+            &["among", "the", "milled", "cards"],
+            &["among", "the", "exiled", "cards"],
+            &["among", "the", "revealed", "cards"],
             &["among", "them"],
             &["from", "it"],
             &["among", "those", "cards"],
@@ -1127,7 +1253,7 @@ pub(super) fn parse_filter_post_modifiers(
         {
             let wcp = ts.checkpoint();
             if ts.eat_word("without")
-                && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
+                && let Ok((kws, _)) = try_parse(ts, parse_filter_keyword_list)
             {
                 flt.forbidden_keywords
                     .extend(kws.into_iter().map(|k| k.kind));
@@ -1136,13 +1262,18 @@ pub(super) fn parse_filter_post_modifiers(
             ts.restore(wcp);
         }
 
-        // Stat bounds & `with different names` & `with <kw>` & `with <counter>` (supports optional `each with ...`)
-        if ts
-            .peek_word()
-            .is_some_and(|w| w.eq_ignore_ascii_case("with") || w.eq_ignore_ascii_case("each"))
-        {
+        // Stat bounds & `with different names` & `with <kw>` & `with <counter>` (supports optional `each with ...` and `and with ...`)
+        if ts.peek_word().is_some_and(|w| {
+            w.eq_ignore_ascii_case("with")
+                || w.eq_ignore_ascii_case("each")
+                || (w.eq_ignore_ascii_case("and")
+                    && ts.peek_n(1).is_some_and(|t| {
+                        matches!(t.kind, TokenKind::Word(nw) if nw.eq_ignore_ascii_case("with"))
+                    }))
+        }) {
             let cp = ts.checkpoint();
-            let _ = ts.eat_word("each");
+            let had_and = ts.eat_word("and");
+            let _ = !had_and && ts.eat_word("each");
             if !ts.eat_word("with") {
                 ts.restore(cp);
                 break;
@@ -1164,6 +1295,21 @@ pub(super) fn parse_filter_post_modifiers(
                 &["that", "name"],
             ]) {
                 flt.predicates.push(FilterPredicate::OfChosenName);
+                continue;
+            }
+            if ts.eat_phrase(&["different", "controllers"]) {
+                flt.predicates
+                    .push(FilterPredicate::ControlledByDifferentPlayers);
+                continue;
+            }
+            if (ts.eat_phrase(&["an", "activated", "ability"])
+                || ts.eat_phrase(&["activated", "abilities"]))
+                && ts.eat_any_phrase(&[
+                    &["that", "isn't", "a", "mana", "ability"],
+                    &["that", "aren't", "mana", "abilities"],
+                ])
+            {
+                flt.predicates.push(FilterPredicate::NotManaAbility);
                 continue;
             }
             if let Some(flag) = eat_phrase_table(
@@ -1372,6 +1518,7 @@ pub(super) fn parse_filter_post_modifiers(
                     continue;
                 }
                 ts.restore(cp);
+                let _ = ts.eat_word("and");
                 let _ = ts.eat_word("each");
                 ts.eat_word("with");
             }
@@ -1436,8 +1583,8 @@ pub(super) fn parse_filter_post_modifiers(
                     continue;
                 }
             }
-            // `with flying` / `with flying or reach`
-            if let Ok((kws, is_or)) = try_parse(ts, parse_keyword_list) {
+            // `with flying` / `with flying or reach` / `with flying, first strike, and/or lifelink`
+            if let Ok((kws, is_or)) = try_parse(ts, parse_filter_keyword_list) {
                 if is_or && kws.len() >= 2 {
                     flt.keywords_match_any = true;
                 }
@@ -1588,7 +1735,8 @@ pub(super) fn parse_filter_post_modifiers(
             {
                 let dd_cp = ts.checkpoint();
                 let _ = ts.eat_any_word(&["has", "have"]);
-                if ts.eat_phrase(&["dealt", "damage", "to"])
+                if (ts.eat_phrase(&["dealt", "combat", "damage", "to"])
+                    || ts.eat_phrase(&["dealt", "damage", "to"]))
                     && let Ok(player) = try_parse(ts, parse_player_ref)
                     && ts.eat_phrase(&["this", "turn"])
                 {
@@ -1597,6 +1745,40 @@ pub(super) fn parse_filter_post_modifiers(
                     continue;
                 }
                 ts.restore(dd_cp);
+            }
+            if ts.eat_any_phrase(&[
+                &["attacked", "or", "blocked", "this", "turn"],
+                &["attacked", "or", "blocked", "this", "combat"],
+            ]) {
+                flt.predicates.push(FilterPredicate::AnyOf(vec![
+                    ObjectFilter {
+                        flags: FilterFlags::ATTACKED_THIS_TURN,
+                        ..Default::default()
+                    },
+                    ObjectFilter {
+                        combat: Some(CombatState::Blocking),
+                        ..Default::default()
+                    },
+                ]));
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["blocked", "or", "was", "blocked"],
+                &["blocked", "or", "were", "blocked"],
+            ]) && !ts.peek_word().is_some_and(|w| w.eq_ignore_ascii_case("by"))
+            {
+                let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
+                flt.predicates.push(FilterPredicate::AnyOf(vec![
+                    ObjectFilter {
+                        combat: Some(CombatState::Blocking),
+                        ..Default::default()
+                    },
+                    ObjectFilter {
+                        combat: Some(CombatState::Blocked),
+                        ..Default::default()
+                    },
+                ]));
+                continue;
             }
             if ts.eat_any_phrase(&[
                 &["each", "have", "a", "different", "mana", "value"],
@@ -1762,7 +1944,10 @@ pub(super) fn parse_filter_post_modifiers(
             {
                 let kwcp = ts.checkpoint();
                 if ts.eat_any_word(&["has", "have"]) {
-                    if let Ok((kws, _)) = try_parse(ts, parse_keyword_list) {
+                    if let Ok((kws, is_or)) = try_parse(ts, parse_filter_keyword_list) {
+                        if is_or && kws.len() >= 2 {
+                            flt.keywords_match_any = true;
+                        }
                         flt.required_keywords
                             .extend(kws.into_iter().map(|k| k.kind));
                         continue;
@@ -1834,8 +2019,9 @@ pub(super) fn parse_filter_post_modifiers(
                     .push(FilterPredicate::AnyOf(vec![f_col, f_mv]));
                 continue;
             }
-            if let Some(property) = eat_phrase_table(ts, SHARES_WITH_PROPS) {
-                let ref_subj = parse_subject_ref(ts)?;
+            if let Some(property) = eat_phrase_table(ts, SHARES_WITH_PROPS)
+                && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+            {
                 push_shares_property(flt, property, ref_subj, false);
                 continue;
             }
@@ -2184,9 +2370,11 @@ pub(super) fn parse_single_stat_kind(ts: &mut TokenStream<'_>) -> Option<StatKin
 
 pub(super) fn parse_stat_comparison(ts: &mut TokenStream<'_>) -> PResult<(CompareOp, ValueExpr)> {
     const OPS: &[(&[&str], CompareOp)] = &[
-        (&["equal", "to"], CompareOp::Eq),
+        (&["equal", "to", "or", "greater", "than"], CompareOp::Ge),
+        (&["equal", "to", "or", "less", "than"], CompareOp::Le),
         (&["less", "than", "or", "equal", "to"], CompareOp::Le),
         (&["greater", "than", "or", "equal", "to"], CompareOp::Ge),
+        (&["equal", "to"], CompareOp::Eq),
         (&["less", "than"], CompareOp::Lt),
         (&["greater", "than"], CompareOp::Gt),
     ];

@@ -412,21 +412,37 @@ fn parse_zone_verb_frame_inner(
         return Ok((out, ()));
     }
 
-    // 11. `destroy(s) <subj>`
+    // 11. `destroy(s) <subj> [or <subj2>]`
     if ts.eat_any_word(&["destroy", "destroys"]) {
         let subject = parse_subject_ref(ts)?;
-        return Ok((
-            vec![simple_zone_op(
+        let mk_destroy = |subj| {
+            simple_zone_op(
                 actor,
                 ZoneOpKind::Destroy {
                     can_regenerate: true,
                 },
-                subject,
+                subj,
                 Vec::new(),
                 None,
-            )],
-            (),
-        ));
+            )
+        };
+        let ocp = ts.checkpoint();
+        if ts.eat_word("or")
+            && let Ok(subject2) = try_parse(ts, parse_subject_ref)
+        {
+            return Ok((
+                vec![prompt_choice(
+                    actor,
+                    ChoiceKind::ChooseBranch(vec![
+                        vec![mk_destroy(subject)],
+                        vec![mk_destroy(subject2)],
+                    ]),
+                )],
+                (),
+            ));
+        }
+        ts.restore(ocp);
+        return Ok((vec![mk_destroy(subject)], ()));
     }
 
     // 12. `exile(s) ...`
@@ -788,6 +804,27 @@ fn parse_zone_verb_frame_inner(
                 (),
             ));
         }
+        // Inverted `return from <zone> to <dest> <subj>` (`Agadeem's Awakening`)
+        {
+            let inv_cp = ts.checkpoint();
+            if ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("from"))
+                && let Ok(from) = try_parse(ts, parse_from_zone_list)
+                && !from.is_empty()
+                && let Ok((mut dest, mut modifiers)) = try_parse(ts, parse_zone_dest)
+            {
+                super::zone_ext::parse_trailing_under_control(ts, &mut dest);
+                if let Ok(subject) = try_parse(ts, parse_subject_ref) {
+                    let extra_counters =
+                        super::zone_ext::parse_trailing_with_counters(ts, &mut modifiers);
+                    let mut out = vec![move_zone_op(actor, subject, from, dest, modifiers, None)];
+                    out.extend(extra_counters);
+                    return Ok((out, ()));
+                }
+            }
+            ts.restore(inv_cp);
+        }
         let return_count = {
             let rcp = ts.checkpoint();
             if ts.eat_phrase(&["up", "to"])
@@ -832,11 +869,13 @@ fn parse_zone_verb_frame_inner(
                 None
             }
         };
-        let (mut dest, modifiers) = parse_zone_dest(ts)?;
+        let (mut dest, mut modifiers) = parse_zone_dest(ts)?;
         super::zone_ext::parse_trailing_under_control(ts, &mut dest);
+        let extra_counters = super::zone_ext::parse_trailing_with_counters(ts, &mut modifiers);
         if ts.eat_word("from") {
             from.push(parse_zone_ref(ts)?);
         }
+        let face_choice = ts.eat_phrase(&["or", "face", "down"]);
         if except.is_none() {
             let ecp = ts.checkpoint();
             let _ = ts.eat_comma();
@@ -852,19 +891,49 @@ fn parse_zone_verb_frame_inner(
             }
         }
         let _ = ts.eat_any_phrase(INSTEAD_OF_GY);
-        return Ok((
-            vec![Effect::ZoneOp {
+        if face_choice {
+            let mut m_down = modifiers.clone();
+            m_down.face_down = true;
+            let op_up = Effect::ZoneOp {
+                actor,
+                op: ZoneOpKind::Move,
+                subject: subject.clone(),
+                from: from.clone(),
+                to: Some(dest.clone()),
+                modifiers,
+                except: except.clone(),
+                count: return_count.clone(),
+            };
+            let op_down = Effect::ZoneOp {
                 actor,
                 op: ZoneOpKind::Move,
                 subject,
                 from,
                 to: Some(dest),
-                modifiers,
+                modifiers: m_down,
                 except,
                 count: return_count,
-            }],
-            (),
-        ));
+            };
+            return Ok((
+                vec![prompt_choice(
+                    actor,
+                    ChoiceKind::ChooseBranch(vec![vec![op_up], vec![op_down]]),
+                )],
+                (),
+            ));
+        }
+        let mut out = vec![Effect::ZoneOp {
+            actor,
+            op: ZoneOpKind::Move,
+            subject,
+            from,
+            to: Some(dest),
+            modifiers,
+            except,
+            count: return_count,
+        }];
+        out.extend(extra_counters);
+        return Ok((out, ()));
     }
 
     // 14. `put(s) ...`
@@ -1080,29 +1149,94 @@ fn parse_zone_verb_frame_inner(
                             .collect();
                         out.push(prompt_choice(actor, ChoiceKind::ChooseBranch(branches)));
                     }
+                    // Optional conditional guard on first placement (`Put a +1/+1 counter on it if it's a creature and a loyalty counter on it if it's a planeswalker`)
+                    {
+                        let icp = ts.checkpoint();
+                        if ts.eat_word("if")
+                            && let Ok(cond) = try_parse(ts, crate::v2::condition::parse_condition)
+                        {
+                            let body = std::mem::take(&mut out);
+                            out.push(Effect::BranchCondition {
+                                condition: cond,
+                                then_body: body,
+                                else_body: Vec::new(),
+                            });
+                        } else {
+                            ts.restore(icp);
+                        }
+                    }
+                    // Chained `, <c2> <k2> counter(s) [and <c3> <k3> counter(s)] on <subj2> [if <cond2>]` (`Arwen`, `Forge of Heroes`, `Incremental Blight/Growth`)
                     loop {
                         let ccp = ts.checkpoint();
-                        if ts.eat_word("and") {
-                            let c2 = if ts.eat_any_word(&["a", "an"]) {
-                                Some(ValueExpr::Const(1))
-                            } else {
-                                opt(ts, parse_value_expr)
-                            };
-                            if let Some(c2) = c2
-                                && let Ok(k2) = try_parse(ts, parse_counter_kind)
-                                && ts.eat_any_word(&["counter", "counters"])
-                                && ts.eat_word("on")
-                                && let Ok(subj2) = try_parse(ts, parse_subject_ref)
-                            {
-                                out.push(mutate_obj(
-                                    subj2,
-                                    ObjectMutation::PutCounters {
-                                        kind: k2,
-                                        count: c2,
-                                    },
-                                    Duration::Instant,
-                                ));
-                                continue;
+                        let had_comma = ts.eat_comma();
+                        let had_and = ts.eat_word("and");
+                        if had_comma || had_and {
+                            let mut next_pairs: Vec<(ValueExpr, CounterKind)> = Vec::new();
+                            loop {
+                                let np_cp = ts.checkpoint();
+                                if !next_pairs.is_empty() && !ts.eat_word("and") {
+                                    ts.restore(np_cp);
+                                    break;
+                                }
+                                let c2 = if ts.eat_phrase(&["an", "additional"])
+                                    || ts.eat_any_word(&["a", "an", "another"])
+                                {
+                                    Some(ValueExpr::Const(1))
+                                } else {
+                                    opt(ts, parse_value_expr)
+                                };
+                                if let Some(c2) = c2
+                                    && let Ok(k2) = try_parse(ts, parse_counter_kind)
+                                    && ts.eat_any_word(&["counter", "counters"])
+                                {
+                                    next_pairs.push((c2, k2));
+                                    continue;
+                                }
+                                ts.restore(np_cp);
+                                break;
+                            }
+                            if !next_pairs.is_empty() && ts.eat_word("on") {
+                                let subj2_opt = if ts.eat_any_phrase(&[
+                                    &["a", "second", "target"],
+                                    &["a", "third", "target"],
+                                ]) && let Ok(flt) =
+                                    try_parse(ts, parse_object_filter)
+                                {
+                                    Some(SubjectRef::TargetObject {
+                                        filter: Box::new(flt),
+                                        count: crate::v2::ir::TargetCount::Exact(1),
+                                        another: true,
+                                    })
+                                } else {
+                                    try_parse(ts, parse_subject_ref).ok()
+                                };
+                                if let Some(subj2) = subj2_opt {
+                                    let mut batch: Vec<Effect> = next_pairs
+                                        .into_iter()
+                                        .map(|(count, kind)| {
+                                            mutate_obj(
+                                                subj2.clone(),
+                                                ObjectMutation::PutCounters { kind, count },
+                                                Duration::Instant,
+                                            )
+                                        })
+                                        .collect();
+                                    let icp = ts.checkpoint();
+                                    if ts.eat_word("if")
+                                        && let Ok(cond2) =
+                                            try_parse(ts, crate::v2::condition::parse_condition)
+                                    {
+                                        out.push(Effect::BranchCondition {
+                                            condition: cond2,
+                                            then_body: batch,
+                                            else_body: Vec::new(),
+                                        });
+                                    } else {
+                                        ts.restore(icp);
+                                        out.append(&mut batch);
+                                    }
+                                    continue;
+                                }
                             }
                         }
                         ts.restore(ccp);
@@ -1254,9 +1388,20 @@ fn parse_zone_verb_frame_inner(
             }
             ts.restore(t_cp);
         }
+        let _ = ts.eat_any_phrase(&[
+            &["from", "among", "the", "milled", "cards"],
+            &["from", "among", "the", "exiled", "cards"],
+            &["from", "among", "the", "revealed", "cards"],
+            &["from", "among", "those", "cards"],
+            &["from", "among", "them"],
+        ]);
         let mut from = parse_from_zone_list(ts)?;
-        let (mut dest, modifiers) = parse_zone_dest(ts)?;
+        let (mut dest, mut modifiers) = parse_zone_dest(ts)?;
         super::zone_ext::parse_trailing_under_control(ts, &mut dest);
+        let extra_counters = super::zone_ext::parse_trailing_with_counters(ts, &mut modifiers);
+        if ts.eat_word("blocking") {
+            let _ = try_parse(ts, parse_subject_ref);
+        }
         if ts.eat_word("from") {
             from.push(parse_zone_ref(ts)?);
         }
@@ -1272,6 +1417,7 @@ fn parse_zone_verb_frame_inner(
         let mut out = super::zone_ext::maybe_wrap_put_or_dest(
             ts, actor, first_put, &subject, &from, &put_count,
         );
+        out.extend(extra_counters);
         let cp = ts.checkpoint();
         if ts.eat_word("and")
             && let Ok(s2) = try_parse(ts, parse_subject_ref)

@@ -313,7 +313,21 @@ pub(super) fn parse_prevent_damage(ts: &mut TokenStream<'_>) -> PResult<Effect> 
         }
         (Some(amt), combat)
     } else {
-        return Err(ts.err("expected `all [combat] damage` or `the next <N> damage`"));
+        let pcp = ts.checkpoint();
+        if let Ok(amt) = try_parse(ts, parse_value_expr)
+            && ts.eat_phrase(&["of", "that"])
+        {
+            let combat = ts.eat_word("combat");
+            if ts.eat_word("damage") {
+                (Some(amt), combat)
+            } else {
+                ts.restore(pcp);
+                return Err(ts.err("expected `damage` after `prevent <N> of that`"));
+            }
+        } else {
+            ts.restore(pcp);
+            return Err(ts.err("expected `all [combat] damage` or `the next <N> damage`"));
+        }
     };
 
     let _ = ts.eat_phrase(&["that", "would", "be", "dealt"]);
@@ -491,22 +505,36 @@ pub(super) fn parse_keyword_action_verb(
             PlayerActionKind::VentureIntoDungeon,
         ),
     ];
-    // `repeat this process <val> [more] times`
+    // `repeat this process (<val> [more] times | any number of times | as many times as <player> choose(s))`
     {
         let rcp = ts.checkpoint();
-        if ts.eat_phrase(&["repeat", "this", "process"])
-            && let Ok(val) = try_parse(ts, parse_value_expr)
-        {
-            let _ = ts.eat_word("more");
-            if ts.eat_any_word(&["times", "time"]) {
-                return Ok(Effect::ForEach {
-                    over: ForEachDomain::Count(val),
-                    body: vec![player_action(
-                        actor,
-                        PlayerActionKind::RepeatProcessOnce,
-                        Duration::Instant,
-                    )],
-                });
+        if ts.eat_any_phrase(&[
+            &["repeat", "this", "process"],
+            &["repeats", "this", "process"],
+        ]) {
+            if ts.eat_phrase(&["any", "number", "of", "times"])
+                || (ts.eat_phrase(&["as", "many", "times", "as"])
+                    && crate::v2::filter::parse_player_ref(ts).is_ok()
+                    && ts.eat_any_word(&["choose", "chooses"]))
+            {
+                return Ok(player_action(
+                    actor,
+                    PlayerActionKind::RepeatProcessOnce,
+                    Duration::Instant,
+                ));
+            }
+            if let Ok(val) = try_parse(ts, parse_value_expr) {
+                let _ = ts.eat_word("more");
+                if ts.eat_any_word(&["times", "time"]) {
+                    return Ok(Effect::ForEach {
+                        over: ForEachDomain::Count(val),
+                        body: vec![player_action(
+                            actor,
+                            PlayerActionKind::RepeatProcessOnce,
+                            Duration::Instant,
+                        )],
+                    });
+                }
             }
         }
         ts.restore(rcp);
@@ -738,6 +766,8 @@ pub(super) fn parse_keyword_action_verb(
     if ts.eat_any_word(&["investigate", "investigates"]) {
         let amt = if ts.eat_word("twice") {
             ValueExpr::Const(2)
+        } else if ts.eat_phrase(&["an", "additional", "time"]) {
+            ValueExpr::Const(1)
         } else {
             let cp = ts.checkpoint();
             let v = ts
@@ -1142,6 +1172,24 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                 )]);
             }
             ts.restore(dcp);
+            // 5b5. `one or more <flt> enter this turn, they enter as copies of <subj>` (`Mystic Reflection`)
+            if ts.eat_phrase(&["one", "or", "more"])
+                && let Ok(flt) = try_parse(ts, parse_object_filter)
+                && ts.eat_phrase(&["enter", "this", "turn"])
+                && ts.eat_comma()
+                && ts.eat_phrase(&["they", "enter", "as", "copies", "of"])
+                && try_parse(ts, parse_subject_ref).is_ok()
+            {
+                return Ok(vec![apply_replacement(
+                    crate::v2::ir::Replacement::EnterAsCopy {
+                        optional: false,
+                        filter: flt,
+                        exceptions: Vec::new(),
+                    },
+                    Duration::UntilEndOfTurn,
+                )]);
+            }
+            ts.restore(dcp);
             // 5c. `<src | a source of your choice [of the chosen color/type]> would deal [combat] damage [to <tgt> [and/or <tgt2>]] this turn/combat, <instead>`
             let src_opt = if ts.eat_any_phrase(&[
                 &["a", "source", "of", "your", "choice"],
@@ -1276,6 +1324,56 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                         }
                     }
                 }
+            }
+        }
+        ts.restore(ncp);
+    }
+    // 6. `The next <flt> you (play|cast) this turn [of the chosen type] can be (played as though it had flash | cast without paying its mana cost)`
+    {
+        let ncp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "next"])
+            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+            && ts.eat_word("you")
+            && ts.eat_any_word(&["play", "cast"])
+            && ts.eat_phrase(&["this", "turn"])
+        {
+            if ts.eat_phrase(&["of", "the", "chosen", "type"]) {
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::OfChosenCreatureType);
+            }
+            let mode = if ts.eat_any_phrase(&[
+                &["can", "be", "played", "as", "though", "it", "had", "flash"],
+                &["can", "be", "cast", "as", "though", "it", "had", "flash"],
+            ]) {
+                Some(crate::v2::ir::CastPermissionMode::AsThoughFlash { extra_cost: None })
+            } else if ts.eat_any_phrase(&[
+                &[
+                    "can", "be", "cast", "without", "paying", "its", "mana", "cost",
+                ],
+                &[
+                    "can", "be", "played", "without", "paying", "its", "mana", "cost",
+                ],
+            ]) {
+                Some(crate::v2::ir::CastPermissionMode::WithoutPaying)
+            } else {
+                None
+            };
+            if let Some(mode) = mode {
+                let inner = crate::v2::ir::StaticAbility::ZoneCastPermission {
+                    player: PlayerRef::You,
+                    filter: Some(flt.clone()),
+                    subject: None,
+                    zone: None,
+                    mode,
+                    condition: None,
+                };
+                return Ok(vec![super::apply_continuous(
+                    crate::v2::ir::StaticAbility::NextSpellModifier {
+                        filter: flt,
+                        effect: Box::new(inner),
+                    },
+                    Duration::UntilEndOfTurn,
+                )]);
             }
         }
         ts.restore(ncp);
