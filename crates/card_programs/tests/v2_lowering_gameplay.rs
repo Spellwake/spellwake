@@ -6185,3 +6185,294 @@ fn stage4a_wave_a4_1_counter_exile_set_card_types_attached_scale_and_noncombat_t
         "Deny the Divine must exile the countered creature spell instead of putting it into graveyard"
     );
 }
+
+#[test]
+fn stage4a_mega_wave_a4_2_divided_damage_draw_double_lose_flying_max_per_turn_and_possessive_owner()
+{
+    let vocab = test_vocab();
+
+    // 1. Teferi's Ageless Insight (DrawMultiply with except_first_draw_step)
+    let insight = compile_card(
+        &vocab,
+        "Teferi's Ageless Insight",
+        "Legendary Enchantment",
+        Some("{2}{U}{U}"),
+        None,
+        "You have no maximum hand size.\nIf you would draw a card except the first one you draw in each of your draw steps, draw two cards instead.",
+    );
+    // 2. Electrolyze (AnyTargetCounted + DamageTargetQuery::Divided + Draw)
+    let electrolyze = compile_card(
+        &vocab,
+        "Electrolyze",
+        "Instant",
+        Some("{1}{U}{R}"),
+        None,
+        "Electrolyze deals 2 damage divided as you choose among one or two targets.\nDraw a card.",
+    );
+    // 3. Sky Tether (SubjectStaticRule::LoseKeywords)
+    let sky_tether = compile_card(
+        &vocab,
+        "Sky Tether",
+        "Enchantment \u{2014} Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature has defender and loses flying.",
+    );
+    // 4. Pit Imp (ActivationRestriction::MaxTimesPerTurn(2))
+    let pit_imp = compile_card(
+        &vocab,
+        "Pit Imp Test",
+        "Creature \u{2014} Goblin",
+        Some("{B}"),
+        Some(("0", "1")),
+        "Flying\n{B}: Pit Imp Test gets +1/+0 until end of turn. Activate no more than twice each turn.",
+    );
+    // 5. Misleading Motes (possessive TargetObject owner -> Library TopOrBottom)
+    let motes = compile_card(
+        &vocab,
+        "Misleading Motes",
+        "Instant",
+        Some("{3}{U}"),
+        None,
+        "Target creature's owner puts it on their choice of the top or bottom of their library.",
+    );
+    let flier_small = compile_card(
+        &vocab,
+        "Small Flier",
+        "Creature \u{2014} Elf",
+        Some("{U}"),
+        Some(("1", "1")),
+        "Flying",
+    );
+    let flier_big = compile_card(
+        &vocab,
+        "Big Flier",
+        "Creature \u{2014} Elf",
+        Some("{2}{U}"),
+        Some(("2", "2")),
+        "Flying",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: insight,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: electrolyze,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: sky_tether,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pit_imp,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: motes,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: flier_small,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: flier_big,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 2),
+            (ALICE, ManaType::Black, 3),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+        6,
+    );
+
+    // 1. Electrolyze divides 2 damage (1 to Bob, 1 to Small Flier) and draws 2 cards via Teferi's Ageless Insight!
+    let small_flier_id = object(&game, 6).id();
+    let hand_before_elec = hand_count(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                permanent_targets: vec![TargetRef::Player(BOB), TargetRef::Object(small_flier_id)],
+                target_division: vec![1, 1],
+                mana: pay_mana(&[
+                    (ManaType::Blue, 1),
+                    (ManaType::Red, 1),
+                    (ManaType::Colourless, 1),
+                ]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        19.into(),
+        "Electrolyze must deal 1 divided damage to Bob"
+    );
+    assert_eq!(
+        object(&game, 6).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Electrolyze must kill Small Flier with 1 divided damage"
+    );
+    let hand_after_elec = hand_count(&game, ALICE);
+    assert_eq!(
+        hand_after_elec,
+        hand_before_elec - 1 + 2,
+        "Teferi's Ageless Insight must double Electrolyze's draw to 2 cards"
+    );
+
+    // 2. Sky Tether enchants Big Flier -> Big Flier gains defender and loses flying!
+    use spellwake_engine::characteristics::KeywordAbility;
+    let big_flier_id = object(&game, 7).id();
+    assert!(
+        game.execution()
+            .current_characteristics(big_flier_id)
+            .unwrap()
+            .unwrap()
+            .keywords
+            .contains(&KeywordAbility::Flying)
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(big_flier_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let tethered_chars = game
+        .execution()
+        .current_characteristics(big_flier_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        tethered_chars.keywords.contains(&KeywordAbility::Defender),
+        "Sky Tether must grant defender"
+    );
+    assert!(
+        !tethered_chars.keywords.contains(&KeywordAbility::Flying),
+        "Sky Tether must suppress flying via LoseKeywords"
+    );
+
+    // 3. Pit Imp activates twice (+2/+0 -> 2/1), then 3rd activation is rejected by MaxPerTurn(2)!
+    let imp_id = object(&game, 4).id();
+    let imp_ab = first_activated_id(&game, 4);
+    for _ in 0..2 {
+        game = advance(
+            &game,
+            ALICE,
+            GameCommand::ActivateUntargetedAbility {
+                source: imp_id,
+                ability: imp_ab,
+                payment: pay_mana(&[(ManaType::Black, 1)]),
+            },
+        )
+        .into_state();
+        game = resolve_top(&game);
+    }
+    assert_eq!(
+        game.execution()
+            .current_characteristics(imp_id)
+            .unwrap()
+            .unwrap()
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .power,
+        2.into(),
+        "Pit Imp must reach 2 power after two activations"
+    );
+    let third_try = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::ActivateUntargetedAbility {
+            source: imp_id,
+            ability: imp_ab,
+            payment: pay_mana(&[(ManaType::Black, 1)]),
+        },
+    });
+    assert!(
+        third_try.is_err(),
+        "Pit Imp's 3rd activation in one turn must be rejected by MaxPerTurn(2)"
+    );
+
+    // 4. Misleading Motes targets Bob's Grizzly Bears -> Bob chooses top/bottom -> Bear moves to Bob's library!
+    let bear_id = object(&game, 8).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    if let Some(pending) = game.pending_decision() {
+        let dec_reply = match pending.frame() {
+            RuleFrame::PromptChoice(_) => {
+                DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![0]))
+            }
+            _ => DecisionReply::OptionIndex(0),
+        };
+        game = reply(&game, dec_reply);
+    }
+    assert_eq!(
+        object(&game, 8).zone(),
+        ObjectZone::Library(BOB),
+        "Misleading Motes must put Bob's Grizzly Bears into Bob's library"
+    );
+}

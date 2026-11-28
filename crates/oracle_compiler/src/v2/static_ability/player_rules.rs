@@ -114,6 +114,69 @@ pub(super) fn parse_player_static_ability(
                 }
                 ts.restore(alt_cp);
             }
+            // `You may activate equip abilities any time you could cast an instant.`
+            {
+                let eq_cp = ts.checkpoint();
+                if player == PlayerRef::You && ts.eat_phrase(&["may", "activate", "equip"]) {
+                    let plural = ts.eat_word("abilities");
+                    if plural
+                        && ts.eat_phrase(&["any", "time", "you", "could", "cast", "an", "instant"])
+                    {
+                        return Ok(zone_cast_perm(
+                            PlayerRef::You,
+                            Some(ObjectFilter {
+                                is_ability: true,
+                                required_keywords: vec![crate::v2::ir::KeywordKind::Equip],
+                                ..Default::default()
+                            }),
+                            None,
+                            CastPermissionMode::AsThoughFlash { extra_cost: None },
+                            condition,
+                        ));
+                    }
+                }
+                ts.restore(eq_cp);
+            }
+            // `You may pay {0} rather than pay the equip cost of the first equip ability you activate [during each of your turns | each turn].`
+            {
+                let eq_cp = ts.checkpoint();
+                if player == PlayerRef::You
+                    && ts.eat_phrase(&["may", "pay"])
+                    && let Some(mc) = ts.eat_mana_cost()
+                    && mc.symbols.as_slice() == [crate::v2::ir::ManaSymbol::Generic(0)]
+                    && ts.eat_phrase(&["rather", "than", "pay", "the"])
+                {
+                    let is_equip = ts.eat_phrase(&["equip", "cost", "of", "the", "first"]);
+                    if is_equip && ts.eat_phrase(&["equip", "ability", "you", "activate"]) {
+                        let your_turn_cond = if ts
+                            .eat_phrase(&["during", "each", "of", "your", "turns"])
+                            || ts.eat_phrase(&["on", "each", "of", "your", "turns"])
+                        {
+                            Some(ConditionExpr::Flag(
+                                crate::v2::ir::ConditionFlag::IsYourTurn,
+                            ))
+                        } else {
+                            let _ = ts.eat_phrase(&["each", "turn"]);
+                            None
+                        };
+                        return Ok(zone_cast_perm(
+                            PlayerRef::You,
+                            Some(ObjectFilter {
+                                is_ability: true,
+                                required_keywords: vec![crate::v2::ir::KeywordKind::Equip],
+                                ..Default::default()
+                            }),
+                            None,
+                            CastPermissionMode::OncePerTurn {
+                                free: true,
+                                alt_cost: None,
+                            },
+                            merge_cond(condition, your_turn_cond),
+                        ));
+                    }
+                }
+                ts.restore(eq_cp);
+            }
             if player == PlayerRef::You
                 && ts.eat_phrase(&["may", "reveal"])
                 && ts.eat_tilde()
@@ -283,6 +346,30 @@ pub(super) fn parse_player_static_ability(
                 }
                 ts.restore(ccp);
                 return Ok(first);
+            }
+            ts.restore(mcp);
+            if ts.eat_any_phrase(&[
+                &["don't", "lose", "unspent"],
+                &["doesn't", "lose", "unspent"],
+            ]) {
+                let mut colors = crate::ast::ColorMask::EMPTY;
+                while let Some(w) = ts.peek_word() {
+                    if let Some(c) = crate::vocab::lookup_color(&w.to_ascii_lowercase()) {
+                        ts.next_word();
+                        colors = colors.union(c);
+                        let _ = ts.eat_comma();
+                        let _ = ts.eat_any_word(&["and", "or"]);
+                    } else {
+                        break;
+                    }
+                }
+                if ts.eat_phrase(&["mana", "as", "steps", "and", "phases", "end"]) {
+                    return Ok(StaticAbility::PlayerRestriction {
+                        player,
+                        restriction: PlayerRestrictionKind::DontLoseUnspentMana(colors),
+                        condition,
+                    });
+                }
             }
             ts.restore(mcp);
             if ts.eat_any_phrase(&[

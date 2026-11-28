@@ -160,9 +160,17 @@ pub(crate) fn lower_effects_into(
         }
 
         // 5. Fuse `Optional` with inline mana payment or follow-up `IfPrevious` / `ReflexiveTrigger`.
-        if let Some(next_i) = try_lower_optional_sequence(effects, i, acc, ctx)? {
-            i = next_i;
-            continue;
+        {
+            let prev_len = acc.instructions.len();
+            if let Some(mut next_i) = try_lower_optional_sequence(effects, i, acc, ctx)? {
+                if effects.get(next_i).is_some_and(is_copy_retarget_followup)
+                    && instructions_emit_retargetable_stack_copy(&acc.instructions[prev_len..])
+                {
+                    next_i += 1;
+                }
+                i = next_i;
+                continue;
+            }
         }
 
         // 6. Fuse `[BranchCondition { condition, then_body, else_body: [] }, IfPrevious { succeeded: false, body }]`
@@ -188,11 +196,162 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 6b. After `Choose target player/opponent`, resolve `ThatPlayer` controller/owner/zone
+        //     references in subsequent non-looping value expressions to `TargetPlayer`/`TargetOpponent`
+        //     so `Count(filter(controller: ThatPlayer))` consumes the registered player target.
+        if !ctx.in_loop_player
+            && let v2::Effect::PromptChoice {
+                kind:
+                    v2::ChoiceKind::ChooseObject(v2::SubjectRef::TargetPlayer {
+                        opponent_only,
+                        count: v2::TargetCount::Exact(1),
+                    }),
+                ..
+            } = &effects[i]
+            && i + 1 < effects.len()
+        {
+            lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
+            if let Some(rewritten_tail) =
+                try_rewrite_target_player_anaphora_tail(&effects[i + 1..], *opponent_only)
+            {
+                lower_effects_into(&rewritten_tail, acc, ctx)?;
+                break;
+            }
+            i += 1;
+            continue;
+        }
+
         lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
         i += 1;
     }
     normalize_body_target_bounds(acc);
     Ok(())
+}
+
+fn rewrite_that_player_in_filter(f: &mut v2::ObjectFilter, opponent_only: bool) -> bool {
+    let target_ctrl = if opponent_only {
+        ast::ControllerRelation::TargetOpponent
+    } else {
+        ast::ControllerRelation::TargetPlayer
+    };
+    let target_zone = if opponent_only {
+        v2::ZoneOwner::TargetOpponent
+    } else {
+        v2::ZoneOwner::TargetPlayer
+    };
+    let mut changed = false;
+    if matches!(
+        f.controller,
+        Some(ast::ControllerRelation::ThatPlayer | ast::ControllerRelation::OwnerThatPlayer)
+    ) {
+        f.controller = Some(target_ctrl);
+        changed = true;
+    }
+    if matches!(
+        f.owner,
+        Some(ast::ControllerRelation::ThatPlayer | ast::ControllerRelation::OwnerThatPlayer)
+    ) {
+        f.owner = Some(target_ctrl);
+        changed = true;
+    }
+    for z in &mut f.zones {
+        if z.owner == v2::ZoneOwner::ThatPlayer {
+            z.owner = target_zone;
+            changed = true;
+        }
+    }
+    for sb in &mut f.stat_bounds {
+        changed |= rewrite_that_player_in_value(&mut sb.value, opponent_only);
+    }
+    for pred in &mut f.predicates {
+        if let v2::FilterPredicate::AnyOf(subs) = pred {
+            for sub in subs {
+                changed |= rewrite_that_player_in_filter(sub, opponent_only);
+            }
+        }
+    }
+    changed
+}
+
+fn rewrite_that_player_in_value(expr: &mut v2::ValueExpr, opponent_only: bool) -> bool {
+    let target_zone = if opponent_only {
+        v2::ZoneOwner::TargetOpponent
+    } else {
+        v2::ZoneOwner::TargetPlayer
+    };
+    match expr {
+        v2::ValueExpr::Count(f)
+        | v2::ValueExpr::AggregateStat { filter: f, .. }
+        | v2::ValueExpr::ManaSpentFromFilter(f)
+        | v2::ValueExpr::DistinctCounterKinds(f)
+        | v2::ValueExpr::DistinctCardTypesAmong(f) => {
+            rewrite_that_player_in_filter(f, opponent_only)
+        }
+        v2::ValueExpr::DistinctCardTypes(z) | v2::ValueExpr::DistinctManaValues(z) => {
+            if z.owner == v2::ZoneOwner::ThatPlayer {
+                z.owner = target_zone;
+                true
+            } else {
+                false
+            }
+        }
+        v2::ValueExpr::Add(a, b)
+        | v2::ValueExpr::Sub(a, b)
+        | v2::ValueExpr::Mul(a, b)
+        | v2::ValueExpr::DifferenceBetween(a, b) => {
+            let ca = rewrite_that_player_in_value(a, opponent_only);
+            let cb = rewrite_that_player_in_value(b, opponent_only);
+            ca || cb
+        }
+        v2::ValueExpr::Div { expr: inner, .. } => {
+            rewrite_that_player_in_value(inner, opponent_only)
+        }
+        _ => false,
+    }
+}
+
+fn try_rewrite_target_player_anaphora_tail(
+    tail: &[v2::Effect],
+    opponent_only: bool,
+) -> Option<Vec<v2::Effect>> {
+    let mut cloned = tail.to_vec();
+    let mut changed = false;
+    for eff in &mut cloned {
+        match eff {
+            v2::Effect::MutatePlayer {
+                player,
+                mutation: v2::PlayerMutation::GainCounters { count, .. },
+                ..
+            } if !zone_op::is_multi_player_ref(*player) => {
+                changed |= rewrite_that_player_in_value(count, opponent_only);
+            }
+            v2::Effect::AdjustLife { player, amount, .. }
+                if !zone_op::is_multi_player_ref(*player) =>
+            {
+                changed |= rewrite_that_player_in_value(amount, opponent_only);
+            }
+            v2::Effect::CreateToken {
+                controller, count, ..
+            } if !zone_op::is_multi_player_ref(*controller) => {
+                changed |= rewrite_that_player_in_value(count, opponent_only);
+            }
+            v2::Effect::DealDamage { amount, .. } => {
+                changed |= rewrite_that_player_in_value(amount, opponent_only);
+            }
+            v2::Effect::ZoneOp {
+                actor,
+                count: Some(cs),
+                ..
+            } if !zone_op::is_multi_player_ref(*actor) => {
+                changed |= rewrite_that_player_in_value(&mut cs.count, opponent_only);
+            }
+            v2::Effect::BindVariable { expr, .. } => {
+                changed |= rewrite_that_player_in_value(expr, opponent_only);
+            }
+            _ => {}
+        }
+    }
+    changed.then_some(cloned)
 }
 
 /// Normalize target bounds so `x_target_count`, `up_to_x_target_count`, and graveyard
@@ -285,7 +444,10 @@ pub(crate) fn register_value_expr_player_targets(
                 register_subject_filter_player_targets(subject, acc, ctx)
             }
         }
-        v2::ValueExpr::Add(a, b) | v2::ValueExpr::Sub(a, b) | v2::ValueExpr::Mul(a, b) => {
+        v2::ValueExpr::Add(a, b)
+        | v2::ValueExpr::Sub(a, b)
+        | v2::ValueExpr::Mul(a, b)
+        | v2::ValueExpr::DifferenceBetween(a, b) => {
             register_value_expr_player_targets(a, acc, ctx)?;
             register_value_expr_player_targets(b, acc, ctx)
         }
@@ -496,6 +658,25 @@ fn lower_step_with_target_dispatch(
         return lower_one_effect(eff, acc, ctx);
     }
 
+    // `TurnFlowOp::AdditionalCombat` requires `BodyTarget::None` at body validation time
+    // (e.g. Seize the Day: "Untap target creature. After this main phase, there is an
+    // additional combat phase followed by an additional main phase."). Promote the preceding
+    // targeted clause into a `FixedTargetClause` so the outer body carries `BodyTarget::None`.
+    if is_untargeted_additional_combat(eff) {
+        let saved_acc = acc.clone();
+        let prior_body = mem::take(acc).into_body()?;
+        if prior_body.permanent_target_bounds().is_none()
+            && prior_body
+                .instructions
+                .iter()
+                .any(Instruction::uses_mode_target)
+        {
+            acc.push(Instruction::FixedTargetClause(Box::new(prior_body)));
+            return lower_one_effect(eff, acc, ctx);
+        }
+        *acc = saved_acc;
+    }
+
     let saved_acc = acc.clone();
     let saved_ctx = CtxFlowSnapshot::capture(ctx);
     match lower_one_effect(eff, acc, ctx) {
@@ -667,7 +848,73 @@ fn is_power_of_source_expr(amount: &v2::ValueExpr, source: &v2::SubjectRef) -> b
     )
 }
 
+fn is_untargeted_additional_combat(eff: &v2::Effect) -> bool {
+    match eff {
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::AdditionalCombat { .. },
+            ..
+        } => true,
+        v2::Effect::Optional { body, .. } | v2::Effect::ScopedDuration { body, .. } => {
+            !body.is_empty() && body.iter().all(is_untargeted_additional_combat)
+        }
+        _ => false,
+    }
+}
+
 fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Effect, usize)> {
+    // Handle multi-step search-library prefix `[SearchLibrary(shuffle: false), (Reveal)?, (Move|Exile)?]`
+    // followed by `BranchCondition { condition, then_body: [ReplacePrevious(alt_search), ..], else_body: [] }`
+    // (e.g. Increasing Ambition: "Search your library for a card and put that card into your hand.
+    // If this spell was cast from a graveyard, instead search your library for two cards and put
+    // those cards into your hand. Then shuffle.").
+    if matches!(
+        &effects[i],
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::SearchLibrary { shuffle: false, .. },
+            ..
+        }
+    ) {
+        let mut k = i + 1;
+        while k < effects.len() && k <= i + 3 {
+            let is_search_followup = matches!(
+                &effects[k],
+                v2::Effect::ZoneOp {
+                    op: v2::ZoneOpKind::Reveal
+                        | v2::ZoneOpKind::Move
+                        | v2::ZoneOpKind::Exile { counters: None, .. },
+                    subject,
+                    ..
+                } if is_search_anaphora(subject)
+            );
+            if is_search_followup {
+                k += 1;
+            } else {
+                break;
+            }
+        }
+        if k > i + 1
+            && let Some(v2::Effect::BranchCondition {
+                condition,
+                then_body,
+                else_body,
+            }) = effects.get(k)
+            && else_body.is_empty()
+            && let Some(v2::Effect::ReplacePrevious(alt_effects)) = then_body.first()
+            && body_has_unshuffled_search(alt_effects)
+        {
+            let mut merged_then = alt_effects.clone();
+            merged_then.extend_from_slice(&then_body[1..]);
+            return Some((
+                v2::Effect::BranchCondition {
+                    condition: condition.clone(),
+                    then_body: merged_then,
+                    else_body: effects[i..k].to_vec(),
+                },
+                k + 1,
+            ));
+        }
+    }
+
     let mut j = i + 1;
     let mut current = effects[i].clone();
     let mut fused = false;
@@ -1894,7 +2141,7 @@ impl SearchFusionState {
             v2::Effect::ZoneOp {
                 op:
                     v2::ZoneOpKind::Exile {
-                        face_down: false,
+                        face_down,
                         counters: None,
                     },
                 subject: e_subj,
@@ -1917,7 +2164,11 @@ impl SearchFusionState {
                     library_order: None,
                     under_control: None,
                 });
-                self.merged_mods = e_mods.clone();
+                let mut mods = e_mods.clone();
+                if *face_down {
+                    mods.face_down = true;
+                }
+                self.merged_mods = mods;
                 self.seen_move = true;
                 true
             }
@@ -2933,6 +3184,36 @@ fn lower_deal_damage(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if !ctx.in_loop_player
+        && divided_by.is_none()
+        && let v2::SubjectRef::Player(player) = target
+        && zone_op::is_multi_player_ref(*player)
+        && zone_op::value_expr_references_that_player(amount)
+    {
+        let group_sel = atoms::lower_player_ref(*player, acc, ctx)?;
+        let prev_loop = ctx.in_loop_player;
+        ctx.in_loop_player = true;
+        let sub_res = (|| {
+            let mut sub_acc = BodyAcc::new();
+            lower_deal_damage(
+                source,
+                &v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer),
+                amount,
+                None,
+                &mut sub_acc,
+                ctx,
+            )?;
+            sub_acc.into_body()
+        })();
+        ctx.in_loop_player = prev_loop;
+        let sub_body = sub_res?;
+        acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(group_sel),
+            bind_player: BindingId::LOOP_PLAYER,
+            body: Box::new(sub_body),
+        });
+        return Ok(());
+    }
     register_value_expr_player_targets(amount, acc, ctx)?;
     let amt = value::lower_value_expr(amount, ctx)?;
 
@@ -2947,6 +3228,8 @@ fn lower_deal_damage(
         }
         let (bt, t_count) = atoms::lower_subject_to_target(target, ctx)?;
         acc.register_target(bt, t_count)?;
+        acc.target_bounds = None;
+        acc.up_to_one = false;
         let max_targets = match t_count {
             v2::TargetCount::Exact(n) | v2::TargetCount::UpTo(n) => Some(n),
             v2::TargetCount::AnyNumber => None,
@@ -3042,6 +3325,24 @@ fn lower_damage_recipients(
         v2::SubjectRef::AnyTarget => {
             acc.register_target(BodyTarget::SINGLE_ANY_TARGET, v2::TargetCount::Exact(1))?;
             Ok(DamageTargetQuery::Targets)
+        }
+        v2::SubjectRef::AnyTargetCounted {
+            count,
+            another: false,
+        } => {
+            acc.register_target(BodyTarget::SINGLE_ANY_TARGET, *count)?;
+            if matches!(count, v2::TargetCount::Exact(1)) {
+                Ok(DamageTargetQuery::Targets)
+            } else if let Some((min_targets, max_targets)) = damage_announced_bounds(*count) {
+                acc.target_bounds = None;
+                acc.up_to_one = false;
+                Ok(DamageTargetQuery::AnnouncedTargets {
+                    min_targets,
+                    max_targets,
+                })
+            } else {
+                Ok(DamageTargetQuery::Targets)
+            }
         }
         v2::SubjectRef::TargetPlayer {
             opponent_only,
@@ -3574,6 +3875,27 @@ fn lower_adjust_life(
     if player == v2::PlayerRef::AnyOpponent {
         emit_choose_any_opponent(acc, ctx)?;
         return lower_adjust_life(v2::PlayerRef::ChosenPlayer, amount, op, acc, ctx);
+    }
+    if !ctx.in_loop_player
+        && zone_op::is_multi_player_ref(player)
+        && zone_op::value_expr_references_that_player(amount)
+    {
+        let group_sel = atoms::lower_player_ref(player, acc, ctx)?;
+        let prev_loop = ctx.in_loop_player;
+        ctx.in_loop_player = true;
+        let sub_res = (|| {
+            let mut sub_acc = BodyAcc::new();
+            lower_adjust_life(v2::PlayerRef::ThatPlayer, amount, op, &mut sub_acc, ctx)?;
+            sub_acc.into_body()
+        })();
+        ctx.in_loop_player = prev_loop;
+        let sub_body = sub_res?;
+        acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(group_sel),
+            bind_player: BindingId::LOOP_PLAYER,
+            body: Box::new(sub_body),
+        });
+        return Ok(());
     }
     let ps = atoms::lower_player_ref(player, acc, ctx)?;
     register_value_expr_player_targets(amount, acc, ctx)?;
@@ -4159,7 +4481,10 @@ fn value_expr_mentions_self(expr: &v2::ValueExpr) -> bool {
         | v2::ValueExpr::StatDifference(subject) => {
             matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
         }
-        v2::ValueExpr::Add(a, b) | v2::ValueExpr::Sub(a, b) | v2::ValueExpr::Mul(a, b) => {
+        v2::ValueExpr::Add(a, b)
+        | v2::ValueExpr::Sub(a, b)
+        | v2::ValueExpr::Mul(a, b)
+        | v2::ValueExpr::DifferenceBetween(a, b) => {
             value_expr_mentions_self(a) || value_expr_mentions_self(b)
         }
         v2::ValueExpr::Div { expr, .. } => value_expr_mentions_self(expr),
@@ -4206,7 +4531,10 @@ fn value_expr_mentions_anaphora(expr: &v2::ValueExpr) -> bool {
         | v2::ValueExpr::StatDifference(subject) => {
             matches!(subject.as_ref(), v2::SubjectRef::Anaphora(_))
         }
-        v2::ValueExpr::Add(a, b) | v2::ValueExpr::Sub(a, b) | v2::ValueExpr::Mul(a, b) => {
+        v2::ValueExpr::Add(a, b)
+        | v2::ValueExpr::Sub(a, b)
+        | v2::ValueExpr::Mul(a, b)
+        | v2::ValueExpr::DifferenceBetween(a, b) => {
             value_expr_mentions_anaphora(a) || value_expr_mentions_anaphora(b)
         }
         v2::ValueExpr::Div { expr, .. } => value_expr_mentions_anaphora(expr),
@@ -4221,6 +4549,26 @@ fn find_first_direct_target(effects: &[v2::Effect]) -> Option<&v2::SubjectRef> {
             | v2::Effect::MutateObject { subject, .. }
             | v2::Effect::CopyObject { subject, .. } => Some(subject),
             v2::Effect::DealDamage { target, .. } => Some(target),
+            v2::Effect::ScopedDuration { body, .. }
+            | v2::Effect::Optional { body, .. }
+            | v2::Effect::BindVariable { body, .. }
+            | v2::Effect::ForEach { body, .. }
+            | v2::Effect::IfPrevious { body, .. }
+            | v2::Effect::Unless { body, .. } => {
+                if let Some(t) = find_first_direct_target(body) {
+                    return Some(t);
+                }
+                None
+            }
+            v2::Effect::UnlessEffect { body, unless } => {
+                if let Some(t) = find_first_direct_target(body) {
+                    return Some(t);
+                }
+                if let Some(t) = find_first_direct_target(unless) {
+                    return Some(t);
+                }
+                None
+            }
             v2::Effect::BranchCondition {
                 then_body,
                 else_body,
@@ -4810,7 +5158,10 @@ fn value_expr_reads_moved_anaphora(expr: &v2::ValueExpr) -> bool {
                     | v2::AnaphoraRef::DiscardedObject
             )
         ),
-        v2::ValueExpr::Add(a, b) | v2::ValueExpr::Sub(a, b) | v2::ValueExpr::Mul(a, b) => {
+        v2::ValueExpr::Add(a, b)
+        | v2::ValueExpr::Sub(a, b)
+        | v2::ValueExpr::Mul(a, b)
+        | v2::ValueExpr::DifferenceBetween(a, b) => {
             value_expr_reads_moved_anaphora(a) || value_expr_reads_moved_anaphora(b)
         }
         v2::ValueExpr::Div { expr, .. } => value_expr_reads_moved_anaphora(expr),
@@ -4821,7 +5172,10 @@ fn value_expr_reads_moved_anaphora(expr: &v2::ValueExpr) -> bool {
 fn value_expr_mentions_var(expr: &v2::ValueExpr, var: v2::VarName) -> bool {
     match expr {
         v2::ValueExpr::Var(v) => *v == var,
-        v2::ValueExpr::Add(a, b) | v2::ValueExpr::Sub(a, b) | v2::ValueExpr::Mul(a, b) => {
+        v2::ValueExpr::Add(a, b)
+        | v2::ValueExpr::Sub(a, b)
+        | v2::ValueExpr::Mul(a, b)
+        | v2::ValueExpr::DifferenceBetween(a, b) => {
             value_expr_mentions_var(a, var) || value_expr_mentions_var(b, var)
         }
         v2::ValueExpr::Div { expr, .. } => value_expr_mentions_var(expr, var),
@@ -4865,6 +5219,24 @@ fn lower_bind_variable(
                     MutatePlayerSpec::bind_resolution_x(val),
                 )));
                 return lower_effects_into(&body[1..], acc, ctx);
+            }
+            // Pre-register a single direct target from `body` when `expr` references that target
+            // via anaphora (e.g. Fatal Frenzy: "Until end of turn, target creature you control
+            // gains trample and gets +X/+0, where X is its power.").
+            if !acc.target_set
+                && value_expr_mentions_anaphora(expr)
+                && let Some(target_subj) = find_first_direct_target(body)
+                && let Ok((bt, tc)) = atoms::lower_subject_to_target(target_subj, ctx)
+            {
+                acc.register_target(bt, tc)?;
+                ctx.has_object_target = acc.target_set
+                    && matches!(
+                        acc.target,
+                        BodyTarget::Object { .. } | BodyTarget::AnyTarget(_)
+                    );
+                if matches!(acc.target, BodyTarget::Player { .. }) {
+                    ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                }
             }
             register_value_expr_player_targets(expr, acc, ctx)?;
             let val = value::lower_value_expr(expr, ctx)?;

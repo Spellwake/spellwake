@@ -594,6 +594,8 @@ pub enum FilterPredicate {
     Exclude(Box<SubjectRef>),
     TargetsSubject(Box<SubjectRef>),
     AttackedPlayerThisTurn(PlayerRef),
+    DealtDamageToPlayerThisTurn(PlayerRef),
+    ControlledByDifferentPlayers,
     FromOutsideHand,
     NotOwnedByController,
     NotManaAbility,
@@ -872,6 +874,11 @@ pub enum ValueExpr {
     HighestLifeTotal,
     ConvokedCount,
     VisitedAttractionsThisTurn,
+    DifferenceBetween(Box<ValueExpr>, Box<ValueExpr>),
+    CountPlayersWithCondition {
+        opponents_only: bool,
+        condition: Box<ConditionExpr>,
+    },
     Add(Box<ValueExpr>, Box<ValueExpr>),
     Sub(Box<ValueExpr>, Box<ValueExpr>),
     Mul(Box<ValueExpr>, Box<ValueExpr>),
@@ -944,6 +951,10 @@ pub enum ConditionFlag {
     CastDuringYourMainPhase,
     CastAsInstantOnly,
     SpellWarpedThisTurn,
+    IsTheirTurn,
+    IsNotTheirTurn,
+    EvidenceWasCollected,
+    ControlledTargetPermanent,
 }
 
 /// Player-scoped boolean condition predicate.

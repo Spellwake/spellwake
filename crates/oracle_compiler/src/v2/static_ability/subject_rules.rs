@@ -464,6 +464,20 @@ pub(super) fn parse_subject_static_ability(
                 continue;
             }
             ts.restore(rcp11);
+            let rcp12 = ts.checkpoint();
+            let had_comma12 = ts.eat_comma();
+            if (ts.eat_any_phrase(&[&["and", "loses"], &["and", "lose"]])
+                || (had_comma12 && ts.eat_any_word(&["loses", "lose"])))
+                && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
+            {
+                extra_parts.push(StaticAbility::SubjectRule {
+                    subject: subject.clone(),
+                    rule: SubjectStaticRule::LoseKeywords(kws),
+                    condition: condition.clone(),
+                });
+                continue;
+            }
+            ts.restore(rcp12);
             break;
         }
         if scale.is_none() {
@@ -479,6 +493,47 @@ pub(super) fn parse_subject_static_ability(
             scale,
             condition: condition.clone(),
         };
+        // `<subj> gets +P/+T as long as <cond>. Otherwise, it/they gets/get -P/-T [and has/have <kws>].`
+        let ow_cp = ts.checkpoint();
+        if has_no_extras
+            && ts.eat_phrase(&["as", "long", "as"])
+            && let Ok(c1) = try_parse(ts, parse_static_condition)
+            && ts.eat_period()
+            && ts.eat_word("otherwise")
+            && ts.eat_comma()
+            && ts.eat_any_word(&["it", "they"])
+            && ts.eat_any_word(&["gets", "get"])
+            && let Some((p2, t2)) = ts.next_pt_mod()
+        {
+            let mut kws2 = Vec::new();
+            let kw_cp = ts.checkpoint();
+            if ts.eat_any_phrase(&[&["and", "has"], &["and", "have"]]) {
+                if let Ok((kws, _)) = try_parse(ts, parse_keyword_list) {
+                    kws2 = kws;
+                } else {
+                    ts.restore(kw_cp);
+                }
+            }
+            return Ok(StaticAbility::Compound(vec![
+                StaticAbility::ContinuousModifyPT {
+                    subject: subject.clone(),
+                    power,
+                    toughness,
+                    grant_keywords: Vec::new(),
+                    scale: None,
+                    condition: Some(and_cond(condition.clone(), c1.clone())),
+                },
+                StaticAbility::ContinuousModifyPT {
+                    subject,
+                    power: p2,
+                    toughness: t2,
+                    grant_keywords: kws2,
+                    scale: None,
+                    condition: Some(and_cond(condition, ConditionExpr::Not(Box::new(c1)))),
+                },
+            ]));
+        }
+        ts.restore(ow_cp);
         // Chained `as long as <cond>, [and] gets/has ...`
         let ala_cp = ts.checkpoint();
         if has_no_extras
@@ -1866,6 +1921,19 @@ pub(super) fn parse_subject_static_ability(
                 continue;
             }
             ts.restore(kcp);
+            let lcp = ts.checkpoint();
+            let _ = ts.eat_comma();
+            if ts.eat_any_phrase(&[&["and", "loses"], &["and", "lose"]])
+                && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
+            {
+                parts.push(StaticAbility::SubjectRule {
+                    subject: subject.clone(),
+                    rule: SubjectStaticRule::LoseKeywords(kws),
+                    condition: condition.clone(),
+                });
+                continue;
+            }
+            ts.restore(lcp);
             break;
         }
         return finish_subject_static(ts, &subject, &condition, parts);

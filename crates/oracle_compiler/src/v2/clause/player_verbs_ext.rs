@@ -942,6 +942,8 @@ pub(super) fn parse_trailing_play_mana_rider(
                 &["spells", "this", "way"],
                 &["that", "spell"],
                 &["those", "spells"],
+                &["that", "card"],
+                &["those", "cards"],
                 &["it"],
                 &["them"],
             ])

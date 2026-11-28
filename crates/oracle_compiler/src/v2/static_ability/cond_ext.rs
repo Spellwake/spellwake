@@ -124,6 +124,44 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
     }
     ts.restore(cp);
 
+    // `~ is enchanted by [exactly <N> | <N> or more] <flt>`
+    if (ts.eat_tilde() || ts.eat_word("it")) && ts.eat_phrase(&["is", "enchanted", "by"]) {
+        let exact = ts.eat_word("exactly");
+        if let Some(n) = ts.next_number(false) {
+            let or_more = !exact && ts.eat_phrase(&["or", "more"]);
+            if (exact || or_more)
+                && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+            {
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::AttachedTo(Box::new(
+                        SubjectRef::SelfObject,
+                    )));
+                return Ok(ConditionExpr::Compare {
+                    lhs: Box::new(ValueExpr::Count(Box::new(flt))),
+                    op: if exact { CompareOp::Eq } else { CompareOp::Ge },
+                    rhs: Box::new(ValueExpr::Const(n)),
+                });
+            }
+        }
+    }
+    ts.restore(cp);
+
+    // `you control exactly <N> <flt>`
+    if ts.eat_phrase(&["you", "control", "exactly"])
+        && let Some(n) = ts.next_number(false)
+        && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+    {
+        if flt.controller.is_none() {
+            flt.controller = Some(ControllerRelation::You);
+        }
+        return Ok(ConditionExpr::Compare {
+            lhs: Box::new(ValueExpr::Count(Box::new(flt))),
+            op: CompareOp::Eq,
+            rhs: Box::new(ValueExpr::Const(n)),
+        });
+    }
+    ts.restore(cp);
+
     // `you have max speed`
     if ts.eat_phrase(&["you", "have", "max", "speed"]) {
         return Ok(ConditionExpr::Compare {

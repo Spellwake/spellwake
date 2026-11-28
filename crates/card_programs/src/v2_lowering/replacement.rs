@@ -13,8 +13,8 @@ use spellwake_engine::{
     characteristics::{
         DamagePreventFollowup, DamagePreventMode, DamageRedirectTarget, KeywordAbility,
         ReplaceableEvent, ResolvedDuration, StaticContinuousAbility, StaticDamageKind,
-        StaticDamageOp, StaticDamageRecipient, StaticDamageRule, StaticModifierRule,
-        StaticReplacementAction, StaticRestriction, StaticSourceCondition,
+        StaticDamageOp, StaticDamageRecipient, StaticDamageRule, StaticDrawRule,
+        StaticModifierRule, StaticReplacementAction, StaticRestriction, StaticSourceCondition,
     },
     effects::CounterKind as EngineCounterKind,
     land::{EntryTap, LandType},
@@ -606,6 +606,52 @@ fn lower_as_enters(
             }
         }
 
+        // Reveal-or-control land entry replacement pairs (`Temple of the Dragon Queen`):
+        // `[Optional { actor: You, body: [reveal_hand] }, ApplyReplacement { EntersTapped { unless: Some(cond) } }]`
+        if let (
+            v2::Effect::Optional {
+                actor: v2::PlayerRef::You,
+                body: opt_body,
+            },
+            Some(v2::Effect::ApplyReplacement {
+                replacement,
+                duration:
+                    v2::Duration::Permanent | v2::Duration::Instant | v2::Duration::UntilEndOfTurn,
+            }),
+        ) = (&effects[i], effects.get(i + 1))
+            && let v2::Replacement::EntersTapped {
+                unless: Some(unless_cond),
+            } = replacement.as_ref()
+            && let Some(tap) = try_lower_as_enters_reveal_unless_pair(opt_body, unless_cond, ctx)
+        {
+            set_entry_tap(program, tap)?;
+            i += 2;
+            continue;
+        }
+
+        // Two-player entry choice pair (`As ~ enters, choose two players.`):
+        if let (
+            v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind:
+                    v2::ChoiceKind::ChooseObject(v2::SubjectRef::Player(
+                        v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer,
+                    )),
+            },
+            Some(v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind:
+                    v2::ChoiceKind::ChooseObject(v2::SubjectRef::Player(
+                        v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer,
+                    )),
+            }),
+        ) = (&effects[i], effects.get(i + 1))
+        {
+            set_entry_tap(program, EntryTap::ChooseTwoPlayers)?;
+            i += 2;
+            continue;
+        }
+
         match &effects[i] {
             v2::Effect::PromptChoice {
                 chooser: v2::PlayerRef::You,
@@ -859,6 +905,86 @@ fn extract_optional_behold_entry_tap(body: &[v2::Effect], ctx: &LowerCtx<'_>) ->
             subtype: ct,
             or_control: true,
         });
+    }
+    None
+}
+
+fn is_revealed_this_way_cond(cond: &v2::ConditionExpr) -> bool {
+    matches!(
+        cond,
+        v2::ConditionExpr::PriorActionMatched {
+            action: v2::PriorActionKind::RevealedThisWay,
+            ..
+        } | v2::ConditionExpr::FilterCheck {
+            kind: v2::FilterConditionKind::RevealedThisWay,
+            ..
+        }
+    )
+}
+
+fn filter_matches_controller_creature_subtype(
+    filter: &v2::ObjectFilter,
+    expected: spellwake_contracts::creature_types::CreatureTypeId,
+    ctx: &LowerCtx<'_>,
+) -> bool {
+    if !filter.zones.is_empty()
+        || !filter.forbidden_types.is_empty()
+        || !filter.required_supertypes.is_empty()
+        || !filter.forbidden_supertypes.is_empty()
+        || !filter.forbidden_subtypes.is_empty()
+        || !filter.any_colors.is_empty()
+        || !filter.forbidden_colors.is_empty()
+        || filter.color_arity.is_some()
+        || !matches!(filter.controller, None | Some(ControllerRelation::You))
+        || filter.owner.is_some()
+        || filter.combat.is_some()
+        || filter.tapped.is_some()
+        || filter.token.is_some()
+        || !filter.required_keywords.is_empty()
+        || !filter.forbidden_keywords.is_empty()
+        || !filter.stat_bounds.is_empty()
+        || !filter.flags.is_empty()
+        || !filter.predicates.is_empty()
+    {
+        return false;
+    }
+    let types = filter.all_types.union(filter.any_types);
+    (types.is_empty() || types == AstCardTypeMask::CREATURE)
+        && filter.subtypes.len() == 1
+        && !filter.subtypes_match_any
+        && ctx.lookup_creature_type(&filter.subtypes[0]) == Some(expected)
+}
+
+fn try_lower_as_enters_reveal_unless_pair(
+    opt_body: &[v2::Effect],
+    unless_cond: &v2::ConditionExpr,
+    ctx: &LowerCtx<'_>,
+) -> Option<EntryTap> {
+    let tap = extract_optional_hand_reveal_entry_tap(opt_body, ctx)?;
+    if is_revealed_this_way_cond(unless_cond) {
+        return Some(tap);
+    }
+    if let v2::ConditionExpr::Or(lhs, rhs) = unless_cond {
+        let ctrl_side = if is_revealed_this_way_cond(lhs) {
+            Some(rhs.as_ref())
+        } else if is_revealed_this_way_cond(rhs) {
+            Some(lhs.as_ref())
+        } else {
+            None
+        };
+        if let Some(v2::ConditionExpr::Controls {
+            player: v2::PlayerRef::You,
+            filter: ctrl_flt,
+            min_count: 1,
+        }) = ctrl_side
+            && let EntryTap::UnlessRevealHandSubtype { subtype, .. } = tap
+            && filter_matches_controller_creature_subtype(ctrl_flt, subtype, ctx)
+        {
+            return Some(EntryTap::UnlessRevealHandSubtype {
+                subtype,
+                or_control: true,
+            });
+        }
     }
     None
 }
@@ -1328,10 +1454,16 @@ fn lower_replacement_to_static_ability(
         }
         v2::Replacement::CounterRule {
             filter,
+            include_players,
             kind,
             add,
             factor,
         } => {
+            if *include_players || filter.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-counter-rule-player-scope",
+                ));
+            }
             let selector =
                 lower_permanent_selector(&v2::SubjectRef::All(Box::new(filter.clone())), ctx)?;
             let counter_kind = match kind {
@@ -1463,6 +1595,43 @@ fn lower_damage_replacement_rule(
                 recipient,
                 kind: StaticDamageKind::Any,
                 op: StaticDamageOp::AddExpr(Box::new(expr)),
+            })
+        }
+        v2::DamageReplacement::ModifyNoncombat {
+            source,
+            target,
+            add,
+        } => {
+            let (src_flt, src_ctrl) = lower_damage_source_filter(source.as_ref(), ctx)?;
+            let recipient = match target {
+                Some(t) => lower_damage_recipient(t, ctx)?,
+                None => StaticDamageRecipient::Any,
+            };
+            let op = if let Some(n) = lower_value_const(add) {
+                if n <= 0 {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-damage-noncombat-nonpositive",
+                    ));
+                }
+                let n_u8 = u8::try_from(n).map_err(|_| {
+                    LoweringError::Unsupported("v2:replacement-damage-noncombat-overflow")
+                })?;
+                StaticDamageOp::Add(n_u8)
+            } else {
+                let expr = lower_value_expr(add, ctx)?;
+                if !expr.is_world_evaluable() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-damage-noncombat-nonworld",
+                    ));
+                }
+                StaticDamageOp::AddExpr(Box::new(expr))
+            };
+            Ok(StaticDamageRule::ModifyDamage {
+                source: src_flt,
+                source_controller: src_ctrl,
+                recipient,
+                kind: StaticDamageKind::NoncombatOnly,
+                op,
             })
         }
         v2::DamageReplacement::Cap {
@@ -1715,6 +1884,39 @@ fn lower_player_replacement_static(
                 action: StaticReplacementAction::ModifyAmount {
                     add: Box::new(EngineValueExpr::Literal(RulesInteger::from(0))),
                     multiply: *factor,
+                },
+            })
+        }
+        v2::PlayerReplacementKind::SkipDraw => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::Draw { player: affected },
+                condition: None,
+                action: StaticReplacementAction::Skip,
+            })
+        }
+        v2::PlayerReplacementKind::DrawMultiply {
+            factor,
+            except_first_draw_step,
+        } => {
+            if player != v2::PlayerRef::You {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-draw-multiply-player",
+                ));
+            }
+            if *factor <= 1 {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-draw-multiply-noop",
+                ));
+            }
+            Ok(StaticContinuousAbility::DrawRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDrawRule::ModifyDraw {
+                    add: 0,
+                    multiply: *factor,
+                    skip_first_draw_step: *except_first_draw_step,
+                    require_empty_hand: false,
                 },
             })
         }

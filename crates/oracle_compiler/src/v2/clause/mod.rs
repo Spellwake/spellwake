@@ -211,6 +211,41 @@ fn mark_keep_existing_types(effects: &mut [Effect]) -> bool {
     updated
 }
 
+fn try_merge_standalone_x_is_sentence(
+    out: &mut Vec<Effect>,
+    prev_sentence_start: usize,
+    slice: &[Token<'_>],
+    source: &str,
+    vocab: &Vocabulary,
+) -> bool {
+    if prev_sentence_start >= out.len() {
+        return false;
+    }
+    let end_trim = if matches!(slice.last().map(|t| &t.kind), Some(TokenKind::Period)) {
+        slice.len() - 1
+    } else {
+        slice.len()
+    };
+    let mut ts = TokenStream::new(source, &slice[..end_trim], vocab, ParseStage::Effect);
+    if !ts.eat_phrase(&["x", "is"]) {
+        return false;
+    }
+    let _ = ts.eat_phrase(&["equal", "to"]);
+    let Ok(expr) = parse_value_expr(&mut ts) else {
+        return false;
+    };
+    if !ts.is_eof() {
+        return false;
+    }
+    let body = out.split_off(prev_sentence_start);
+    out.push(Effect::BindVariable {
+        var: VarName::X,
+        expr,
+        body,
+    });
+    true
+}
+
 /// Parse a multi-sentence effect body into strictly-typed `Vec<Effect>` (fail-closed).
 pub fn parse_effect_body_str(
     body: &str,
@@ -222,6 +257,9 @@ pub fn parse_effect_body_str(
     let mut prev_sentence_start = 0usize;
     let mut parse_slice = |slice: &[Token<'_>]| {
         if try_merge_still_type_sentence(&mut out[prev_sentence_start..], slice, body, vocab) {
+            return;
+        }
+        if try_merge_standalone_x_is_sentence(&mut out, prev_sentence_start, slice, body, vocab) {
             return;
         }
         let mut ts = TokenStream::new(body, slice, vocab, ParseStage::Effect);
@@ -460,21 +498,23 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                 let mut body_ts = ts.sub_stream(body_slice, ParseStage::Effect);
                 let body = parse_sentence_top(&mut body_ts)?;
                 body_ts.expect_eof()?;
-                ts.commit_substream_eof(ts.tokens.len(), &body_ts);
-                if is_max_bound {
-                    let mut out = vec![mutate_player(
-                        PlayerRef::You,
-                        PlayerMutation::XMaxBound(x_expr),
-                        Duration::Instant,
-                    )];
-                    out.extend(body);
-                    return Ok(out);
+                if !body.is_empty() {
+                    ts.commit_substream_eof(ts.tokens.len(), &body_ts);
+                    if is_max_bound {
+                        let mut out = vec![mutate_player(
+                            PlayerRef::You,
+                            PlayerMutation::XMaxBound(x_expr),
+                            Duration::Instant,
+                        )];
+                        out.extend(body);
+                        return Ok(out);
+                    }
+                    return Ok(vec![Effect::BindVariable {
+                        var: VarName::X,
+                        expr: x_expr,
+                        body,
+                    }]);
                 }
-                return Ok(vec![Effect::BindVariable {
-                    var: VarName::X,
-                    expr: x_expr,
-                    body,
-                }]);
             }
             if expr_ts.eat_comma() && !expr_ts.is_eof() {
                 let mut combined = Vec::with_capacity(body_slice.len() + 1 + after_where.len());
@@ -484,6 +524,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                 let mut body_ts = ts.sub_stream(&combined, ParseStage::Effect);
                 if let Ok(body) = parse_sentence_top(&mut body_ts)
                     && body_ts.is_eof()
+                    && !body.is_empty()
                 {
                     ts.commit_substream_eof(ts.tokens.len(), &body_ts);
                     if is_max_bound {
@@ -641,7 +682,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         if ts.eat_word("unless")
             && let Ok(payer) = try_parse(ts, parse_player_ref)
             && (ts.eat_word("pay") || ts.eat_word("pays"))
-            && let Ok(cost) = try_parse(ts, parse_cost_atom)
+            && let Ok(cost) = try_parse(ts, parse_unless_cost)
             && ts.eat_comma()
         {
             let body = parse_sentence_top(ts)?;
@@ -877,37 +918,78 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                     body,
                 }]);
             }
-            if ts.eat_any_phrase(&[
-                &["1", "damage", "prevented", "this", "way"],
-                &["one", "damage", "prevented", "this", "way"],
-            ]) && ts.eat_comma()
             {
-                let body = parse_sentence_top(ts)?;
-                return Ok(vec![Effect::ForEach {
-                    over: ForEachDomain::EachUnitOfValue(
-                        crate::v2::ir::ValueExpr::PriorActionCount(
-                            crate::v2::ir::PriorActionKind::DamagePreventedThisWay,
-                        ),
-                    ),
-                    body,
-                }]);
-            }
-            if ts.eat_any_phrase(&[
-                &["1", "life", "you", "lost"],
-                &["1", "life", "lost", "this", "way"],
-            ]) && ts.eat_comma()
-            {
-                let body = parse_sentence_top(ts)?;
-                return Ok(vec![Effect::ForEach {
-                    over: ForEachDomain::EachUnitOfValue(
-                        crate::v2::ir::ValueExpr::EventCountThisTurn {
-                            event: crate::v2::ir::TurnEventKind::LifeLost,
-                            player: Some(PlayerRef::You),
-                            exclude_first: false,
-                        },
-                    ),
-                    body,
-                }]);
+                let onecp = ts.checkpoint();
+                if ts.next_number(false) == Some(1) {
+                    if ts.eat_phrase(&["damage", "prevented", "this", "way"]) && ts.eat_comma() {
+                        let body = parse_sentence_top(ts)?;
+                        return Ok(vec![Effect::ForEach {
+                            over: ForEachDomain::EachUnitOfValue(
+                                crate::v2::ir::ValueExpr::PriorActionCount(
+                                    crate::v2::ir::PriorActionKind::DamagePreventedThisWay,
+                                ),
+                            ),
+                            body,
+                        }]);
+                    }
+                    if ts.eat_any_phrase(&[
+                        &["life", "you", "lost", "this", "turn"],
+                        &["life", "you", "lost"],
+                    ]) && ts.eat_comma()
+                    {
+                        let body = parse_sentence_top(ts)?;
+                        return Ok(vec![Effect::ForEach {
+                            over: ForEachDomain::EachUnitOfValue(
+                                crate::v2::ir::ValueExpr::EventCountThisTurn {
+                                    event: crate::v2::ir::TurnEventKind::LifeLost,
+                                    player: Some(PlayerRef::You),
+                                    exclude_first: false,
+                                },
+                            ),
+                            body,
+                        }]);
+                    }
+                    if ts.eat_phrase(&["life", "lost", "this", "way"]) && ts.eat_comma() {
+                        let body = parse_sentence_top(ts)?;
+                        return Ok(vec![Effect::ForEach {
+                            over: ForEachDomain::EachUnitOfValue(
+                                crate::v2::ir::ValueExpr::PriorActionCount(
+                                    crate::v2::ir::PriorActionKind::LifeLostThisWay,
+                                ),
+                            ),
+                            body,
+                        }]);
+                    }
+                    if ts.eat_any_phrase(&[
+                        &["life", "you", "gained", "this", "turn"],
+                        &["life", "you", "gained"],
+                    ]) && ts.eat_comma()
+                    {
+                        let body = parse_sentence_top(ts)?;
+                        return Ok(vec![Effect::ForEach {
+                            over: ForEachDomain::EachUnitOfValue(
+                                crate::v2::ir::ValueExpr::EventCountThisTurn {
+                                    event: crate::v2::ir::TurnEventKind::LifeGained,
+                                    player: Some(PlayerRef::You),
+                                    exclude_first: false,
+                                },
+                            ),
+                            body,
+                        }]);
+                    }
+                    if ts.eat_phrase(&["life", "gained", "this", "way"]) && ts.eat_comma() {
+                        let body = parse_sentence_top(ts)?;
+                        return Ok(vec![Effect::ForEach {
+                            over: ForEachDomain::EachUnitOfValue(
+                                crate::v2::ir::ValueExpr::PriorActionCount(
+                                    crate::v2::ir::PriorActionKind::LifeGainedThisWay,
+                                ),
+                            ),
+                            body,
+                        }]);
+                    }
+                }
+                ts.restore(onecp);
             }
             {
                 let ocp = ts.checkpoint();
@@ -1364,28 +1446,19 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             };
         if let Some(payer) = payer_opt {
             let pcp = tail_ts.checkpoint();
-            let parsed_cost = if let Ok(c) = try_parse(&mut tail_ts, parse_cost_atom)
+            let parsed_cost = if let Ok(c) = try_parse(&mut tail_ts, parse_unless_cost)
                 && tail_ts.is_eof()
             {
                 Some(c)
             } else {
                 tail_ts.restore(pcp);
                 let _ = tail_ts.eat_any_word(&["pays", "pay"]);
-                if let Ok(c) = try_parse(&mut tail_ts, parse_cost_atom)
+                if let Ok(c) = try_parse(&mut tail_ts, parse_unless_cost)
                     && tail_ts.is_eof()
                 {
                     Some(c)
                 } else {
-                    tail_ts.restore(pcp);
-                    if tail_ts.eat_any_word(&["pays", "pay"])
-                        && let Ok(amt) = try_parse(&mut tail_ts, parse_value_expr)
-                        && tail_ts.eat_word("life")
-                        && tail_ts.is_eof()
-                    {
-                        Some(Cost::PayLife(amt))
-                    } else {
-                        None
-                    }
+                    None
                 }
             };
             if let Some(cost) = parsed_cost {
@@ -1754,23 +1827,82 @@ fn parse_single_clause(
     }
     {
         let scp = ts.checkpoint();
-        if ts.eat_phrase(&["you", "may", "spend"]) {
+        let spend_actor = if ts.eat_phrase(&["you", "may", "spend"]) {
+            Some(PlayerRef::You)
+        } else if ts.eat_any_phrase(&[
+            &["they", "may", "spend"],
+            &["that", "player", "may", "spend"],
+        ]) {
+            Some(PlayerRef::ThatPlayer)
+        } else {
+            None
+        };
+        if let Some(actor) = spend_actor {
             let _ = ts.eat_word("colorless");
             if ts.eat_phrase(&["mana", "as", "though", "it", "were", "mana", "of", "any"])
                 && ts.eat_any_word(&["color", "type"])
-                && ts.eat_phrase(&["to", "cast"])
-                && (ts.eat_any_phrase(&[&["that", "spell"], &["those", "spells"]])
-                    || ts.eat_word("it"))
             {
-                return Ok((
-                    vec![player_action(
-                        PlayerRef::You,
-                        PlayerActionKind::SpendManaAsAnyType,
-                        Duration::UntilEndOfTurn,
-                    )],
-                    Some(PlayerRef::You),
-                ));
+                let mut ok = true;
+                if ts.eat_phrase(&["to", "cast"]) {
+                    ok = ts.eat_any_phrase(&[
+                        &["a", "spell", "this", "way"],
+                        &["spells", "this", "way"],
+                        &["that", "spell"],
+                        &["those", "spells"],
+                        &["that", "card"],
+                        &["those", "cards"],
+                        &["it"],
+                        &["them"],
+                    ]) || try_parse(ts, parse_object_filter).is_ok();
+                } else if ts.eat_phrase(&["to", "pay"]) {
+                    ok = ts.eat_any_phrase(&[
+                        &["that", "spell's", "mana", "cost"],
+                        &["its", "mana", "cost"],
+                        &["the", "mana", "cost"],
+                    ]) || try_parse(ts, parse_object_filter).is_ok();
+                } else if ts.eat_phrase(&["to", "activate"]) {
+                    ok = ts.eat_any_phrase(&[
+                        &["abilities", "of", "that", "permanent"],
+                        &["those", "abilities"],
+                        &["that", "ability"],
+                        &["abilities"],
+                    ]);
+                }
+                if ok {
+                    return Ok((
+                        vec![player_action(
+                            actor,
+                            PlayerActionKind::SpendManaAsAnyType,
+                            Duration::UntilEndOfTurn,
+                        )],
+                        Some(actor),
+                    ));
+                }
             }
+        }
+        ts.restore(scp);
+        if ts.eat_phrase(&["mana", "of", "any"])
+            && ts.eat_any_word(&["type", "color"])
+            && ts.eat_phrase(&["can", "be", "spent", "to", "cast"])
+            && (ts.eat_any_phrase(&[
+                &["a", "spell", "this", "way"],
+                &["spells", "this", "way"],
+                &["that", "spell"],
+                &["those", "spells"],
+                &["that", "card"],
+                &["those", "cards"],
+                &["it"],
+                &["them"],
+            ]) || try_parse(ts, parse_object_filter).is_ok())
+        {
+            return Ok((
+                vec![player_action(
+                    inherited_actor.unwrap_or(PlayerRef::You),
+                    PlayerActionKind::SpendManaAsAnyType,
+                    Duration::UntilEndOfTurn,
+                )],
+                inherited_actor,
+            ));
         }
         ts.restore(scp);
     }
@@ -2277,12 +2409,44 @@ fn parse_single_clause(
     Ok((effs, inherited_actor))
 }
 
+fn parse_unless_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
+    let cp = ts.checkpoint();
+    if let Ok(c) = try_parse(ts, parse_cost_atom) {
+        return Ok(c);
+    }
+    ts.restore(cp);
+    let amt = parse_value_expr(ts)?;
+    if ts.eat_word("life") {
+        return Ok(Cost::PayLife(amt));
+    }
+    ts.restore(cp);
+    Err(ts.err("expected cost in `unless` clause"))
+}
+
+fn parse_unless_cost(ts: &mut TokenStream<'_>) -> PResult<Cost> {
+    let mut cost = parse_unless_cost_atom(ts)?;
+    loop {
+        let cp = ts.checkpoint();
+        if ts.eat_word("or") {
+            let _ = ts.eat_any_word(&["pays", "pay"]);
+            if let Ok(rhs) = try_parse(ts, parse_unless_cost_atom) {
+                cost = Cost::Or(Box::new(cost), Box::new(rhs));
+                continue;
+            }
+        }
+        ts.restore(cp);
+        break;
+    }
+    Ok(cost)
+}
+
 fn find_where_x_is(tokens: &[Token<'_>], start: usize) -> Option<(usize, usize)> {
-    if tokens.len() < start + 5 {
+    if tokens.len() < start + 4 {
         return None;
     }
-    for i in start..tokens.len().saturating_sub(4) {
+    for i in start..tokens.len().saturating_sub(3) {
         if matches!(tokens[i].kind, TokenKind::Comma)
+            && i + 4 <= tokens.len()
             && matches!(tokens[i + 1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("where"))
             && matches!(tokens[i + 2].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("x"))
             && matches!(tokens[i + 3].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("is"))
@@ -2290,11 +2454,19 @@ fn find_where_x_is(tokens: &[Token<'_>], start: usize) -> Option<(usize, usize)>
             return Some((i, i + 4));
         }
         if matches!(tokens[i].kind, TokenKind::Quoted(q) if q.ends_with(','))
+            && i + 4 <= tokens.len()
             && matches!(tokens[i + 1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("where"))
             && matches!(tokens[i + 2].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("x"))
             && matches!(tokens[i + 3].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("is"))
         {
             return Some((i + 1, i + 4));
+        }
+        if i > start
+            && matches!(tokens[i].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("where"))
+            && matches!(tokens[i + 1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("x"))
+            && matches!(tokens[i + 2].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("is"))
+        {
+            return Some((i, i + 3));
         }
     }
     None

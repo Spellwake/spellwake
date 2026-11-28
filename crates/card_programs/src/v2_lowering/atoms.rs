@@ -20,7 +20,7 @@ use spellwake_engine::{
         SupertypeMask as EngineSupertypeMask, TargetZone, ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::{
-        GraveyardSemantics, LibraryOrderPos, ObjectQuery, PlayerSelector, QueryZone,
+        BindingId, GraveyardSemantics, LibraryOrderPos, ObjectQuery, PlayerSelector, QueryZone,
         ZoneController, ZoneDest as EngineZoneDest, ZoneSelection,
     },
     turn::Step,
@@ -2410,7 +2410,14 @@ pub(crate) fn lower_subject_to_target(
             ctx.has_object_target = true;
             Ok((BodyTarget::SINGLE_ANY_TARGET, v2::TargetCount::Exact(1)))
         }
-        v2::SubjectRef::AnyTargetCounted { .. } => {
+        v2::SubjectRef::AnyTargetCounted {
+            count,
+            another: false,
+        } => {
+            ctx.has_object_target = true;
+            Ok((BodyTarget::SINGLE_ANY_TARGET, *count))
+        }
+        v2::SubjectRef::AnyTargetCounted { another: true, .. } => {
             Err(LoweringError::Unsupported("v2:target:any-target-counted"))
         }
         v2::SubjectRef::TargetPlayer {
@@ -2863,6 +2870,26 @@ pub(crate) fn lower_subject_to_query(
     }
 }
 
+fn binding_origin_is_mill(instructions: &[Instruction], binding: BindingId) -> bool {
+    instructions.iter().any(|ins| match ins {
+        Instruction::ZoneOp(spec) => {
+            spec.bind_moved == Some(binding)
+                && matches!(
+                    spec.destination,
+                    EngineZoneDest::Graveyard {
+                        semantics: GraveyardSemantics::Mill
+                    }
+                )
+        }
+        Instruction::ForEach { body, .. }
+        | Instruction::ForEachPlayerQuery { body, .. }
+        | Instruction::RepeatLoop { body, .. } => {
+            binding_origin_is_mill(&body.instructions, binding)
+        }
+        _ => false,
+    })
+}
+
 pub(crate) fn lower_anaphora_to_query(
     anaph: v2::AnaphoraRef,
     acc: &BodyAcc,
@@ -2885,7 +2912,28 @@ pub(crate) fn lower_anaphora_to_query(
             if let Some(binding) = ctx.in_loop_object {
                 return Ok(ObjectQuery::Bound(binding));
             }
+            // When an explicit target was chosen (e.g. `Choose target ...`) and no instruction
+            // has consumed `ObjectQuery::Targets` yet, a non-targeting intervening zone move
+            // (such as Mill or Sacrifice on Drown in Filth, Victimize, Daretti) must not shadow
+            // the chosen target.
+            if has_obj_target && !acc.instructions.iter().any(Instruction::uses_mode_target) {
+                return Ok(ObjectQuery::Targets);
+            }
             if let Some(binding) = ctx.last_moved_binding {
+                if has_obj_target
+                    && matches!(
+                        anaph,
+                        v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatLand
+                            | v2::AnaphoraRef::ThatObject
+                            | v2::AnaphoraRef::ThoseCreatures
+                            | v2::AnaphoraRef::ThosePermanents
+                    )
+                    && binding_origin_is_mill(&acc.instructions, binding)
+                {
+                    return Ok(ObjectQuery::Targets);
+                }
                 return Ok(ObjectQuery::Bound(binding));
             }
             if has_obj_target {

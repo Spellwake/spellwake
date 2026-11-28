@@ -1514,6 +1514,7 @@ fn lower_cast_timing_restrictions(
                 }
             },
             v2::ActivationRestriction::OnceEachTurn
+            | v2::ActivationRestriction::MaxTimesPerTurn(_)
             | v2::ActivationRestriction::Once
             | v2::ActivationRestriction::AllowedPlayer(_)
             | v2::ActivationRestriction::AsInstant

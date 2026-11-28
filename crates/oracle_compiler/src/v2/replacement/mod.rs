@@ -78,7 +78,10 @@ fn grant_self_as_enters(compiled: crate::v2::ir::CompiledFaceV2) -> Replacement 
     }])
 }
 
-fn wrap_optional(optional: bool, body: Vec<crate::v2::ir::Effect>) -> Vec<crate::v2::ir::Effect> {
+pub(super) fn wrap_optional(
+    optional: bool,
+    body: Vec<crate::v2::ir::Effect>,
+) -> Vec<crate::v2::ir::Effect> {
     if optional {
         vec![crate::v2::ir::Effect::Optional {
             actor: PlayerRef::You,
@@ -140,13 +143,14 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                 }
                 ts.restore(bcp);
             }
-            // `As ~ enters, choose a basic land type / number / <Mode1> or <Mode2>`
+            // `As ~ enters, choose <choice1> [and <choice2>]`
             {
                 let ch_cp = ts.checkpoint();
-                if let Some(ch_eff) = parse_as_enters_characteristic_choice(ts)
+                if let Some(ch_effs) = parse_as_enters_characteristic_choice(ts)
+                    && !ch_effs.is_empty()
                     && eat_period_eof(ts)
                 {
-                    return Ok(Replacement::AsEnters(vec![ch_eff]));
+                    return Ok(Replacement::AsEnters(ch_effs));
                 }
                 ts.restore(ch_cp);
             }
@@ -359,6 +363,19 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                 && ts.eat_comma()
             {
                 let optional = ts.eat_phrase(&["you", "may"]);
+                let m_cp = ts.checkpoint();
+                if ts.eat_word("instead")
+                    && let Some(instead) = parse_effect_sentences_commit(ts)
+                {
+                    return Ok(Replacement::ConditionalEnters {
+                        condition: first_time_cond(),
+                        inner: Box::new(Replacement::EventInstead {
+                            event,
+                            instead: wrap_optional(optional, instead),
+                        }),
+                    });
+                }
+                ts.restore(m_cp);
                 if let Ok(instead) = parse_instead_clause(ts)
                     && eat_period_eof(ts)
                 {
@@ -952,18 +969,71 @@ fn parse_as_enters_pt_choices(ts: &mut TokenStream<'_>) -> Option<Vec<Vec<crate:
     }
 }
 
-fn parse_as_enters_characteristic_choice(
-    ts: &mut TokenStream<'_>,
-) -> Option<crate::v2::ir::Effect> {
+fn parse_as_enters_choice_item(ts: &mut TokenStream<'_>) -> Option<Vec<crate::v2::ir::Effect>> {
     use crate::v2::ir::{CharacteristicKind, ChoiceKind, Effect};
-    if !ts.eat_word("choose") {
-        return None;
+    let mk_char = |kind: CharacteristicKind| Effect::PromptChoice {
+        chooser: PlayerRef::You,
+        kind: ChoiceKind::ChooseCharacteristic(kind),
+    };
+    let mk_player = |p: PlayerRef| Effect::PromptChoice {
+        chooser: PlayerRef::You,
+        kind: ChoiceKind::ChooseObject(SubjectRef::Player(p)),
+    };
+
+    if ts.eat_phrase(&["a", "basic", "land", "type"]) {
+        return Some(vec![mk_char(CharacteristicKind::BasicLandType)]);
     }
-    let kind = if ts.eat_phrase(&["a", "basic", "land", "type"]) {
-        CharacteristicKind::BasicLandType
-    } else if ts.eat_phrase(&["a", "number"]) {
-        CharacteristicKind::Number
-    } else if let Some(w1) = ts.peek_word()
+    {
+        let n_cp = ts.checkpoint();
+        if let Some(n) = ts.next_number(false)
+            && n >= 2
+            && let Ok(n_u8) = u8::try_from(n)
+            && ts.eat_phrase(&["basic", "land", "types"])
+        {
+            return Some(vec![mk_char(CharacteristicKind::BasicLandTypes(n_u8))]);
+        }
+        ts.restore(n_cp);
+    }
+    if ts.eat_phrase(&["two", "colors"]) {
+        return Some(vec![
+            mk_char(CharacteristicKind::Color),
+            mk_char(CharacteristicKind::Color),
+        ]);
+    }
+    if ts.eat_phrase(&["two", "players"]) {
+        return Some(vec![
+            mk_player(PlayerRef::AnyPlayer),
+            mk_player(PlayerRef::AnyPlayer),
+        ]);
+    }
+    if ts.eat_phrase(&["a", "color"]) {
+        return Some(vec![mk_char(CharacteristicKind::Color)]);
+    }
+    if ts.eat_phrase(&["a", "creature", "type"]) {
+        return Some(vec![mk_char(CharacteristicKind::CreatureType)]);
+    }
+    if ts.eat_phrase(&["a", "card", "type"]) {
+        return Some(vec![mk_char(CharacteristicKind::CardType)]);
+    }
+    if ts.eat_phrase(&["a", "nonland", "card", "name"]) {
+        return Some(vec![mk_char(CharacteristicKind::NonlandCardName)]);
+    }
+    if ts.eat_phrase(&["a", "card", "name"]) {
+        return Some(vec![mk_char(CharacteristicKind::CardName)]);
+    }
+    if ts.eat_phrase(&["a", "number"]) {
+        return Some(vec![mk_char(CharacteristicKind::Number)]);
+    }
+    if ts.eat_phrase(&["odd", "or", "even"]) {
+        return Some(vec![mk_char(CharacteristicKind::OddOrEven)]);
+    }
+    if ts.eat_phrase(&["an", "opponent"]) {
+        return Some(vec![mk_player(PlayerRef::AnyOpponent)]);
+    }
+    if ts.eat_phrase(&["a", "player"]) {
+        return Some(vec![mk_player(PlayerRef::AnyPlayer)]);
+    }
+    if let Some(w1) = ts.peek_word()
         && w1.chars().next().is_some_and(|c| c.is_ascii_uppercase())
     {
         let cp = ts.checkpoint();
@@ -973,18 +1043,32 @@ fn parse_as_enters_characteristic_choice(
             && w2.chars().next().is_some_and(|c| c.is_ascii_uppercase())
         {
             ts.next_word();
-            CharacteristicKind::BinaryMode
+            return Some(vec![mk_char(CharacteristicKind::BinaryMode)]);
+        }
+        ts.restore(cp);
+    }
+    None
+}
+
+fn parse_as_enters_characteristic_choice(
+    ts: &mut TokenStream<'_>,
+) -> Option<Vec<crate::v2::ir::Effect>> {
+    if !ts.eat_word("choose") {
+        return None;
+    }
+    let mut out = parse_as_enters_choice_item(ts)?;
+    // Support compound choices such as `choose a color and an opponent` or
+    // `choose a color and a creature type`.
+    let acp = ts.checkpoint();
+    if ts.eat_word("and") {
+        if let Some(second) = parse_as_enters_choice_item(ts) {
+            out.extend(second);
         } else {
-            ts.restore(cp);
+            ts.restore(acp);
             return None;
         }
-    } else {
-        return None;
-    };
-    Some(Effect::PromptChoice {
-        chooser: PlayerRef::You,
-        kind: ChoiceKind::ChooseCharacteristic(kind),
-    })
+    }
+    Some(out)
 }
 
 pub(super) fn lookup_predefined_token(low: &str) -> Option<crate::v2::ir::PredefinedToken> {

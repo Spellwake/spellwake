@@ -15,6 +15,45 @@ use super::{
     player_action, prompt_choice, simple_zone_dest, zone_cards_subject,
 };
 
+fn eat_any_of_subject_colors(ts: &mut TokenStream<'_>) -> Option<SubjectRef> {
+    let cp = ts.checkpoint();
+    if !ts.eat_phrase(&["of", "any", "of"]) {
+        return None;
+    }
+    let subj = if ts.eat_tilde() && ts.eat_word("'s") {
+        Some(SubjectRef::SelfObject)
+    } else if ts.eat_word("its") {
+        Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It))
+    } else if ts.eat_phrase(&["that", "creature's"]) {
+        Some(SubjectRef::Anaphora(
+            crate::v2::ir::AnaphoraRef::ThatCreature,
+        ))
+    } else if ts.eat_phrase(&["that", "permanent's"]) {
+        Some(SubjectRef::Anaphora(
+            crate::v2::ir::AnaphoraRef::ThatPermanent,
+        ))
+    } else if ts.eat_phrase(&["that", "land's"]) {
+        Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatLand))
+    } else if ts.eat_phrase(&["the", "chosen", "creature's"]) {
+        Some(SubjectRef::Anaphora(
+            crate::v2::ir::AnaphoraRef::ThatCreature,
+        ))
+    } else if let Ok(s) = try_parse(ts, parse_subject_ref)
+        && ts.eat_word("'s")
+    {
+        Some(s)
+    } else {
+        None
+    };
+    if let Some(s) = subj
+        && ts.eat_word("colors")
+    {
+        return Some(s);
+    }
+    ts.restore(cp);
+    None
+}
+
 fn try_parse_mana_color_domain(ts: &mut TokenStream<'_>) -> Option<ManaColorDomain> {
     let cp = ts.checkpoint();
     if ts.eat_phrase(&["in", "your", "commander's", "color", "identity"]) {
@@ -173,6 +212,12 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
                     return Ok(ManaSpec::ColorFromDomain {
                         amount,
                         domain: ManaColorDomain::ExiledWithSelf,
+                    });
+                }
+                if let Some(subj) = eat_any_of_subject_colors(ts) {
+                    return Ok(ManaSpec::ColorFromDomain {
+                        amount,
+                        domain: ManaColorDomain::ProducedBySubject(Box::new(subj)),
                     });
                 }
                 if ts.eat_phrase(&["of", "any", "one", "color"])
@@ -1073,12 +1118,27 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                 )]);
             }
             ts.restore(dcp);
-            // 5c. `<src | a source of your choice> would deal [combat] damage [to <tgt> [and/or <tgt2>]] this turn/combat, <instead>`
+            // 5c. `<src | a source of your choice [of the chosen color/type]> would deal [combat] damage [to <tgt> [and/or <tgt2>]] this turn/combat, <instead>`
             let src_opt = if ts.eat_any_phrase(&[
                 &["a", "source", "of", "your", "choice"],
                 &["a", "source", "of", "their", "choice"],
             ]) {
-                Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatSource))
+                if ts.eat_phrase(&["of", "the", "chosen", "color"]) {
+                    Some(SubjectRef::Group(Box::new(crate::v2::ir::ObjectFilter {
+                        predicates: vec![crate::v2::ir::FilterPredicate::OfChosenColor],
+                        ..Default::default()
+                    })))
+                } else if ts.eat_any_phrase(&[
+                    &["of", "the", "chosen", "creature", "type"],
+                    &["of", "the", "chosen", "type"],
+                ]) {
+                    Some(SubjectRef::Group(Box::new(crate::v2::ir::ObjectFilter {
+                        predicates: vec![crate::v2::ir::FilterPredicate::OfChosenCreatureType],
+                        ..Default::default()
+                    })))
+                } else {
+                    Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatSource))
+                }
             } else if let Ok(s) = try_parse(ts, parse_subject_ref) {
                 let _ = ts.eat_any_phrase(&[&["of", "your", "choice"], &["of", "their", "choice"]]);
                 Some(s)
@@ -1155,19 +1215,40 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                         if ts.eat_any_phrase(&[
                             &["it", "deals", "that", "damage", "to"],
                             &["that", "spell", "deals", "that", "damage", "to"],
-                        ]) && let Ok(to) = try_parse(ts, parse_subject_ref)
-                            && ts.eat_word("instead")
-                        {
-                            return Ok(vec![apply_replacement(
-                                crate::v2::ir::Replacement::DamageRule(
-                                    crate::v2::ir::DamageReplacement::RedirectNext {
-                                        amount: ValueExpr::Const(0),
-                                        from: tgt.unwrap_or(src),
-                                        to,
-                                    },
-                                ),
-                                Duration::UntilEndOfTurn,
-                            )]);
+                            &["that", "creature", "deals", "that", "damage", "to"],
+                            &["that", "permanent", "deals", "that", "damage", "to"],
+                            &["that", "source", "deals", "that", "damage", "to"],
+                            &["that", "damage", "is", "dealt", "to"],
+                        ]) {
+                            let to_opt = if ts.eat_word("itself") {
+                                Some(src.clone())
+                            } else if ts.eat_any_phrase(&[
+                                &["that", "source's", "controller"],
+                                &["its", "controller"],
+                            ]) {
+                                Some(SubjectRef::Player(PlayerRef::ItsController))
+                            } else if ts.eat_any_phrase(&[
+                                &["that", "creature's", "controller"],
+                                &["that", "permanent's", "controller"],
+                            ]) {
+                                Some(SubjectRef::Player(PlayerRef::ThatObjectController))
+                            } else {
+                                try_parse(ts, parse_subject_ref).ok()
+                            };
+                            if let Some(to) = to_opt
+                                && ts.eat_word("instead")
+                            {
+                                return Ok(vec![apply_replacement(
+                                    crate::v2::ir::Replacement::DamageRule(
+                                        crate::v2::ir::DamageReplacement::RedirectNext {
+                                            amount: ValueExpr::Const(0),
+                                            from: tgt.unwrap_or(src),
+                                            to,
+                                        },
+                                    ),
+                                    Duration::UntilEndOfTurn,
+                                )]);
+                            }
                         }
                     }
                 }

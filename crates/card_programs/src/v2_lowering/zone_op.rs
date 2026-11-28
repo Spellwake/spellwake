@@ -107,7 +107,7 @@ pub(crate) fn lower_zone_op(
 
     if !ctx.in_loop_player
         && is_multi_player_ref(actor)
-        && should_loop_zone_op_per_player(op, subject, from, to)
+        && should_loop_zone_op_per_player(op, subject, from, to, count)
     {
         let group_sel = atoms::lower_player_ref(actor, acc, ctx)?;
         let rewritten_from: Vec<v2::ZoneRef> = from
@@ -115,6 +115,15 @@ pub(crate) fn lower_zone_op(
             .copied()
             .map(|z| rewrite_loop_zone_owner(z, actor))
             .collect();
+        let rewritten_subject = match subject {
+            v2::SubjectRef::Player(p) if *p == actor => {
+                v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+            }
+            v2::SubjectRef::HandOf(p) if *p == actor => {
+                v2::SubjectRef::HandOf(v2::PlayerRef::ThatPlayer)
+            }
+            other => other.clone(),
+        };
         let prev_loop = ctx.in_loop_player;
         ctx.in_loop_player = true;
         let sub_res = (|| {
@@ -122,7 +131,7 @@ pub(crate) fn lower_zone_op(
             lower_zone_op(
                 v2::PlayerRef::ThatPlayer,
                 op,
-                subject,
+                &rewritten_subject,
                 &rewritten_from,
                 to,
                 modifiers,
@@ -2268,7 +2277,7 @@ fn selection_constraint_from_filter(f: &v2::ObjectFilter) -> Option<SelectionCon
     }
 }
 
-fn is_multi_player_ref(player: v2::PlayerRef) -> bool {
+pub(crate) fn is_multi_player_ref(player: v2::PlayerRef) -> bool {
     matches!(
         player,
         v2::PlayerRef::EachPlayer
@@ -2289,6 +2298,9 @@ fn filter_references_that_player(f: &v2::ObjectFilter) -> bool {
         .zones
         .iter()
         .any(|z| matches!(z.owner, v2::ZoneOwner::ThatPlayer))
+        || f.stat_bounds
+            .iter()
+            .any(|sb| value_expr_references_that_player(&sb.value))
         || f.predicates.iter().any(|p| match p {
             v2::FilterPredicate::OfChosenPlayer(v2::PlayerRef::ThatPlayer) => true,
             v2::FilterPredicate::AnyOf(subs) => subs.iter().any(filter_references_that_player),
@@ -2296,14 +2308,53 @@ fn filter_references_that_player(f: &v2::ObjectFilter) -> bool {
         })
 }
 
+pub(crate) fn value_expr_references_that_player(expr: &v2::ValueExpr) -> bool {
+    match expr {
+        v2::ValueExpr::Count(f)
+        | v2::ValueExpr::AggregateStat { filter: f, .. }
+        | v2::ValueExpr::ManaSpentFromFilter(f)
+        | v2::ValueExpr::DistinctCounterKinds(f)
+        | v2::ValueExpr::DistinctCardTypesAmong(f) => filter_references_that_player(f),
+        v2::ValueExpr::PlayerCounterCount { player, .. }
+        | v2::ValueExpr::DomainCount(player)
+        | v2::ValueExpr::PartySize(player)
+        | v2::ValueExpr::PlayerStat { player, .. }
+        | v2::ValueExpr::Speed(player)
+        | v2::ValueExpr::CommanderCastCount(player)
+        | v2::ValueExpr::DamageDealtToPlayerThisTurn(player) => {
+            *player == v2::PlayerRef::ThatPlayer
+        }
+        v2::ValueExpr::EventCountThisTurn {
+            player: Some(p), ..
+        } => *p == v2::PlayerRef::ThatPlayer,
+        v2::ValueExpr::DistinctCardTypes(z) | v2::ValueExpr::DistinctManaValues(z) => {
+            matches!(z.owner, v2::ZoneOwner::ThatPlayer)
+        }
+        v2::ValueExpr::CounterCount { subject, .. }
+        | v2::ValueExpr::ColorCount(subject)
+        | v2::ValueExpr::ObjectStat { subject, .. }
+        | v2::ValueExpr::StatDifference(subject) => subject_references_that_player(subject),
+        v2::ValueExpr::Add(a, b)
+        | v2::ValueExpr::Sub(a, b)
+        | v2::ValueExpr::Mul(a, b)
+        | v2::ValueExpr::DifferenceBetween(a, b) => {
+            value_expr_references_that_player(a) || value_expr_references_that_player(b)
+        }
+        v2::ValueExpr::Div { expr: inner, .. } => value_expr_references_that_player(inner),
+        _ => false,
+    }
+}
+
 fn subject_references_that_player(subject: &v2::SubjectRef) -> bool {
     match subject {
         v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
         | v2::SubjectRef::HandOf(v2::PlayerRef::ThatPlayer) => true,
-        v2::SubjectRef::Each(f)
-        | v2::SubjectRef::All(f)
-        | v2::SubjectRef::Group(f)
-        | v2::SubjectRef::Counted { filter: f, .. } => filter_references_that_player(f),
+        v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Group(f) => {
+            filter_references_that_player(f)
+        }
+        v2::SubjectRef::Counted { filter: f, count } => {
+            filter_references_that_player(f) || value_expr_references_that_player(&count.count)
+        }
         v2::SubjectRef::Compound(parts) => parts.iter().any(subject_references_that_player),
         _ => false,
     }
@@ -2314,6 +2365,7 @@ fn should_loop_zone_op_per_player(
     subject: &v2::SubjectRef,
     from: &[v2::ZoneRef],
     to: Option<&v2::ZoneDest>,
+    count: Option<&v2::CountSpec>,
 ) -> bool {
     if matches!(
         op,
@@ -2332,7 +2384,8 @@ fn should_loop_zone_op_per_player(
             matches!(d.owner, v2::ZoneOwner::ThatPlayer)
                 || matches!(d.under_control, Some(v2::ZoneOwner::ThatPlayer))
         })
-        || subject_references_that_player(subject);
+        || subject_references_that_player(subject)
+        || count.is_some_and(|cs| value_expr_references_that_player(&cs.count));
     if has_that_player {
         return true;
     }

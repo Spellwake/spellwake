@@ -203,14 +203,30 @@ pub(super) fn try_parse_put_ext(
             && let Ok((mut dest, modifiers)) = try_parse(ts, parse_zone_dest)
         {
             parse_trailing_under_control(ts, &mut dest);
-            let mut out = vec![move_zone_op(
-                actor,
-                SubjectRef::Group(Box::new(flt)),
-                Vec::new(),
-                dest,
-                modifiers,
-                None,
-            )];
+            let subj = if flt
+                == (ObjectFilter {
+                    any_card: true,
+                    ..Default::default()
+                }) {
+                SubjectRef::Anaphora(AnaphoraRef::ThoseCards)
+            } else if flt
+                == (ObjectFilter {
+                    any_types: crate::ast::CardTypeMask::CREATURE,
+                    ..Default::default()
+                })
+            {
+                SubjectRef::Anaphora(AnaphoraRef::ThoseCreatures)
+            } else if flt
+                == (ObjectFilter {
+                    any_permanent: true,
+                    ..Default::default()
+                })
+            {
+                SubjectRef::Anaphora(AnaphoraRef::ThosePermanents)
+            } else {
+                SubjectRef::Group(Box::new(flt))
+            };
+            let mut out = vec![move_zone_op(actor, subj, Vec::new(), dest, modifiers, None)];
             append_optional_and_the_rest(ts, actor, &mut out);
             return Some(Ok((out, ())));
         }

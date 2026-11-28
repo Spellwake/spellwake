@@ -41,7 +41,7 @@ use crate::v2_lowering::{
     ctx::LowerCtx,
     effect::lower_effect_body,
     error::{LowerResult, LoweringError},
-    filter::{lower_object_filter, lower_permanent_selector},
+    filter::{is_no_abilities_predicate, lower_object_filter, lower_permanent_selector},
     value::lower_value_expr,
 };
 
@@ -428,6 +428,10 @@ fn cost_establishes_self_antecedent(
         matches!(
             c,
             ExtraActivationCost::SacrificeSource
+                | ExtraActivationCost::DiscardSource
+                | ExtraActivationCost::ReturnSourceToHand
+                | ExtraActivationCost::RevealSource
+                | ExtraActivationCost::SourceCounter { .. }
                 | ExtraActivationCost::ExileSource { .. }
                 | ExtraActivationCost::ExertSource
                 | ExtraActivationCost::Unattach { self_source: true }
@@ -828,10 +832,20 @@ pub(crate) fn lower_extra_cost_atom(
                 EnergyCostAmt::Dynamic(expr) => Ok(ExtraActivationCost::PayEnergyExpr(expr)),
             }
         }
-        v2::Cost::PayAnyAmountMana
-        | v2::Cost::PutZone { .. }
-        | v2::Cost::ChooseObject(_)
-        | v2::Cost::Behold(_) => Err(LoweringError::Unsupported("v2:cost:unsupported-atom")),
+        v2::Cost::Behold(filter) => {
+            if !filter.zones.is_empty() || filter.controller.is_some() {
+                return Err(LoweringError::Unsupported("v2:cost:behold-scoped"));
+            }
+            let obj_filter = lower_object_filter(filter, ctx)?;
+            Ok(ExtraActivationCost::RevealHand {
+                filter: obj_filter,
+                count: NonZeroU8::MIN,
+                allow_controlled: true,
+            })
+        }
+        v2::Cost::PayAnyAmountMana | v2::Cost::PutZone { .. } | v2::Cost::ChooseObject(_) => {
+            Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
+        }
     }
 }
 
@@ -1044,6 +1058,12 @@ pub(crate) fn lower_activation_restrictions(
                 EngineActivationRestriction::OwnTurnBeforeAttackers
             }
             v2::ActivationRestriction::OnceEachTurn => EngineActivationRestriction::OnceEachTurn,
+            v2::ActivationRestriction::MaxTimesPerTurn(n) => {
+                if *n == 0 {
+                    return Err(LoweringError::Unsupported("v2:restriction:max-times-zero"));
+                }
+                EngineActivationRestriction::MaxPerTurn(*n)
+            }
             v2::ActivationRestriction::Once => EngineActivationRestriction::Exhaust,
             v2::ActivationRestriction::DuringCombatStep(step) => match step {
                 v2::CombatStepKind::DeclareAttackers => {
@@ -1827,7 +1847,16 @@ fn try_lower_mana_spec_outputs(
                 v2::ManaColorDomain::ExiledWithSelf => Ok(Some(vec![ManaOutput::SpecialColor(
                     SpecialColorYield::ExiledWithSource,
                 )])),
-                v2::ManaColorDomain::ProducedBySubject(_) => Ok(None),
+                v2::ManaColorDomain::ProducedBySubject(subj) => match subj.as_ref() {
+                    v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f)
+                        if is_plain_opponents_land_filter(f) =>
+                    {
+                        Ok(Some(vec![ManaOutput::SpecialColor(
+                            SpecialColorYield::OpponentsLandColors,
+                        )]))
+                    }
+                    _ => Ok(None),
+                },
             }
         }
         v2::ManaSpec::AnyCombination { amount, choices } => {
@@ -2559,6 +2588,10 @@ fn lower_spell_mana_clauses(
 
     // Predicates
     for pred in &flt.predicates {
+        if is_no_abilities_predicate(pred) {
+            base.no_abilities = true;
+            continue;
+        }
         let cm = match pred {
             v2::FilterPredicate::FromOutsideHand => SpellCastMode::NotFromHand,
             v2::FilterPredicate::NotOwnedByController => SpellCastMode::NotOwned,
@@ -2919,6 +2952,37 @@ fn is_plain_creature_filter(f: &v2::ObjectFilter) -> bool {
 
 fn is_plain_controlled_creature_filter(f: &v2::ObjectFilter) -> bool {
     is_plain_creature_filter(f) && f.controller == Some(ControllerRelation::You)
+}
+
+fn is_plain_opponents_land_filter(f: &v2::ObjectFilter) -> bool {
+    let types = f.all_types.union(f.any_types);
+    types == AstCardTypeMask::LAND
+        && !f.any_permanent
+        && !f.any_card
+        && !f.any_spell
+        && !f.is_ability
+        && matches!(
+            f.controller,
+            Some(ControllerRelation::Opponent | ControllerRelation::Opponents)
+        )
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.owner.is_none()
+        && f.zones.is_empty()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
 }
 
 fn is_plain_controlled_artifact_filter(f: &v2::ObjectFilter) -> bool {

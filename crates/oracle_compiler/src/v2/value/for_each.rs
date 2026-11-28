@@ -236,6 +236,28 @@ pub fn parse_for_each_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                     Some(PlayerRef::EachOpponent),
                 ));
             }
+            if ts.eat_any_phrase(&[
+                &["life", "you", "lost"],
+                &["life", "lost", "this", "way"],
+                &["life", "they", "lost"],
+                &["life", "that", "player", "lost"],
+                &["life", "you", "paid", "this", "way"],
+                &["life", "they", "paid", "this", "way"],
+            ]) {
+                return Ok(ValueExpr::PriorActionCount(
+                    PriorActionKind::LifeLostThisWay,
+                ));
+            }
+            if ts.eat_any_phrase(&[
+                &["life", "you", "gained"],
+                &["life", "gained", "this", "way"],
+                &["life", "they", "gained"],
+                &["life", "that", "player", "gained"],
+            ]) {
+                return Ok(ValueExpr::PriorActionCount(
+                    PriorActionKind::LifeGainedThisWay,
+                ));
+            }
         }
         ts.restore(onecp);
     }
@@ -269,6 +291,12 @@ pub fn parse_for_each_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                 return Ok(ValueExpr::PlayersWhoDidThisTurn {
                     event,
                     opponents_only,
+                });
+            }
+            if let Ok(cond) = try_parse(ts, super::parse_player_who_condition) {
+                return Ok(ValueExpr::CountPlayersWithCondition {
+                    opponents_only,
+                    condition: Box::new(cond),
                 });
             }
         }

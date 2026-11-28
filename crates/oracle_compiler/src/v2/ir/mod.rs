@@ -271,6 +271,7 @@ pub enum ActivationRestriction {
     DuringEndOfCombat,
     BeforeAttackers,
     OnceEachTurn,
+    MaxTimesPerTurn(u8),
     Once,
     OnlyIf(Box<ConditionExpr>),
     AllowedPlayer(PlayerRef),
@@ -834,6 +835,8 @@ pub enum PlayerRestrictionKind {
     CantWinGame,
     CantLoseGame,
     CantPlayFromHand,
+    DontLoseUnspentMana(ColorMask),
+    ConvertUnspentMana(ColorMask),
 }
 
 /// Category of keyworded or named activated abilities for [`ActivationCostScope`].
@@ -949,6 +952,7 @@ pub enum SubjectStaticRule {
         colors: ColorMask,
         keep_existing: bool,
     },
+    LoseKeywords(Vec<KeywordSpec>),
 }
 
 /// Zero-argument or scalar global static card flag.
@@ -1093,6 +1097,7 @@ pub enum StaticAbility {
     },
     PreventDamageStatic {
         combat_only: bool,
+        noncombat_only: bool,
         source: Option<SubjectRef>,
         target: Option<SubjectRef>,
     },
@@ -1186,6 +1191,11 @@ pub enum DamageReplacement {
         target: Option<SubjectRef>,
         add: ValueExpr,
     },
+    ModifyNoncombat {
+        source: Option<ObjectFilter>,
+        target: Option<SubjectRef>,
+        add: ValueExpr,
+    },
     Cap {
         source: Option<ObjectFilter>,
         target: Option<SubjectRef>,
@@ -1230,11 +1240,27 @@ pub enum DamageReplacement {
 /// Player-targeted replacement rule kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PlayerReplacementKind {
-    SkipStep { step: TurnStepAst, optional: bool },
+    SkipStep {
+        step: TurnStepAst,
+        optional: bool,
+    },
     SkipExtraTurn,
-    LoseLifeMultiply { factor: u8, during_your_turn: bool },
-    ModifyLifeGain { add: i16, factor: u8 },
-    MultiplyMill { factor: u8 },
+    LoseLifeMultiply {
+        factor: u8,
+        during_your_turn: bool,
+    },
+    ModifyLifeGain {
+        add: i16,
+        factor: u8,
+    },
+    MultiplyMill {
+        factor: u8,
+    },
+    SkipDraw,
+    DrawMultiply {
+        factor: u8,
+        except_first_draw_step: bool,
+    },
 }
 
 /// Miscellaneous typed replacement rules.
@@ -1289,6 +1315,7 @@ pub enum Replacement {
     },
     CounterRule {
         filter: ObjectFilter,
+        include_players: bool,
         kind: Option<CounterKind>,
         add: i16,
         factor: u8,
@@ -1331,6 +1358,9 @@ pub enum PlayerTriggerKind {
     IsAttacked,
     WinClash,
     WinCoinFlip,
+    LoyaltyAbilityActivated,
+    CountersSpell,
+    SaddlesOrCrews,
 }
 
 /// Single-subject state-transition trigger kind.
@@ -1351,6 +1381,8 @@ pub enum SubjectTriggerKind {
     PhasesIn,
     PhasesOut,
     Exerted,
+    Connives,
+    Explores,
 }
 
 /// Player + filtered-object trigger kind.

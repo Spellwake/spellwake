@@ -4072,21 +4072,24 @@ fn v2_wave10_compositional_grammar_deep_ir_assertions() {
             )
     ));
 
-    // 13. Analyze the Pollen fails closed honestly (`you may collect evidence` + `evidence was collected` purged)
-    let pollen = compile_card_v2(
-        &CardInput {
-            oracle_id: "analyze-the-pollen",
-            name: "Analyze the Pollen",
-            layout: "normal",
-            faces: vec![FaceInput {
-                name: "Analyze the Pollen",
-                type_line: "Sorcery",
-                oracle_text: "As an additional cost to cast this spell, you may collect evidence 8.\nSearch your library for a basic land card. If evidence was collected, instead search your library for a creature or land card. Reveal that card, put it into your hand, then shuffle.",
-            }],
-        },
+    // 13. Analyze the Pollen compiles strictly with typed optional AdditionalCost + ConditionFlag::EvidenceWasCollected
+    let pollen = compile_v2_strict(
+        "Analyze the Pollen",
+        "Sorcery",
+        "As an additional cost to cast this spell, you may collect evidence 8.\nSearch your library for a basic land card. If evidence was collected, instead search your library for a creature or land card. Reveal that card, put it into your hand, then shuffle.",
         &vocab,
     );
-    assert!(!pollen.strictly_compiled);
+    assert!(matches!(
+        pollen.faces[0].statics.as_slice(),
+        [StaticAbility::AdditionalCost { optional: true, .. }]
+    ));
+    assert!(pollen.faces[0].spell_effects.iter().any(|e| matches!(
+        e,
+        Effect::BranchCondition {
+            condition: ConditionExpr::Flag(ConditionFlag::EvidenceWasCollected),
+            ..
+        }
+    )));
     let _ = ConditionFlag::AdditionalCostPaid;
     let ancient = compile_v2_strict(
         "Forgotten Ancient",
@@ -4483,21 +4486,21 @@ fn v2_wave11_compositional_grammar_deep_ir_assertions() {
             )
     ));
 
-    // 12. Innkeeper's Talent Level 3 fails closed honestly (CounterRule only accepts ObjectFilter, not permanent or player)
-    let talent = compile_card_v2(
-        &CardInput {
-            oracle_id: "innkeepers-talent",
-            name: "Innkeeper's Talent",
-            layout: "normal",
-            faces: vec![FaceInput {
-                name: "Innkeeper's Talent",
-                type_line: "Enchantment - Class",
-                oracle_text: "If you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.",
-            }],
-        },
+    // 12. Innkeeper's Talent Level 3 compiles strictly with lossless `include_players: true` on CounterRule
+    let talent = compile_v2_strict(
+        "Innkeeper's Talent",
+        "Enchantment - Class",
+        "If you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.",
         &vocab,
     );
-    assert!(!talent.strictly_compiled);
+    assert!(matches!(
+        talent.faces[0].replacements.as_slice(),
+        [Replacement::CounterRule {
+            include_players: true,
+            factor: 2,
+            ..
+        }]
+    ));
 }
 
 #[test]
@@ -4780,21 +4783,22 @@ fn v2_wave12_compositional_grammar_deep_ir_assertions() {
             )
     ));
 
-    // 13. Run Away Together fails closed honestly (cannot map `controlled by different players` to DIFFERENT_NAMES)
-    let rat = compile_card_v2(
-        &CardInput {
-            oracle_id: "run-away-together",
-            name: "Run Away Together",
-            layout: "normal",
-            faces: vec![FaceInput {
-                name: "Run Away Together",
-                type_line: "Instant",
-                oracle_text: "Choose two target creatures controlled by different players. Return those creatures to their owners' hands.",
-            }],
-        },
+    // 13. Run Away Together compiles strictly with dedicated `FilterPredicate::ControlledByDifferentPlayers`
+    let rat = compile_v2_strict(
+        "Run Away Together",
+        "Instant",
+        "Choose two target creatures controlled by different players. Return those creatures to their owners' hands.",
         &vocab,
     );
-    assert!(!rat.strictly_compiled);
+    assert!(matches!(
+        rat.faces[0].spell_effects.first(),
+        Some(Effect::PromptChoice {
+            kind: spellwake_oracle_compiler::v2::ir::ChoiceKind::ChooseObject(
+                spellwake_oracle_compiler::v2::ir::SubjectRef::TargetObject { filter, .. }
+            ),
+            ..
+        }) if filter.predicates.contains(&spellwake_oracle_compiler::v2::ir::FilterPredicate::ControlledByDifferentPlayers)
+    ));
 }
 
 #[test]

@@ -166,6 +166,33 @@ pub(super) fn parse_temporary_static_clause(ts: &mut TokenStream<'_>) -> PResult
 pub(super) fn parse_activation_restrictions(
     ts: &mut TokenStream<'_>,
 ) -> PResult<Vec<ActivationRestriction>> {
+    {
+        let nm_cp = ts.checkpoint();
+        if ts.eat_phrase(&["activate", "no", "more", "than"]) {
+            let count = if ts.eat_word("once") {
+                Some(1u8)
+            } else if ts.eat_word("twice") {
+                Some(2u8)
+            } else if let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+                && ts.eat_word("times")
+            {
+                Some(n)
+            } else {
+                None
+            };
+            if let Some(n) = count
+                && ts.eat_phrase(&["each", "turn"])
+            {
+                let res = if n == 1 {
+                    ActivationRestriction::OnceEachTurn
+                } else {
+                    ActivationRestriction::MaxTimesPerTurn(n)
+                };
+                return Ok(vec![res]);
+            }
+        }
+        ts.restore(nm_cp);
+    }
     let valid_head = ts.eat_phrase(&["activate", "only"])
         || ts.eat_phrase(&["cast", "this", "spell", "only"])
         || {

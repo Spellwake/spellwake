@@ -635,6 +635,13 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                                 }
                                 return true;
                             }
+                            if let Some(prev) = tail_statics.last().or(head_st.as_ref())
+                                && let Some(expanded) =
+                                    try_expand_same_is_true_for(sl, line, vocab, prev)
+                            {
+                                tail_statics.extend(expanded);
+                                return true;
+                            }
                             let mut rts =
                                 TokenStream::new(line, sl, vocab, ParseStage::Replacement);
                             if let Ok(rp) = parse_replacement(&mut rts) {
@@ -744,6 +751,138 @@ fn is_still_land_or_type_static(
         }
     }
     matched && ts.is_eof()
+}
+
+fn replace_static_subject(st: &StaticAbility, new_subj: SubjectRef) -> Option<StaticAbility> {
+    match st {
+        StaticAbility::SetCardTypes {
+            card_types,
+            keep_existing,
+            ..
+        } => Some(StaticAbility::SetCardTypes {
+            subject: new_subj,
+            card_types: *card_types,
+            keep_existing: *keep_existing,
+        }),
+        StaticAbility::SetSubtypes {
+            subtypes,
+            keep_existing,
+            ..
+        } => Some(StaticAbility::SetSubtypes {
+            subject: new_subj,
+            subtypes: subtypes.clone(),
+            keep_existing: *keep_existing,
+        }),
+        StaticAbility::ContinuousModifyPT {
+            power,
+            toughness,
+            grant_keywords,
+            scale,
+            condition,
+            ..
+        } => Some(StaticAbility::ContinuousModifyPT {
+            subject: new_subj,
+            power: *power,
+            toughness: *toughness,
+            grant_keywords: grant_keywords.clone(),
+            scale: scale.clone(),
+            condition: condition.clone(),
+        }),
+        StaticAbility::GrantKeywords {
+            keywords,
+            condition,
+            ..
+        } => Some(StaticAbility::GrantKeywords {
+            subject: new_subj,
+            keywords: keywords.clone(),
+            condition: condition.clone(),
+        }),
+        StaticAbility::GrantAbility {
+            ability, condition, ..
+        } => Some(StaticAbility::GrantAbility {
+            subject: new_subj,
+            ability: ability.clone(),
+            condition: condition.clone(),
+        }),
+        StaticAbility::SubjectRule {
+            rule, condition, ..
+        } => Some(StaticAbility::SubjectRule {
+            subject: new_subj,
+            rule: rule.clone(),
+            condition: condition.clone(),
+        }),
+        StaticAbility::RuleRestriction {
+            subject: Some(_),
+            rule,
+            condition,
+        } => Some(StaticAbility::RuleRestriction {
+            subject: Some(new_subj),
+            rule: rule.clone(),
+            condition: condition.clone(),
+        }),
+        StaticAbility::Conditional { condition, inner } => Some(StaticAbility::Conditional {
+            condition: condition.clone(),
+            inner: Box::new(replace_static_subject(inner, new_subj)?),
+        }),
+        StaticAbility::Compound(parts) => {
+            let mut out = Vec::with_capacity(parts.len());
+            for p in parts {
+                out.push(replace_static_subject(p, new_subj.clone())?);
+            }
+            Some(StaticAbility::Compound(out))
+        }
+        _ => None,
+    }
+}
+
+fn try_expand_same_is_true_for(
+    sl: &[crate::v2::lexer::Token<'_>],
+    source: &str,
+    vocab: &Vocabulary,
+    prev: &StaticAbility,
+) -> Option<Vec<StaticAbility>> {
+    let mut ts = TokenStream::new(source, sl, vocab, ParseStage::Static);
+    if !ts.eat_phrase(&["the", "same", "is", "true", "for"]) {
+        return None;
+    }
+    // 1. Keyword list (`The same is true for first strike, trample, and protection from any color.`)
+    {
+        let kcp = ts.checkpoint();
+        if let Ok((kws, _)) = try_parse(&mut ts, parse_keyword_list)
+            && !kws.is_empty()
+            && ts.is_eof()
+            && let StaticAbility::GrantKeywords {
+                subject, condition, ..
+            } = prev
+        {
+            return Some(vec![StaticAbility::GrantKeywords {
+                subject: subject.clone(),
+                keywords: kws,
+                condition: condition.clone(),
+            }]);
+        }
+        ts.restore(kcp);
+    }
+    // 2. One or more subjects (`The same is true for permanent spells you control and nonland permanent cards you own...`)
+    let mut subjects = Vec::new();
+    while let Ok(subj) = try_parse(&mut ts, parse_subject_ref) {
+        subjects.push(subj);
+        let ccp = ts.checkpoint();
+        let had_comma = ts.eat_comma();
+        let had_and = ts.eat_word("and");
+        if !had_comma && !had_and {
+            ts.restore(ccp);
+            break;
+        }
+    }
+    if subjects.is_empty() || !ts.is_eof() {
+        return None;
+    }
+    let mut expanded = Vec::with_capacity(subjects.len());
+    for subj in subjects {
+        expanded.push(replace_static_subject(prev, subj)?);
+    }
+    Some(expanded)
 }
 
 fn mark_static_keep_existing(st: &mut StaticAbility) {

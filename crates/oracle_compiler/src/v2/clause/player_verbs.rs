@@ -1022,18 +1022,25 @@ pub(super) fn parse_player_verb_frame(
             let _ = ts.eat_comma();
             if ts.eat_word("and") {
                 let _ = ts.eat_word("you");
-                if ts.eat_any_phrase(&[
+                let copy_anaph = if ts.eat_any_phrase(&[
                     &["may", "choose", "new", "targets", "for", "the", "copy"],
-                    &["may", "choose", "new", "targets", "for", "the", "copies"],
+                    &["may", "choose", "a", "new", "target", "for", "the", "copy"],
                 ]) {
+                    Some(crate::v2::ir::AnaphoraRef::TheCopy)
+                } else if ts
+                    .eat_phrase(&["may", "choose", "new", "targets", "for", "the", "copies"])
+                {
+                    Some(crate::v2::ir::AnaphoraRef::TheCopies)
+                } else {
+                    None
+                };
+                if let Some(anaph) = copy_anaph {
                     out.push(Effect::Optional {
                         actor,
                         body: vec![mutate_player(
                             actor,
                             PlayerMutation::Retarget {
-                                subject: Box::new(SubjectRef::Anaphora(
-                                    crate::v2::ir::AnaphoraRef::ThatSpell,
-                                )),
+                                subject: Box::new(SubjectRef::Anaphora(anaph)),
                                 new_target: None,
                             },
                             Duration::Instant,
@@ -1121,16 +1128,36 @@ pub(super) fn parse_player_verb_frame(
             (),
         ));
     }
-    if ts.eat_any_word(&["take", "takes"]) && ts.eat_phrase(&["an", "extra", "turn"]) {
-        let _ = ts.eat_phrase(&["after", "this", "one"]);
-        return Ok((
-            vec![player_action(
-                actor,
-                PlayerActionKind::ExtraTurn,
-                Duration::Instant,
-            )],
-            (),
-        ));
+    if ts.eat_any_word(&["take", "takes"]) {
+        if ts.eat_phrase(&["an", "extra", "turn"]) {
+            let _ = ts.eat_phrase(&["after", "this", "one"]);
+            return Ok((
+                vec![player_action(
+                    actor,
+                    PlayerActionKind::ExtraTurn,
+                    Duration::Instant,
+                )],
+                (),
+            ));
+        }
+        let xcp = ts.checkpoint();
+        if let Ok(cnt) = try_parse(ts, parse_value_expr)
+            && ts.eat_phrase(&["extra", "turns"])
+        {
+            let _ = ts.eat_phrase(&["after", "this", "one"]);
+            return Ok((
+                vec![Effect::ForEach {
+                    over: ForEachDomain::Count(cnt),
+                    body: vec![player_action(
+                        actor,
+                        PlayerActionKind::ExtraTurn,
+                        Duration::Instant,
+                    )],
+                }],
+                (),
+            ));
+        }
+        ts.restore(xcp);
     }
 
     // 3i. `double(s) the number of [<kind>] counters on <subj>` OR `double(s) <subj>'s power [and toughness] [<val> times] [until end of turn]`
@@ -1735,6 +1762,42 @@ pub(super) fn parse_player_verb_frame(
         }
         if ts.eat_phrase(&["a", "basic", "land", "type"]) {
             return choose_char(CharacteristicKind::BasicLandType);
+        }
+        {
+            let mcp = ts.checkpoint();
+            let modal_cnt = if ts.eat_word("both") {
+                Some(crate::v2::ir::ChoiceCount::Exact(2))
+            } else if ts.eat_phrase(&["one", "or", "both"]) {
+                Some(crate::v2::ir::ChoiceCount::OneOrBoth)
+            } else if ts.eat_phrase(&["one", "or", "more"]) {
+                Some(crate::v2::ir::ChoiceCount::OneOrMore)
+            } else if ts.eat_phrase(&["all", "three"]) {
+                Some(crate::v2::ir::ChoiceCount::Exact(3))
+            } else if ts.eat_phrase(&["all", "four"]) {
+                Some(crate::v2::ir::ChoiceCount::Exact(4))
+            } else if ts.eat_phrase(&["any", "number"]) {
+                Some(crate::v2::ir::ChoiceCount::AnyNumber)
+            } else {
+                None
+            };
+            if let Some(count) = modal_cnt
+                && (ts.is_eof()
+                    || ts
+                        .peek_word()
+                        .is_some_and(|w| w.eq_ignore_ascii_case("instead")))
+            {
+                return Ok((
+                    vec![prompt_choice(
+                        actor,
+                        ChoiceKind::Modal {
+                            count,
+                            modes: Vec::new(),
+                        },
+                    )],
+                    (),
+                ));
+            }
+            ts.restore(mcp);
         }
         let subj = parse_subject_ref(ts)?;
         let _ = ts.eat_phrase(&["at", "random"]);

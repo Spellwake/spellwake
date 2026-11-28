@@ -424,6 +424,12 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::VisitedAttractionsThisTurn => {
             Err(LoweringError::Unsupported("v2:value:visited-attractions"))
         }
+        v2::ValueExpr::DifferenceBetween(_, _) => {
+            Err(LoweringError::Unsupported("v2:value:difference-between"))
+        }
+        v2::ValueExpr::CountPlayersWithCondition { .. } => Err(LoweringError::Unsupported(
+            "v2:value:count-players-with-condition",
+        )),
         v2::ValueExpr::Add(a, b) => Ok(EngineValueExpr::Add(
             Box::new(lower_value_expr(a, ctx)?),
             Box::new(lower_value_expr(b, ctx)?),

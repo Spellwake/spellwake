@@ -243,6 +243,25 @@ pub(super) fn parse_static_subject_tail(
             }
             ts.restore(has_cp);
         }
+        // `[it/they] loses/lose <kws>` (distinct from `loses all ...`)
+        {
+            let lose_cp = ts.checkpoint();
+            let _ = ts.eat_any_word(&["it", "they"]);
+            if ts.eat_any_word(&["loses", "lose"])
+                && !ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("all"))
+                && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
+            {
+                parts.push(StaticAbility::SubjectRule {
+                    subject: subject.clone(),
+                    rule: SubjectStaticRule::LoseKeywords(kws),
+                    condition: condition.clone(),
+                });
+                continue;
+            }
+            ts.restore(lose_cp);
+        }
         // Bare quoted ability after `,` or `and`
         if let Some(quoted) = ts.next_quoted()
             && let Some(st) = try_compile_quoted_grant(ts, quoted, subject, condition, true)

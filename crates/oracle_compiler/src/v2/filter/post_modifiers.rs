@@ -695,6 +695,14 @@ pub(super) fn parse_filter_post_modifiers(
             flt.predicates.push(FilterPredicate::SameController);
             continue;
         }
+        if ts.eat_any_phrase(&[
+            &["controlled", "by", "different", "players"],
+            &["controlled", "by", "different", "opponents"],
+        ]) {
+            flt.predicates
+                .push(FilterPredicate::ControlledByDifferentPlayers);
+            continue;
+        }
         if ts.eat_phrase(&["you", "control"]) {
             flt.controller = Some(ControllerRelation::You);
             if ts.eat_phrase(&["but", "don't", "own"]) {
@@ -1067,6 +1075,40 @@ pub(super) fn parse_filter_post_modifiers(
                 flt.flags = flt.flags.union(flag);
                 continue;
             }
+            if ts.eat_phrase(&["different", "mana", "values"]) {
+                push_shares_property(
+                    flt,
+                    SharedProperty::ManaValue,
+                    SubjectRef::Each(Box::default()),
+                    true,
+                );
+                continue;
+            }
+            if ts.eat_phrase(&["no", "abilities"]) {
+                flt.predicates
+                    .push(FilterPredicate::Exclude(Box::new(SubjectRef::Each(
+                        Box::new(ObjectFilter {
+                            is_ability: true,
+                            ..Default::default()
+                        }),
+                    ))));
+                continue;
+            }
+            if ts.eat_any_phrase(&[&["one", "or", "more", "abilities"], &["abilities"]]) {
+                flt.predicates
+                    .push(FilterPredicate::Exclude(Box::new(SubjectRef::Each(
+                        Box::new(ObjectFilter {
+                            predicates: vec![FilterPredicate::Exclude(Box::new(SubjectRef::Each(
+                                Box::new(ObjectFilter {
+                                    is_ability: true,
+                                    ..Default::default()
+                                }),
+                            )))],
+                            ..Default::default()
+                        }),
+                    ))));
+                continue;
+            }
             if matches!(
                 ts.peek().map(|t| &t.kind),
                 Some(TokenKind::Mana(crate::v2::ir::ManaSymbol::VariableX))
@@ -1185,6 +1227,16 @@ pub(super) fn parse_filter_post_modifiers(
             }
             if ts.eat_phrase(&["a", "single", "target"]) {
                 flt.flags = flt.flags.union(FilterFlags::SINGLE_TARGET);
+                continue;
+            }
+            if ts.eat_any_phrase(&[
+                &["one", "or", "more", "targets"],
+                &["at", "least", "one", "target"],
+            ]) {
+                flt.predicates
+                    .push(FilterPredicate::TargetsSubject(Box::new(
+                        SubjectRef::AnyTarget,
+                    )));
                 continue;
             }
             // `with counters on them/it` / `with <kind> counters on them/it` (bare plural without article!)
@@ -1392,6 +1444,34 @@ pub(super) fn parse_filter_post_modifiers(
                 &["have", "been", "dealt", "damage", "this", "turn"],
             ]) {
                 flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
+                continue;
+            }
+            {
+                let dd_cp = ts.checkpoint();
+                let _ = ts.eat_any_word(&["has", "have"]);
+                if ts.eat_phrase(&["dealt", "damage", "to"])
+                    && let Ok(player) = try_parse(ts, parse_player_ref)
+                    && ts.eat_phrase(&["this", "turn"])
+                {
+                    flt.predicates
+                        .push(FilterPredicate::DealtDamageToPlayerThisTurn(player));
+                    continue;
+                }
+                ts.restore(dd_cp);
+            }
+            if ts.eat_any_phrase(&[
+                &["each", "have", "a", "different", "mana", "value"],
+                &["have", "different", "mana", "values"],
+            ]) {
+                push_shares_property(
+                    flt,
+                    SharedProperty::ManaValue,
+                    SubjectRef::Each(Box::default()),
+                    true,
+                );
+                if let Ok((op, val)) = try_parse(ts, parse_stat_comparison) {
+                    push_stat_bound(flt, StatKind::ManaValue, op, val);
+                }
                 continue;
             }
             if ts.eat_any_phrase(&[

@@ -1036,10 +1036,26 @@ pub(crate) fn lower_resolution_condition(
             | v2::PriorActionKind::ReturnedThisWay
             | v2::PriorActionKind::MilledThisWay
             | v2::PriorActionKind::SearchedThisWay
-            | v2::PriorActionKind::CreatedThisWay => {
+            | v2::PriorActionKind::CreatedThisWay
+            | v2::PriorActionKind::ChosenThisWay => {
                 let obj_filter = lower_object_filter(filter, ctx)?;
                 Ok(rc_ge_one(EngineValueExpr::LastActionMatchingCount(
                     Box::new(obj_filter),
+                )))
+            }
+            v2::PriorActionKind::TappedThisWay => {
+                let obj_filter = lower_object_filter(filter, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::object_matches(
+                    MatchObjectRef::LastAffected,
+                    obj_filter,
+                )))
+            }
+            v2::PriorActionKind::DamagePreventedThisWay if filter.is_empty() => Ok(rc_ge_one(
+                EngineValueExpr::EventValue(EventValueKind::DamagePreventedThisWay),
+            )),
+            v2::PriorActionKind::DealtDamageThisWay if filter.is_empty() => {
+                Ok(rc_ge_one(EngineValueExpr::EventValue(
+                    EventValueKind::DealtDamageThisWay { combat_only: false },
                 )))
             }
             v2::PriorActionKind::DealtDamageThisWay if ctx.last_damage_was_self => {
@@ -2028,14 +2044,25 @@ fn lower_condition_flag(flag: v2::ConditionFlag) -> LowerResult<ResolutionCondit
                 from_hand: false,
             },
         ))),
-        v2::ConditionFlag::CastDuringYourMainPhase => {
-            Err(LoweringError::Unsupported("v2:cond:cast-during-main-phase"))
-        }
+        v2::ConditionFlag::CastDuringYourMainPhase => Ok(rc_ge_one(EngineValueExpr::SourceState(
+            SourceStateExpr::CastDuringMainPhase,
+        ))),
         v2::ConditionFlag::CastAsInstantOnly => {
             Err(LoweringError::Unsupported("v2:cond:cast-as-instant-only"))
         }
-        v2::ConditionFlag::SpellWarpedThisTurn => {
-            Err(LoweringError::Unsupported("v2:cond:spell-warped-this-turn"))
+        v2::ConditionFlag::SpellWarpedThisTurn => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::AnySpellWarpedThisTurn,
+        ))),
+        v2::ConditionFlag::EvidenceWasCollected => Ok(rc_ge_one(EngineValueExpr::SourceState(
+            SourceStateExpr::EvidenceCollected,
+        ))),
+        v2::ConditionFlag::ControlledTargetPermanent => {
+            Ok(rc_ge_one(EngineValueExpr::LastActionMatchingCount(
+                Box::new(EngineObjectFilter::any().controlled()),
+            )))
+        }
+        v2::ConditionFlag::IsTheirTurn | v2::ConditionFlag::IsNotTheirTurn => {
+            Err(LoweringError::Unsupported("v2:cond:their-turn"))
         }
         v2::ConditionFlag::HasEnduringStory => Err(LoweringError::Unsupported(
             "v2:cond:flag:has-enduring-story",
