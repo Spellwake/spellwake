@@ -921,10 +921,34 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
 
-        // Typecycling loses the land/creature prefix in v2::KeywordKind::Typecycling.
-        v2::KeywordKind::Typecycling => Err(LoweringError::Unsupported(
-            "v2:kw:typecycling-untyped-prefix",
-        )),
+        // Typecycling (`Plainscycling`, `Landcycling`, `Wizardcycling`, `Artifact landcycling`, etc.)
+        v2::KeywordKind::Typecycling => {
+            let Some(v2::KeywordParam::FilterAndCost(flt, costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported(
+                    "v2:kw:typecycling-untyped-prefix",
+                ));
+            };
+            let (mana, hybrids, snow) = extract_mana_with_hybrids_snow(
+                &Some(v2::KeywordParam::Cost(costs.clone())),
+                "v2:kw:typecycling-cost",
+            )?;
+            let matcher = lower_typecycling_search_matcher(flt, ctx)?;
+            let id = ctx.alloc_activated_id();
+            if !hybrids.is_empty() {
+                program.activation_hybrid_symbols.insert(id, hybrids);
+            }
+            if let Some(nz) = NonZeroU8::new(snow) {
+                program
+                    .extra_activation_costs
+                    .insert(id, vec![ExtraActivationCost::PaySnowMana(nz)]);
+            }
+            program.activated.push(ActivatedAbility::typecycling(
+                id,
+                mana,
+                LibrarySearch::to_hand(matcher),
+            ));
+            Ok(())
+        }
 
         // Suspend N - <cost>
         v2::KeywordKind::Suspend => {
@@ -3151,6 +3175,31 @@ fn single_card_type_from_mask(mask: AstCardTypeMask) -> Option<CardType> {
         }
     }
     found
+}
+
+fn lower_typecycling_search_matcher(
+    flt: &v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<SearchCardMatcher> {
+    if flt.all_types.is_empty()
+        && flt.any_types.is_empty()
+        && flt.subtypes.len() == 1
+        && let Some(lt) = LowerCtx::lookup_land_type(&flt.subtypes[0])
+    {
+        return Ok(SearchCardMatcher::LandSubtypes {
+            subtypes: BTreeSet::from([lt]),
+            require_land_type: false,
+        });
+    }
+    if flt.all_types.is_empty()
+        && flt.any_types.is_empty()
+        && flt.subtypes.len() == 1
+        && let Some(ct) = ctx.lookup_creature_type(&flt.subtypes[0])
+    {
+        return Ok(SearchCardMatcher::CreatureSubtype(ct));
+    }
+    let ef = lower_object_filter(flt, ctx)?;
+    Ok(SearchCardMatcher::Filtered(Box::new(ef)))
 }
 
 fn single_card_type_from_filter(flt: &v2::ObjectFilter) -> Option<CardType> {

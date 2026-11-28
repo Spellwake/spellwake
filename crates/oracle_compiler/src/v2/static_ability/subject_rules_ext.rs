@@ -479,8 +479,10 @@ pub(super) fn parse_static_subject_tail(
                 let _ = ts.eat_word("other");
                 ts.eat_word("abilities")
             } {
+                let except_mana = super::eat_except_mana_abilities(ts);
                 parts.push(StaticAbility::RemoveAllAbilities {
                     subject: subject.clone(),
+                    except_mana,
                 });
                 continue;
             }

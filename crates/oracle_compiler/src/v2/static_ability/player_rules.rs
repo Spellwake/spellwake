@@ -755,7 +755,9 @@ pub(super) fn parse_player_static_ability(
                         if also_act {
                             parts.push(StaticAbility::PlayerRestriction {
                                 player,
-                                restriction: PlayerRestrictionKind::CantActivateAbilities,
+                                restriction: PlayerRestrictionKind::CantActivateAbilities {
+                                    except_mana: false,
+                                },
                                 condition: merged,
                             });
                         }

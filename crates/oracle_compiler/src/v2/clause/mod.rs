@@ -1119,11 +1119,14 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         if let Some(subj) = subj_opt
             && ts.eat_phrase(&["activated", "abilities", "can't", "be", "activated"])
         {
+            let except_mana = crate::v2::static_ability::eat_except_mana_abilities(ts);
             let duration = crate::v2::clause::subject_verbs::parse_trailing_duration(ts)
                 .unwrap_or(Duration::UntilEndOfTurn);
             return Ok(vec![mutate_obj(
                 subj,
-                ObjectMutation::ApplyRule(RuleRestrictionKind::ActivatedAbilitiesCantBeActivated),
+                ObjectMutation::ApplyRule(RuleRestrictionKind::ActivatedAbilitiesCantBeActivated {
+                    except_mana,
+                }),
                 duration,
             )]);
         }

@@ -725,8 +725,23 @@ fn lower_single_trigger_event(
             target,
         } => lower_deals_damage_trigger(*combat_only, source.as_ref(), target.as_ref(), ctx),
         v2::TriggerEvent::StepBegins { step, owner } => {
-            let engine_step = lower_step(*step)?;
             let player_scope = lower_step_owner(*owner)?;
+            if *step == TurnStepAst::MainPhase {
+                return Ok((
+                    vec![
+                        EngineTriggerSpec::new(EngineTriggerEvent::StepBegan {
+                            step: spellwake_engine::turn::Step::PrecombatMain,
+                            player: player_scope,
+                        }),
+                        EngineTriggerSpec::new(EngineTriggerEvent::StepBegan {
+                            step: spellwake_engine::turn::Step::PostcombatMain,
+                            player: player_scope,
+                        }),
+                    ],
+                    TriggerGrouping::EachOccurrence,
+                ));
+            }
+            let engine_step = lower_step(*step)?;
             Ok((
                 vec![EngineTriggerSpec::new(EngineTriggerEvent::StepBegan {
                     step: engine_step,

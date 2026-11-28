@@ -81,7 +81,9 @@ fn try_parse_and_cant_rider(
         ])
     {
         return Some(ObjectMutation::ApplyRule(
-            RuleRestrictionKind::ActivatedAbilitiesCantBeActivated,
+            RuleRestrictionKind::ActivatedAbilitiesCantBeActivated {
+                except_mana: crate::v2::static_ability::eat_except_mana_abilities(ts),
+            },
         ));
     } else if post_duration && ts.eat_phrase(&["and", "can", "block", "an", "additional"]) {
         let extra = ts

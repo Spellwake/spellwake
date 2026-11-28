@@ -381,9 +381,12 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
                 {
                     return Ok(vec![apply_continuous(
                         StaticAbility::ActivationCostModifier {
+                            scope: crate::v2::ir::ActivationCostScope::ThisAbility,
+                            activator: None,
                             delta,
                             less,
                             scale: None,
+                            min_mana: None,
                             condition: Some(cond),
                         },
                         Duration::Permanent,
@@ -424,28 +427,43 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
         ts.restore(cp);
     }
 
-    // 3. `As an additional cost to cast ~, <cost>`
+    // 3. `As an additional cost to cast ~/<flt>, [you may] <cost>`
     {
         let cp = ts.checkpoint();
-        if ts.eat_phrase(&["as", "an", "additional", "cost", "to", "cast"])
-            && (ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]))
-            && ts.eat_comma()
-            && !ts.peek_phrase(&["you", "may"])
-        {
-            let body_cp = ts.checkpoint();
-            if let Ok(costs) = try_parse(ts, crate::v2::cost::parse_cost_list)
-                && ts.is_eof()
+        if ts.eat_phrase(&["as", "an", "additional", "cost", "to", "cast"]) {
+            let spell_filter = if ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]) {
+                Some(None)
+            } else if let Ok(flt) = try_parse(ts, crate::v2::filter::parse_object_filter) {
+                Some(Some(flt))
+            } else {
+                None
+            };
+            if let Some(spell_filter) = spell_filter
+                && ts.eat_comma()
             {
-                return Ok(vec![apply_continuous(
-                    StaticAbility::AdditionalCost(costs),
-                    Duration::Instant,
-                )]);
-            }
-            ts.restore(body_cp);
-            if let Ok(effs) = try_parse(ts, super::parse_sentence_top)
-                && ts.is_eof()
-            {
-                return Ok(effs);
+                let optional = ts.eat_phrase(&["you", "may"]);
+                let body_cp = ts.checkpoint();
+                if let Ok(costs) = try_parse(ts, crate::v2::cost::parse_cost_list)
+                    && !costs.is_empty()
+                    && ts.is_eof()
+                {
+                    return Ok(vec![apply_continuous(
+                        StaticAbility::AdditionalCost {
+                            costs,
+                            optional,
+                            spell_filter,
+                        },
+                        Duration::Instant,
+                    )]);
+                }
+                if !optional && spell_filter.is_none() {
+                    ts.restore(body_cp);
+                    if let Ok(effs) = try_parse(ts, super::parse_sentence_top)
+                        && ts.is_eof()
+                    {
+                        return Ok(effs);
+                    }
+                }
             }
         }
         ts.restore(cp);

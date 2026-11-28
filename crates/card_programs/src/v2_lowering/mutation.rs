@@ -1435,9 +1435,14 @@ fn lower_apply_rule_mutation(
                 ..AbilityChange::default()
             })]
         }
-        v2::RuleRestrictionKind::ActivatedAbilitiesCantBeActivated => {
+        v2::RuleRestrictionKind::ActivatedAbilitiesCantBeActivated { except_mana } => {
+            let sup = if *except_mana {
+                ActivationSuppression::NonMana
+            } else {
+                ActivationSuppression::All
+            };
             vec![ResolvedPartSpec::Abilities(AbilityChange {
-                suppressed_activations: Some(ActivationSuppression::All),
+                suppressed_activations: Some(sup),
                 ..AbilityChange::default()
             })]
         }

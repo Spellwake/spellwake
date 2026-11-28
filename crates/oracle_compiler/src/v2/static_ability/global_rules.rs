@@ -68,7 +68,7 @@ pub(super) fn parse_global_static_ability(
     }
     ts.restore(cp);
 
-    // 3. `Activated abilities of the chosen permanent can't be activated`
+    // 3. `Activated abilities of the chosen permanent can't be activated [unless they're mana abilities]`
     if ts.eat_phrase(&[
         "activated",
         "abilities",
@@ -80,9 +80,10 @@ pub(super) fn parse_global_static_ability(
         "be",
         "activated",
     ]) {
+        let except_mana = super::eat_except_mana_abilities(ts);
         return Ok(StaticAbility::RuleRestriction {
             subject: Some(SubjectRef::Anaphora(AnaphoraRef::ThatPermanent)),
-            rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated,
+            rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated { except_mana },
             condition,
         });
     }

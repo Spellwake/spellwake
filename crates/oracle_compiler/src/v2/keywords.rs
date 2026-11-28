@@ -266,7 +266,12 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
         {
             KeywordKind::Offering
         }
-        other if other.ends_with("cycling") && other.len() > "cycling".len() => {
+        other
+            if other.ends_with("cycling")
+                && other.len() > "cycling".len()
+                && parse_typecycling_prefix(&other[..other.len() - "cycling".len()], ts.vocab)
+                    .is_some() =>
+        {
             KeywordKind::Typecycling
         }
         other if other.ends_with("walk") && other.len() > "walk".len() => KeywordKind::Landwalk,
@@ -278,8 +283,50 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
     Ok(kind)
 }
 
+fn parse_typecycling_prefix(
+    prefix: &str,
+    vocab: &crate::vocab::Vocabulary,
+) -> Option<ObjectFilter> {
+    if let Some(ct) = lookup_card_type(prefix) {
+        return Some(ObjectFilter {
+            any_types: ct,
+            ..Default::default()
+        });
+    }
+    if let Some(sub) = vocab.lookup_subtype(prefix) {
+        return Some(ObjectFilter {
+            subtypes: vec![sub.to_string()],
+            ..Default::default()
+        });
+    }
+    None
+}
+
 /// Parse a keyword specification including optional typed parameter.
 pub fn parse_keyword_spec(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
+    // Capture `<type>cycling <cost>` prefix losslessly into `KeywordParam::FilterAndCost`.
+    {
+        let tc_cp = ts.checkpoint();
+        if let Some(w) = ts.peek_word() {
+            let low = w.to_ascii_lowercase();
+            if low.ends_with("cycling")
+                && low.len() > "cycling".len()
+                && let Some(flt) =
+                    parse_typecycling_prefix(&low[..low.len() - "cycling".len()], ts.vocab)
+            {
+                ts.next_word();
+                let _ = ts.eat_em_dash();
+                let param = opt(ts, parse_cost_list)
+                    .map(|costs| KeywordParam::FilterAndCost(Box::new(flt.clone()), costs))
+                    .or_else(|| Some(KeywordParam::Filter(Box::new(flt))));
+                return Ok(KeywordSpec {
+                    kind: KeywordKind::Typecycling,
+                    param,
+                });
+            }
+        }
+        ts.restore(tc_cp);
+    }
     let kind = parse_keyword_kind(ts)?;
     let param = match kind {
         KeywordKind::Equip => {

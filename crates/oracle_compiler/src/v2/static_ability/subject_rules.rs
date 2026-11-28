@@ -345,9 +345,10 @@ pub(super) fn parse_subject_static_ability(
                     "activated",
                 ],
             ]) {
+                let except_mana = super::eat_except_mana_abilities(ts);
                 extra_parts.push(StaticAbility::RuleRestriction {
                     subject: Some(subject.clone()),
-                    rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated,
+                    rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated { except_mana },
                     condition: condition.clone(),
                 });
                 continue;
@@ -418,8 +419,10 @@ pub(super) fn parse_subject_static_ability(
                 &["and", "loses", "all", "abilities"],
                 &["and", "lose", "all", "abilities"],
             ]) {
+                let except_mana = super::eat_except_mana_abilities(ts);
                 extra_parts.push(StaticAbility::RemoveAllAbilities {
                     subject: subject.clone(),
+                    except_mana,
                 });
                 continue;
             }
@@ -906,8 +909,10 @@ pub(super) fn parse_subject_static_ability(
                         }
                         if ate_any {
                             has_rich_tail = true;
+                            let except_mana = super::eat_except_mana_abilities(ts);
                             parts.push(StaticAbility::RemoveAllAbilities {
                                 subject: subject.clone(),
+                                except_mana,
                             });
                             continue;
                         }
@@ -992,12 +997,14 @@ pub(super) fn parse_subject_static_ability(
         ts.restore(st_cp);
     }
 
-    // `<subj> lose(s) all abilities`
+    // `<subj> lose(s) all abilities [except mana abilities]`
     {
         let lose_cp = ts.checkpoint();
         if ts.eat_any_word(&["lose", "loses"]) && ts.eat_phrase(&["all", "abilities"]) {
+            let except_mana = super::eat_except_mana_abilities(ts);
             let mut parts = vec![StaticAbility::RemoveAllAbilities {
                 subject: subject.clone(),
+                except_mana,
             }];
             loop {
                 let lcp = ts.checkpoint();
@@ -1317,8 +1324,10 @@ pub(super) fn parse_subject_static_ability(
                 &["and", "loses", "all", "abilities"],
                 &["and", "lose", "all", "abilities"],
             ]) {
+                let except_mana = super::eat_except_mana_abilities(ts);
                 parts.push(StaticAbility::RemoveAllAbilities {
                     subject: subject.clone(),
+                    except_mana,
                 });
                 continue;
             }
@@ -1383,9 +1392,10 @@ pub(super) fn parse_subject_static_ability(
                 "activated",
             ],
         ]) {
+            let except_mana = super::eat_except_mana_abilities(ts);
             parts.push(StaticAbility::RuleRestriction {
                 subject: Some(subject),
-                rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated,
+                rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated { except_mana },
                 condition,
             });
         } else {
@@ -1774,9 +1784,10 @@ pub(super) fn parse_subject_static_ability(
                 &["and", "their", "activated", "abilities"],
             ]) && ts.eat_phrase(&["can't", "be", "activated"])
             {
+                let except_mana = super::eat_except_mana_abilities(ts);
                 parts.push(StaticAbility::RuleRestriction {
                     subject: Some(subject.clone()),
-                    rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated,
+                    rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated { except_mana },
                     condition: condition.clone(),
                 });
                 continue;

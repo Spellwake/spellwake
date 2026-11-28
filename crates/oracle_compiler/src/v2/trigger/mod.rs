@@ -405,7 +405,13 @@ pub fn parse_step_with_owner(ts: &mut TokenStream<'_>) -> PResult<(TurnStepAst, 
     let owner = eat_table(ts, STEP_OWNERS)
         .ok_or_else(|| ts.err("expected step owner (`your`, `the next`, etc.)"))?;
 
-    let _ = ts.eat_any_word(&["first", "second", "precombat", "postcombat"]);
+    let main_qual = if ts.eat_any_word(&["first", "precombat"]) {
+        Some(TurnStepAst::PrecombatMain)
+    } else if ts.eat_any_word(&["second", "postcombat"]) {
+        Some(TurnStepAst::PostcombatMain)
+    } else {
+        None
+    };
 
     const STEP_NAMES: &[(&[&str], TurnStepAst)] = &[
         (&["upkeep"], TurnStepAst::Upkeep),
@@ -422,7 +428,14 @@ pub fn parse_step_with_owner(ts: &mut TokenStream<'_>) -> PResult<(TurnStepAst, 
         (&["end", "of", "combat"], TurnStepAst::EndOfCombat),
         (&["combat"], TurnStepAst::BeginningOfCombat),
     ];
-    let step = eat_table(ts, STEP_NAMES).ok_or_else(|| ts.err("expected turn step name"))?;
+    let raw_step = eat_table(ts, STEP_NAMES).ok_or_else(|| ts.err("expected turn step name"))?;
+    let step = match (main_qual, raw_step) {
+        (Some(q), TurnStepAst::MainPhase) => q,
+        (Some(_), _) => {
+            return Err(ts.err("unexpected main-phase ordinal before non-main step"));
+        }
+        (None, s) => s,
+    };
     Ok((step, owner))
 }
 

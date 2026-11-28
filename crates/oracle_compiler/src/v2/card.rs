@@ -190,8 +190,7 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
         //    `This spell can't be countered`, `You may <cost> rather than pay ...`), including multi-sentence static rules
         //    like `This spell costs {1} less to cast ... This effect reduces only the amount of colored mana you pay.`
         let low_line = line.to_ascii_lowercase();
-        if (low_line.starts_with("as an additional cost to cast this spell,")
-            || low_line.starts_with("as an additional cost to cast ~,")
+        if (low_line.starts_with("as an additional cost to cast ")
             || low_line.starts_with("this spell costs ")
             || low_line.starts_with("~ costs ")
             || low_line.starts_with("this spell can't be countered")
@@ -206,21 +205,34 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                 i += 1;
                 continue;
             }
-            if let Some(first_dot) = toks
-                .iter()
-                .position(|t| matches!(t.kind, TokenKind::Period))
-                && first_dot + 1 < toks.len()
-            {
-                let mut head_ts =
-                    TokenStream::new(line, &toks[..first_dot], vocab, ParseStage::Static);
-                let mut tail_ts =
-                    TokenStream::new(line, &toks[first_dot + 1..], vocab, ParseStage::Static);
-                if let (Ok(st1), Ok(st2)) = (
-                    parse_static_ability(&mut head_ts),
-                    parse_static_ability(&mut tail_ts),
-                ) {
-                    out.statics.push(st1);
-                    out.statics.push(st2);
+            // Split multi-sentence static paragraphs (e.g. Defiler cycle, Gorex, Explosive Singularity).
+            let mut segments: Vec<&[crate::v2::lexer::Token<'_>]> = Vec::new();
+            let mut seg_start = 0usize;
+            for (idx, tok) in toks.iter().enumerate() {
+                if matches!(tok.kind, TokenKind::Period) {
+                    if idx > seg_start {
+                        segments.push(&toks[seg_start..idx]);
+                    }
+                    seg_start = idx + 1;
+                }
+            }
+            if seg_start < toks.len() {
+                segments.push(&toks[seg_start..]);
+            }
+            if segments.len() >= 2 {
+                let mut parsed = Vec::with_capacity(segments.len());
+                let mut all_ok = true;
+                for seg in segments {
+                    let mut seg_ts = TokenStream::new(line, seg, vocab, ParseStage::Static);
+                    if let Ok(st) = parse_static_ability(&mut seg_ts) {
+                        parsed.push(st);
+                    } else {
+                        all_ok = false;
+                        break;
+                    }
+                }
+                if all_ok {
+                    out.statics.extend(parsed);
                     i += 1;
                     continue;
                 }

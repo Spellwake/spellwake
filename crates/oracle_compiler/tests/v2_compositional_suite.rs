@@ -2127,21 +2127,20 @@ fn v2_wave5_compositional_grammar_deep_ir_assertions() {
         }]
     ));
 
-    // 11. Pithing Needle fails closed honestly (cannot drop `unless they're mana abilities`)
-    let needle = compile_card_v2(
-        &CardInput {
-            oracle_id: "pithing-needle",
-            name: "Pithing Needle",
-            layout: "normal",
-            faces: vec![FaceInput {
-                name: "Pithing Needle",
-                type_line: "Artifact",
-                oracle_text: "As Pithing Needle enters, choose a card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities.",
-            }],
-        },
+    // 11. Pithing Needle compiles strictly with `except_mana: true`
+    let needle = compile_v2_strict(
+        "Pithing Needle",
+        "Artifact",
+        "As Pithing Needle enters, choose a card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities.",
         &vocab,
     );
-    assert!(!needle.strictly_compiled);
+    assert!(needle.faces[0].statics.iter().any(|s| matches!(
+        s,
+        StaticAbility::RuleRestriction {
+            rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated { except_mana: true },
+            ..
+        }
+    )));
     let _ = StaticFlagKind::NamedSourcesCantActivate;
 
     // 12. Assault Formation -> StaticAbility::SubjectRule(SubjectStaticRule::AssignDamageByToughness)
@@ -2448,7 +2447,7 @@ fn v2_wave6_compositional_grammar_deep_ir_assertions() {
     assert!(matches!(
         totem.faces[0].statics.as_slice(),
         [StaticAbility::RuleRestriction {
-            rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated,
+            rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated { except_mana: false },
             ..
         }]
     ));
@@ -2477,8 +2476,8 @@ fn v2_wave6_compositional_grammar_deep_ir_assertions() {
 #[test]
 fn v2_wave7_compositional_grammar_deep_ir_assertions() {
     use spellwake_oracle_compiler::v2::ir::{
-        CounterKind, LibraryPosition, ObjectMutation, PlayerRestrictionKind, PlayerTriggerKind,
-        Replacement, StaticAbility, TokenReplacementKind, TriggerEvent, VarName, ZoneOpKind,
+        CounterKind, LibraryPosition, ObjectMutation, PlayerTriggerKind, Replacement,
+        StaticAbility, TokenReplacementKind, TriggerEvent, VarName, ZoneOpKind,
     };
     let vocab_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -2635,22 +2634,23 @@ fn v2_wave7_compositional_grammar_deep_ir_assertions() {
         }]
     ));
 
-    // 4. Winter Moon fails closed honestly (CantUntapMoreThan has no filter for `nonbasic land`)
-    let winter_moon = compile_card_v2(
-        &CardInput {
-            oracle_id: "winter-moon",
-            name: "Winter Moon",
-            layout: "normal",
-            faces: vec![FaceInput {
-                name: "Winter Moon",
-                type_line: "Artifact",
-                oracle_text: "Players can't untap more than one nonbasic land during their untap steps.",
-            }],
-        },
+    // 4. Winter Moon (`CantUntapMoreThan` with typed `ObjectFilter` for `nonbasic land`)
+    let winter_moon = compile_v2_strict(
+        "Winter Moon",
+        "Artifact",
+        "Players can't untap more than one nonbasic land during their untap steps.",
         &vocab,
     );
-    assert!(!winter_moon.strictly_compiled);
-    // Unfiltered `permanent` still compiles faithfully to CantUntapMoreThan(1)
+    assert!(matches!(
+        winter_moon.faces[0].statics.as_slice(),
+        [StaticAbility::CantUntapMoreThan {
+            max: 1,
+            filter: Some(f),
+            ..
+        }] if f.any_types.0 & CardTypeMask::LAND.0 != 0
+            && f.forbidden_supertypes.0 & spellwake_oracle_compiler::ast::SupertypeMask::BASIC.0 != 0
+    ));
+    // Unfiltered `permanent` compiles faithfully to CantUntapMoreThan { max: 2, filter: None }
     let static_orb = compile_v2_strict(
         "Static Orb",
         "Artifact",
@@ -2659,8 +2659,9 @@ fn v2_wave7_compositional_grammar_deep_ir_assertions() {
     );
     assert!(matches!(
         static_orb.faces[0].statics.as_slice(),
-        [StaticAbility::PlayerRestriction {
-            restriction: PlayerRestrictionKind::CantUntapMoreThan(2),
+        [StaticAbility::CantUntapMoreThan {
+            max: 2,
+            filter: None,
             ..
         }]
     ));
@@ -2793,21 +2794,22 @@ fn v2_wave7_compositional_grammar_deep_ir_assertions() {
         })
     ));
 
-    // 12. Training Grounds fails closed honestly (ActivationCostModifier has no `of <flt>` filter)
-    let grounds = compile_card_v2(
-        &CardInput {
-            oracle_id: "training-grounds",
-            name: "Training Grounds",
-            layout: "normal",
-            faces: vec![FaceInput {
-                name: "Training Grounds",
-                type_line: "Enchantment",
-                oracle_text: "Activated abilities of creatures you control cost {2} less to activate. This effect can't reduce the mana in that cost to less than one mana.",
-            }],
-        },
+    // 12. Training Grounds compiles strictly to scoped `ActivationCostModifier` with floor
+    let grounds = compile_v2_strict(
+        "Training Grounds",
+        "Enchantment",
+        "Activated abilities of creatures you control cost {2} less to activate. This effect can't reduce the mana in that cost to less than one mana.",
         &vocab,
     );
-    assert!(!grounds.strictly_compiled);
+    assert!(matches!(
+        grounds.faces[0].statics.as_slice(),
+        [StaticAbility::ActivationCostModifier {
+            scope: spellwake_oracle_compiler::v2::ir::ActivationCostScope::OfObjects { .. },
+            less: true,
+            min_mana: Some(1),
+            ..
+        }]
+    ));
 }
 
 /// 11. Deep Wave 8 compositional IR assertions (zero new core IR enum variants,
@@ -3450,7 +3452,7 @@ fn v2_wave9_compositional_grammar_deep_ir_assertions() {
                         ..
                     },
                     StaticAbility::RuleRestriction {
-                        rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated,
+                        rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated { except_mana: false },
                         ..
                     },
                 ]
@@ -5331,7 +5333,7 @@ fn v2_wave14_compositional_grammar_deep_ir_assertions() {
         s,
         StaticAbility::Compound(parts)
             if parts.iter().any(|p| matches!(p, StaticAbility::CantCastSpellsMatching { .. }))
-            && parts.iter().any(|p| matches!(p, StaticAbility::RuleRestriction { rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated, .. }))
+            && parts.iter().any(|p| matches!(p, StaticAbility::RuleRestriction { rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated { except_mana: false }, .. }))
     )));
 
     // 6. Wrathful Red Dragon -> AnyTarget except Dragon -> Compound([TargetPlayer, TargetObject(forbidden_subtypes: ["Dragon"])])
@@ -5659,6 +5661,7 @@ fn v2_wave16_compositional_grammar_deep_ir_assertions() {
         Effect::ReflexiveTrigger(Vec::new()),
         StaticAbility::RemoveAllAbilities {
             subject: spellwake_oracle_compiler::v2::ir::SubjectRef::SelfObject,
+            except_mana: false,
         },
     );
 }

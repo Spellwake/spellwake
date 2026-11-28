@@ -185,11 +185,13 @@ pub(crate) fn lower_static_into_program(
         }
         v2::StaticAbility::RemoveAllAbilities {
             subject: v2::SubjectRef::Compound(parts),
+            except_mana,
         } if !parts.is_empty() && !compound_subject_has_ambiguous_trailing_controller(parts) => {
             for part in parts {
                 lower_static_into_program(
                     &v2::StaticAbility::RemoveAllAbilities {
                         subject: part.clone(),
+                        except_mana: *except_mana,
                     },
                     program,
                     ctx,
@@ -344,16 +346,22 @@ pub(crate) fn lower_static_into_program(
             subtypes,
             keep_existing,
         } => lower_set_subtypes_into_program(subject, subtypes, *keep_existing, program, ctx),
-        v2::StaticAbility::RemoveAllAbilities { subject } => {
+        v2::StaticAbility::RemoveAllAbilities {
+            subject,
+            except_mana,
+        } => {
             let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+            let removal = if *except_mana {
+                AbilityRemoval::NonMana
+            } else {
+                AbilityRemoval::All
+            };
             push_static_ability(
                 program,
                 StaticContinuousAbility::Battlefield {
                     id: ctx.alloc_static_id(),
                     selector,
-                    parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::remove(
-                        AbilityRemoval::All,
-                    ))]),
+                    parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::remove(removal))]),
                 },
                 None,
             )
@@ -379,7 +387,16 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
-        v2::StaticAbility::AdditionalCost(costs) => {
+        v2::StaticAbility::AdditionalCost {
+            costs,
+            optional,
+            spell_filter,
+        } => {
+            if *optional || spell_filter.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-optional-additional-cost",
+                ));
+            }
             lower_additional_cast_costs(costs, program, ctx)
         }
         v2::StaticAbility::AlternativeCost(costs) => {
@@ -477,48 +494,26 @@ pub(crate) fn lower_static_into_program(
             )
         }
         v2::StaticAbility::ActivationCostModifier {
+            scope,
+            activator,
             delta,
             less,
             scale,
+            min_mana,
             condition,
-        } => {
-            // `v2` collapses `"This cost is reduced by {M}"` (single ability on self) and
-            // `"Activated abilities cost {M} less to activate"` (global) into this variant
-            // when `less == true`. Fail closed rather than conflating self vs global scope.
-            if *less {
-                return Err(LoweringError::Unsupported(
-                    "v2:static-activation-cost-reduction-ambiguous-scope",
-                ));
-            }
-            let delta_u8 = lower_pure_generic_mana_u8(delta, "v2:static-activation-cost-mana")?;
-            let scale_expr = match scale {
-                Some(e) => {
-                    let ve = lower_value_expr(e, ctx)?;
-                    if !ve.is_world_evaluable() {
-                        return Err(LoweringError::Unsupported(
-                            "v2:static-activation-cost-scale-nonworld",
-                        ));
-                    }
-                    Some(Box::new(ve))
-                }
-                None => None,
-            };
-            let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
-            push_static_ability(
-                program,
-                StaticContinuousAbility::Modifier {
-                    id: ctx.alloc_static_id(),
-                    rule: StaticModifierRule::ActivatedAbilityCost {
-                        scope: ActivatedCostScope::Any,
-                        controller: PlayerRelation::AnyParticipant,
-                        delta: delta_u8,
-                        less: false,
-                        scale: scale_expr,
-                        minimum_total_mana: 0,
-                    },
-                },
-                cond,
-            )
+        } => lower_activation_cost_modifier_into_program(
+            scope,
+            *activator,
+            delta,
+            *less,
+            scale.as_ref(),
+            *min_mana,
+            condition.as_ref(),
+            program,
+            ctx,
+        ),
+        v2::StaticAbility::CantUntapMoreThan { .. } => {
+            Err(LoweringError::Unsupported("v2:static-cant-untap-more-than"))
         }
         v2::StaticAbility::PreventDamageStatic {
             combat_only,
@@ -1014,13 +1009,21 @@ pub(crate) fn lower_temporary_static(
             acc,
             ctx,
         ),
-        v2::StaticAbility::RemoveAllAbilities { subject } => {
+        v2::StaticAbility::RemoveAllAbilities {
+            subject,
+            except_mana,
+        } => {
             let query = lower_subject_to_query(subject, acc, ctx)?;
+            let removal = if *except_mana {
+                AbilityRemoval::NonMana
+            } else {
+                AbilityRemoval::All
+            };
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(
                     query,
                     ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(AbilityChange::remove(
-                        AbilityRemoval::All,
+                        removal,
                     ))]),
                     duration,
                 ),
@@ -2081,12 +2084,13 @@ fn lower_rule_restriction_into_program(
                 cond,
             )
         }
-        v2::RuleRestrictionKind::ActivatedAbilitiesCantBeActivated => {
-            let non_mana_only = matches!(
-                subject,
-                Some(v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f))
-                    if f.predicates.contains(&v2::FilterPredicate::NotManaAbility)
-            );
+        v2::RuleRestrictionKind::ActivatedAbilitiesCantBeActivated { except_mana } => {
+            let non_mana_only = *except_mana
+                || matches!(
+                    subject,
+                    Some(v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f))
+                        if f.predicates.contains(&v2::FilterPredicate::NotManaAbility)
+                );
             let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
             let cond = lower_opt_static_cond(condition, ctx)?;
             let restriction = if non_mana_only {
@@ -2312,7 +2316,7 @@ fn lower_player_restriction_into_program(
                 },
             }
         }
-        v2::PlayerRestrictionKind::CantActivateAbilities => {
+        v2::PlayerRestrictionKind::CantActivateAbilities { .. } => {
             return Err(LoweringError::Unsupported(
                 "v2:static-player-cant-activate-abilities",
             ));
@@ -2399,9 +2403,6 @@ fn lower_player_restriction_into_program(
                 id: ctx.alloc_static_id(),
                 rule,
             }
-        }
-        v2::PlayerRestrictionKind::CantUntapMoreThan(_) => {
-            return Err(LoweringError::Unsupported("v2:static-cant-untap-more-than"));
         }
         v2::PlayerRestrictionKind::NoMaxHandSize => {
             let rule = match player {
@@ -2751,18 +2752,24 @@ fn subst_var_x_in_static(
             None
         }
         v2::StaticAbility::ActivationCostModifier {
+            scope,
+            activator,
             delta,
             less,
             scale,
+            min_mana,
             condition,
         } => {
             if scale.is_none()
                 && let Some(new_delta) = rewrite_x_mana_cost_to_generic(delta)
             {
                 return Some(v2::StaticAbility::ActivationCostModifier {
+                    scope: scope.clone(),
+                    activator: *activator,
                     delta: new_delta,
                     less: *less,
                     scale: Some(expr.clone()),
+                    min_mana: *min_mana,
                     condition: condition.clone(),
                 });
             }
@@ -2770,9 +2777,12 @@ fn subst_var_x_in_static(
                 let (ns, changed) = subst_var_x_in_value(s, expr);
                 if changed {
                     return Some(v2::StaticAbility::ActivationCostModifier {
+                        scope: scope.clone(),
+                        activator: *activator,
                         delta: delta.clone(),
                         less: *less,
                         scale: Some(ns),
+                        min_mana: *min_mana,
                         condition: condition.clone(),
                     });
                 }
@@ -4148,10 +4158,10 @@ fn lower_temp_player_restriction(
             zone: None,
             filter: None,
         },
-        v2::PlayerRestrictionKind::CantActivateAbilities => {
+        v2::PlayerRestrictionKind::CantActivateAbilities { except_mana } => {
             TemporaryRuleKind::CantActivateAbilities {
                 players,
-                nonmana_only: false,
+                nonmana_only: except_mana,
             }
         }
         v2::PlayerRestrictionKind::CantGainLife => {
@@ -4168,7 +4178,6 @@ fn lower_temp_player_restriction(
         | v2::PlayerRestrictionKind::CantSearchLibraries
         | v2::PlayerRestrictionKind::CantDrawMoreThanOne
         | v2::PlayerRestrictionKind::CantCastMoreThanOnePerTurn
-        | v2::PlayerRestrictionKind::CantUntapMoreThan(_)
         | v2::PlayerRestrictionKind::NoMaxHandSize
         | v2::PlayerRestrictionKind::CantWinGame
         | v2::PlayerRestrictionKind::CantLoseGame
@@ -4248,6 +4257,150 @@ fn lower_temp_zone_cast_permission(
         }
         _ => Err(LoweringError::Unsupported("v2:temp-zone-cast-permission")),
     }
+}
+
+// Mirrors the orthogonal fields of `v2::StaticAbility::ActivationCostModifier`.
+#[allow(clippy::too_many_arguments)]
+fn lower_activation_cost_modifier_into_program(
+    scope: &v2::ActivationCostScope,
+    activator: Option<v2::PlayerRef>,
+    delta: &v2::ManaCost,
+    less: bool,
+    scale: Option<&v2::ValueExpr>,
+    min_mana: Option<u8>,
+    condition: Option<&v2::ConditionExpr>,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let delta_u8 = lower_pure_generic_mana_u8(delta, "v2:static-activation-cost-mana")?;
+    let scale_expr = match scale {
+        Some(e) => {
+            let ve = lower_value_expr(e, ctx)?;
+            if !ve.is_world_evaluable() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-activation-cost-scale-nonworld",
+                ));
+            }
+            Some(Box::new(ve))
+        }
+        None => None,
+    };
+    let mut controller = match activator {
+        None => PlayerRelation::AnyParticipant,
+        Some(p) => lower_static_player_relation(p)?,
+    };
+
+    let engine_scope = match scope {
+        v2::ActivationCostScope::ThisAbility | v2::ActivationCostScope::SelfEquip { .. } => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-activation-cost-self-ability",
+            ));
+        }
+        v2::ActivationCostScope::Any { except_mana: _ } => ActivatedCostScope::Any,
+        v2::ActivationCostScope::OfObjects {
+            filter,
+            except_mana: _,
+        } => {
+            if let [z] = filter.zones.as_slice()
+                && z.zone == v2::ZoneKind::Graveyard
+                && matches!(z.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+            {
+                let mut stripped = filter.as_ref().clone();
+                stripped.zones.clear();
+                let ef = lower_object_filter(&stripped, ctx)?;
+                ActivatedCostScope::GraveyardCardFilter(Box::new(ef))
+            } else if filter.zones.is_empty() {
+                let ef = lower_object_filter(filter, ctx)?;
+                ActivatedCostScope::PermanentFilter(Box::new(ef))
+            } else {
+                return Err(LoweringError::Unsupported("v2:static-activation-cost-zone"));
+            }
+        }
+        v2::ActivationCostScope::Category {
+            kind,
+            source_filter,
+        } => {
+            if let Some(src) = source_filter {
+                // Only fold controller-only planeswalker filter on Loyalty (e.g. Eidolon of Obstruction).
+                let is_planeswalker_ctrl_only = *kind == v2::ActivationAbilityCategory::Loyalty
+                    && src.all_types.union(src.any_types) == AstCardTypeMask::PLANESWALKER
+                    && src.forbidden_types.is_empty()
+                    && src.subtypes.is_empty()
+                    && src.predicates.is_empty()
+                    && src.flags.is_empty()
+                    && src.zones.is_empty()
+                    && src.controller.is_some();
+                if is_planeswalker_ctrl_only && activator.is_none() {
+                    controller = match src.controller {
+                        Some(ControllerRelation::You) => PlayerRelation::Controller,
+                        Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => {
+                            PlayerRelation::Opponent
+                        }
+                        _ => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:static-activation-cost-category-source",
+                            ));
+                        }
+                    };
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-activation-cost-category-source",
+                    ));
+                }
+            }
+            match kind {
+                v2::ActivationAbilityCategory::Equip => ActivatedCostScope::Equip,
+                v2::ActivationAbilityCategory::Boast => ActivatedCostScope::Boast,
+                v2::ActivationAbilityCategory::Cycling => ActivatedCostScope::Cycling,
+                v2::ActivationAbilityCategory::Ninjutsu => ActivatedCostScope::Ninjutsu,
+                v2::ActivationAbilityCategory::Unearth => ActivatedCostScope::Unearth,
+                v2::ActivationAbilityCategory::Encore => ActivatedCostScope::Encore,
+                v2::ActivationAbilityCategory::Loyalty => ActivatedCostScope::Loyalty,
+                v2::ActivationAbilityCategory::Exhaust => ActivatedCostScope::Exhaust,
+                v2::ActivationAbilityCategory::PowerUp => ActivatedCostScope::PowerUp,
+            }
+        }
+        v2::ActivationCostScope::Targeting {
+            equip_only,
+            source_filter,
+            target_filter,
+        } => {
+            let tgt_ef = lower_object_filter(target_filter, ctx)?;
+            match (equip_only, source_filter) {
+                (true, None) => ActivatedCostScope::EquipTargeting(Box::new(tgt_ef)),
+                (false, None) => ActivatedCostScope::Targeting(Box::new(tgt_ef)),
+                (false, Some(src)) if src.zones.is_empty() => {
+                    let src_ef = lower_object_filter(src, ctx)?;
+                    ActivatedCostScope::PermanentAndTargeting {
+                        source: Box::new(src_ef),
+                        target: Box::new(tgt_ef),
+                    }
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-activation-cost-targeting-source",
+                    ));
+                }
+            }
+        }
+    };
+
+    let cond = lower_opt_static_cond(condition, ctx)?;
+    push_static_ability(
+        program,
+        StaticContinuousAbility::Modifier {
+            id: ctx.alloc_static_id(),
+            rule: StaticModifierRule::ActivatedAbilityCost {
+                scope: engine_scope,
+                controller,
+                delta: delta_u8,
+                less,
+                scale: scale_expr,
+                minimum_total_mana: min_mana.unwrap_or(0),
+            },
+        },
+        cond,
+    )
 }
 
 fn lower_opt_subject_to_permanent_selector(

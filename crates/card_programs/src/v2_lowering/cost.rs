@@ -165,9 +165,12 @@ pub(crate) fn lower_activated_ability(
             duration: v2::Duration::Permanent | v2::Duration::Instant,
         } = eff
             && let v2::StaticAbility::ActivationCostModifier {
+                scope: v2::ActivationCostScope::ThisAbility,
+                activator: None,
                 delta,
                 less: true,
                 scale,
+                min_mana: None,
                 condition: None,
             } = effect.as_ref()
         {

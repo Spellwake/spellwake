@@ -802,7 +802,7 @@ pub enum RuleRestrictionKind {
     CantAttackOrBlockUnless(Box<ConditionExpr>),
     CanBlockOnly(Box<ObjectFilter>),
     DamageCantBePrevented,
-    ActivatedAbilitiesCantBeActivated,
+    ActivatedAbilitiesCantBeActivated { except_mana: bool },
     MustBeBlocked,
     AreGoaded,
     CantAttackAlone,
@@ -817,18 +817,60 @@ pub enum RuleRestrictionKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PlayerRestrictionKind {
     CantCastSpells,
-    CantActivateAbilities,
+    CantActivateAbilities { except_mana: bool },
     CastOnlyAsSorcery,
     PlaysWithHandRevealed,
     CantGainLife,
     CantSearchLibraries,
     CantDrawMoreThanOne,
     CantCastMoreThanOnePerTurn,
-    CantUntapMoreThan(u8),
     NoMaxHandSize,
     CantWinGame,
     CantLoseGame,
     CantPlayFromHand,
+}
+
+/// Category of keyworded or named activated abilities for [`ActivationCostScope`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ActivationAbilityCategory {
+    Equip,
+    Boast,
+    Cycling,
+    Ninjutsu,
+    Unearth,
+    Encore,
+    Loyalty,
+    Exhaust,
+    PowerUp,
+}
+
+/// Scope of activated abilities affected by [`StaticAbility::ActivationCostModifier`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ActivationCostScope {
+    /// Inline cost modifier applying only to the enclosing ability (`This ability costs ...`).
+    ThisAbility,
+    /// Self permanent's equip ability (`~'s equip ability costs {M} less to activate [if it targets <flt>]`).
+    SelfEquip {
+        target_filter: Option<Box<ObjectFilter>>,
+    },
+    /// Any activated ability (`Activated abilities cost ...`).
+    Any { except_mana: bool },
+    /// Activated abilities of objects matching `filter` (`Activated abilities of <flt> cost ...`).
+    OfObjects {
+        filter: Box<ObjectFilter>,
+        except_mana: bool,
+    },
+    /// Activated abilities of a specific keyword/category (`Equip`, `Cycling`, `Boast`, etc.).
+    Category {
+        kind: ActivationAbilityCategory,
+        source_filter: Option<Box<ObjectFilter>>,
+    },
+    /// Activated abilities that target an object matching `target_filter`.
+    Targeting {
+        equip_only: bool,
+        source_filter: Option<Box<ObjectFilter>>,
+        target_filter: Box<ObjectFilter>,
+    },
 }
 
 /// Zone/card visibility rule kind.
@@ -991,13 +1033,18 @@ pub enum StaticAbility {
     },
     RemoveAllAbilities {
         subject: SubjectRef,
+        except_mana: bool,
     },
     SetBasePT {
         subject: SubjectRef,
         power: i32,
         toughness: i32,
     },
-    AdditionalCost(Vec<Cost>),
+    AdditionalCost {
+        costs: Vec<Cost>,
+        optional: bool,
+        spell_filter: Option<ObjectFilter>,
+    },
     AlternativeCost(Vec<Cost>),
     DynamicBasePT {
         power: Option<ValueExpr>,
@@ -1014,9 +1061,18 @@ pub enum StaticAbility {
         controller: PlayerRef,
     },
     ActivationCostModifier {
+        scope: ActivationCostScope,
+        activator: Option<PlayerRef>,
         delta: ManaCost,
         less: bool,
         scale: Option<ValueExpr>,
+        min_mana: Option<u8>,
+        condition: Option<ConditionExpr>,
+    },
+    CantUntapMoreThan {
+        player: PlayerRef,
+        max: u8,
+        filter: Option<ObjectFilter>,
         condition: Option<ConditionExpr>,
     },
     PreventDamageStatic {

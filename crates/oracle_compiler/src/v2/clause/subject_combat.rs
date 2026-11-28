@@ -89,16 +89,24 @@ pub(super) fn parse_subject_cant(
                 duration,
             )]);
         }
+        if ts.eat_phrase(&["activate", "abilities"]) {
+            let except_mana = crate::v2::static_ability::eat_except_mana_abilities(ts);
+            let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+            return Ok(vec![apply_continuous(
+                StaticAbility::PlayerRestriction {
+                    player,
+                    restriction: PlayerRestrictionKind::CantActivateAbilities { except_mana },
+                    condition: None,
+                },
+                duration,
+            )]);
+        }
         const PLAYER_CANT_TABLE: &[(&[&str], PlayerRestrictionKind)] = &[
             (
                 &["cast", "additional", "spells"],
                 PlayerRestrictionKind::CantCastMoreThanOnePerTurn,
             ),
             (&["gain", "life"], PlayerRestrictionKind::CantGainLife),
-            (
-                &["activate", "abilities"],
-                PlayerRestrictionKind::CantActivateAbilities,
-            ),
             (
                 &["search", "libraries"],
                 PlayerRestrictionKind::CantSearchLibraries,

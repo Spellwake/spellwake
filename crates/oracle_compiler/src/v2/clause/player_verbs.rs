@@ -392,9 +392,14 @@ pub(super) fn parse_player_verb_frame(
         ));
     }
 
-    // 3b. `can't cast spells [or activate abilities] [dur]`
+    // 3b. `can't cast spells [or activate abilities [that aren't mana abilities]] [dur]`
     if ts.eat_phrase(&["can't", "cast", "spells"]) {
         let has_activate = ts.eat_phrase(&["or", "activate", "abilities"]);
+        let except_mana = if has_activate {
+            crate::v2::static_ability::eat_except_mana_abilities(ts)
+        } else {
+            false
+        };
         let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
         let mut out = vec![apply_continuous(
             StaticAbility::PlayerRestriction {
@@ -408,7 +413,7 @@ pub(super) fn parse_player_verb_frame(
             out.push(apply_continuous(
                 StaticAbility::PlayerRestriction {
                     player: actor,
-                    restriction: PlayerRestrictionKind::CantActivateAbilities,
+                    restriction: PlayerRestrictionKind::CantActivateAbilities { except_mana },
                     condition: None,
                 },
                 duration,

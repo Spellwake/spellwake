@@ -5023,3 +5023,354 @@ fn stage4a_slice_a1_filtered_mana_production_and_restrictions() {
     );
     assert_eq!(command_tower.mana.len(), 1);
 }
+
+#[test]
+fn stage4a_slice_a2_activation_cost_mana_exceptions_typecycling_and_main_step() {
+    use spellwake_engine::mana::ManaAbilityRef;
+
+    let first_mana_id = |game: &GameState, card: u64| {
+        game.execution()
+            .programs()
+            .find(|&(c, _)| c == CardId(card))
+            .expect("program")
+            .1
+            .mana
+            .first()
+            .expect("mana ability")
+            .id
+    };
+
+    let vocab = test_vocab();
+
+    // 1. Training Grounds: reduces creature activated ability {3} -> {1}, floor at 1 mana for {1} ability!
+    let training_grounds = compile_card(
+        &vocab,
+        "Training Grounds",
+        "Enchantment",
+        Some("{U}"),
+        None,
+        "Activated abilities of creatures you control cost {2} less to activate. This effect can't reduce the mana in that cost to less than one mana.",
+    );
+    let big_scholar = compile_card(
+        &vocab,
+        "Big Scholar",
+        "Creature \u{2014} Human Wizard",
+        Some("{1}{U}"),
+        Some(("1", "3")),
+        "{3}: Draw a card.",
+    );
+    let tiny_scholar = compile_card(
+        &vocab,
+        "Tiny Scholar",
+        "Creature \u{2014} Human Wizard",
+        Some("{U}"),
+        Some(("1", "1")),
+        "{1}: Draw a card.",
+    );
+    let filler = compile_card(
+        &vocab,
+        "Filler Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "{T}: Add {W}.",
+    );
+
+    let mut game_tg = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: training_grounds,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: big_scholar,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: tiny_scholar,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 1)],
+    );
+    // Big Scholar {3}: Draw a card is discounted to {1} by Training Grounds!
+    game_tg = advance(
+        &game_tg,
+        ALICE,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&game_tg, 2).id(),
+            ability: first_activated_id(&game_tg, 2),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    game_tg = resolve_top(&game_tg);
+    assert_eq!(
+        hand_count(&game_tg, ALICE),
+        1,
+        "Training Grounds must discount Big Scholar {{3}} activation to {{1}}"
+    );
+    // Tiny Scholar {1}: Draw a card CANNOT be activated for {0} (floor is 1 mana)!
+    assert!(
+        game_tg
+            .advance(GameInput {
+                basis: game_tg.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::ActivateUntargetedAbility {
+                    source: object(&game_tg, 3).id(),
+                    ability: first_activated_id(&game_tg, 3),
+                    payment: None,
+                },
+            })
+            .is_err(),
+        "Training Grounds must enforce minimum 1 mana floor on Tiny Scholar"
+    );
+
+    // 2. Damping Matrix: suppresses non-mana activated abilities of artifacts/creatures, allows mana abilities!
+    let damping_matrix = compile_card(
+        &vocab,
+        "Damping Matrix",
+        "Artifact",
+        Some("{3}"),
+        None,
+        "Activated abilities of artifacts and creatures can't be activated unless they're mana abilities.",
+    );
+    let mana_artifact = compile_card(
+        &vocab,
+        "Mana Rock",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{T}: Add {G}.",
+    );
+    let draw_artifact = compile_card(
+        &vocab,
+        "Draw Rock",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{T}: Draw a card.",
+    );
+    let game_dm = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: damping_matrix,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mana_artifact,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: draw_artifact,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+        ],
+        &[],
+    );
+    // Non-mana activated ability on Draw Rock is blocked by Damping Matrix!
+    assert!(
+        game_dm
+            .advance(GameInput {
+                basis: game_dm.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::ActivateUntargetedAbility {
+                    source: object(&game_dm, 3).id(),
+                    ability: first_activated_id(&game_dm, 3),
+                    payment: None,
+                },
+            })
+            .is_err(),
+        "Damping Matrix must block non-mana activated ability of Draw Rock"
+    );
+    // Mana ability on Mana Rock is STILL allowed by Damping Matrix!
+    let rock_id = object(&game_dm, 2).id();
+    let rock_ab = first_mana_id(&game_dm, 2);
+    let res_dm = advance(
+        &game_dm,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: rock_id,
+            ability: ManaAbilityRef::Printed(rock_ab),
+        },
+    );
+    assert_eq!(
+        res_dm
+            .mana_production()
+            .unwrap()
+            .produced
+            .get(&ManaType::Green),
+        Some(&1.into()),
+        "Damping Matrix must allow mana abilities of artifacts"
+    );
+
+    // 3. Plainscycling {2} (Typecycling with typed prefix) + PrecombatMain trigger!
+    let eagle = compile_card(
+        &vocab,
+        "Sky Eagle",
+        "Creature \u{2014} Bird",
+        Some("{5}{W}"),
+        Some(("3", "3")),
+        "Flying\nPlainscycling {2}",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let main_lifegain = compile_card(
+        &vocab,
+        "First Main Fountain",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "At the beginning of your first main phase, you gain 2 life.",
+    );
+    let mut game_tc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: eagle,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: main_lifegain,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Colourless, 2)],
+        0,
+    );
+    // Activate Plainscycling {2} from hand -> searches library for Plains (CardId 2), puts it into hand!
+    game_tc = advance(
+        &game_tc,
+        ALICE,
+        GameCommand::Cycle {
+            source: object(&game_tc, 1).id(),
+            ability: first_activated_id(&game_tc, 1),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    game_tc = resolve_top(&game_tc);
+    assert!(
+        matches!(
+            game_tc.pending_decision().map(|d| d.frame()),
+            Some(RuleFrame::LibraryTop(_))
+        ),
+        "Plainscycling must open a LibraryTop search decision"
+    );
+    let plains_id = object(&game_tc, 2).id();
+    game_tc = reply(
+        &game_tc,
+        DecisionReply::LibraryTop(LibraryTopReply::Search {
+            selected: Some(plains_id),
+        }),
+    );
+    assert_eq!(
+        object(&game_tc, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Plainscycling must put the searched Plains into Alice's hand"
+    );
+    assert_eq!(
+        object(&game_tc, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Plainscycling must discard the cycled card"
+    );
+
+    // Advance through Turn 1 PostcombatMain (should NOT trigger) into Turn 3 PrecombatMain (MUST trigger -> 22 life)!
+    let life_before_postcombat = life(&game_tc, ALICE);
+    for _ in 0..80 {
+        if game_tc
+            .turn()
+            .is_some_and(|t| t.position().number == 1 && t.position().step == Step::PostcombatMain)
+        {
+            break;
+        }
+        game_tc = pass(&game_tc);
+    }
+    assert_eq!(
+        life(&game_tc, ALICE),
+        life_before_postcombat,
+        "First main phase trigger must NOT fire in PostcombatMain"
+    );
+    for _ in 0..120 {
+        if game_tc
+            .turn()
+            .is_some_and(|t| t.position().number == 3 && t.position().step == Step::PrecombatMain)
+            && game_tc.execution().window().entries().is_empty()
+            && life(&game_tc, ALICE) > life_before_postcombat
+        {
+            break;
+        }
+        game_tc = pass(&game_tc);
+    }
+    assert_eq!(
+        life(&game_tc, ALICE),
+        life_before_postcombat.plus(&2.into()),
+        "At the beginning of your first main phase must trigger in Turn 3 PrecombatMain and gain 2 life"
+    );
+}
