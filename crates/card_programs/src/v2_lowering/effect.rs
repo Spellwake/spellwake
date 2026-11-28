@@ -85,6 +85,14 @@ pub(crate) fn lower_effects_into(
             continue;
         }
 
+        // 2b. Fuse `[ZoneOp(CounterSpell, to: None), IfPrevious(true, [ReplacePrevious([ZoneOp(Exile|Move, ThatSpell, to: Some(dest))])])]`
+        //     into `ZoneOp(CounterSpell, to: Some(dest))` (Deny the Divine, Dissipate, Void Shatter, Hinder, etc.).
+        if let Some((fused, next_i)) = try_fuse_counter_spell_destination(effects, i) {
+            lower_step_with_target_dispatch(&fused, acc, ctx)?;
+            i = next_i;
+            continue;
+        }
+
         // 3. Fuse `[MutateObject(GrantKeywords([Flashback])), MutatePlayer(FlashbackCostEqualsManaCost)]`.
         if is_flashback_grant_plus_cost_clause(effects, i) {
             lower_step_with_target_dispatch(&effects[i], acc, ctx)?;
@@ -686,6 +694,66 @@ fn try_fuse_replace_previous(effects: &[v2::Effect], i: usize) -> Option<(v2::Ef
         j += 1;
     }
     fused.then_some((current, j))
+}
+
+fn try_fuse_counter_spell_destination(
+    effects: &[v2::Effect],
+    i: usize,
+) -> Option<(v2::Effect, usize)> {
+    let v2::Effect::ZoneOp {
+        actor,
+        op: v2::ZoneOpKind::CounterSpell { unless_pay },
+        subject,
+        from,
+        to: None,
+        modifiers,
+        except,
+        count,
+    } = &effects[i]
+    else {
+        return None;
+    };
+    let Some(v2::Effect::IfPrevious {
+        succeeded: true,
+        body,
+    }) = effects.get(i + 1)
+    else {
+        return None;
+    };
+    let [v2::Effect::ReplacePrevious(inner)] = body.as_slice() else {
+        return None;
+    };
+    let [
+        v2::Effect::ZoneOp {
+            op:
+                v2::ZoneOpKind::Exile {
+                    face_down: false,
+                    counters: None,
+                }
+                | v2::ZoneOpKind::Move,
+            subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::It),
+            to: Some(dest),
+            ..
+        },
+    ] = inner.as_slice()
+    else {
+        return None;
+    };
+    Some((
+        v2::Effect::ZoneOp {
+            actor: *actor,
+            op: v2::ZoneOpKind::CounterSpell {
+                unless_pay: unless_pay.clone(),
+            },
+            subject: subject.clone(),
+            from: from.clone(),
+            to: Some(dest.clone()),
+            modifiers: modifiers.clone(),
+            except: except.clone(),
+            count: count.clone(),
+        },
+        i + 2,
+    ))
 }
 
 fn try_fuse_destroy_no_regen(effects: &[v2::Effect], i: usize) -> Option<(v2::Effect, usize)> {
@@ -3621,6 +3689,13 @@ fn lower_prompt_choice(
                 v2::ChoiceCount::AnyNumber => (0, mode_count),
                 v2::ChoiceCount::VariableX => {
                     return Err(LoweringError::Unsupported("v2:modal-variable-x"));
+                }
+                v2::ChoiceCount::UniqueOne
+                | v2::ChoiceCount::UniqueOnePerTurn
+                | v2::ChoiceCount::Repeatable(_)
+                | v2::ChoiceCount::RepeatableX
+                | v2::ChoiceCount::OneOrBothWithCommander => {
+                    return Err(LoweringError::Unsupported("v2:modal-extended-choice-count"));
                 }
             };
             let bodies: Vec<Vec<v2::Effect>> = modes.iter().map(|m| m.body.clone()).collect();

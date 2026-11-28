@@ -2028,6 +2028,15 @@ fn lower_condition_flag(flag: v2::ConditionFlag) -> LowerResult<ResolutionCondit
                 from_hand: false,
             },
         ))),
+        v2::ConditionFlag::CastDuringYourMainPhase => {
+            Err(LoweringError::Unsupported("v2:cond:cast-during-main-phase"))
+        }
+        v2::ConditionFlag::CastAsInstantOnly => {
+            Err(LoweringError::Unsupported("v2:cond:cast-as-instant-only"))
+        }
+        v2::ConditionFlag::SpellWarpedThisTurn => {
+            Err(LoweringError::Unsupported("v2:cond:spell-warped-this-turn"))
+        }
         v2::ConditionFlag::HasEnduringStory => Err(LoweringError::Unsupported(
             "v2:cond:flag:has-enduring-story",
         )),

@@ -2082,22 +2082,18 @@ fn v2_wave5_compositional_grammar_deep_ir_assertions() {
         )]
     ));
 
-    // 9. Conditional AttackTax (`Dain`) fails closed honestly (AttackTax has no condition field);
-    //    unconditional `Propaganda` still compiles faithfully to StaticAbility::AttackTax
-    let dain = compile_card_v2(
-        &CardInput {
-            oracle_id: "dain",
-            name: "Dain, Lord of the Iron Hills",
-            layout: "normal",
-            faces: vec![FaceInput {
-                name: "Dain, Lord of the Iron Hills",
-                type_line: "Legendary Creature - Dwarf Noble",
-                oracle_text: "As long as you have an enduring story, creatures can't attack you unless their controller pays {1} for each of those creatures.",
-            }],
-        },
+    // 9. Conditional AttackTax (`Dain`) compiles strictly via StaticAbility::Conditional wrapping AttackTax!
+    let dain = compile_v2_strict(
+        "Dain, Lord of the Iron Hills",
+        "Legendary Creature - Dwarf Noble",
+        "As long as you have an enduring story, creatures can't attack you unless their controller pays {1} for each of those creatures.",
         &vocab,
     );
-    assert!(!dain.strictly_compiled);
+    assert!(dain.faces[0].statics.iter().any(|s| matches!(
+        s,
+        StaticAbility::Conditional { inner, .. }
+            if matches!(inner.as_ref(), StaticAbility::AttackTax { per_creature: true, .. })
+    )));
     let propaganda = compile_v2_strict(
         "Ghostly Prison",
         "Enchantment",
@@ -3171,21 +3167,19 @@ fn v2_wave8_compositional_grammar_deep_ir_assertions() {
             )
     ));
 
-    // 11. Grist fails closed honestly (SetSubtypes has no condition field for `As long as ~ isn't on the battlefield`)
-    let grist = compile_card_v2(
-        &CardInput {
-            oracle_id: "grist",
-            name: "Grist, the Hunger Tide",
-            layout: "normal",
-            faces: vec![FaceInput {
-                name: "Grist, the Hunger Tide",
-                type_line: "Legendary Planeswalker - Grist",
-                oracle_text: "As long as Grist, the Hunger Tide isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types.",
-            }],
-        },
+    // 11. Grist compiles strictly via StaticAbility::Conditional wrapping the off-battlefield type change!
+    let grist = compile_v2_strict(
+        "Grist, the Hunger Tide",
+        "Legendary Planeswalker - Grist",
+        "As long as Grist, the Hunger Tide isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types.",
         &vocab,
     );
-    assert!(!grist.strictly_compiled);
+    assert!(
+        grist.faces[0]
+            .statics
+            .iter()
+            .any(|s| matches!(s, StaticAbility::Conditional { .. }))
+    );
 
     // 12. Diffusion Sliver (`counter that spell or ability unless its controller pays {2}`)
     let sliver = compile_v2_strict(
@@ -5079,20 +5073,24 @@ fn v2_wave13_compositional_grammar_deep_ir_assertions() {
     }));
 
     // 8. Fear of Burning Alive fails closed honestly (TriggerEvent::DealsDamage has no noncombat_only discriminator)
-    let fear = compile_card_v2(
-        &CardInput {
-            oracle_id: "fear-burning-alive",
-            name: "Fear of Burning Alive",
-            layout: "normal",
-            faces: vec![FaceInput {
-                name: "Fear of Burning Alive",
-                type_line: "Enchantment Creature - Nightmare",
-                oracle_text: "Delirium \u{2014} Whenever a source you control deals noncombat damage to an opponent, if there are four or more card types among cards in your graveyard, this creature deals that amount of damage to target creature that player controls.",
-            }],
-        },
+    let fear = compile_v2_strict(
+        "Fear of Burning Alive",
+        "Enchantment Creature - Nightmare",
+        "Delirium \u{2014} Whenever a source you control deals noncombat damage to an opponent, if there are four or more card types among cards in your graveyard, this creature deals that amount of damage to target creature that player controls.",
         &vocab,
     );
-    assert!(!fear.strictly_compiled);
+    assert!(fear.faces[0].abilities.iter().any(|ab| matches!(
+        ab,
+        Ability::Triggered { trigger, .. }
+            if trigger.events.iter().any(|ev| matches!(
+                ev,
+                TriggerEvent::DealsDamage {
+                    combat_only: false,
+                    noncombat_only: true,
+                    ..
+                }
+            ))
+    )));
     let _ = ValueExpr::PriorActionCount(PriorActionKind::DealtDamageThisWay);
 
     // 9. Gaea's Revenge -> CantBeTargetedBy with `from nongreen sources`
@@ -5284,7 +5282,7 @@ fn v2_wave14_compositional_grammar_deep_ir_assertions() {
         );
     }
 
-    // 2. Opalescence -> Compound([SetSubtypes, DynamicBasePT])
+    // 2. Opalescence -> Compound([SetCardTypes, DynamicBasePT])
     let opalescence = compile_v2_strict(
         "Opalescence",
         "Enchantment",
@@ -5294,7 +5292,7 @@ fn v2_wave14_compositional_grammar_deep_ir_assertions() {
     assert!(opalescence.faces[0].statics.iter().any(|s| matches!(
         s,
         StaticAbility::Compound(parts)
-            if parts.iter().any(|p| matches!(p, StaticAbility::SetSubtypes { keep_existing: true, .. }))
+            if parts.iter().any(|p| matches!(p, StaticAbility::SetCardTypes { keep_existing: true, .. }))
             && parts.iter().any(|p| matches!(p, StaticAbility::DynamicBasePT { power: Some(_), toughness: Some(_) }))
     )));
 

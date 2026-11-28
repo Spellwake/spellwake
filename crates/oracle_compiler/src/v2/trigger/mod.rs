@@ -857,15 +857,16 @@ fn parse_trigger_event_list_with_cond(
                 if ts.eat_phrase(&["other", "than"]) && ts.eat_tilde() {
                     src_flt.flags = src_flt.flags.union(FilterFlags::EXCLUDE_SELF);
                 }
-                let combat_only = if ts.eat_word("deals") {
+                let (combat_only, noncombat_only) = if ts.eat_word("deals") {
                     let is_combat = ts.eat_word("combat");
+                    let is_noncombat = !is_combat && ts.eat_word("noncombat");
                     if ts.eat_word("damage") {
-                        Some(is_combat)
+                        (Some(is_combat), is_noncombat)
                     } else {
-                        None
+                        (None, false)
                     }
                 } else {
-                    None
+                    (None, false)
                 };
                 if let Some(combat_only) = combat_only {
                     let target = if ts.eat_word("to") {
@@ -884,6 +885,7 @@ fn parse_trigger_event_list_with_cond(
                     return Ok((
                         vec![TriggerEvent::DealsDamage {
                             combat_only,
+                            noncombat_only,
                             source: Some(SubjectRef::Group(Box::new(src_flt))),
                             target,
                         }],
@@ -1887,6 +1889,9 @@ fn parse_player_cast_trigger(
         &["each", "turn"],
         &["in", "a", "turn"],
         &["during", "each", "turn"],
+        &["during", "each", "opponent's", "turn"],
+        &["during", "your", "turn"],
+        &["during", "an", "opponent's", "turn"],
     ]);
     if let Some((nth, ncp)) = nth_cast {
         if ate_each_turn && let Some(ref mut flt) = spell {

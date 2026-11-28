@@ -89,6 +89,84 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         ts.restore(cp);
         return Ok(SubjectRef::SelfObject);
     }
+    if ts.eat_phrase(&["any", "other", "target"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::Exact(1),
+            another: true,
+        });
+    }
+    if ts.eat_phrase(&["any", "number", "of", "targets"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::AnyNumber,
+            another: false,
+        });
+    }
+    if ts.eat_any_phrase(&[
+        &["one", ",", "two", ",", "or", "three", "targets"],
+        &["up", "to", "three", "targets"],
+    ]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::UpTo(3),
+            another: false,
+        });
+    }
+    if ts.eat_any_phrase(&[
+        &["one", "or", "two", "targets"],
+        &["up", "to", "two", "targets"],
+    ]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::UpTo(2),
+            another: false,
+        });
+    }
+    {
+        let t_cp = ts.checkpoint();
+        if ts.eat_phrase(&["one", ","])
+            && ts.eat_phrase(&["two", ","])
+            && ts.eat_phrase(&["or", "three", "targets"])
+        {
+            return Ok(SubjectRef::AnyTargetCounted {
+                count: TargetCount::UpTo(3),
+                another: false,
+            });
+        }
+        ts.restore(t_cp);
+        if ts.eat_word("one")
+            && ts.eat_comma()
+            && ts.eat_word("two")
+            && ts.eat_comma()
+            && ts.eat_phrase(&["or", "three", "targets"])
+        {
+            return Ok(SubjectRef::AnyTargetCounted {
+                count: TargetCount::UpTo(3),
+                another: false,
+            });
+        }
+        ts.restore(t_cp);
+        if ts.eat_phrase(&["up", "to", "x", "targets"]) {
+            return Ok(SubjectRef::AnyTargetCounted {
+                count: TargetCount::UpToX,
+                another: false,
+            });
+        }
+        if ts.eat_phrase(&["x", "targets"]) {
+            return Ok(SubjectRef::AnyTargetCounted {
+                count: TargetCount::VariableX,
+                another: false,
+            });
+        }
+        if let Some(n) = ts.next_number(false)
+            && n >= 2
+            && ts.eat_word("targets")
+            && let Ok(cnt) = u16::try_from(n)
+        {
+            return Ok(SubjectRef::AnyTargetCounted {
+                count: TargetCount::Exact(cnt),
+                another: false,
+            });
+        }
+        ts.restore(t_cp);
+    }
     if ts.eat_phrase(&["any", "target"]) {
         // `any target that isn't a <subtype | commander>`
         let ex_cp = ts.checkpoint();

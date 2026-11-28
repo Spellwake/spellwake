@@ -1014,6 +1014,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
             && ts.eat_phrase(&["would", "deal"])
         {
             let combat_only = ts.eat_word("combat");
+            let noncombat_only = !combat_only && ts.eat_word("noncombat");
             let min_dmg = {
                 let dcp = ts.checkpoint();
                 if let Some(n) = ts.next_number(false)
@@ -1093,7 +1094,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                 };
                 if ts.eat_comma() {
                     // `prevent half that damage, rounded up/down`
-                    if !combat_only && min_dmg.is_none() {
+                    if !combat_only && !noncombat_only && min_dmg.is_none() {
                         let hcp = ts.checkpoint();
                         if ts.eat_phrase(&["prevent", "half", "that", "damage"]) {
                             let rounding = if ts.eat_rounded_modifier() == Some(true) {
@@ -1122,6 +1123,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                     }
                     // `prevent that damage [and/, <rider>] [. <rider2>]` (only for unfiltered source with explicit target)
                     if !combat_only
+                        && !noncombat_only
                         && min_dmg.is_none()
                         && !src_is_self
                         && src_flt == ObjectFilter::default()
@@ -1234,7 +1236,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             }),
                         ));
                     }
-                    if !combat_only && min_dmg.is_none() {
+                    if !combat_only && !noncombat_only && min_dmg.is_none() {
                         let pcp = ts.checkpoint();
                         if ts.eat_word("prevent")
                             && let Ok(amount) = try_parse(ts, parse_value_expr)
@@ -1273,7 +1275,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                         }
                         ts.restore(pcp);
                     }
-                    if !combat_only && min_dmg.is_none() {
+                    if !combat_only && !noncombat_only && min_dmg.is_none() {
                         let deals_cp = ts.checkpoint();
                         let leading_instead = ts.eat_word("instead");
                         if ts.eat_any_phrase(&[
@@ -1458,6 +1460,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             Replacement::EventInstead {
                                 event: TriggerEvent::DealsDamage {
                                     combat_only,
+                                    noncombat_only,
                                     source: Some(ev_src),
                                     target,
                                 },

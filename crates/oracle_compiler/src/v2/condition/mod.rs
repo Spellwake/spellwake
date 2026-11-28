@@ -1222,6 +1222,49 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
     if let Some(player) = eat_table(ts, POISONED_PLAYERS) {
         return Ok(player_check(player, PlayerConditionKind::Poisoned));
     }
+    // Revolt: `a [nonland] permanent [you controlled] left the battlefield [under your control] this turn`
+    {
+        let rcp = ts.checkpoint();
+        if ts.eat_word("a") {
+            let _ = ts.eat_word("nonland");
+            if ts.eat_word("permanent") {
+                let _ = ts.eat_phrase(&["you", "controlled"]);
+                if ts.eat_phrase(&["left", "the", "battlefield"]) {
+                    let _ = ts.eat_phrase(&["under", "your", "control"]);
+                    if ts.eat_phrase(&["this", "turn"]) {
+                        return Ok(ConditionExpr::Flag(ConditionFlag::PermanentLeftThisTurn));
+                    }
+                }
+            }
+        }
+        ts.restore(rcp);
+    }
+    if ts.eat_phrase(&["a", "spell", "was", "warped", "this", "turn"]) {
+        return Ok(ConditionExpr::Flag(ConditionFlag::SpellWarpedThisTurn));
+    }
+    // Cast timing: `you cast (~ | this spell | it) during your main phase` / `any time a sorcery couldn't [have been] cast`
+    {
+        let ccp = ts.checkpoint();
+        if ts.eat_phrase(&["you", "cast"])
+            && (ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]) || ts.eat_word("it"))
+        {
+            if ts.eat_any_phrase(&[
+                &["during", "your", "main", "phase"],
+                &["during", "a", "main", "phase"],
+            ]) {
+                return Ok(ConditionExpr::Flag(ConditionFlag::CastDuringYourMainPhase));
+            }
+            if ts.eat_any_phrase(&[
+                &[
+                    "any", "time", "a", "sorcery", "couldn't", "have", "been", "cast",
+                ],
+                &["any", "time", "a", "sorcery", "couldn't", "be", "cast"],
+            ]) {
+                return Ok(ConditionExpr::Flag(ConditionFlag::CastAsInstantOnly));
+            }
+        }
+        ts.restore(ccp);
+    }
     // `[<N> or more | a | an | another] <flt> entered [the battlefield] [under your/an opponent's/their control] this turn`
     {
         let ecp = ts.checkpoint();

@@ -676,7 +676,7 @@ fn ability_preserves_condition(st: &StaticAbility) -> bool {
         | StaticAbility::CantCastSpellsMatching { condition, .. }
         | StaticAbility::ZoneCastPermission { condition, .. }
         | StaticAbility::SubjectRule { condition, .. } => condition.is_some(),
-        StaticAbility::ConditionalReplacement { .. } => true,
+        StaticAbility::Conditional { .. } | StaticAbility::ConditionalReplacement { .. } => true,
         StaticAbility::BindVariable { inner, .. } => ability_preserves_condition(inner),
         StaticAbility::NextSpellModifier { effect, .. } => ability_preserves_condition(effect),
         StaticAbility::Compound(parts) => {
@@ -684,6 +684,7 @@ fn ability_preserves_condition(st: &StaticAbility) -> bool {
         }
         StaticAbility::SkipStep { .. }
         | StaticAbility::SetSubtypes { .. }
+        | StaticAbility::SetCardTypes { .. }
         | StaticAbility::RemoveAllAbilities { .. }
         | StaticAbility::SetBasePT { .. }
         | StaticAbility::AdditionalCost { .. }
@@ -709,12 +710,15 @@ fn parse_static_core(
     ts: &mut TokenStream<'_>,
     condition: Option<ConditionExpr>,
 ) -> PResult<StaticAbility> {
-    let cp = ts.checkpoint();
-    let had_cond = condition.is_some();
+    let saved_cond = condition.clone();
     let st = parse_static_core_inner(ts, condition)?;
-    if had_cond && !ability_preserves_condition(&st) {
-        ts.restore(cp);
-        return Err(ts.err("static ability IR variant cannot preserve condition"));
+    if let Some(cond) = saved_cond
+        && !ability_preserves_condition(&st)
+    {
+        return Ok(StaticAbility::Conditional {
+            condition: cond,
+            inner: Box::new(st),
+        });
     }
     Ok(st)
 }

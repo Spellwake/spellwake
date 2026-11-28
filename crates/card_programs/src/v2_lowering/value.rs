@@ -551,6 +551,12 @@ fn lower_prior_action_count(
         v2::PriorActionKind::LifeGainedThisWay => {
             Err(LoweringError::Unsupported("v2:value:life-gained-this-way"))
         }
+        v2::PriorActionKind::LifeLostThisWay => {
+            Err(LoweringError::Unsupported("v2:value:life-lost-this-way"))
+        }
+        v2::PriorActionKind::DifferenceThisWay => {
+            Err(LoweringError::Unsupported("v2:value:difference-this-way"))
+        }
         v2::PriorActionKind::DieRollResult => {
             Err(LoweringError::Unsupported("v2:value:die-roll-result"))
         }

@@ -732,9 +732,16 @@ fn lower_single_trigger_event(
         ),
         v2::TriggerEvent::DealsDamage {
             combat_only,
+            noncombat_only,
             source,
             target,
-        } => lower_deals_damage_trigger(*combat_only, source.as_ref(), target.as_ref(), ctx),
+        } => lower_deals_damage_trigger(
+            *combat_only,
+            *noncombat_only,
+            source.as_ref(),
+            target.as_ref(),
+            ctx,
+        ),
         v2::TriggerEvent::StepBegins { step, owner } => {
             let player_scope = lower_step_owner(*owner)?;
             if *step == TurnStepAst::MainPhase {
@@ -1467,6 +1474,7 @@ fn lower_attacks_trigger(
 
 fn lower_deals_damage_trigger(
     combat_only: bool,
+    noncombat_only: bool,
     source: Option<&v2::SubjectRef>,
     target: Option<&v2::SubjectRef>,
     ctx: &mut LowerCtx<'_>,
@@ -1488,7 +1496,16 @@ fn lower_deals_damage_trigger(
     };
     let specs = sources
         .into_iter()
-        .map(|src| EngineTriggerSpec::deals_damage(src, recipient, combat_only))
+        .map(|src| {
+            if noncombat_only {
+                EngineTriggerSpec::new(EngineTriggerEvent::DealsNoncombatDamage {
+                    source: src,
+                    recipient,
+                })
+            } else {
+                EngineTriggerSpec::deals_damage(src, recipient, combat_only)
+            }
+        })
         .collect();
     Ok((specs, grouping))
 }
@@ -2226,6 +2243,7 @@ fn lower_trigger_subject_list(
             Ok((out, grouping))
         }
         v2::SubjectRef::AnyTarget
+        | v2::SubjectRef::AnyTargetCounted { .. }
         | v2::SubjectRef::TargetPlayer { .. }
         | v2::SubjectRef::TargetObject { .. }
         | v2::SubjectRef::Player(_)

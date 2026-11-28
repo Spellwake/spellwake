@@ -48,6 +48,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Human".to_string(),
         "Knight".to_string(),
         "Kobold".to_string(),
+        "Kor".to_string(),
         "Mercenary".to_string(),
         "Peasant".to_string(),
         "Pirate".to_string(),
@@ -5871,5 +5872,316 @@ fn stage4a_slice_a3_compositional_triggers_reflexive_and_legacy_etb() {
         alice_hand_3,
         alice_hand_2 + 1,
         "Trouble in Pairs must trigger when opponent attacks you with two or more creatures"
+    );
+}
+
+#[test]
+fn stage4a_wave_a4_1_counter_exile_set_card_types_attached_scale_and_noncombat_trigger() {
+    let vocab = test_vocab();
+
+    // 1. Deny the Divine (CounterSpell + "If that spell is countered this way, exile it instead of putting it into its owner's graveyard.")
+    let deny = compile_card(
+        &vocab,
+        "Deny the Divine",
+        "Instant",
+        Some("{2}{U}"),
+        None,
+        "Counter target creature or enchantment spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    // 2. Kor Spiritdancer (ContinuousModifyPT self_antecedent: "+2/+2 for each Aura attached to it")
+    let spiritdancer = compile_card(
+        &vocab,
+        "Kor Spiritdancer",
+        "Creature \u{2014} Kor Wizard",
+        Some("{1}{W}"),
+        Some(("0", "2")),
+        "This creature gets +2/+2 for each Aura attached to it.\nWhenever you cast an Aura spell, you may draw a card.",
+    );
+    let aura = compile_card(
+        &vocab,
+        "Simple Aura Test",
+        "Enchantment \u{2014} Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature gets +1/+1.",
+    );
+    // 3. Ensoul Artifact (SetCardTypes(CREATURE) + SetBasePT(5, 5))
+    let ensoul = compile_card(
+        &vocab,
+        "Ensoul Artifact",
+        "Enchantment \u{2014} Aura",
+        Some("{1}{U}"),
+        None,
+        "Enchant artifact\nEnchanted artifact is a creature with base power and toughness 5/5 in addition to its other types.",
+    );
+    let relic = compile_card(&vocab, "Blank Relic", "Artifact", Some("{1}"), None, "");
+    // 4. Noncombat damage trigger (DealsDamage { noncombat_only: true } -> EngineTriggerEvent::DealsNoncombatDamage)
+    let pyro_watcher = compile_card(
+        &vocab,
+        "Pyro Watcher Test",
+        "Enchantment",
+        Some("{1}{R}"),
+        None,
+        "Whenever a source you control deals noncombat damage to an opponent, you gain 2 life.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock Test",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock Test deals 2 damage to any target.",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: deny,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: spiritdancer,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: aura,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: relic,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ensoul,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: pyro_watcher,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Blue, 2),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Colourless, 3),
+            (BOB, ManaType::Green, 1),
+            (BOB, ManaType::Colourless, 1),
+        ],
+        2,
+    );
+
+    // 1. Alice casts Simple Aura targeting Kor Spiritdancer -> Spiritdancer gets +2/+2 (Aura count) +1/+1 (Aura) = 3/5!
+    let sd_id = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: Some(TargetRef::Object(sd_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Kor Spiritdancer's cast trigger (decline optional draw) then the Aura itself.
+    game = resolve_top(&game);
+    if matches!(
+        game.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::OptionalEffect(_))
+    ) {
+        game = reply(
+            &game,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+        );
+    }
+    game = resolve_top(&game);
+    let sd_chars = game
+        .execution()
+        .current_characteristics(sd_id)
+        .unwrap()
+        .unwrap();
+    let sd_pt = sd_chars.power_toughness.as_ref().unwrap();
+    assert_eq!(
+        sd_pt.derived.power,
+        3.into(),
+        "Kor Spiritdancer must be 3/5 with 1 +1/+1 Aura"
+    );
+    assert_eq!(sd_pt.derived.toughness, 5.into());
+
+    // 2. Alice casts Ensoul Artifact on Blank Relic -> Blank Relic becomes a 5/5 Artifact Creature!
+    let relic_id = object(&game, 5).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 6).id(),
+            target: Some(TargetRef::Object(relic_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Kor Spiritdancer's Aura cast trigger (decline optional draw), then Ensoul Artifact.
+    game = resolve_top(&game);
+    if matches!(
+        game.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::OptionalEffect(_))
+    ) {
+        game = reply(
+            &game,
+            DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+        );
+    }
+    game = resolve_top(&game);
+    let relic_chars = game
+        .execution()
+        .current_characteristics(relic_id)
+        .unwrap()
+        .unwrap();
+    assert!(
+        relic_chars.is_creature(),
+        "Ensoul Artifact must add Creature card type to Blank Relic"
+    );
+    assert!(
+        relic_chars.has_type(spellwake_engine::characteristics::CardType::Artifact),
+        "Ensoul Artifact must preserve Artifact card type"
+    );
+    let relic_pt = relic_chars.power_toughness.as_ref().unwrap();
+    assert_eq!(relic_pt.derived.power, 5.into());
+    assert_eq!(relic_pt.derived.toughness, 5.into());
+
+    // 3. Alice casts Shock targeting Bob -> DealsNoncombatDamage triggers Pyro Watcher -> Alice gains 2 life (22)!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 8).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+    assert_eq!(life(&game, BOB), 18.into());
+    assert_eq!(
+        life(&game, ALICE),
+        22.into(),
+        "DealsNoncombatDamage trigger must gain 2 life when Shock damages Bob"
+    );
+
+    // 4. Advance to Turn 2 Bob's main phase (give Bob a fresh game or cast on Turn 1? Bob's Grizzly Bears is a creature spell,
+    //    so test Deny the Divine cleanly in a focused subgame!).
+    let mut game_deny = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Deny the Divine",
+                    "Instant",
+                    Some("{2}{U}"),
+                    None,
+                    "Counter target creature or enchantment spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard.",
+                ),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Grizzly Bears",
+                    "Creature \u{2014} Bear",
+                    Some("{1}{G}"),
+                    Some(("2", "2")),
+                    "",
+                ),
+            },
+        ],
+        &[
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 3),
+        ],
+        0,
+    );
+    let bear_spell_id = object(&game_deny, 2).id();
+    game_deny = advance(
+        &game_deny,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: bear_spell_id,
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let bear_entry = game_deny.execution().window().entries()[0].id();
+    game_deny = advance(
+        &game_deny,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game_deny, 1).id(),
+            target: Some(TargetRef::Stack(bear_entry)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_deny = resolve_top(&game_deny);
+    assert_eq!(
+        object(&game_deny, 2).zone(),
+        ObjectZone::Exile,
+        "Deny the Divine must exile the countered creature spell instead of putting it into graveyard"
     );
 }

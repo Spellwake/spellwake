@@ -599,7 +599,7 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                             TokenStream::new(line, head_toks, vocab, ParseStage::Replacement);
                         parse_replacement(&mut rts).ok()
                     };
-                    let head_st = if head_rep.is_none() {
+                    let mut head_st = if head_rep.is_none() {
                         let mut sts = TokenStream::new(line, head_toks, vocab, ParseStage::Static);
                         parse_static_ability(&mut sts).ok()
                     } else {
@@ -622,6 +622,17 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                             let mut sts = TokenStream::new(line, sl, vocab, ParseStage::Static);
                             if let Ok(st) = parse_static_ability(&mut sts) {
                                 tail_statics.push(st);
+                                return true;
+                            }
+                            // Merge standalone `"It's still a land."` / `"They're still lands."`
+                            // onto preceding `SetCardTypes`/`SetSubtypes` in static paragraphs.
+                            if is_still_land_or_type_static(sl, line, vocab) {
+                                if let Some(ref mut st) = head_st {
+                                    mark_static_keep_existing(st);
+                                }
+                                for st in &mut tail_statics {
+                                    mark_static_keep_existing(st);
+                                }
                                 return true;
                             }
                             let mut rts =
@@ -706,6 +717,51 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
     out
 }
 
+fn is_still_land_or_type_static(
+    sl: &[crate::v2::lexer::Token<'_>],
+    source: &str,
+    vocab: &Vocabulary,
+) -> bool {
+    let mut ts = TokenStream::new(source, sl, vocab, ParseStage::Static);
+    if !ts.eat_any_word(&["it's", "they're"]) || !ts.eat_word("still") {
+        return false;
+    }
+    let _ = ts.eat_any_word(&["a", "an"]);
+    let mut matched = false;
+    while let Some(w) = ts.peek_word() {
+        let low = w.to_ascii_lowercase();
+        if crate::vocab::lookup_card_type(&low).is_some()
+            || crate::vocab::lookup_supertype(&low).is_some()
+            || vocab.lookup_subtype(&low).is_some()
+        {
+            ts.next_word();
+            matched = true;
+            let _ = ts.eat_comma();
+            let _ = ts.eat_word("and");
+            let _ = ts.eat_any_word(&["a", "an"]);
+        } else {
+            break;
+        }
+    }
+    matched && ts.is_eof()
+}
+
+fn mark_static_keep_existing(st: &mut StaticAbility) {
+    match st {
+        StaticAbility::SetSubtypes { keep_existing, .. }
+        | StaticAbility::SetCardTypes { keep_existing, .. } => *keep_existing = true,
+        StaticAbility::Conditional { inner, .. } | StaticAbility::BindVariable { inner, .. } => {
+            mark_static_keep_existing(inner);
+        }
+        StaticAbility::Compound(parts) => {
+            for p in parts {
+                mark_static_keep_existing(p);
+            }
+        }
+        _ => {}
+    }
+}
+
 struct ModalHeaderInfo {
     chooser: PlayerRef,
     count: ChoiceCount,
@@ -747,6 +803,11 @@ const MODAL_COUNT_TABLE: &[(&str, ChoiceCount)] = &[
     ("up to that many", ChoiceCount::VariableX),
     ("that many", ChoiceCount::VariableX),
     ("any number", ChoiceCount::AnyNumber),
+    ("one that hasn't been chosen", ChoiceCount::UniqueOne),
+    (
+        "one that hasn't been chosen this turn",
+        ChoiceCount::UniqueOnePerTurn,
+    ),
 ];
 
 fn parse_modal_header(line: &str, allow_no_dash: bool) -> Option<ModalHeaderInfo> {
@@ -758,10 +819,50 @@ fn parse_modal_header(line: &str, allow_no_dash: bool) -> Option<ModalHeaderInfo
     } else {
         return None;
     };
-    if head.contains('.') {
+    let head_low = head.to_ascii_lowercase();
+    // Multi-sentence modal headers:
+    // - `Choose three. You may choose the same mode more than once.`
+    // - `Choose X. You may choose the same mode more than once.`
+    // - `Choose one. If you control a commander as you cast ~, you may choose both instead.`
+    if let Some((first_sent, second_sent)) = head.split_once('.') {
+        let first_low = first_sent.trim().to_ascii_lowercase();
+        let second_low = second_sent
+            .trim()
+            .trim_end_matches('.')
+            .trim()
+            .to_ascii_lowercase();
+        if second_low == "you may choose the same mode more than once" {
+            let count = match first_low.as_str() {
+                "choose two" => Some(ChoiceCount::Repeatable(2)),
+                "choose three" => Some(ChoiceCount::Repeatable(3)),
+                "choose four" => Some(ChoiceCount::Repeatable(4)),
+                "choose five" => Some(ChoiceCount::Repeatable(5)),
+                "choose x" => Some(ChoiceCount::RepeatableX),
+                _ => None,
+            }?;
+            return Some(ModalHeaderInfo {
+                chooser: PlayerRef::You,
+                count,
+                optional: false,
+                extra_effects: None,
+            });
+        }
+        if first_low == "choose one"
+            && (second_low
+                == "if you control a commander as you cast ~, you may choose both instead"
+                || second_low
+                    == "if you control a commander as you cast this spell, you may choose both instead")
+        {
+            return Some(ModalHeaderInfo {
+                chooser: PlayerRef::You,
+                count: ChoiceCount::OneOrBothWithCommander,
+                optional: false,
+                extra_effects: None,
+            });
+        }
         return None;
     }
-    let first_low = head.to_ascii_lowercase();
+    let first_low = head_low;
     let (chooser, optional, prefix_len) = MODAL_CHOOSER_PREFIXES
         .iter()
         .find_map(|&(pfx, p, opt)| first_low.starts_with(pfx).then_some((p, opt, pfx.len())))?;

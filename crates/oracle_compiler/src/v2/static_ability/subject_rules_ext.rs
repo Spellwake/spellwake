@@ -497,7 +497,7 @@ pub(super) fn parse_static_subject_tail(
             let _ = ts.eat_word("a") || ts.eat_word("an");
             let mut colors = ColorMask::EMPTY;
             let mut subtypes = Vec::new();
-            let mut saw_type = false;
+            let mut card_types = crate::ast::CardTypeMask::EMPTY;
             while let Some(w) = ts.peek_word() {
                 let low = w.to_ascii_lowercase();
                 if let Some(c) = crate::vocab::lookup_color(&low) {
@@ -506,14 +506,14 @@ pub(super) fn parse_static_subject_tail(
                 } else if let Some(sub) = ts.vocab.lookup_subtype(&low) {
                     ts.next_word();
                     subtypes.push(sub.to_string());
-                } else if crate::vocab::lookup_card_type(&low).is_some() {
+                } else if let Some(ct) = crate::vocab::lookup_card_type(&low) {
                     ts.next_word();
-                    saw_type = true;
+                    card_types = card_types.union(ct);
                 } else {
                     break;
                 }
             }
-            if !subtypes.is_empty() || !colors.is_empty() || saw_type {
+            if !subtypes.is_empty() || !colors.is_empty() || !card_types.is_empty() {
                 let keep_existing = ts.eat_in_addition_to_other_types();
                 if !colors.is_empty() {
                     parts.push(StaticAbility::SubjectRule {
@@ -525,7 +525,14 @@ pub(super) fn parse_static_subject_tail(
                         condition: condition.clone(),
                     });
                 }
-                if !subtypes.is_empty() || saw_type {
+                if !card_types.is_empty() {
+                    parts.push(StaticAbility::SetCardTypes {
+                        subject: subject.clone(),
+                        card_types,
+                        keep_existing,
+                    });
+                }
+                if !subtypes.is_empty() {
                     parts.push(StaticAbility::SetSubtypes {
                         subject: subject.clone(),
                         subtypes,

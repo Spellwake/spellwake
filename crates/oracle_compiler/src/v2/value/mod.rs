@@ -487,6 +487,16 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                     PriorActionKind::LifeGainedThisWay,
                 ));
             }
+            if ts.eat_any_phrase(&[
+                &["life", "lost", "this", "way"],
+                &["life", "you", "lost"],
+                &["life", "they", "lost"],
+                &["life", "that", "player", "lost"],
+            ]) {
+                return Ok(ValueExpr::PriorActionCount(
+                    PriorActionKind::LifeLostThisWay,
+                ));
+            }
             if ts.eat_phrase(&["mana", "spent", "to", "cast"])
                 && try_parse(ts, parse_subject_ref).is_ok()
             {
@@ -1329,6 +1339,25 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         return Ok(obj_stat(SubjectRef::Anaphora(AnaphoraRef::It), stat));
     }
 
+    if ts.eat_phrase(&["the", "life", "lost", "this", "way"]) {
+        return Ok(ValueExpr::PriorActionCount(
+            PriorActionKind::LifeLostThisWay,
+        ));
+    }
+    if ts.eat_phrase(&["the", "life", "gained", "this", "way"]) {
+        return Ok(ValueExpr::PriorActionCount(
+            PriorActionKind::LifeGainedThisWay,
+        ));
+    }
+    if ts.eat_phrase(&["the", "difference"])
+        && !ts
+            .peek_word()
+            .is_some_and(|w| w.eq_ignore_ascii_case("between"))
+    {
+        return Ok(ValueExpr::PriorActionCount(
+            PriorActionKind::DifferenceThisWay,
+        ));
+    }
     if ts.eat_phrase(&["the", "result"]) {
         return Ok(ValueExpr::PriorActionCount(PriorActionKind::DieRollResult));
     }

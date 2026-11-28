@@ -549,6 +549,8 @@ pub enum PriorActionKind {
     CountersRemovedThisWay,
     LifePaidAsEntered,
     LifeGainedThisWay,
+    LifeLostThisWay,
+    DifferenceThisWay,
     DieRollResult,
     ChosenThisWay,
     NotChosenThisWay,
@@ -744,6 +746,10 @@ pub enum SubjectRef {
     SelfObject,
     Anaphora(AnaphoraRef),
     AnyTarget,
+    AnyTargetCounted {
+        count: TargetCount,
+        another: bool,
+    },
     TargetPlayer {
         opponent_only: bool,
         count: TargetCount,
@@ -935,6 +941,9 @@ pub enum ConditionFlag {
     WasKicked,
     WasCastFromHand,
     YouCastIt,
+    CastDuringYourMainPhase,
+    CastAsInstantOnly,
+    SpellWarpedThisTurn,
 }
 
 /// Player-scoped boolean condition predicate.

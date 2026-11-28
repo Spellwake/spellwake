@@ -702,7 +702,77 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
         ts.restore(cp);
     }
 
-    // 15. `If (that spell | ...) would be put into ... graveyard, exile (it|them) instead`
+    // 15. `If that spell is countered this way, exile it instead [of putting it into its owner's graveyard]`
+    //     or `put it on top/bottom of its owner's library instead [of putting it into its owner's graveyard]`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["if", "that", "spell", "is", "countered", "this", "way"])
+            && ts.eat_comma()
+        {
+            let dest_opt = if ts.eat_phrase(&["exile", "it", "instead"]) {
+                Some(crate::v2::ir::ZoneDest {
+                    zone: crate::v2::ir::ZoneKind::Exile,
+                    owner: crate::v2::ir::ZoneOwner::Default,
+                    library_position: None,
+                    library_order: None,
+                    under_control: None,
+                })
+            } else if ts.eat_phrase(&["put", "it", "on", "top", "of", "its", "owner's", "library"])
+                && ts.eat_word("instead")
+            {
+                Some(crate::v2::ir::ZoneDest {
+                    zone: crate::v2::ir::ZoneKind::Library,
+                    owner: crate::v2::ir::ZoneOwner::ItsOwner,
+                    library_position: Some(crate::v2::ir::LibraryPosition::Top),
+                    library_order: None,
+                    under_control: None,
+                })
+            } else if ts.eat_phrase(&[
+                "put", "it", "on", "the", "bottom", "of", "its", "owner's", "library",
+            ]) && ts.eat_word("instead")
+            {
+                Some(crate::v2::ir::ZoneDest {
+                    zone: crate::v2::ir::ZoneKind::Library,
+                    owner: crate::v2::ir::ZoneOwner::ItsOwner,
+                    library_position: Some(crate::v2::ir::LibraryPosition::Bottom),
+                    library_order: None,
+                    under_control: None,
+                })
+            } else {
+                None
+            };
+            if let Some(dest) = dest_opt {
+                let _ =
+                    ts.eat_phrase(&["of", "putting", "it", "into", "its", "owner's", "graveyard"]);
+                if ts.is_eof() {
+                    let op = if dest.zone == crate::v2::ir::ZoneKind::Exile {
+                        crate::v2::ir::ZoneOpKind::Exile {
+                            face_down: false,
+                            counters: None,
+                        }
+                    } else {
+                        crate::v2::ir::ZoneOpKind::Move
+                    };
+                    return Ok(vec![Effect::IfPrevious {
+                        succeeded: true,
+                        body: vec![Effect::ReplacePrevious(vec![Effect::ZoneOp {
+                            actor: PlayerRef::You,
+                            op,
+                            subject: SubjectRef::Anaphora(AnaphoraRef::ThatSpell),
+                            from: Vec::new(),
+                            to: Some(dest),
+                            modifiers: crate::v2::ir::EntryModifiers::default(),
+                            except: None,
+                            count: None,
+                        }])],
+                    }]);
+                }
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 15b. `If (that spell | ...) would be put into ... graveyard, exile (it|them) instead`
     {
         let cp = ts.checkpoint();
         if ts.eat_word("if") {

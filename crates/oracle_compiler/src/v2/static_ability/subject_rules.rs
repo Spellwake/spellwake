@@ -42,10 +42,15 @@ fn is_subject_predicate_verb(w: &str, allow_also: bool) -> bool {
 fn eat_colors_subtypes_types_comma_and(
     ts: &mut TokenStream<'_>,
     allow_supertype: bool,
-) -> (crate::ast::ColorMask, Vec<String>, bool, bool) {
+) -> (
+    crate::ast::ColorMask,
+    Vec<String>,
+    crate::ast::CardTypeMask,
+    bool,
+) {
     let mut colors = crate::ast::ColorMask::EMPTY;
     let mut subtypes = Vec::new();
-    let mut saw_card_type = false;
+    let mut card_types = crate::ast::CardTypeMask::EMPTY;
     let mut saw_supertype = false;
     while let Some(w) = ts.peek_word() {
         let low = w.to_ascii_lowercase();
@@ -58,9 +63,9 @@ fn eat_colors_subtypes_types_comma_and(
         } else if let Some(sub) = ts.vocab.lookup_subtype(&low) {
             ts.next_word();
             subtypes.push(sub.to_string());
-        } else if crate::vocab::lookup_card_type(&low).is_some() {
+        } else if let Some(ct) = crate::vocab::lookup_card_type(&low) {
             ts.next_word();
-            saw_card_type = true;
+            card_types = card_types.union(ct);
         } else {
             break;
         }
@@ -79,17 +84,22 @@ fn eat_colors_subtypes_types_comma_and(
             break;
         }
     }
-    (colors, subtypes, saw_card_type, saw_supertype)
+    (colors, subtypes, card_types, saw_supertype)
 }
 
 fn eat_colors_subtypes_types_and(
     ts: &mut TokenStream<'_>,
     allow_colorless: bool,
-) -> (bool, crate::ast::ColorMask, Vec<String>, bool) {
+) -> (
+    bool,
+    crate::ast::ColorMask,
+    Vec<String>,
+    crate::ast::CardTypeMask,
+) {
     let mut is_colorless = false;
     let mut colors = crate::ast::ColorMask::EMPTY;
     let mut subtypes = Vec::new();
-    let mut saw_type = false;
+    let mut card_types = crate::ast::CardTypeMask::EMPTY;
     while let Some(w) = ts.peek_word() {
         let low = w.to_ascii_lowercase();
         if allow_colorless && low == "colorless" {
@@ -111,9 +121,9 @@ fn eat_colors_subtypes_types_and(
             }
             ts.restore(acp);
             break;
-        } else if crate::vocab::lookup_card_type(&low).is_some() {
+        } else if let Some(ct) = crate::vocab::lookup_card_type(&low) {
             ts.next_word();
-            saw_type = true;
+            card_types = card_types.union(ct);
         } else if let Some(sub) = ts.vocab.lookup_subtype(&low) {
             ts.next_word();
             subtypes.push(sub.to_string());
@@ -121,7 +131,7 @@ fn eat_colors_subtypes_types_and(
             break;
         }
     }
-    (is_colorless, colors, subtypes, saw_type)
+    (is_colorless, colors, subtypes, card_types)
 }
 
 pub(super) fn parse_subject_static_ability(
@@ -376,9 +386,9 @@ pub(super) fn parse_subject_static_ability(
                 && (ts.eat_any_phrase(&[&["is", "a"], &["is", "an"]])
                     || ts.eat_any_word(&["is", "are"])))
             {
-                let (colors, subtypes, saw_card_type, _) =
+                let (colors, subtypes, card_types, _) =
                     eat_colors_subtypes_types_comma_and(ts, false);
-                if !subtypes.is_empty() || !colors.is_empty() || saw_card_type {
+                if !subtypes.is_empty() || !colors.is_empty() || !card_types.is_empty() {
                     let keep_existing = ts.eat_in_addition_to_other_types()
                         || ts.eat_phrase(&["in", "addition", "to", "its", "other", "colors"]);
                     if !colors.is_empty() {
@@ -391,7 +401,14 @@ pub(super) fn parse_subject_static_ability(
                             condition: condition.clone(),
                         });
                     }
-                    if !subtypes.is_empty() || saw_card_type {
+                    if !card_types.is_empty() {
+                        extra_parts.push(StaticAbility::SetCardTypes {
+                            subject: subject.clone(),
+                            card_types,
+                            keep_existing,
+                        });
+                    }
+                    if !subtypes.is_empty() {
                         extra_parts.push(StaticAbility::SetSubtypes {
                             subject: subject.clone(),
                             subtypes,
@@ -743,8 +760,8 @@ pub(super) fn parse_subject_static_ability(
             }
             && let Some((power, toughness)) = ts.next_base_pt()
         {
-            let (_, colors, subtypes, saw_type) = eat_colors_subtypes_types_and(ts, false);
-            if saw_type || !subtypes.is_empty() {
+            let (_, colors, subtypes, card_types) = eat_colors_subtypes_types_and(ts, false);
+            if !card_types.is_empty() || !subtypes.is_empty() {
                 let mut parts = vec![StaticAbility::SetBasePT {
                     subject: subject.clone(),
                     power,
@@ -771,7 +788,14 @@ pub(super) fn parse_subject_static_ability(
                         condition: condition.clone(),
                     });
                 }
-                if !subtypes.is_empty() || keep_existing {
+                if !card_types.is_empty() {
+                    parts.push(StaticAbility::SetCardTypes {
+                        subject: subject.clone(),
+                        card_types,
+                        keep_existing,
+                    });
+                }
+                if !subtypes.is_empty() {
                     parts.push(StaticAbility::SetSubtypes {
                         subject: subject.clone(),
                         subtypes,
@@ -795,9 +819,9 @@ pub(super) fn parse_subject_static_ability(
     {
         let ecp = ts.checkpoint();
         if ts.eat_any_phrase(&[&["is", "a"], &["is", "an"]]) || ts.eat_word("are") {
-            let (is_colorless, colors, subtypes, saw_type) =
+            let (is_colorless, colors, subtypes, card_types) =
                 eat_colors_subtypes_types_and(ts, true);
-            if saw_type || !subtypes.is_empty() {
+            if !card_types.is_empty() || !subtypes.is_empty() {
                 let mut parts = Vec::new();
                 if is_colorless || !colors.is_empty() {
                     parts.push(StaticAbility::SubjectRule {
@@ -921,7 +945,14 @@ pub(super) fn parse_subject_static_ability(
                     break;
                 }
                 if has_rich_tail {
-                    if !subtypes.is_empty() || keep_existing || saw_type {
+                    if !card_types.is_empty() {
+                        parts.push(StaticAbility::SetCardTypes {
+                            subject: subject.clone(),
+                            card_types,
+                            keep_existing,
+                        });
+                    }
+                    if !subtypes.is_empty() {
                         parts.push(StaticAbility::SetSubtypes {
                             subject: subject.clone(),
                             subtypes,
@@ -935,11 +966,12 @@ pub(super) fn parse_subject_static_ability(
         ts.restore(ecp);
     }
 
-    // `<subj> is/are every basic land type` / `is/are every creature type`
+    // `<subj> is/are every [basic] land type [in addition to ...]` / `is/are every creature type`
     {
         let ev_cp = ts.checkpoint();
         if ts.eat_any_word(&["are", "is"]) && ts.eat_word("every") {
-            if ts.eat_phrase(&["basic", "land", "type"]) {
+            if ts.eat_any_phrase(&[&["basic", "land", "type"], &["land", "type"]]) {
+                let _ = ts.eat_in_addition_to_other_types();
                 return Ok(StaticAbility::SetSubtypes {
                     subject,
                     subtypes: vec![
@@ -969,9 +1001,10 @@ pub(super) fn parse_subject_static_ability(
         if ts.eat_any_word(&["are", "is"]) {
             let _ = ts.eat_word("also");
             let _ = ts.eat_any_word(&["a", "an"]);
-            let (colors, subtypes, saw_card_type, saw_supertype) =
+            let (colors, subtypes, card_types, saw_supertype) =
                 eat_colors_subtypes_types_comma_and(ts, true);
-            if !subtypes.is_empty() || saw_card_type || !colors.is_empty() || saw_supertype {
+            if !subtypes.is_empty() || !card_types.is_empty() || !colors.is_empty() || saw_supertype
+            {
                 let keep_existing = ts.eat_in_addition_to_other_types();
                 let mut parts = Vec::new();
                 if !colors.is_empty() {
@@ -984,7 +1017,14 @@ pub(super) fn parse_subject_static_ability(
                         condition: condition.clone(),
                     });
                 }
-                if !subtypes.is_empty() || saw_card_type || saw_supertype {
+                if !card_types.is_empty() {
+                    parts.push(StaticAbility::SetCardTypes {
+                        subject: subject.clone(),
+                        card_types,
+                        keep_existing,
+                    });
+                }
+                if !subtypes.is_empty() || (saw_supertype && card_types.is_empty()) {
                     parts.push(StaticAbility::SetSubtypes {
                         subject: subject.clone(),
                         subtypes,
@@ -1031,7 +1071,7 @@ pub(super) fn parse_subject_static_ability(
                     &["and", "becomes", "a"],
                     &["and", "becomes", "an"],
                 ]) {
-                    let (is_colorless, colors, subtypes, saw_type) =
+                    let (is_colorless, colors, subtypes, card_types) =
                         eat_colors_subtypes_types_and(ts, true);
                     if is_colorless || !colors.is_empty() {
                         parts.push(StaticAbility::SubjectRule {
@@ -1043,13 +1083,22 @@ pub(super) fn parse_subject_static_ability(
                             condition: condition.clone(),
                         });
                     }
-                    if !subtypes.is_empty() || saw_type {
+                    if !subtypes.is_empty() || !card_types.is_empty() {
                         let keep = ts.eat_in_addition_to_other_types();
-                        parts.push(StaticAbility::SetSubtypes {
-                            subject: subject.clone(),
-                            subtypes,
-                            keep_existing: keep,
-                        });
+                        if !card_types.is_empty() {
+                            parts.push(StaticAbility::SetCardTypes {
+                                subject: subject.clone(),
+                                card_types,
+                                keep_existing: keep,
+                            });
+                        }
+                        if !subtypes.is_empty() {
+                            parts.push(StaticAbility::SetSubtypes {
+                                subject: subject.clone(),
+                                subtypes,
+                                keep_existing: keep,
+                            });
+                        }
                     }
                     if ts.eat_phrase(&["with", "base", "power", "and", "toughness"])
                         && let Some((power, toughness)) = ts.next_base_pt()
@@ -1740,9 +1789,10 @@ pub(super) fn parse_subject_static_ability(
         ts.restore(acp);
     }
 
-    // `<subj> crews Vehicles as though its power were <N> greater`
+    // `<subj> [saddles Mounts and] crews Vehicles as though its power were <N> greater`
     {
         let vcp = ts.checkpoint();
+        let _ = ts.eat_phrase(&["saddles", "mounts", "and"]);
         if ts.eat_phrase(&["crews", "vehicles", "as", "though", "its", "power", "were"])
             && let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
             && ts.eat_word("greater")

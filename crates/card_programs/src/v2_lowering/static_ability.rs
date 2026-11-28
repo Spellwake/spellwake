@@ -47,7 +47,10 @@ use crate::v2_lowering::{
     },
     card::lower_granted_face_with_restrictions,
     condition::{lower_resolution_condition, lower_static_source_condition},
-    cost::{lower_additional_cast_costs, lower_alternative_cast_costs, lower_v2_fixed_mana_cost},
+    cost::{
+        lower_additional_cast_costs, lower_alternative_cast_costs,
+        lower_conditional_alternative_cast_costs, lower_v2_fixed_mana_cost,
+    },
     ctx::{BodyAcc, LowerCtx},
     error::{LowerResult, LoweringError},
     filter::{lower_object_filter, lower_permanent_selector, lower_spell_filter},
@@ -252,7 +255,13 @@ pub(crate) fn lower_static_into_program(
             condition,
         } => {
             let selector = lower_subject_to_permanent_selector(subject, ctx)?;
-            let pair = lower_static_pt_pair(*power, *toughness, scale.as_deref(), ctx)?;
+            let prev_self_ant = ctx.self_antecedent;
+            if matches!(subject, v2::SubjectRef::SelfObject) {
+                ctx.self_antecedent = true;
+            }
+            let pair_res = lower_static_pt_pair(*power, *toughness, scale.as_deref(), ctx);
+            ctx.self_antecedent = prev_self_ant;
+            let pair = pair_res?;
             let mut parts = Vec::new();
             let zero_delta = matches!(
                 (&pair.power, &pair.toughness),
@@ -346,6 +355,48 @@ pub(crate) fn lower_static_into_program(
             subtypes,
             keep_existing,
         } => lower_set_subtypes_into_program(subject, subtypes, *keep_existing, program, ctx),
+        v2::StaticAbility::SetCardTypes {
+            subject,
+            card_types,
+            keep_existing,
+        } => lower_set_card_types_into_program(subject, *card_types, *keep_existing, program, ctx),
+        v2::StaticAbility::Conditional { condition, inner } => {
+            if let v2::StaticAbility::AlternativeCost(costs) = inner.as_ref() {
+                return lower_conditional_alternative_cast_costs(condition, costs, program, ctx);
+            }
+            let cond = lower_static_source_condition(condition, ctx)?;
+            let mut existing_ids = BTreeSet::new();
+            if let Some(ref c) = program.continuous {
+                existing_ids.insert(c.id());
+            }
+            for a in &program.additional_battlefield_abilities {
+                existing_ids.insert(a.id());
+            }
+            lower_static_into_program(inner, program, ctx)?;
+            let mut added_ids = Vec::new();
+            if let Some(ref c) = program.continuous
+                && !existing_ids.contains(&c.id())
+            {
+                added_ids.push(c.id());
+            }
+            for a in &program.additional_battlefield_abilities {
+                if !existing_ids.contains(&a.id()) {
+                    added_ids.push(a.id());
+                }
+            }
+            if added_ids.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-conditional-non-continuous",
+                ));
+            }
+            for id in added_ids {
+                if program.static_conditions.contains_key(&id) {
+                    return Err(LoweringError::Unsupported("v2:static-conditional-nested"));
+                }
+                program.static_conditions.insert(id, cond.clone());
+            }
+            Ok(())
+        }
         v2::StaticAbility::RemoveAllAbilities {
             subject,
             except_mana,
@@ -864,6 +915,12 @@ pub(crate) fn lower_temporary_static(
             subtypes,
             keep_existing,
         } => lower_temp_set_subtypes(subject, subtypes, *keep_existing, duration, acc, ctx),
+        v2::StaticAbility::SetCardTypes { .. } => {
+            Err(LoweringError::Unsupported("v2:temp-static-set-card-types"))
+        }
+        v2::StaticAbility::Conditional { .. } => {
+            Err(LoweringError::Unsupported("v2:temp-static-conditional"))
+        }
         v2::StaticAbility::SubjectRule {
             subject,
             rule,
@@ -2516,6 +2573,40 @@ fn lower_set_subtypes_into_program(
         }
     };
 
+    push_static_ability(
+        program,
+        StaticContinuousAbility::Battlefield {
+            id: ctx.alloc_static_id(),
+            selector,
+            parts: StaticParts(vec![part]),
+        },
+        None,
+    )
+}
+
+fn lower_set_card_types_into_program(
+    subject: &v2::SubjectRef,
+    card_types: AstCardTypeMask,
+    keep_existing: bool,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let types = lower_card_type_set(card_types);
+    if types.is_empty() {
+        return Err(LoweringError::Unsupported("v2:static-set-card-types-empty"));
+    }
+    let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+    let type_op = if keep_existing {
+        TypeOperation::Add(types)
+    } else {
+        TypeOperation::Set(types)
+    };
+    let part = StaticPart::Type(StaticTypeChange {
+        land_subtypes: SubtypeOperation::Keep,
+        supertypes: TypeOperation::Keep,
+        types: type_op,
+        subtypes: SubtypeOperation::Keep,
+    });
     push_static_ability(
         program,
         StaticContinuousAbility::Battlefield {

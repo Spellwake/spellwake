@@ -1919,7 +1919,9 @@ fn rewrite_subject_for_overload(
         v2::SubjectRef::Player(p) => Ok(v2::SubjectRef::Player(rewrite_player_for_overload(
             *p, changed,
         ))),
-        v2::SubjectRef::AnyTarget => Err(LoweringError::Unsupported("v2:kw:overload")),
+        v2::SubjectRef::AnyTarget | v2::SubjectRef::AnyTargetCounted { .. } => {
+            Err(LoweringError::Unsupported("v2:kw:overload"))
+        }
         v2::SubjectRef::Compound(parts) => {
             let rewritten = parts
                 .iter()

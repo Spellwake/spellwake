@@ -558,6 +558,11 @@ pub enum ChoiceCount {
     OneOrMore,
     VariableX,
     AnyNumber,
+    UniqueOne,
+    UniqueOnePerTurn,
+    Repeatable(u8),
+    RepeatableX,
+    OneOrBothWithCommander,
 }
 
 /// Typed characteristic choice category.
@@ -1033,6 +1038,15 @@ pub enum StaticAbility {
         subtypes: Vec<String>,
         keep_existing: bool,
     },
+    SetCardTypes {
+        subject: SubjectRef,
+        card_types: CardTypeMask,
+        keep_existing: bool,
+    },
+    Conditional {
+        condition: ConditionExpr,
+        inner: Box<StaticAbility>,
+    },
     RemoveAllAbilities {
         subject: SubjectRef,
         except_mana: bool,
@@ -1396,6 +1410,7 @@ pub enum TriggerEvent {
     },
     DealsDamage {
         combat_only: bool,
+        noncombat_only: bool,
         source: Option<SubjectRef>,
         target: Option<SubjectRef>,
     },

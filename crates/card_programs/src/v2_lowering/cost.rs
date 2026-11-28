@@ -3006,9 +3006,16 @@ pub(crate) fn lower_choice_count(count: v2::ChoiceCount, mode_len: usize) -> Low
         v2::ChoiceCount::OneOrBoth => Ok((1, 2u8.min(cap))),
         v2::ChoiceCount::OneOrMore => Ok((1, cap)),
         v2::ChoiceCount::AnyNumber => Ok((0, cap)),
-        v2::ChoiceCount::VariableX | v2::ChoiceCount::Exact(_) | v2::ChoiceCount::UpTo(_) => Err(
-            LoweringError::Unsupported("v2:modal:unsupported-choice-count"),
-        ),
+        v2::ChoiceCount::VariableX
+        | v2::ChoiceCount::Exact(_)
+        | v2::ChoiceCount::UpTo(_)
+        | v2::ChoiceCount::UniqueOne
+        | v2::ChoiceCount::UniqueOnePerTurn
+        | v2::ChoiceCount::Repeatable(_)
+        | v2::ChoiceCount::RepeatableX
+        | v2::ChoiceCount::OneOrBothWithCommander => Err(LoweringError::Unsupported(
+            "v2:modal:unsupported-choice-count",
+        )),
     }
 }
 

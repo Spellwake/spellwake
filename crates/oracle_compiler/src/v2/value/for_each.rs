@@ -175,10 +175,18 @@ pub fn parse_for_each_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     ]) {
         return Ok(ValueExpr::PriorActionCount(PriorActionKind::ExiledThisWay));
     }
-    if ts.eat_phrase(&["counter", "removed", "this", "way"]) {
-        return Ok(ValueExpr::PriorActionCount(
-            PriorActionKind::CountersRemovedThisWay,
-        ));
+    {
+        let ccp = ts.checkpoint();
+        let _ = try_parse(ts, parse_counter_kind).ok();
+        if ts.eat_any_phrase(&[
+            &["counter", "removed", "this", "way"],
+            &["counters", "removed", "this", "way"],
+        ]) {
+            return Ok(ValueExpr::PriorActionCount(
+                PriorActionKind::CountersRemovedThisWay,
+            ));
+        }
+        ts.restore(ccp);
     }
     if ts.eat_phrase(&[
         "creature", "that", "died", "under", "your", "control", "this", "turn",

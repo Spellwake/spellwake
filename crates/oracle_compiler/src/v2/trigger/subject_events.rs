@@ -519,6 +519,7 @@ pub(super) fn parse_subject_trigger_verb(
         let dcp = ts.checkpoint();
         if ts.eat_word("deals") || ts.eat_word("deal") {
             let combat_only = ts.eat_word("combat");
+            let noncombat_only = !combat_only && ts.eat_word("noncombat");
             if ts.eat_word("damage") {
                 let target = if ts.eat_word("to") {
                     let _ = ts.eat_phrase(&["one", "or", "more", "of"])
@@ -568,6 +569,7 @@ pub(super) fn parse_subject_trigger_verb(
                 return Ok((
                     TriggerEvent::DealsDamage {
                         combat_only,
+                        noncombat_only,
                         source: Some(subject),
                         target,
                     },

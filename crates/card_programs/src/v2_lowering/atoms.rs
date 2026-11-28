@@ -2374,6 +2374,7 @@ fn is_plain_single_type_filter(f: &v2::ObjectFilter, expected: ast::CardTypeMask
 fn subject_is_targeting(subj: &v2::SubjectRef) -> bool {
     match subj {
         v2::SubjectRef::AnyTarget
+        | v2::SubjectRef::AnyTargetCounted { .. }
         | v2::SubjectRef::TargetPlayer { .. }
         | v2::SubjectRef::TargetObject { .. } => true,
         v2::SubjectRef::Player(p) | v2::SubjectRef::HandOf(p) => {
@@ -2408,6 +2409,9 @@ pub(crate) fn lower_subject_to_target(
         v2::SubjectRef::AnyTarget => {
             ctx.has_object_target = true;
             Ok((BodyTarget::SINGLE_ANY_TARGET, v2::TargetCount::Exact(1)))
+        }
+        v2::SubjectRef::AnyTargetCounted { .. } => {
+            Err(LoweringError::Unsupported("v2:target:any-target-counted"))
         }
         v2::SubjectRef::TargetPlayer {
             opponent_only,
@@ -2764,6 +2768,9 @@ pub(crate) fn lower_subject_to_query(
             acc.register_target(BodyTarget::SINGLE_ANY_TARGET, v2::TargetCount::Exact(1))?;
             ctx.has_object_target = true;
             Ok(ObjectQuery::Targets)
+        }
+        v2::SubjectRef::AnyTargetCounted { .. } => {
+            Err(LoweringError::Unsupported("v2:target:any-target-counted"))
         }
         v2::SubjectRef::TargetObject { .. } => {
             let (target, count) = lower_subject_to_target(subject, ctx)?;
