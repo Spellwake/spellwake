@@ -241,12 +241,20 @@ impl EffectWindow {
         Ok(total)
     }
 
-    pub(crate) fn take_additional_combat(&mut self) -> bool {
-        if self.additional_combats == 0 {
-            return false;
+    pub(crate) fn take_additional_combat(&mut self, step: crate::turn::Step) -> bool {
+        if step == crate::turn::Step::EndCombat && self.additional_combats_no_main > 0 {
+            self.additional_combats_no_main -= 1;
+            return true;
         }
-        self.additional_combats -= 1;
-        true
+        if self.additional_combats > 0 {
+            self.additional_combats -= 1;
+            return true;
+        }
+        if step == crate::turn::Step::PostcombatMain && self.additional_combats_no_main > 0 {
+            self.additional_combats_no_main -= 1;
+            return true;
+        }
+        false
     }
 
     fn consume_skip_turn(&mut self, seat: SeatId) -> bool {
@@ -542,6 +550,12 @@ impl EffectWindow {
             next.characteristics.damage_dealt_this_turn_by.clear();
             next.characteristics
                 .damage_dealt_to_opponents_this_turn
+                .clear();
+            next.characteristics
+                .objects_that_dealt_damage_this_turn
+                .clear();
+            next.characteristics
+                .damage_dealt_to_players_this_turn
                 .clear();
             next.characteristics
                 .combat_damage_dealt_to_player_this_turn

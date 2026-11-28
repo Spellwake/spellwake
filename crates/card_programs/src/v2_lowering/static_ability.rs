@@ -15,9 +15,9 @@ use spellwake_engine::{
     characteristics::{
         AbilityChange, AbilityRemoval, ActivatedCostScope, BlockingRestriction,
         CastKeywordCostKind, CastPermissionRule, Color, ColorOperation, ControllerSelector,
-        DefiningPart, DefiningParts, InstructionSubtypeOperand, KeywordAbility, NumericExpression,
-        NumericPair, PermanentSelector, PowerToughness, ResolvedDuration, ResolvedPartSpec,
-        ResolvedPartsSpec, SpellCostModifier, SpellDiscount, StaticColorOperand,
+        DefiningPart, DefiningParts, HexproofQuality, InstructionSubtypeOperand, KeywordAbility,
+        NumericExpression, NumericPair, PermanentSelector, PowerToughness, ResolvedDuration,
+        ResolvedPartSpec, ResolvedPartsSpec, SpellCostModifier, SpellDiscount, StaticColorOperand,
         StaticContinuousAbility, StaticDamageKind, StaticDamageOp, StaticDamageRecipient,
         StaticDamageRule, StaticDrawRule, StaticLandSubtypeOperand, StaticModifierRule, StaticPart,
         StaticParts, StaticRestriction, StaticSourceCondition, StaticSubtypeOperand,
@@ -28,16 +28,17 @@ use spellwake_engine::{
     mana::ManaCost,
     program::{
         AdditionalCastCost, AffectedPlayers, AttackCostSymbol, AttackRequirement,
-        AttackTriggerMode, BodyTarget, CardType, CastReduction, ColorMask as EngineColorMask,
-        ExecutableBody, GraveyardSelfCast, Instruction, NextSpellCastKeyword, ObjectFilter,
-        PlayerRelation, PlayerStatExpr, Program, ProgramKind, ResolvingPlayer, SelfFlashPermission,
-        SpellFilter, TemporaryRuleKind, TriggerCondition, TriggerGrouping, TriggerSpec,
-        TriggeredAbility, ValueExpr as EngineValueExpr, ValueZone,
+        AttackTriggerMode, BodyTarget, CardType, CastReduction, CastTimingRestriction,
+        ColorMask as EngineColorMask, DynamicStatAnchor, ExecutableBody, GraveyardSelfCast,
+        Instruction, NextSpellCastKeyword, ObjectFilter, PlayerRelation, PlayerStatExpr, Program,
+        ProgramKind, ResolvingPlayer, SelfFlashPermission, SpellFilter, TemporaryRuleKind,
+        TriggerCondition, TriggerGrouping, TriggerSpec, TriggeredAbility,
+        ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::{ApplyContinuousSpec, MutateObjectSpec, ObjectMutation, ObjectQuery, TapStateOp},
 };
 use spellwake_oracle_compiler::{
-    ast::{CardTypeMask as AstCardTypeMask, ControllerRelation},
+    ast::{CardTypeMask as AstCardTypeMask, ColorMask as AstColorMask, ControllerRelation},
     v2::ir as v2,
 };
 
@@ -617,6 +618,40 @@ pub(crate) fn lower_static_into_program(
             condition,
         } => {
             let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+            if let Some(v2::ValueExpr::ColorCount(color_subj)) = scale.as_deref()
+                && is_own_color_count_subject(color_subj, subject)
+            {
+                let delta_coeff = |d: v2::PtDelta| -> i64 {
+                    match d {
+                        v2::PtDelta::Fixed(k) => i64::from(k),
+                        v2::PtDelta::PlusX => 1,
+                        v2::PtDelta::MinusX => -1,
+                    }
+                };
+                let p_coeff = delta_coeff(*power);
+                let t_coeff = delta_coeff(*toughness);
+                let mut parts = Vec::new();
+                if p_coeff != 0 || t_coeff != 0 || grant_keywords.is_empty() {
+                    parts.push(StaticPart::ModifyPTPerOwnColor {
+                        power: RulesInteger::from(p_coeff),
+                        toughness: RulesInteger::from(t_coeff),
+                    });
+                }
+                if !grant_keywords.is_empty() {
+                    let granted = lower_granted_keywords(grant_keywords, ctx)?;
+                    append_granted_keywords_static(&mut parts, granted);
+                }
+                let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector,
+                        parts: StaticParts(parts),
+                    },
+                    cond,
+                );
+            }
             let prev_self_ant = ctx.self_antecedent;
             let prev_host_ant = ctx.attached_host_antecedent;
             if matches!(subject, v2::SubjectRef::SelfObject) {
@@ -3772,6 +3807,24 @@ fn lower_rule_restriction_into_program(
                     cond,
                 );
             }
+            if is_opponent_abilities_only_filter(flt)
+                && !matches!(subject, Some(v2::SubjectRef::Player(_)))
+            {
+                let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: sel,
+                        parts: StaticParts(vec![StaticPart::Abilities(
+                            AbilityChange::grant_keywords([KeywordAbility::HexproofFrom(
+                                HexproofQuality::ActivatedOrTriggeredAbility,
+                            )]),
+                        )]),
+                    },
+                    cond,
+                );
+            }
             let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
             let (auras_only, colors) = lower_cant_be_targeted_by_filter(flt)?;
             push_static_ability(
@@ -3800,6 +3853,53 @@ fn lower_rule_restriction_into_program(
             }
         }
         v2::RuleRestrictionKind::CantBeCast => match subject {
+            Some(v2::SubjectRef::SelfObject) => {
+                if program.has_type(CardType::Land) {
+                    return Err(LoweringError::Unsupported("v2:static-rule-cant-be-cast"));
+                }
+                let Some(cond) = condition else {
+                    return Err(LoweringError::Unsupported("v2:static-rule-cant-be-cast"));
+                };
+                // "Cast this spell only if X" / "You can't cast ~ unless X" compiles as
+                // `CantBeCast` conditioned on `Not(X)`, so negate `cond` to get the
+                // cast-allowed predicate for `program.cast_timing`.
+                let allowed_cond = match cond {
+                    v2::ConditionExpr::Not(inner) => inner.as_ref().clone(),
+                    other => v2::ConditionExpr::Not(Box::new(other.clone())),
+                };
+                let timing = match &allowed_cond {
+                    v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn) => {
+                        CastTimingRestriction::DuringYourTurn
+                    }
+                    v2::ConditionExpr::Not(inner)
+                        if matches!(
+                            inner.as_ref(),
+                            v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn)
+                        ) =>
+                    {
+                        CastTimingRestriction::DuringOpponentsTurn
+                    }
+                    v2::ConditionExpr::EventCheck(v2::EventCheckKind::DuringStep(step)) => {
+                        CastTimingRestriction::DuringStep(lower_step(*step)?)
+                    }
+                    other => {
+                        let rc = lower_resolution_condition(other, ctx)?;
+                        if !rc.is_world_evaluable() {
+                            return Err(LoweringError::Unsupported("v2:static-rule-cant-be-cast"));
+                        }
+                        CastTimingRestriction::Condition(Box::new(rc))
+                    }
+                };
+                program.cast_timing = Some(match program.cast_timing.take() {
+                    None => timing,
+                    Some(CastTimingRestriction::All(mut items)) => {
+                        items.push(timing);
+                        CastTimingRestriction::All(items)
+                    }
+                    Some(existing) => CastTimingRestriction::All(vec![existing, timing]),
+                });
+                Ok(())
+            }
             Some(v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f))
                 if f.zones.is_empty() =>
             {
@@ -3933,7 +4033,19 @@ fn lower_rule_restriction_into_program(
         // Combat blocking / attacking restrictions mapped onto `StaticPart::BlockingRestriction`.
         combat_rule => {
             let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
-            let parts = lower_combat_rule_to_static_parts(combat_rule, ctx)?;
+            let prev_self = ctx.self_antecedent;
+            if matches!(
+                sel.power_anchor,
+                Some((
+                    _,
+                    DynamicStatAnchor::SourcePower | DynamicStatAnchor::SourceToughness
+                ))
+            ) {
+                ctx.self_antecedent = true;
+            }
+            let parts_res = lower_combat_rule_to_static_parts(combat_rule, ctx);
+            ctx.self_antecedent = prev_self;
+            let parts = parts_res?;
             let cond = lower_opt_static_cond(condition, ctx)?;
             push_static_ability(
                 program,
@@ -4014,6 +4126,13 @@ fn lower_combat_rule_to_static_parts(
         ]),
         v2::RuleRestrictionKind::CantBlockSubject(subj) => match subj.as_ref() {
             v2::SubjectRef::SelfObject => Ok(vec![StaticPart::BlockingRestriction(
+                BlockingRestriction::CannotBlockSource,
+            )]),
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It
+                | v2::AnaphoraRef::ThatCreature
+                | v2::AnaphoraRef::ThatPermanent,
+            ) if ctx.self_antecedent => Ok(vec![StaticPart::BlockingRestriction(
                 BlockingRestriction::CannotBlockSource,
             )]),
             v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
@@ -5351,6 +5470,60 @@ fn lower_trigger_modifier_into_program(
                 return Err(LoweringError::Unsupported(
                     "v2:static-trigger-modifier-zero",
                 ));
+            }
+            // Handle `"if a triggered ability of ~ or <other> triggers"` where the parser encodes
+            // `~` as an empty `ObjectFilter::default()` in the first branch of `AnyOf`.
+            if let Some((base, branches)) = extract_single_any_of(filter)
+                && base.is_empty()
+                && branches.len() == 2
+                && branches[0].is_empty()
+                && !branches[1].is_empty()
+            {
+                let self_sel = PermanentSelector {
+                    controller: ControllerSelector::SourceItself,
+                    ..PermanentSelector::default()
+                };
+                let prev_self = ctx.self_antecedent;
+                ctx.self_antecedent = true;
+                let other_res = lower_permanent_selector(
+                    &v2::SubjectRef::All(Box::new(branches[1].clone())),
+                    ctx,
+                );
+                ctx.self_antecedent = prev_self;
+                let mut other_sel = other_res?;
+                other_sel.exclude_source = true;
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::Modifier {
+                        id: ctx.alloc_static_id(),
+                        rule: StaticModifierRule::AdditionalTrigger(Box::new(
+                            TriggerMultiplierRule {
+                                additional: extra_count,
+                                event: TriggerMultiplierEvent::Any,
+                                triggering_source: Some(self_sel),
+                                exclude_self: false,
+                                exclude_sacrifice_triggers: false,
+                            },
+                        )),
+                    },
+                    None,
+                )?;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::Modifier {
+                        id: ctx.alloc_static_id(),
+                        rule: StaticModifierRule::AdditionalTrigger(Box::new(
+                            TriggerMultiplierRule {
+                                additional: extra_count,
+                                event: TriggerMultiplierEvent::Any,
+                                triggering_source: Some(other_sel),
+                                exclude_self: true,
+                                exclude_sacrifice_triggers: false,
+                            },
+                        )),
+                    },
+                    None,
+                );
             }
             if let Some(parts) = try_split_disjoint_any_of_filter(filter) {
                 for part in parts {
@@ -6825,6 +6998,73 @@ fn is_opponent_spells_or_abilities_filter(flt: &v2::ObjectFilter) -> bool {
     is_spells_or_abilities_with_controller(flt, Some(ControllerRelation::Opponents))
 }
 
+fn is_opponent_abilities_only_filter(flt: &v2::ObjectFilter) -> bool {
+    is_plain_targeting_source_fields(flt)
+        && flt.predicates.is_empty()
+        && flt.is_ability
+        && !flt.any_spell
+        && matches!(
+            flt.controller,
+            Some(ControllerRelation::Opponent | ControllerRelation::Opponents)
+        )
+}
+
+fn is_own_color_count_subject(
+    color_subj: &v2::SubjectRef,
+    affected_subject: &v2::SubjectRef,
+) -> bool {
+    if matches!(
+        color_subj,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It | v2::AnaphoraRef::ThatCreature | v2::AnaphoraRef::ThatPermanent
+        )
+    ) {
+        return true;
+    }
+    if matches!(color_subj, v2::SubjectRef::SelfObject)
+        && matches!(affected_subject, v2::SubjectRef::SelfObject)
+    {
+        return true;
+    }
+    color_subj == affected_subject
+        && matches!(
+            affected_subject,
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::EnchantedCreature
+                    | v2::AnaphoraRef::EquippedCreature
+                    | v2::AnaphoraRef::EnchantedPermanent
+            )
+        )
+}
+
+fn is_plain_color_source_filter(src: &v2::ObjectFilter, expected_colors: AstColorMask) -> bool {
+    src.any_permanent
+        && !src.any_card
+        && !src.any_spell
+        && !src.is_ability
+        && src.any_colors == expected_colors
+        && src.all_types.is_empty()
+        && src.any_types.is_empty()
+        && src.forbidden_types.is_empty()
+        && src.required_supertypes.is_empty()
+        && src.forbidden_supertypes.is_empty()
+        && src.subtypes.is_empty()
+        && src.forbidden_subtypes.is_empty()
+        && src.forbidden_colors.is_empty()
+        && src.color_arity.is_none()
+        && src.controller.is_none()
+        && src.owner.is_none()
+        && src.zones.is_empty()
+        && src.combat.is_none()
+        && src.tapped.is_none()
+        && src.token.is_none()
+        && src.required_keywords.is_empty()
+        && src.forbidden_keywords.is_empty()
+        && src.stat_bounds.is_empty()
+        && src.flags.is_empty()
+        && src.predicates.is_empty()
+}
+
 fn is_all_graveyard_cards_subject(subject: Option<&v2::SubjectRef>) -> bool {
     let Some(v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)) = subject
     else {
@@ -6958,6 +7198,28 @@ fn lower_cant_be_targeted_by_filter(
     }
     let auras_only = flt.subtypes.len() == 1 && flt.subtypes[0].eq_ignore_ascii_case("aura");
     let has_other_subtypes = !auras_only && !flt.subtypes.is_empty();
+    let matching_color_source_pred = match flt.predicates.as_slice() {
+        [] => false,
+        [v2::FilterPredicate::TargetsSubject(subj)]
+            if !auras_only
+                && flt.any_spell
+                && flt.is_ability
+                && !flt.any_colors.is_empty()
+                && flt.all_types.is_empty()
+                && flt.any_types.is_empty()
+                && !flt.any_permanent
+                && !flt.any_card
+                && matches!(
+                    subj.as_ref(),
+                    v2::SubjectRef::Group(src) if is_plain_color_source_filter(src, flt.any_colors)
+                ) =>
+        {
+            true
+        }
+        _ => {
+            return Err(LoweringError::Unsupported("v2:static-cant-be-targeted-by"));
+        }
+    };
     if has_other_subtypes
         || !flt.forbidden_types.is_empty()
         || !flt.required_supertypes.is_empty()
@@ -6975,7 +7237,7 @@ fn lower_cant_be_targeted_by_filter(
         || !flt.forbidden_keywords.is_empty()
         || !flt.stat_bounds.is_empty()
         || !flt.flags.is_empty()
-        || !flt.predicates.is_empty()
+        || (!matching_color_source_pred && !flt.predicates.is_empty())
     {
         return Err(LoweringError::Unsupported("v2:static-cant-be-targeted-by"));
     }

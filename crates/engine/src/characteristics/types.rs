@@ -1032,6 +1032,11 @@ pub struct PermanentSelector {
     pub min_power: Option<i64>,
     /// Optional maximum current power allowed on this recipient.
     pub max_power: Option<i64>,
+    /// Optional dynamic power comparison against a world anchor (e.g. `SourcePower`, `ControllerHandSize`).
+    pub power_anchor: Option<(
+        crate::program::Comparison,
+        crate::program::DynamicStatAnchor,
+    )>,
     /// Optional minimum current toughness required on this recipient.
     pub min_toughness: Option<i64>,
     /// Optional maximum current toughness allowed on this recipient.
@@ -1138,6 +1143,7 @@ impl Default for PermanentSelector {
             forbidden_counter_kind: None,
             min_power: None,
             max_power: None,
+            power_anchor: None,
             min_toughness: None,
             max_toughness: None,
             toughness_greater_than_power: false,

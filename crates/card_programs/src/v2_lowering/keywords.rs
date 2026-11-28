@@ -1302,13 +1302,20 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
 
-        // Kicker <cost>
+        // Kicker <cost> (including dual-kicker `Kicker {M1} and/or {M2}`)
         v2::KeywordKind::Kicker => {
             let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
                 return Err(LoweringError::Unsupported("v2:kw:kicker-param"));
             };
-            let add_cost = lower_kicker_cost(costs, ctx)?;
-            program.additional_cast_costs.push(add_cost);
+            if costs.len() >= 2 && costs.iter().all(|c| matches!(c, v2::Cost::Mana(_))) {
+                for single in costs {
+                    let add_cost = lower_kicker_cost(std::slice::from_ref(single), ctx)?;
+                    program.additional_cast_costs.push(add_cost);
+                }
+            } else {
+                let add_cost = lower_kicker_cost(costs, ctx)?;
+                program.additional_cast_costs.push(add_cost);
+            }
             Ok(())
         }
 
@@ -1722,22 +1729,25 @@ pub(crate) fn apply_face_keyword(
 
         // Morph / Megamorph / Disguise
         v2::KeywordKind::Morph => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:morph-cost")?;
-            program.face_up_abilities.push(FaceUpAbility::Morph(mana));
+            for mana in extract_single_fixed_or_hybrid_mana(&spec.param, "v2:kw:morph-cost")? {
+                program.face_up_abilities.push(FaceUpAbility::Morph(mana));
+            }
             Ok(())
         }
         v2::KeywordKind::Megamorph => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:megamorph-cost")?;
-            program
-                .face_up_abilities
-                .push(FaceUpAbility::Megamorph(mana));
+            for mana in extract_single_fixed_or_hybrid_mana(&spec.param, "v2:kw:megamorph-cost")? {
+                program
+                    .face_up_abilities
+                    .push(FaceUpAbility::Megamorph(mana));
+            }
             Ok(())
         }
         v2::KeywordKind::Disguise => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:disguise-cost")?;
-            program
-                .face_up_abilities
-                .push(FaceUpAbility::Disguise(mana));
+            for mana in extract_single_fixed_or_hybrid_mana(&spec.param, "v2:kw:disguise-cost")? {
+                program
+                    .face_up_abilities
+                    .push(FaceUpAbility::Disguise(mana));
+            }
             Ok(())
         }
 
@@ -3275,6 +3285,34 @@ fn extract_single_fixed_mana(
         return Err(LoweringError::Unsupported(err));
     };
     extract_fixed_mana_from_costs(costs, err)
+}
+
+fn extract_single_fixed_or_hybrid_mana(
+    param: &Option<v2::KeywordParam>,
+    err: &'static str,
+) -> LowerResult<Vec<ManaCost>> {
+    let Some(v2::KeywordParam::Cost(costs)) = param else {
+        return Err(LoweringError::Unsupported(err));
+    };
+    if let Ok(fixed) = extract_fixed_mana_from_costs(costs, err) {
+        return Ok(vec![fixed]);
+    }
+    let [v2::Cost::Mana(mc)] = costs.as_slice() else {
+        return Err(LoweringError::Unsupported(err));
+    };
+    let Some(expanded) = crate::v2_lowering::mutation::expand_hybrid_mana_cost(mc) else {
+        return Err(LoweringError::Unsupported(err));
+    };
+    let mut out = Vec::with_capacity(expanded.len());
+    for variant in &expanded {
+        let fixed =
+            lower_v2_fixed_mana_cost(variant).map_err(|_| LoweringError::Unsupported(err))?;
+        out.push(fixed);
+    }
+    if out.is_empty() {
+        return Err(LoweringError::Unsupported(err));
+    }
+    Ok(out)
 }
 
 fn extract_mana_with_hybrids_snow(

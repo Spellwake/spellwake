@@ -214,6 +214,12 @@ impl ColorMask {
         self.0 == 0
     }
 
+    /// Number of distinct colors set in this mask.
+    #[must_use]
+    pub const fn len(self) -> usize {
+        self.0.count_ones() as usize
+    }
+
     /// Whether this mask includes `color`.
     #[must_use]
     pub const fn contains(self, color: Color) -> bool {
@@ -1150,6 +1156,14 @@ impl ObjectFilterFlags {
     pub const HAS_ESCAPE: Self = Self(1 << 114);
     /// Aura card or permanent with an "enchant creature" restriction.
     pub const HAS_ENCHANT_CREATURE: Self = Self(1 << 115);
+    /// Object that dealt damage to the evaluating controller this turn.
+    pub const DEALT_DAMAGE_TO_CONTROLLER_THIS_TURN: Self = Self(1 << 116);
+    /// Object whose current colors include the color chosen during the current resolution (`chosen_effect_color`).
+    pub const MATCHES_CHOSEN_EFFECT_COLOR: Self = Self(1 << 117);
+    /// Aura or Equipment currently attached to the object bound in `BindingId::LOOP_OBJECT`.
+    pub const ATTACHED_TO_LOOP_OBJECT: Self = Self(1 << 118);
+    /// Object that dealt positive damage to any recipient this turn.
+    pub const DEALT_DAMAGE_BY_THIS_TURN: Self = Self(1 << 119);
 
     #[must_use]
     pub const fn union(self, other: Self) -> Self {

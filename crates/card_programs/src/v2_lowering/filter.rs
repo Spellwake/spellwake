@@ -9,6 +9,7 @@ use spellwake_engine::{
         Color, ColorFilter, CombatSelector, ControllerSelector, KeywordAbility, NameFilter,
         OwnerSelector, PermanentSelector, SelectorSubtype,
     },
+    land::LandType,
     program::{
         BodyTarget, CardType, CardTypeMask as EngineCardTypeMask, CombatFilter, Comparison,
         ControllerFilter, DynamicStatAnchor, ExactNameKey, ManaValueFilter, ObjectClause,
@@ -16,6 +17,7 @@ use spellwake_engine::{
         SingleSubtype, SourceRelation, SpellCastZoneFilter, SpellFilter, SpellSpecialFilter,
         SpellTargetShape, SubtypeFilter, SubtypeList, ToughnessFilter,
     },
+    toolbox::BindingId,
 };
 use spellwake_oracle_compiler::{ast, v2::ir as v2};
 
@@ -1532,17 +1534,22 @@ fn apply_predicates_to_clause(
                     | v2::AnaphoraRef::ThatToken
                     | v2::AnaphoraRef::ThatObject,
                 ) => {
-                    if ctx.last_moved_binding.is_some() {
+                    let flag = if let Some(binding) = ctx.in_loop_object {
+                        if binding == BindingId::LOOP_OBJECT {
+                            ObjectFilterFlags::ATTACHED_TO_LOOP_OBJECT
+                        } else {
+                            return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
+                        }
+                    } else if ctx.last_moved_binding.is_some() {
                         return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
-                    }
-                    let flag = if ctx.has_object_target {
+                    } else if ctx.has_object_target {
                         ObjectFilterFlags::ATTACHED_TO_TARGET
                     } else if ctx.attached_host_antecedent {
                         ObjectFilterFlags::ATTACHED_TO_HOST
-                    } else if ctx.in_trigger {
-                        ObjectFilterFlags::ATTACHED_TO_TRIGGER
                     } else if ctx.self_antecedent {
                         ObjectFilterFlags::ATTACHED_TO_SOURCE
+                    } else if ctx.in_trigger {
+                        ObjectFilterFlags::ATTACHED_TO_TRIGGER
                     } else {
                         return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
                     };
@@ -1736,11 +1743,23 @@ fn apply_predicates_to_clause(
                     }
                 };
             }
-            v2::FilterPredicate::DealtDamageToPlayerThisTurn(_) => {
-                return Err(LoweringError::Unsupported(
-                    "v2:filter:pred:dealt-damage-to-player-this-turn",
-                ));
-            }
+            v2::FilterPredicate::DealtDamageToPlayerThisTurn(player) => match player {
+                v2::PlayerRef::AnyPlayer => {
+                    clause.flags = clause
+                        .flags
+                        .union(ObjectFilterFlags::DEALT_DAMAGE_BY_THIS_TURN);
+                }
+                v2::PlayerRef::You => {
+                    clause.flags = clause
+                        .flags
+                        .union(ObjectFilterFlags::DEALT_DAMAGE_TO_CONTROLLER_THIS_TURN);
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:dealt-damage-to-player-this-turn",
+                    ));
+                }
+            },
             v2::FilterPredicate::FromOutsideHand => {
                 return Err(LoweringError::Unsupported(
                     "v2:filter:pred:from-outside-hand",
@@ -1801,7 +1820,9 @@ fn apply_predicates_to_clause(
                 ));
             }
             v2::FilterPredicate::OfThatColor => {
-                return Err(LoweringError::Unsupported("v2:filter:pred:of-that-color"));
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::MATCHES_CHOSEN_EFFECT_COLOR);
             }
             v2::FilterPredicate::LesserManaValue { or_equal } => {
                 if clause.mana_value != ManaValueFilter::Any {
@@ -3394,6 +3415,12 @@ fn apply_excluded_group_to_selector(
                 .insert(lower_keyword_kind_plain(*kw)?);
             return Ok(());
         }
+        if ex.keywords_match_any && !ex.required_keywords.is_empty() {
+            for &kw in &ex.required_keywords {
+                sel.forbidden_keywords.insert(lower_keyword_kind_plain(kw)?);
+            }
+            return Ok(());
+        }
         return Err(LoweringError::Unsupported(
             "v2:selector:unsupported-predicate",
         ));
@@ -3555,6 +3582,31 @@ fn apply_excluded_group_to_selector(
     Err(LoweringError::Unsupported(
         "v2:selector:unsupported-predicate",
     ))
+}
+
+fn lower_selector_power_anchor(
+    expr: &v2::ValueExpr,
+    ctx: &LowerCtx<'_>,
+) -> Option<DynamicStatAnchor> {
+    if let v2::ValueExpr::ObjectStat { subject, .. } = expr
+        && !matches!(
+            subject.as_ref(),
+            v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource)
+        )
+    {
+        return None;
+    }
+    let anchor = lower_dynamic_stat_anchor(expr, ctx)?;
+    match anchor {
+        DynamicStatAnchor::SourcePower
+        | DynamicStatAnchor::SourceToughness
+        | DynamicStatAnchor::ControllerHandSize
+        | DynamicStatAnchor::ControllerGraveyardCount
+        | DynamicStatAnchor::ControllerControlledCount(_)
+        | DynamicStatAnchor::ControllerLandSubtypeCount(_)
+        | DynamicStatAnchor::ControllerSubtypeCount(_) => Some(anchor),
+        _ => None,
+    }
 }
 
 fn lower_filter_to_permanent_selector(
@@ -3731,6 +3783,13 @@ fn lower_filter_to_permanent_selector(
             continue;
         }
         let Some(n) = lower_value_const(bound.value.as_ref()) else {
+            if bound.stat == ast::StatKind::Power
+                && sel.power_anchor.is_none()
+                && let Some(anchor) = lower_selector_power_anchor(bound.value.as_ref(), ctx)
+            {
+                sel.power_anchor = Some((lower_compare_op(bound.op), anchor));
+                continue;
+            }
             return Err(LoweringError::Unsupported("v2:selector:dynamic-stat-bound"));
         };
         let n64 = i64::from(n);
@@ -3966,6 +4025,17 @@ fn lower_filter_to_permanent_selector(
             }
             v2::FilterPredicate::OfChosenCreatureType => {
                 sel.matches_source_entry_type = true;
+            }
+            v2::FilterPredicate::HasBasicLandType
+                if sel.land_subtype.is_none() && sel.any_land_subtypes.is_empty() =>
+            {
+                sel.any_land_subtypes.extend([
+                    LandType::Plains,
+                    LandType::Island,
+                    LandType::Swamp,
+                    LandType::Mountain,
+                    LandType::Forest,
+                ]);
             }
             v2::FilterPredicate::NamedSelf => {
                 sel.name = NameFilter::SharesWithSource;

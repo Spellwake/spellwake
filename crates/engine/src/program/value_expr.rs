@@ -39,6 +39,8 @@ pub enum ObjectStatKind {
     Toughness,
     ManaValue,
     Loyalty,
+    /// Number of colors the object currently has (0 for colorless, 1..=5).
+    ColorCount,
 }
 
 /// Aggregation operator over matching battlefield objects.
@@ -213,6 +215,8 @@ pub enum SourceStateExpr {
     EnteredFromZone(super::SourceZoneFilter),
     /// `1` if the related donor player is the ability source's controller, else `0`.
     DonorControlledByController,
+    /// `1` if the source spell/permanent was kicked with printed kicker index `usize`, else `0`.
+    KickedIndex(usize),
 }
 
 /// Coarse turn phase tested by [`PlayerStatExpr::IsInPhase`].
@@ -450,6 +454,12 @@ pub enum PlayerStatExpr {
         zone: ValueZone,
         filter: Box<ObjectFilter>,
     },
+    /// Maximum number of cards in any active opponent's graveyard (0 if no opponents).
+    OpponentMaxGraveyardSize,
+    /// Number of cards `ResolvingPlayer` has drawn this turn.
+    PlayerCardsDrawnThisTurn(ResolvingPlayer),
+    /// Total number of times `ResolvingPlayer` has cast a commander from the command zone this game.
+    CommanderCastCount(ResolvingPlayer),
 }
 
 /// Subject tested by [`ValueExpr::ObjectMatches`] (evaluates to `1` if matched, `0` otherwise).
@@ -545,6 +555,8 @@ pub enum EventValueKind {
     DamagePreventedThisWay,
     /// Total damage dealt during the current resolution (e.g. "equal to the damage dealt this way").
     DamageDealtThisResolution,
+    /// Total excess damage dealt during the current resolution (e.g. "equal to the excess damage dealt this way").
+    ExcessDamageDealtThisResolution,
     /// `1` if damage was dealt during this resolution (optionally combat-only).
     DealtDamageThisWay {
         combat_only: bool,
@@ -995,7 +1007,9 @@ impl ValueExpr {
                 | PlayerStatExpr::LandsEnteredThisTurn(p)
                 | PlayerStatExpr::ActivatedGraveyardAbilityThisTurn(p)
                 | PlayerStatExpr::PlayerLifeLostLastTurn(p)
-                | PlayerStatExpr::ControlledDistinctCreaturePowers(p) => world_player(*p),
+                | PlayerStatExpr::ControlledDistinctCreaturePowers(p)
+                | PlayerStatExpr::PlayerCardsDrawnThisTurn(p)
+                | PlayerStatExpr::CommanderCastCount(p) => world_player(*p),
                 PlayerStatExpr::ControlledDistinctNames { player, filter }
                 | PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
                     world_player(*player) && world_filter(filter.as_ref())
@@ -1008,7 +1022,8 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentsWithMoreCardsInHandThanController
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
                 | PlayerStatExpr::PlayersBeingAttacked
-                | PlayerStatExpr::PlayersWithMoreLandsThanController => true,
+                | PlayerStatExpr::PlayersWithMoreLandsThanController
+                | PlayerStatExpr::OpponentMaxGraveyardSize => true,
                 PlayerStatExpr::FilteredCounterTotal { filter, .. } => {
                     world_filter(filter.as_ref())
                 }
@@ -1227,7 +1242,9 @@ impl ValueExpr {
                 | PlayerStatExpr::LandsEnteredThisTurn(p)
                 | PlayerStatExpr::ActivatedGraveyardAbilityThisTurn(p)
                 | PlayerStatExpr::PlayerLifeLostLastTurn(p)
-                | PlayerStatExpr::ControlledDistinctCreaturePowers(p) => trig_player(*p),
+                | PlayerStatExpr::ControlledDistinctCreaturePowers(p)
+                | PlayerStatExpr::PlayerCardsDrawnThisTurn(p)
+                | PlayerStatExpr::CommanderCastCount(p) => trig_player(*p),
                 PlayerStatExpr::ControlledDistinctNames { player, filter }
                 | PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
                     trig_player(*player) && world_filter(filter.as_ref())
@@ -1240,7 +1257,8 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentsWithMoreCardsInHandThanController
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
                 | PlayerStatExpr::PlayersBeingAttacked
-                | PlayerStatExpr::PlayersWithMoreLandsThanController => true,
+                | PlayerStatExpr::PlayersWithMoreLandsThanController
+                | PlayerStatExpr::OpponentMaxGraveyardSize => true,
                 PlayerStatExpr::FilteredCounterTotal { filter, .. } => {
                     world_filter(filter.as_ref())
                 }
@@ -1635,6 +1653,8 @@ impl ValueExpr {
                     | PlayerStatExpr::ActivatedGraveyardAbilityThisTurn(r)
                     | PlayerStatExpr::PlayerLifeLostLastTurn(r)
                     | PlayerStatExpr::ControlledDistinctCreaturePowers(r)
+                    | PlayerStatExpr::PlayerCardsDrawnThisTurn(r)
+                    | PlayerStatExpr::CommanderCastCount(r)
                     | PlayerStatExpr::PlayerHasMostLife { player: r, .. } => role_uses(*r),
                     PlayerStatExpr::ControlsGreatestStat {
                         player: r, filter, ..
@@ -1887,6 +1907,8 @@ impl ValueExpr {
                 | PlayerStatExpr::ActivatedGraveyardAbilityThisTurn(r)
                 | PlayerStatExpr::PlayerLifeLostLastTurn(r)
                 | PlayerStatExpr::ControlledDistinctCreaturePowers(r)
+                | PlayerStatExpr::PlayerCardsDrawnThisTurn(r)
+                | PlayerStatExpr::CommanderCastCount(r)
                 | PlayerStatExpr::PlayerHasMostLife { player: r, .. } => role_family(*r),
                 PlayerStatExpr::IsInStep { player, .. }
                 | PlayerStatExpr::IsInPhase { player, .. } => {
@@ -2297,7 +2319,9 @@ impl ValueExpr {
                             Err(DefinitionError::OperandFamily)
                         }
                     }
-                    ObjectStatKind::ManaValue | ObjectStatKind::Loyalty => {
+                    ObjectStatKind::ManaValue
+                    | ObjectStatKind::Loyalty
+                    | ObjectStatKind::ColorCount => {
                         if facts.has_object_or_spell_target {
                             Ok(())
                         } else {
@@ -2646,7 +2670,8 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentsWithMoreCardsInHandThanController
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
                 | PlayerStatExpr::PlayersBeingAttacked
-                | PlayerStatExpr::PlayersWithMoreLandsThanController => Ok(()),
+                | PlayerStatExpr::PlayersWithMoreLandsThanController
+                | PlayerStatExpr::OpponentMaxGraveyardSize => Ok(()),
                 PlayerStatExpr::FilteredCounterTotal { filter, .. }
                 | PlayerStatExpr::DistinctManaValuesMatching { filter, .. } => filter
                     .validate_vocabulary(vocabulary)
@@ -2770,6 +2795,8 @@ impl ValueExpr {
                 | PlayerStatExpr::ActivatedGraveyardAbilityThisTurn(role)
                 | PlayerStatExpr::PlayerLifeLostLastTurn(role)
                 | PlayerStatExpr::ControlledDistinctCreaturePowers(role)
+                | PlayerStatExpr::PlayerCardsDrawnThisTurn(role)
+                | PlayerStatExpr::CommanderCastCount(role)
                 | PlayerStatExpr::PlayerHasMostLife { player: role, .. } => {
                     if matches!(
                         role,
@@ -3010,6 +3037,7 @@ impl ValueExpr {
                 | EventValueKind::AdditionalCostPaid
                 | EventValueKind::DamagePreventedThisWay
                 | EventValueKind::DamageDealtThisResolution
+                | EventValueKind::ExcessDamageDealtThisResolution
                 | EventValueKind::DealtDamageThisWay { .. }
                 | EventValueKind::SharesCardTypeWithLinkedExile(_) => Ok(()),
             },
@@ -3301,6 +3329,7 @@ impl ValueExpr {
                 | EventValueKind::AdditionalCostPaid
                 | EventValueKind::DamagePreventedThisWay
                 | EventValueKind::DamageDealtThisResolution
+                | EventValueKind::ExcessDamageDealtThisResolution
                 | EventValueKind::DealtDamageThisWay { .. }
                 | EventValueKind::SharesCardTypeWithLinkedExile(_) => Ok(()),
             },
@@ -3357,5 +3386,6 @@ const fn is_cast_time_unbound_safe(kind: SourceStateExpr) -> bool {
             | SourceStateExpr::CastFromExile
             | SourceStateExpr::ManaSpentToCast
             | SourceStateExpr::Bargained
+            | SourceStateExpr::KickedIndex(_)
     )
 }

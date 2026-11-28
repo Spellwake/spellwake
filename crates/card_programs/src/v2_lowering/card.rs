@@ -28,9 +28,10 @@ use spellwake_engine::{
     program::{
         BodyTarget, CardType, CastTimingRestriction, CounterTriggerKind, DieRollBand, Disturb,
         EnchantmentSubtype, ExecutableBody, GrowthKeyword, Instruction, ModalUniqueness,
-        ObjectClause, ObjectFilter, Program, ProgramKind, SelfFlashPermission, SourceRelation,
-        SpellModes, SpellSubtype, SplitCard, StatusTriggerKind, TriggerCondition, TriggerEvent,
-        TriggerGrouping, TriggerSpec, TriggeredAbility, ValueExpr as EngineValueExpr,
+        ObjectClause, ObjectFilter, PlayerRelation, Program, ProgramKind, SelfFlashPermission,
+        SourceRelation, SpellModes, SpellSubtype, SplitCard, StatusTriggerKind, TriggerCondition,
+        TriggerEvent, TriggerGrouping, TriggerSpec, TriggerZone, TriggeredAbility,
+        ValueExpr as EngineValueExpr,
     },
     toolbox::{
         ApplyContinuousSpec, CounterOp, MutateObjectSpec, ObjectMutation, ObjectQuery,
@@ -58,7 +59,7 @@ use crate::v2_lowering::{
     ctx::{LowerCtx, cached_oracle_vocab},
     effect::lower_effect_body,
     error::{LowerResult, LoweringError},
-    keywords::{apply_face_keyword, simple_keyword_ability},
+    keywords::{apply_face_keyword, lower_granted_keywords, simple_keyword_ability},
     replacement::lower_replacement_into_program,
     static_ability::{lower_static_into_program, push_static_ability},
     trigger::{lower_triggered_ability, lower_triggered_body},
@@ -325,6 +326,160 @@ fn extract_spell_conditional_flash(eff: &v2::Effect) -> Option<&v2::ConditionExp
     }
 }
 
+fn populate_kicker_costs(
+    keywords: &[v2::KeywordSpec],
+    is_spell: bool,
+    program: &Program,
+    ctx: &mut LowerCtx<'_>,
+) {
+    for kw in keywords {
+        match kw.kind {
+            v2::KeywordKind::Kicker => {
+                if let Some(v2::KeywordParam::Cost(costs)) = &kw.param {
+                    if costs.len() >= 2 && costs.iter().all(|c| matches!(c, v2::Cost::Mana(_))) {
+                        for single in costs {
+                            ctx.kicker_costs.push(single.clone());
+                        }
+                    } else if let Some(first) = costs.first() {
+                        ctx.kicker_costs.push(first.clone());
+                    }
+                }
+            }
+            v2::KeywordKind::Multikicker => {
+                if let Some(v2::KeywordParam::Cost(costs)) = &kw.param
+                    && let Some(first) = costs.first()
+                {
+                    ctx.kicker_costs.push(first.clone());
+                }
+            }
+            v2::KeywordKind::Buyback | v2::KeywordKind::Entwine => {
+                // Keep `ctx.kicker_costs` indices aligned with `program.additional_cast_costs`.
+                ctx.kicker_costs.push(v2::Cost::TapSelf);
+            }
+            v2::KeywordKind::Replicate if !program.has_type(CardType::Land) => {
+                ctx.kicker_costs.push(v2::Cost::TapSelf);
+            }
+            v2::KeywordKind::Offspring | v2::KeywordKind::Squad if !is_spell => {
+                ctx.kicker_costs.push(v2::Cost::TapSelf);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn clear_ctx_body_state(ctx: &mut LowerCtx<'_>) {
+    ctx.in_trigger = false;
+    ctx.has_object_target = false;
+    ctx.last_player_target = None;
+    ctx.in_loop_player = false;
+    ctx.in_loop_object = None;
+    ctx.bound_x_slot = None;
+    ctx.last_moved_binding = None;
+    ctx.last_unchosen_binding = None;
+    ctx.last_succeeded_binding = None;
+    ctx.self_antecedent = false;
+    ctx.attached_host_antecedent = false;
+    ctx.delayed_tag_key = None;
+    ctx.is_spell_body = false;
+    ctx.last_damage_was_self = false;
+    ctx.last_zone_put = None;
+    ctx.inside_control_flow_depth = 0;
+}
+
+fn extract_spell_delayed_step(
+    trigger: &v2::TriggerSpec,
+) -> Option<(spellwake_oracle_compiler::ast::TurnStepAst, bool)> {
+    if trigger.intervening_if.is_some() {
+        return None;
+    }
+    let [v2::TriggerEvent::StepBegins { step, owner }] = trigger.events.as_slice() else {
+        return None;
+    };
+    match owner {
+        v2::StepOwner::YourNext => Some((*step, true)),
+        v2::StepOwner::Next
+        | v2::StepOwner::NextTurn
+        | v2::StepOwner::The
+        | v2::StepOwner::ThatTurn
+        | v2::StepOwner::ThatCombat => Some((*step, false)),
+        _ => None,
+    }
+}
+
+fn is_spell_delayed_event(ev: &v2::TriggerEvent) -> bool {
+    match ev {
+        v2::TriggerEvent::Blocks { .. }
+        | v2::TriggerEvent::BecomesBlocked { .. }
+        | v2::TriggerEvent::Attacks { .. } => true,
+        v2::TriggerEvent::DealsDamage { source, .. } => {
+            !matches!(source, Some(v2::SubjectRef::SelfObject))
+        }
+        v2::TriggerEvent::StepBegins {
+            step: spellwake_oracle_compiler::ast::TurnStepAst::BeginningOfCombat,
+            owner: v2::StepOwner::Each,
+        } => true,
+        _ => false,
+    }
+}
+
+fn is_spell_delayed_event_trigger(trigger: &v2::TriggerSpec) -> bool {
+    trigger.intervening_if.is_none()
+        && !trigger.events.is_empty()
+        && trigger.events.iter().all(is_spell_delayed_event)
+}
+
+fn is_spell_delayed_trigger_ability(ab: &v2::Ability) -> bool {
+    matches!(
+        ab,
+        v2::Ability::Triggered { trigger, .. }
+            if extract_spell_delayed_step(trigger).is_some()
+                || is_spell_delayed_event_trigger(trigger)
+    )
+}
+
+fn cond_requires_self_in_graveyard(cond: &v2::ConditionExpr) -> bool {
+    match cond {
+        v2::ConditionExpr::InZone { subject, zone } => {
+            matches!(subject.as_ref(), v2::SubjectRef::SelfObject)
+                && zone.zone == v2::ZoneKind::Graveyard
+        }
+        v2::ConditionExpr::And(a, b) => {
+            cond_requires_self_in_graveyard(a) || cond_requires_self_in_graveyard(b)
+        }
+        _ => false,
+    }
+}
+
+fn append_spell_delayed_instructions(
+    program: &mut Program,
+    instrs: Vec<Instruction>,
+) -> LowerResult<()> {
+    if instrs.is_empty() {
+        return Ok(());
+    }
+    let ProgramKind::Spell(spell) = &mut program.kind else {
+        return Err(LoweringError::Unsupported("v2:spell:delayed-not-spell"));
+    };
+    if let Some(modes) = &mut spell.modes {
+        if let Some(suffix) = &mut modes.suffix {
+            suffix.instructions.extend(instrs.clone());
+        } else {
+            modes.suffix = Some(Box::new(ExecutableBody::new(
+                BodyTarget::None,
+                instrs.clone(),
+            )));
+        }
+    } else {
+        spell.body.instructions.extend(instrs.clone());
+    }
+    if let Some(spellwake_engine::program::ConditionalCastCost::Overload { each, .. }) =
+        &mut program.conditional_cost
+    {
+        each.instructions.extend(instrs);
+    }
+    Ok(())
+}
+
 fn lower_face_v2_inner(
     card: &InventoryCard,
     face: &CatalogFace,
@@ -345,6 +500,7 @@ fn lower_face_v2_inner(
         && compiled.replacements.is_empty();
     ctx.link_exiles_to_source = face_reads_exiled_with_self(compiled);
     let is_spell = matches!(program.kind, ProgramKind::Spell(_));
+    populate_kicker_costs(&compiled.keywords, is_spell, &program, &mut ctx);
 
     // Wire Siege defeated trigger (exile defeated Siege, then cast transformed).
     if program.has_type(CardType::Battle)
@@ -413,20 +569,26 @@ fn lower_face_v2_inner(
                 spell_exec_effects.push(eff.clone());
             }
         }
-        if spell_exec_effects.is_empty() {
+        let has_spell_delayed_trigger = compiled
+            .abilities
+            .iter()
+            .any(is_spell_delayed_trigger_ability);
+        if spell_exec_effects.is_empty() && !has_spell_delayed_trigger {
             return Err(LoweringError::Unsupported("v2:spell:empty-effects"));
         }
         if !spell_restrictions.is_empty() {
             program.cast_timing = lower_cast_timing_restrictions(&spell_restrictions, &mut ctx)?;
         }
-        let prev_is_spell = ctx.is_spell_body;
-        ctx.is_spell_body = true;
-        let spell_res = lower_spell_effects_v2(&spell_exec_effects, &mut ctx);
-        ctx.is_spell_body = prev_is_spell;
-        let (body, modes) = spell_res?;
-        if let ProgramKind::Spell(spell) = &mut program.kind {
-            spell.body = body;
-            spell.modes = modes;
+        if !spell_exec_effects.is_empty() {
+            let prev_is_spell = ctx.is_spell_body;
+            ctx.is_spell_body = true;
+            let spell_res = lower_spell_effects_v2(&spell_exec_effects, &mut ctx);
+            ctx.is_spell_body = prev_is_spell;
+            let (body, modes) = spell_res?;
+            if let ProgramKind::Spell(spell) = &mut program.kind {
+                spell.body = body;
+                spell.modes = modes;
+            }
         }
     } else if !compiled.spell_effects.is_empty() {
         return Err(LoweringError::Unsupported("v2:permanent:has-spell-effects"));
@@ -696,7 +858,52 @@ fn lower_face_v2_inner(
                 }
             }
             v2::Ability::Triggered { trigger, body } => {
+                if is_spell && let Some((step, own_step_only)) = extract_spell_delayed_step(trigger)
+                {
+                    clear_ctx_body_state(&mut ctx);
+                    let engine_step = lower_step(step)?;
+                    let sub_body = lower_effect_body(body, &mut ctx)?;
+                    append_spell_delayed_instructions(
+                        &mut program,
+                        vec![Instruction::ScheduleDelayedStepTrigger {
+                            step: engine_step,
+                            own_step_only,
+                            body: Box::new(sub_body),
+                        }],
+                    )?;
+                    continue;
+                }
+                if is_spell && is_spell_delayed_event_trigger(trigger) {
+                    clear_ctx_body_state(&mut ctx);
+                    let lowered = lower_triggered_ability(trigger, body, &mut ctx)?;
+                    let instrs = lowered
+                        .into_iter()
+                        .map(|ta| Instruction::ScheduleDelayedEventTrigger {
+                            trigger: Box::new(ta.condition),
+                            body: Box::new(ta.body),
+                            expires: ResolvedDuration::UntilEndOfTurn,
+                            once: false,
+                            bind_target: false,
+                        })
+                        .collect();
+                    append_spell_delayed_instructions(&mut program, instrs)?;
+                    continue;
+                }
+                if is_spell {
+                    clear_ctx_body_state(&mut ctx);
+                }
                 let mut lowered = lower_triggered_ability(trigger, body, &mut ctx)?;
+                if trigger
+                    .intervening_if
+                    .as_ref()
+                    .is_some_and(cond_requires_self_in_graveyard)
+                {
+                    for tr in &mut lowered {
+                        if tr.condition.zone == TriggerZone::Battlefield {
+                            tr.condition.zone = TriggerZone::Graveyard;
+                        }
+                    }
+                }
                 if is_class && let Some(lvl) = current_class_level {
                     let gate = TriggerCondition::SourceClassLevelAtLeast(lvl);
                     for tr in &mut lowered {
@@ -737,10 +944,20 @@ fn lower_face_v2_inner(
             v2::Ability::StickerRow { .. } => {
                 return Err(LoweringError::Unsupported("v2:ability:sticker-row"));
             }
-            v2::Ability::CaseSolveCondition(_) | v2::Ability::CaseSolved(_) => {
-                return Err(LoweringError::Unsupported("v2:ability:case-solve"));
+            v2::Ability::CaseSolveCondition(cond) => {
+                lower_case_solve_condition(cond, &mut program, &mut ctx)?;
+            }
+            v2::Ability::CaseSolved(subface) => {
+                lower_case_solved(subface, &mut program, &mut ctx)?;
             }
         }
+    }
+
+    if let ProgramKind::Spell(spell) = &program.kind
+        && spell.modes.is_none()
+        && spell.body.instructions.is_empty()
+    {
+        return Err(LoweringError::Unsupported("v2:spell:empty-effects"));
     }
 
     if !table_rows.is_empty() {
@@ -798,6 +1015,31 @@ fn lower_face_v2_inner(
                 .is_some()
         {
             return Err(LoweringError::Unsupported("v2:saga:duplicate-entry-tap"));
+        }
+    }
+
+    // Refine generic entry-chosen-color lands (Thriving lands / Baldur's Gate Gates) to exclude
+    // the fixed mana color produced alongside the chosen color, matching Program::validate.
+    if let ProgramKind::Permanent(def) = &mut program.kind
+        && let Some(entry_tap) = def.entry_tap
+        && matches!(
+            entry_tap,
+            EntryTap::AlwaysChooseColor | EntryTap::ChooseColor
+        )
+    {
+        let mut fixed_colors = program
+            .mana
+            .iter()
+            .filter_map(|ability| ability.output.entry_chosen_fixed_color());
+        if let Some(first) = fixed_colors.next()
+            && first != ManaType::Colourless
+            && fixed_colors.all(|c| c == first)
+        {
+            def.entry_tap = Some(match entry_tap {
+                EntryTap::AlwaysChooseColor => EntryTap::AlwaysChooseColorExcept(first),
+                EntryTap::ChooseColor => EntryTap::ChooseColorExcept(first),
+                _ => entry_tap,
+            });
         }
     }
 
@@ -1858,6 +2100,196 @@ fn lower_saga_chapter_ability(
             body: exec_body.clone(),
         });
     }
+    Ok(())
+}
+
+fn lower_case_solve_condition(
+    cond: &v2::ConditionExpr,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    if program.permanent().is_none() {
+        return Err(LoweringError::Unsupported("v2:ability:case-solve"));
+    }
+    let prev_in_trigger = ctx.in_trigger;
+    let prev_has_participant = ctx.trigger_has_participant;
+    let prev_is_spell_cast = ctx.trigger_is_spell_cast;
+    let prev_self_antecedent = ctx.self_antecedent;
+    ctx.in_trigger = true;
+    ctx.trigger_has_participant = false;
+    ctx.trigger_is_spell_cast = false;
+    ctx.self_antecedent = true;
+    let rc_res = lower_resolution_condition(cond, ctx);
+    ctx.in_trigger = prev_in_trigger;
+    ctx.trigger_has_participant = prev_has_participant;
+    ctx.trigger_is_spell_cast = prev_is_spell_cast;
+    ctx.self_antecedent = prev_self_antecedent;
+    let rc = rc_res?;
+    if !rc.is_trigger_world_evaluable() {
+        return Err(LoweringError::Unsupported("v2:ability:case-solve-cond"));
+    }
+    let gate = TriggerCondition::And(
+        Box::new(TriggerCondition::SourceIsUnsolved),
+        Box::new(TriggerCondition::Eval(Box::new(rc))),
+    );
+    program.triggered.push(TriggeredAbility {
+        id: ctx.alloc_triggered_id(),
+        condition: TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(gate),
+        grouping: TriggerGrouping::EachOccurrence,
+        body: ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::MutateObject(Box::new(
+                MutateObjectSpec::solve_case(),
+            ))],
+        ),
+    });
+    Ok(())
+}
+
+fn lower_case_solved(
+    subface: &CompiledFaceV2,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    if !subface.is_ok() {
+        return Err(LoweringError::ParseIncomplete);
+    }
+    if program.permanent().is_none() || !subface.spell_effects.is_empty() {
+        return Err(LoweringError::Unsupported("v2:ability:case-solve"));
+    }
+
+    let prev_act_len = program.activated.len();
+    let prev_mana_len = program.mana.len();
+    let prev_trig_len = program.triggered.len();
+    let prev_zone_rep_len = program.zone_replacements.len();
+    let prev_entry_counter_len = program.entry_counter_abilities.len();
+    let prev_cast_red_len = program.cast_reductions.len();
+    let prev_entry_tap = program.permanent().and_then(|p| p.entry_tap);
+    let prev_entry_copy = program.entry_copy.clone();
+    let prev_entry_tap_unless = program.entry_tap_unless.clone();
+    let prev_attack_req = program.attack_requirement;
+    let prev_add_attack_reqs = program.additional_attack_requirements.len();
+    let prev_combat_limits = program.combat_limits;
+
+    let mut existing_static_ids = BTreeSet::new();
+    if let Some(ref c) = program.continuous {
+        existing_static_ids.insert(c.id());
+    }
+    for a in &program.additional_battlefield_abilities {
+        existing_static_ids.insert(a.id());
+    }
+
+    if !subface.keywords.is_empty() {
+        let parts = lower_granted_keywords(&subface.keywords, ctx)?;
+        if parts.has_ability_change() {
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: PermanentSelector {
+                        controller: ControllerSelector::SourceItself,
+                        ..PermanentSelector::default()
+                    },
+                    parts: StaticParts(vec![StaticPart::Abilities(parts.ability_change)]),
+                },
+                None,
+            )?;
+        }
+        program.triggered.extend(parts.extra_triggers);
+        for (ab, res) in parts.extra_activated {
+            if let Some(r) = res {
+                program.activation_restrictions.insert(ab.id, r);
+            }
+            program.activated.push(ab);
+        }
+    }
+
+    for rep in &subface.replacements {
+        lower_replacement_into_program(rep, program, ctx)?;
+    }
+    for st in &subface.statics {
+        lower_static_into_program(st, program, ctx)?;
+    }
+    for ab in &subface.abilities {
+        match ab {
+            v2::Ability::Activated {
+                cost,
+                body,
+                restrictions,
+            } => lower_activated_ability(cost, body, restrictions, program, ctx)?,
+            v2::Ability::Triggered { trigger, body } => {
+                let lowered = lower_triggered_ability(trigger, body, ctx)?;
+                program.triggered.extend(lowered);
+            }
+            v2::Ability::Loyalty { .. }
+            | v2::Ability::SagaChapter { .. }
+            | v2::Ability::TableRow { .. }
+            | v2::Ability::StickerRow { .. }
+            | v2::Ability::CaseSolveCondition(_)
+            | v2::Ability::CaseSolved(_) => {
+                return Err(LoweringError::Unsupported("v2:ability:case-solve"));
+            }
+        }
+    }
+
+    // Fail closed if any solved sub-ability mutated ungated permanent-level fields.
+    if program.mana.len() != prev_mana_len
+        || program.zone_replacements.len() != prev_zone_rep_len
+        || program.entry_counter_abilities.len() != prev_entry_counter_len
+        || program.cast_reductions.len() != prev_cast_red_len
+        || program.permanent().and_then(|p| p.entry_tap) != prev_entry_tap
+        || program.entry_copy != prev_entry_copy
+        || program.entry_tap_unless != prev_entry_tap_unless
+        || program.attack_requirement != prev_attack_req
+        || program.additional_attack_requirements.len() != prev_add_attack_reqs
+        || program.combat_limits != prev_combat_limits
+    {
+        return Err(LoweringError::Unsupported("v2:ability:case-solved-ungated"));
+    }
+
+    // Gate every newly added static ability with `StaticSourceCondition::SourceIsSolved`.
+    let mut added_static_ids = Vec::new();
+    if let Some(ref c) = program.continuous
+        && !existing_static_ids.contains(&c.id())
+    {
+        added_static_ids.push(c.id());
+    }
+    for a in &program.additional_battlefield_abilities {
+        if !existing_static_ids.contains(&a.id()) {
+            added_static_ids.push(a.id());
+        }
+    }
+    for id in added_static_ids {
+        let combined = match program.static_conditions.remove(&id) {
+            Some(prev) => StaticSourceCondition::And(
+                Box::new(StaticSourceCondition::SourceIsSolved),
+                Box::new(prev),
+            ),
+            None => StaticSourceCondition::SourceIsSolved,
+        };
+        program.static_conditions.insert(id, combined);
+    }
+
+    // Gate every newly added activated ability with `ActivationRestriction::SourceIsSolved`.
+    for added in &program.activated[prev_act_len..] {
+        let existing = program.activation_restrictions.remove(&added.id);
+        program.activation_restrictions.insert(
+            added.id,
+            combine_restrictions(existing, ActivationRestriction::SourceIsSolved),
+        );
+    }
+
+    // Gate every newly added triggered ability with `TriggerCondition::SourceIsSolved`.
+    for tr in &mut program.triggered[prev_trig_len..] {
+        tr.condition.intervening_if = match tr.condition.intervening_if.take() {
+            Some(existing) => Some(TriggerCondition::And(
+                Box::new(TriggerCondition::SourceIsSolved),
+                Box::new(existing),
+            )),
+            None => Some(TriggerCondition::SourceIsSolved),
+        };
+    }
+
     Ok(())
 }
 

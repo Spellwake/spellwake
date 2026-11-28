@@ -10,8 +10,9 @@ use spellwake_contracts::RulesInteger;
 use spellwake_engine::{
     activated::{
         ActivatedAbility, ActivationRestriction as EngineActivationRestriction, CostExileZone,
-        CounterCostDelta, DiscardCostMode, ExtraActivationCost, GraveyardExileCost, LifeCostAmount,
-        SelectedSacrificeFilter, SourceCost, TapCostCount, TapCostFilter,
+        CounterCostDelta, DiscardCostMode, ExtraActivationCost, GraveyardExileCost,
+        HandDiscardKeyword, LifeCostAmount, SelectedSacrificeFilter, SourceCost, TapCostCount,
+        TapCostFilter,
     },
     characteristics::{ControllerSelector, PermanentSelector},
     mana::{
@@ -1486,7 +1487,7 @@ pub(crate) fn lower_activation_cost_parts(
     }
 
     // 5. General composable multi-cost fallback using `SourceCost` + `extra_activation_costs`.
-    let primary = match (tap_self, sac_self, untap_self, exile_self) {
+    let mut primary = match (tap_self, sac_self, untap_self, exile_self) {
         (true, true, false, false) => SourceCost::TapSacrifice,
         (true, false, false, false) => SourceCost::Tap,
         (false, true, false, false) => SourceCost::Sacrifice,
@@ -1515,10 +1516,35 @@ pub(crate) fn lower_activation_cost_parts(
         }
     };
     for atom in non_mana {
-        extra_costs.push(lower_extra_cost_atom(atom, ctx)?);
+        if !tap_self
+            && !sac_self
+            && !untap_self
+            && !exile_self
+            && matches!(primary, SourceCost::None)
+            && let v2::Cost::Discard {
+                count: v2::ValueExpr::Const(1),
+                filter: Some(f),
+                random: false,
+            } = atom
+            && is_bare_any_card_filter(f)
+        {
+            primary = SourceCost::HandDiscardSelf(HandDiscardKeyword::Channel);
+        } else {
+            extra_costs.push(lower_extra_cost_atom(atom, ctx)?);
+        }
     }
 
     Ok((mana, primary, hybrids, extra_costs))
+}
+
+/// True when a `v2::ObjectFilter` is the bare `any_card: true` self-discard sentinel emitted by
+/// `oracle_compiler` for `"Discard ~"` (`Discard this card`), distinct from `"Discard a card"`
+/// (which emits `filter: None`).
+fn is_bare_any_card_filter(f: &v2::ObjectFilter) -> bool {
+    *f == v2::ObjectFilter {
+        any_card: true,
+        ..Default::default()
+    }
 }
 
 fn try_lower_primary_source_cost(
@@ -1600,6 +1626,13 @@ fn try_lower_primary_source_cost(
             tap_source: tap_self,
             sacrifice_source: sac_self,
         })),
+        v2::Cost::Discard {
+            count: v2::ValueExpr::Const(1),
+            filter: Some(f),
+            random: false,
+        } if !tap_self && !sac_self && is_bare_any_card_filter(f) => Ok(Some(
+            SourceCost::HandDiscardSelf(HandDiscardKeyword::Channel),
+        )),
         v2::Cost::Discard {
             count: v2::ValueExpr::Const(n),
             filter: Some(f),

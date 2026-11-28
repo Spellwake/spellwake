@@ -1744,7 +1744,11 @@ pub(crate) fn lower_player_ref(
             Ok(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
         }
         v2::PlayerRef::EachOtherOpponent => {
-            Err(LoweringError::Unsupported("v2:player:each-other-opponent"))
+            if ctx.in_trigger && ctx.trigger_has_participant {
+                Ok(PlayerSelector::EachOtherOpponent)
+            } else {
+                Err(LoweringError::Unsupported("v2:player:each-other-opponent"))
+            }
         }
         v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController => {
             if let Some(binding) = ctx.in_loop_object {

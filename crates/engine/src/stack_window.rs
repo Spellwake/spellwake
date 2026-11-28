@@ -2409,6 +2409,11 @@ impl StackWindow {
         if buyback || bargained || !kicked.is_empty() {
             entry.cast_summary.additional_cost_paid = true;
         }
+        for (&idx, count) in &kicked {
+            if count.is_positive() {
+                entry.cast_summary.kicker_indices_paid.insert(idx);
+            }
+        }
         entry.buyback = buyback;
         entry.kicked = kicked;
         Ok(())

@@ -21,6 +21,8 @@ pub struct BindingId(pub u16);
 impl BindingId {
     /// Reserved slot synced with `ResolutionResults.loop_player` for `ForEachPlayerQuery`.
     pub const LOOP_PLAYER: Self = Self(u16::MAX);
+    /// Reserved slot synced with the current object inside `ForEachObjectQuery` when queried by filters.
+    pub const LOOP_OBJECT: Self = Self(u16::MAX - 1);
 }
 
 /// Last-known-information snapshot captured before an object changes zones (CR 400.7, 608.2h).

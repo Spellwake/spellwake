@@ -3537,6 +3537,9 @@ fn validate_toolbox_player_selector(
             validate_toolbox_object_query(query, context, target, definitely_exiled_target)
         }
         PlayerSelector::Bound(_) | PlayerSelector::Fixed(_) => Ok(None),
+        PlayerSelector::EachOtherOpponent => {
+            ResolvingPlayer::UniqueRelatedPlayer.validate(context, target, definitely_exiled_target)
+        }
     }
 }
 
@@ -5126,7 +5129,7 @@ impl ExecutableBody {
                             amount.required_operand_family(self.target)?
                         }
                         crate::toolbox::PlayerMutation::TurnFlow(
-                            crate::toolbox::TurnFlowOp::AdditionalCombat { untap },
+                            crate::toolbox::TurnFlowOp::AdditionalCombat { untap, .. },
                         ) => {
                             let admitted = match untap {
                                 CombatUntapGroup::None | CombatUntapGroup::ControlledCreatures => {
@@ -5237,10 +5240,11 @@ impl ExecutableBody {
                         crate::toolbox::PlayerMutation::KeywordAction(
                             crate::toolbox::PlayerKeywordAction::Amass { amount, .. },
                         ) => {
-                            if *amount == 0 {
+                            if matches!(amount, ValueExpr::Literal(n) if !n.is_positive()) {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
-                            None
+                            amount.validate_amount(&defined_slots, context, &facts, vocabulary)?;
+                            amount.required_operand_family(self.target)?
                         }
                         crate::toolbox::PlayerMutation::AddMana(mana_yield) => {
                             let inner_yield = match mana_yield {

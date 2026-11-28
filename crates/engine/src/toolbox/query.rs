@@ -31,6 +31,9 @@ pub enum PlayerSelector {
     OwnersOf(Box<ObjectQuery>),
     /// Controllers of every object returned by the nested [`ObjectQuery`].
     ControllersOf(Box<ObjectQuery>),
+    /// Every active opponent of the resolving controller other than `UniqueRelatedPlayer`
+    /// (e.g. "each other opponent" on combat-damage-to-opponent triggers like Hydra Omnivore).
+    EachOtherOpponent,
 }
 
 impl PlayerSelector {
@@ -46,7 +49,7 @@ impl PlayerSelector {
                     | ResolvingPlayer::TargetOwner
                     | ResolvingPlayer::ExiledTargetController
             ),
-            Self::Group(_) | Self::Bound(_) | Self::Fixed(_) => false,
+            Self::Group(_) | Self::Bound(_) | Self::Fixed(_) | Self::EachOtherOpponent => false,
             Self::OwnersOf(q) | Self::ControllersOf(q) => q.uses_target(),
         }
     }
@@ -60,7 +63,11 @@ impl PlayerSelector {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<(), DefinitionError> {
         match self {
-            Self::Resolving(_) | Self::Group(_) | Self::Bound(_) | Self::Fixed(_) => Ok(()),
+            Self::Resolving(_)
+            | Self::Group(_)
+            | Self::Bound(_)
+            | Self::Fixed(_)
+            | Self::EachOtherOpponent => Ok(()),
             Self::OwnersOf(q) | Self::ControllersOf(q) => q.validate_vocabulary(vocabulary),
         }
     }

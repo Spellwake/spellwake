@@ -1294,6 +1294,7 @@ pub struct EffectWindow {
     growth_last_known: BTreeMap<ObjectId, crate::occurrence::SupportedAppearance>,
     extra_turns: Vec<SeatId>,
     additional_combats: usize,
+    additional_combats_no_main: usize,
     resume_turn_order_at: Option<SeatId>,
     /// Turns remaining to be skipped per living player (CR 614.10).
     skip_turns_remaining: BTreeMap<SeatId, u16>,
@@ -1958,6 +1959,8 @@ struct ResolutionResults {
     damage_dealt_this_resolution: RulesInteger,
     /// Whether any damage was dealt during this resolution (e.g. "if damage is dealt this way").
     dealt_damage_this_resolution: bool,
+    /// Total excess damage dealt during this resolution (e.g. "equal to the excess damage dealt this way").
+    excess_damage_dealt_this_resolution: RulesInteger,
 }
 impl Default for ResolutionResults {
     fn default() -> Self {
@@ -2015,6 +2018,7 @@ impl Default for ResolutionResults {
             damage_prevented_this_resolution: 0.into(),
             damage_dealt_this_resolution: 0.into(),
             dealt_damage_this_resolution: false,
+            excess_damage_dealt_this_resolution: 0.into(),
         }
     }
 }
@@ -2512,7 +2516,8 @@ impl EffectWindow {
             deathtouch_damage: BTreeSet::new(),
             growth_last_known: BTreeMap::new(),
             extra_turns: Vec::new(),
-            additional_combats:0,
+            additional_combats: 0,
+            additional_combats_no_main: 0,
             resume_turn_order_at: None,
             skip_turns_remaining: BTreeMap::new(),
             skip_steps_remaining: BTreeMap::new(),
@@ -4439,6 +4444,7 @@ impl EffectWindow {
         }
         next.creatures_died_this_turn = 0.into();
         next.additional_combats = 0;
+        next.additional_combats_no_main = 0;
         if let Some(defenders) = next.departed_attack_defenders.as_mut() {
             defenders.clear();
         }
@@ -9399,6 +9405,54 @@ impl EffectWindow {
             )
         {
             return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::DEALT_DAMAGE_BY_THIS_TURN)
+            && !self
+                .characteristics
+                .objects_that_dealt_damage_this_turn
+                .contains(&id)
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::DEALT_DAMAGE_TO_CONTROLLER_THIS_TURN)
+            && !self
+                .characteristics
+                .damage_dealt_to_players_this_turn
+                .get(&id)
+                .is_some_and(|players| players.contains(&controller))
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::MATCHES_CHOSEN_EFFECT_COLOR)
+        {
+            let chosen = self
+                .resolution_cursor()
+                .and_then(|c| c.chosen_effect_color)
+                .and_then(crate::characteristics::Color::from_mana);
+            if !chosen.is_some_and(|color| p.current_colors.contains(&color)) {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::ATTACHED_TO_LOOP_OBJECT)
+        {
+            let loop_obj = self
+                .resolution_cursor()
+                .and_then(|c| c.env.get(crate::toolbox::BindingId::LOOP_OBJECT))
+                .and_then(|v| match v {
+                    crate::toolbox::ExecValue::Objects(ids) => ids.first().copied(),
+                    _ => None,
+                });
+            if !loop_obj.is_some_and(|target| p.attached_to == Some(TargetRef::Object(target))) {
+                return false;
+            }
         }
         if clause.flags.contains(ObjectFilterFlags::HAS_X_IN_COST)
             && !(p.defined.has_x_in_cost

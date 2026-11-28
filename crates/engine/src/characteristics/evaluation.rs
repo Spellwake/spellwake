@@ -1382,6 +1382,73 @@ fn select_affected(
                         .as_ref()
                         .is_some_and(|pt| pt.derived.power <= max.into())
                 }))
+                && selector.power_anchor.is_none_or(|(op, anchor)| {
+                    let bound: Option<RulesInteger> = match anchor {
+                        crate::program::DynamicStatAnchor::SourcePower => objects
+                            .get(&source)
+                            .and_then(|s| s.power_toughness.as_ref())
+                            .map(|pt| pt.derived.power.clone()),
+                        crate::program::DynamicStatAnchor::SourceToughness => objects
+                            .get(&source)
+                            .and_then(|s| s.power_toughness.as_ref())
+                            .map(|pt| pt.derived.toughness.clone()),
+                        crate::program::DynamicStatAnchor::ControllerHandSize => {
+                            Some(RulesInteger::from_usize(
+                                objects
+                                    .values()
+                                    .filter(|o| o.zone == ObjectZone::Hand(controller))
+                                    .count(),
+                            ))
+                        }
+                        crate::program::DynamicStatAnchor::ControllerGraveyardCount => {
+                            Some(RulesInteger::from_usize(
+                                objects
+                                    .values()
+                                    .filter(|o| o.zone == ObjectZone::Graveyard(controller))
+                                    .count(),
+                            ))
+                        }
+                        crate::program::DynamicStatAnchor::ControllerControlledCount(ct) => {
+                            Some(RulesInteger::from_usize(
+                                battlefield
+                                    .iter()
+                                    .filter_map(|bid| objects.get(bid))
+                                    .filter(|o| o.controller == Some(controller) && o.has_type(ct))
+                                    .count(),
+                            ))
+                        }
+                        crate::program::DynamicStatAnchor::ControllerLandSubtypeCount(lt) => {
+                            Some(RulesInteger::from_usize(
+                                battlefield
+                                    .iter()
+                                    .filter_map(|bid| objects.get(bid))
+                                    .filter(|o| {
+                                        o.controller == Some(controller)
+                                            && o.current_land_subtypes.contains(&lt)
+                                    })
+                                    .count(),
+                            ))
+                        }
+                        crate::program::DynamicStatAnchor::ControllerSubtypeCount(sub) => {
+                            Some(RulesInteger::from_usize(
+                                battlefield
+                                    .iter()
+                                    .filter_map(|bid| objects.get(bid))
+                                    .filter(|o| {
+                                        o.controller == Some(controller)
+                                            && o.current_creature_subtypes.contains(&sub)
+                                    })
+                                    .count(),
+                            ))
+                        }
+                        _ => None,
+                    };
+                    object
+                        .power_toughness
+                        .as_ref()
+                        .zip(bound)
+                        .is_some_and(|(pt, b)| op.evaluate(&pt.derived.power, &b))
+                })
                 && (selector.min_toughness.is_none_or(|min| {
                     object
                         .power_toughness
@@ -2127,7 +2194,8 @@ fn numeric(
                             crate::program::ObjectStatKind::Power => &pt.derived.power,
                             crate::program::ObjectStatKind::Toughness => &pt.derived.toughness,
                             crate::program::ObjectStatKind::ManaValue
-                            | crate::program::ObjectStatKind::Loyalty => return acc,
+                            | crate::program::ObjectStatKind::Loyalty
+                            | crate::program::ObjectStatKind::ColorCount => return acc,
                         };
                         acc.plus(val)
                     })
@@ -2142,7 +2210,8 @@ fn numeric(
                                 pt.derived.toughness.clone()
                             }
                             crate::program::ObjectStatKind::ManaValue
-                            | crate::program::ObjectStatKind::Loyalty => 0.into(),
+                            | crate::program::ObjectStatKind::Loyalty
+                            | crate::program::ObjectStatKind::ColorCount => 0.into(),
                         },
                     )
             }

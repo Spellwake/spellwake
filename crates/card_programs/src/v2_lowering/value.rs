@@ -149,7 +149,9 @@ pub(crate) fn lower_value_object_ref(
             v2::AnaphoraRef::RevealedCard => Ok(ValueObjectRef::RevealedTop),
             v2::AnaphoraRef::DestroyedObject => Ok(ValueObjectRef::DestructionTarget),
             v2::AnaphoraRef::ThatSpell => {
-                if ctx.has_object_target {
+                if ctx.trigger_is_spell_cast {
+                    Ok(ValueObjectRef::TriggeringSpell)
+                } else if ctx.has_object_target {
                     Ok(ValueObjectRef::TargetObject)
                 } else {
                     Ok(ValueObjectRef::TriggeringSpell)
@@ -166,6 +168,8 @@ pub(crate) fn lower_value_object_ref(
             | v2::AnaphoraRef::ThatObject => {
                 if ctx.has_object_target {
                     Ok(ValueObjectRef::TargetObject)
+                } else if ctx.attached_host_antecedent {
+                    Ok(ValueObjectRef::AttachedHost)
                 } else if ctx.in_trigger {
                     Ok(ValueObjectRef::TriggerSubject)
                 } else {
@@ -251,7 +255,7 @@ pub(crate) fn lower_value_expr(
                     filter: Box::new(lowered),
                 })
             }
-            _ => Err(LoweringError::Unsupported("v2:value:color-count-subject")),
+            other => lower_single_object_color_count(other, ctx),
         },
         v2::ValueExpr::ObjectStat { subject, stat } => {
             let stat_kind = lower_stat_kind(*stat);
@@ -324,7 +328,9 @@ pub(crate) fn lower_value_expr(
                     });
                 }
                 let cost_subject = match stat_kind {
-                    ObjectStatKind::ManaValue => ValueObjectRef::SacrificedPermanent,
+                    ObjectStatKind::ManaValue | ObjectStatKind::ColorCount => {
+                        ValueObjectRef::SacrificedPermanent
+                    }
                     ObjectStatKind::Power | ObjectStatKind::Toughness => {
                         ValueObjectRef::SacrificedCreature
                     }
@@ -446,8 +452,11 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::TargetsBeyondFirst => {
             Err(LoweringError::Unsupported("v2:value:targets-beyond-first"))
         }
-        v2::ValueExpr::CommanderCastCount(_) => {
-            Err(LoweringError::Unsupported("v2:value:commander-cast-count"))
+        v2::ValueExpr::CommanderCastCount(player) => {
+            let rp = lower_world_resolving_player(*player, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::CommanderCastCount(rp),
+            ))
         }
         v2::ValueExpr::DamageDealtToOpponentsThisTurn { .. } => Err(LoweringError::Unsupported(
             "v2:value:damage-dealt-to-opponents",
@@ -611,7 +620,13 @@ fn lower_prior_action_count(
             Err(LoweringError::Unsupported("v2:value:prior-cast-count"))
         }
         v2::PriorActionKind::ExcessDamageThisWay => {
-            Err(LoweringError::Unsupported("v2:value:prior-excess-damage"))
+            if ctx.last_damage_was_self || ctx.trigger_damage_event.is_none() {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::ExcessDamageDealtThisResolution,
+                ))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:prior-excess-damage"))
+            }
         }
         v2::PriorActionKind::LookedAtScryingThisWay => {
             Err(LoweringError::Unsupported("v2:value:prior-scry-count"))
@@ -1082,6 +1097,9 @@ fn lower_count_expr(
     {
         return lower_distinct_mana_values_count(filter, ctx);
     }
+    if let Some(drawn_expr) = try_lower_drawn_this_turn_count(filter, ctx)? {
+        return Ok(drawn_expr);
+    }
     let (stripped_prior, had_among_prior) = split_among_prior_cards(filter);
     if had_among_prior && stripped_prior.zones.is_empty() {
         let Some(binding) = ctx.last_moved_binding else {
@@ -1413,12 +1431,168 @@ fn lower_aggregate_stat_expr(
     })
 }
 
+fn lower_single_object_color_count(
+    subject: &v2::SubjectRef,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<EngineValueExpr> {
+    let is_general_anaphora = matches!(
+        subject,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+                | v2::AnaphoraRef::ThatCreature
+                | v2::AnaphoraRef::ThatPermanent
+                | v2::AnaphoraRef::ThatCard
+                | v2::AnaphoraRef::ThatToken
+                | v2::AnaphoraRef::ThatLand
+                | v2::AnaphoraRef::ThatObject
+        )
+    );
+    if let Some(binding) = ctx.in_loop_object
+        && is_general_anaphora
+    {
+        return Ok(EngineValueExpr::BoundStat {
+            binding,
+            stat: ObjectStatKind::ColorCount,
+            op: StatAggregate::Sum,
+        });
+    }
+    if matches!(
+        subject,
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::SacrificedObject)
+    ) {
+        if let Some(binding) = ctx.last_moved_binding {
+            return Ok(EngineValueExpr::BoundStat {
+                binding,
+                stat: ObjectStatKind::ColorCount,
+                op: StatAggregate::Sum,
+            });
+        }
+        return Ok(EngineValueExpr::ObjectStat {
+            subject: ValueObjectRef::SacrificedPermanent,
+            stat: ObjectStatKind::ColorCount,
+        });
+    }
+    if let Some(binding) = ctx.last_moved_binding
+        && (matches!(
+            subject,
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::ExiledObject
+                    | v2::AnaphoraRef::TheExiledCard
+                    | v2::AnaphoraRef::DiscardedObject
+            )
+        ) || (!ctx.in_trigger
+            && !ctx.has_object_target
+            && !ctx.attached_host_antecedent
+            && !ctx.self_antecedent
+            && is_general_anaphora))
+    {
+        return Ok(EngineValueExpr::BoundStat {
+            binding,
+            stat: ObjectStatKind::ColorCount,
+            op: StatAggregate::Sum,
+        });
+    }
+    // Fail closed for static group-scaled anaphora ("Each other multicolored creature you
+    // control gets +1/+1 for each of its colors") so it never aliases `AbilitySource`.
+    if is_general_anaphora
+        && !ctx.has_object_target
+        && !ctx.attached_host_antecedent
+        && !ctx.in_trigger
+        && !ctx.self_antecedent
+    {
+        return Err(LoweringError::Unsupported("v2:value:color-count-subject"));
+    }
+    let subj = lower_value_object_ref(subject, ctx)
+        .map_err(|_| LoweringError::Unsupported("v2:value:color-count-subject"))?;
+    Ok(EngineValueExpr::ObjectStat {
+        subject: subj,
+        stat: ObjectStatKind::ColorCount,
+    })
+}
+
+fn try_lower_drawn_this_turn_count(
+    filter: &v2::ObjectFilter,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<Option<EngineValueExpr>> {
+    if !matches!(
+        filter.predicates.as_slice(),
+        [v2::FilterPredicate::DrawnThisTurn]
+    ) {
+        return Ok(None);
+    }
+    let plain_cards = filter.zones.is_empty()
+        && filter.all_types.is_empty()
+        && filter.any_types.is_empty()
+        && filter.forbidden_types.is_empty()
+        && filter.required_supertypes.is_empty()
+        && filter.forbidden_supertypes.is_empty()
+        && filter.subtypes.is_empty()
+        && filter.forbidden_subtypes.is_empty()
+        && filter.any_colors.is_empty()
+        && filter.forbidden_colors.is_empty()
+        && filter.color_arity.is_none()
+        && filter.combat.is_none()
+        && filter.tapped.is_none()
+        && filter.token.is_none()
+        && filter.required_keywords.is_empty()
+        && filter.forbidden_keywords.is_empty()
+        && filter.stat_bounds.is_empty()
+        && filter.flags.is_empty()
+        && !filter.any_permanent
+        && !filter.any_spell
+        && !filter.is_ability;
+    if !plain_cards {
+        return Ok(None);
+    }
+    if let (Some(c), Some(o)) = (filter.controller, filter.owner)
+        && c != o
+    {
+        return Ok(None);
+    }
+    let stat = match filter.controller.or(filter.owner) {
+        None => {
+            if ctx.in_loop_player {
+                PlayerStatExpr::PlayerCardsDrawnThisTurn(ResolvingPlayer::LoopPlayer)
+            } else {
+                PlayerStatExpr::CardsDrawnThisTurn
+            }
+        }
+        Some(ast::ControllerRelation::You | ast::ControllerRelation::OwnerYou) => {
+            PlayerStatExpr::CardsDrawnThisTurn
+        }
+        Some(ast::ControllerRelation::ThatPlayer | ast::ControllerRelation::OwnerThatPlayer) => {
+            let rp = lower_world_resolving_player(v2::PlayerRef::ThatPlayer, ctx)?;
+            PlayerStatExpr::PlayerCardsDrawnThisTurn(rp)
+        }
+        Some(ast::ControllerRelation::TargetPlayer | ast::ControllerRelation::TargetOpponent) => {
+            PlayerStatExpr::PlayerCardsDrawnThisTurn(ResolvingPlayer::TargetPlayer)
+        }
+        Some(ast::ControllerRelation::DefendingPlayer) => {
+            PlayerStatExpr::PlayerCardsDrawnThisTurn(ResolvingPlayer::DefendingPlayer)
+        }
+        Some(ast::ControllerRelation::ActivePlayer) => {
+            PlayerStatExpr::PlayerCardsDrawnThisTurn(ResolvingPlayer::ActivePlayer)
+        }
+        Some(_) => return Ok(None),
+    };
+    Ok(Some(EngineValueExpr::PlayerStat(stat)))
+}
+
 fn lower_player_stat_expr(
     player: v2::PlayerRef,
     stat: ast::PlayerStatKind,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<EngineValueExpr> {
-    let rp = lower_world_resolving_player(player, ctx)?;
+    let rp = if ctx.attached_host_antecedent
+        && !ctx.has_object_target
+        && matches!(
+            player,
+            v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController
+        ) {
+        ResolvingPlayer::AttachedHostController
+    } else {
+        lower_world_resolving_player(player, ctx)?
+    };
     let expr = match stat {
         ast::PlayerStatKind::LifeTotal => {
             if rp == ResolvingPlayer::Controller {
@@ -1454,6 +1628,10 @@ fn lower_event_count_this_turn(
         }
         (v2::TurnEventKind::CardDrawn, None | Some(v2::PlayerRef::You)) => {
             EngineValueExpr::PlayerStat(PlayerStatExpr::CardsDrawnThisTurn)
+        }
+        (v2::TurnEventKind::CardDrawn, Some(p)) => {
+            let rp = lower_world_resolving_player(p, ctx)?;
+            EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerCardsDrawnThisTurn(rp))
         }
         (v2::TurnEventKind::CardDiscarded, None | Some(v2::PlayerRef::You)) => {
             EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerDiscardedThisTurn)

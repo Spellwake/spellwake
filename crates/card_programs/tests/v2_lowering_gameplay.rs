@@ -8472,3 +8472,430 @@ fn stage4a_mega_wave_a4_8_dynamic_mv_distinct_mv_flashback_filter_and_self_damag
         "Wave of Reckoning must leave 1/4 Horned Turtle alive after 1 self-damage"
     );
 }
+
+#[test]
+fn stage4a_mega_wave_a4_9_exsanguinate_detain_excess_damage_endure_and_pact_live_gameplay() {
+    let vocab = test_vocab();
+
+    // 1. Live gameplay: Exsanguinate (v2:value:life-lost-this-way via AdjustLifeSpec.bind_amount)
+    let exsanguinate = compile_card(
+        &vocab,
+        "Exsanguinate",
+        "Sorcery",
+        Some("{X}{B}{B}"),
+        None,
+        "Each opponent loses X life. You gain life equal to the life lost this way.",
+    );
+    // 2. Live gameplay: Inaction Injunction (v2:state-action-detain: CannotAttackOrBlock + ActivationSuppression::All until next turn + draw)
+    let inaction_injunction = compile_card(
+        &vocab,
+        "Inaction Injunction",
+        "Sorcery",
+        Some("{1}{U}"),
+        None,
+        "Detain target creature an opponent controls.\nDraw a card.",
+    );
+    // 3. Live gameplay: Goblin Negotiation (v2:value:prior-excess-damage via ExcessDamageDealtThisResolution)
+    let goblin_negotiation = compile_card(
+        &vocab,
+        "Goblin Negotiation",
+        "Sorcery",
+        Some("{X}{R}{R}"),
+        None,
+        "Goblin Negotiation deals X damage to target creature. Create a number of 1/1 red Goblin creature tokens equal to the amount of excess damage dealt to that creature this way.",
+    );
+    // 4. Live gameplay: Dusyut Earthcarver (v2:object-keyword-action-endure: PromptChoice between counters and Spirit token)
+    let dusyut_earthcarver = compile_card(
+        &vocab,
+        "Dusyut Earthcarver",
+        "Creature \u{2014} Beast",
+        Some("{5}{G}"),
+        Some(("4", "4")),
+        "Reach\nWhen this creature enters, it endures 3.",
+    );
+    // 5. Live gameplay: Slaughter Pact (v2:validate:triggered-source: spell delayed upkeep trigger)
+    let slaughter_pact = compile_card(
+        &vocab,
+        "Slaughter Pact",
+        "Instant",
+        Some("{0}"),
+        None,
+        "Destroy target nonblack creature.\nAt the beginning of your next upkeep, pay {2}{B}. If you don't, you lose the game.",
+    );
+
+    // Additional A4-9 headline compile + validate coverage across newly unlocked buckets:
+    for (name, ty, cost, pt, text) in [
+        (
+            "Aurelia, the Warleader",
+            "Legendary Creature \u{2014} Human",
+            Some("{2}{R}{R}{W}{W}"),
+            Some(("3", "4")),
+            "Flying, vigilance, haste\nWhenever Aurelia attacks for the first time each turn, untap all creatures you control. After this phase, there is an additional combat phase.",
+        ),
+        (
+            "Case of the Filched Falcon",
+            "Enchantment \u{2014} Case",
+            Some("{U}"),
+            None,
+            "When this Case enters, investigate.\nTo solve \u{2014} You control three or more artifacts.\nSolved \u{2014} {2}{U}, Sacrifice this Case: Put four +1/+1 counters on target noncreature artifact you control. It becomes a 0/0 Bird creature with flying in addition to its other types.",
+        ),
+        (
+            "Thriving Isle",
+            "Land",
+            None,
+            None,
+            "This land enters tapped.\nAs this land enters, choose a color other than blue.\n{T}: Add {U} or one mana of the chosen color.",
+        ),
+        (
+            "Ox of Agonas",
+            "Creature \u{2014} Beast",
+            Some("{3}{R}{R}"),
+            Some(("4", "2")),
+            "When this creature enters, discard your hand, then draw three cards.\nEscape\u{2014}{R}{R}, Exile eight other cards from your graveyard.\nThis creature escapes with a +1/+1 counter on it.",
+        ),
+        (
+            "Dromar, the Banisher",
+            "Legendary Creature \u{2014} Beast",
+            Some("{3}{W}{U}{B}"),
+            Some(("6", "6")),
+            "Flying\nWhenever Dromar deals combat damage to a player, you may pay {2}{U}. If you do, choose a color, then return all creatures of that color to their owners' hands.",
+        ),
+        (
+            "Kindred Discovery",
+            "Enchantment",
+            Some("{3}{U}{U}"),
+            None,
+            "As this enchantment enters, choose a creature type.\nWhenever a creature you control of the chosen type enters or attacks, draw a card.",
+        ),
+        (
+            "Blessing of the Nephilim",
+            "Enchantment \u{2014} Aura",
+            Some("{W}"),
+            None,
+            "Enchant creature\nEnchanted creature gets +1/+1 for each of its colors.",
+        ),
+        (
+            "Wandering Wolf",
+            "Creature \u{2014} Beast",
+            Some("{1}{G}"),
+            Some(("2", "1")),
+            "Creatures with power less than this creature's power can't block it.",
+        ),
+        (
+            "Dog Walker",
+            "Creature \u{2014} Human",
+            Some("{R}{W}"),
+            Some(("3", "1")),
+            "Vigilance\nDisguise {R/W}{R/W}\nWhen this creature is turned face up, create two tapped 1/1 white Beast creature tokens.",
+        ),
+        (
+            "Hobgoblin Captain",
+            "Creature \u{2014} Goblin",
+            Some("{1}{R}"),
+            Some(("3", "1")),
+            "Pack tactics \u{2014} Whenever this creature attacks, if you attacked with creatures with total power 6 or greater this combat, this creature gains first strike until end of turn.",
+        ),
+        (
+            "Null Profusion",
+            "Enchantment",
+            Some("{4}{B}{B}"),
+            None,
+            "Skip your draw step.\nWhenever you play a card, draw a card.\nYour maximum hand size is two.",
+        ),
+        (
+            "Hydra Omnivore",
+            "Creature \u{2014} Beast",
+            Some("{4}{G}{G}"),
+            Some(("8", "8")),
+            "Whenever this creature deals combat damage to an opponent, it deals that much damage to each other opponent.",
+        ),
+        (
+            "Retaliate",
+            "Instant",
+            Some("{2}{W}{W}"),
+            None,
+            "Destroy all creatures that dealt damage to you this turn.",
+        ),
+        (
+            "Stormscape Battlemage",
+            "Creature \u{2014} Human Wizard",
+            Some("{2}{U}"),
+            Some(("2", "2")),
+            "Kicker {W} and/or {2}{B}\nWhen this creature enters, if it was kicked with its {W} kicker, you gain 3 life.\nWhen this creature enters, if it was kicked with its {2}{B} kicker, destroy target nonblack creature. That creature can't be regenerated.",
+        ),
+        (
+            "Reckless Amplimancer",
+            "Creature \u{2014} Elf",
+            Some("{1}{G}"),
+            Some(("2", "2")),
+            "{4}{G}: Double this creature's power and toughness until end of turn.",
+        ),
+    ] {
+        let _prog = compile_card(&vocab, name, ty, cost, pt, text);
+    }
+
+    let bob_bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bob_elf = compile_card(
+        &vocab,
+        "Llanowar Elves",
+        "Creature \u{2014} Elf",
+        Some("{G}"),
+        Some(("1", "1")),
+        "{T}: Add {G}.",
+    );
+    let bob_soldier = compile_card(
+        &vocab,
+        "Squire",
+        "Creature \u{2014} Human Soldier",
+        Some("{1}{W}"),
+        Some(("1", "2")),
+        "",
+    );
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: exsanguinate,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: inaction_injunction,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: goblin_negotiation,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: dusyut_earthcarver,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: slaughter_pact,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bob_bear,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bob_elf,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bob_soldier,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 4),
+            (ALICE, ManaType::Blue, 2),
+            (ALICE, ManaType::Red, 3),
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Colourless, 15),
+        ],
+        4,
+    );
+
+    // 1. Exsanguinate with X=4: Bob loses 4 (20 -> 16), Alice gains 4 (20 -> 24).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Colourless, 4)]),
+                chosen_x: Some(4.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, BOB),
+        16.into(),
+        "Exsanguinate X=4 must drain Bob by 4"
+    );
+    assert_eq!(
+        life(&game, ALICE),
+        24.into(),
+        "Exsanguinate X=4 must gain Alice 4 life equal to life lost this way"
+    );
+
+    // 2. Inaction Injunction targeting Bob's Llanowar Elves (#7):
+    // Detains it (CannotAttackOrBlock + suppressed activations) and Alice draws 1 card.
+    let hand_before = hand_count(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(object(&game, 7).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, ALICE),
+        hand_before - 1 + 1,
+        "Inaction Injunction must draw 1 card"
+    );
+    let detained_elf = game
+        .execution()
+        .current_characteristics(object(&game, 7).id())
+        .unwrap()
+        .unwrap();
+    assert!(
+        detained_elf
+            .blocking_restrictions
+            .contains(&spellwake_engine::characteristics::BlockingRestriction::CannotAttackOrBlock),
+        "Inaction Injunction must apply CannotAttackOrBlock to detained creature"
+    );
+    assert!(
+        detained_elf.suppressed_activations.is_some(),
+        "Inaction Injunction must suppress activated abilities of detained creature"
+    );
+
+    // 3. Goblin Negotiation with X=5 targeting Bob's 2/2 Grizzly Bears (#6):
+    // Deals 5 damage -> 3 excess damage -> Bear dies and Alice creates 3 1/1 Goblin tokens!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(object(&game, 6).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2), (ManaType::Colourless, 5)]),
+                chosen_x: Some(5.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    // 3 simultaneous Goblin tokens trigger CR 613.7m timestamp ordering before resolution completes.
+    game = reply(
+        &game,
+        DecisionReply::TimestampOrder(vec![
+            spellwake_engine::token::TokenBatchMember::new(0),
+            spellwake_engine::token::TokenBatchMember::new(1),
+            spellwake_engine::token::TokenBatchMember::new(2),
+        ]),
+    );
+    assert_eq!(
+        object(&game, 6).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Goblin Negotiation X=5 must destroy 2/2 Grizzly Bears"
+    );
+    let goblin_tokens = game
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .objects
+        .values()
+        .filter(|o| {
+            o.zone == ObjectZone::Battlefield
+                && o.controller == Some(ALICE)
+                && o.is_token
+                && o.power_toughness.as_ref().is_some_and(|pt| {
+                    pt.derived.power == 1.into() && pt.derived.toughness == 1.into()
+                })
+        })
+        .count();
+    assert_eq!(
+        goblin_tokens, 3,
+        "Goblin Negotiation X=5 on 2/2 Bear must create exactly 3 1/1 Goblin tokens for 3 excess damage"
+    );
+
+    // 4. Dusyut Earthcarver (Endure 3): cast, ETB triggers, choose Option 1 (create 3/3 Spirit token).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Dusyut enters -> Endure 3 ETB goes on stack
+    game = resolve_top(&game); // Prompts choice: 0 = put 3 +1/+1 counters, 1 = create 3/3 Spirit token
+    let pending = game
+        .pending_decision()
+        .expect("Endure 3 must prompt controller for counters vs Spirit token");
+    assert!(matches!(pending.frame(), RuleFrame::PromptChoice(_)));
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Options(vec![1])),
+    );
+    let spirit_tokens = game
+        .execution()
+        .evaluated_characteristics()
+        .unwrap()
+        .objects
+        .values()
+        .filter(|o| {
+            o.zone == ObjectZone::Battlefield
+                && o.controller == Some(ALICE)
+                && o.is_token
+                && o.power_toughness.as_ref().is_some_and(|pt| {
+                    pt.derived.power == 3.into() && pt.derived.toughness == 3.into()
+                })
+        })
+        .count();
+    assert_eq!(
+        spirit_tokens, 1,
+        "Endure 3 choosing Option 1 must create a 3/3 Spirit creature token"
+    );
+
+    // 5. Slaughter Pact targeting Bob's 1/2 Squire (#8): destroys Squire for {0} and schedules delayed upkeep trigger!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: Some(TargetRef::Object(object(&game, 8).id())),
+            payment: CastingPayment::default(),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 8).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Slaughter Pact must destroy nonblack Squire for {{0}}"
+    );
+}

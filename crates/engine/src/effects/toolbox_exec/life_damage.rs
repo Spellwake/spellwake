@@ -1344,6 +1344,7 @@ impl EffectWindow {
                 self.prune_payloads();
                 self.ending_turn = true;
                 self.additional_combats = 0;
+                self.additional_combats_no_main = 0;
                 return Ok(StepOutcome::Complete(RuleCompletion::Resolution));
             }
             PlayerMutation::Designation(PlayerDesignationOp::BecomeMonarch) => {
@@ -1414,7 +1415,10 @@ impl EffectWindow {
                     .or_insert_with(|| 0.into());
                 *value = value.plus(&1.into());
             }
-            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalCombat { untap }) => {
+            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalCombat {
+                untap,
+                followed_by_main,
+            }) => {
                 let can_schedule_combat = self.current_step.is_some_and(|step| {
                     matches!(
                         step.phase(),
@@ -1493,10 +1497,17 @@ impl EffectWindow {
                 let before = self.rules_snapshot(None)?;
                 let mut values = self.untap_for_effect_with_stun(entry.id(), &attackers)?;
                 if can_schedule_combat {
-                    self.additional_combats = self
-                        .additional_combats
-                        .checked_add(1)
-                        .ok_or(EffectError::InconsistentProgram)?;
+                    if *followed_by_main {
+                        self.additional_combats = self
+                            .additional_combats
+                            .checked_add(1)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                    } else {
+                        self.additional_combats_no_main = self
+                            .additional_combats_no_main
+                            .checked_add(1)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                    }
                     values.push(RulesOccurrence::AdditionalCombatCreated);
                 }
                 if !values.is_empty() {

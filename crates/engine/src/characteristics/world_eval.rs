@@ -837,6 +837,33 @@ fn matches_world_clause(
     {
         return false;
     }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::DEALT_DAMAGE_BY_THIS_TURN)
+        && !ctx.state.objects_that_dealt_damage_this_turn.contains(&id)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::DEALT_DAMAGE_TO_CONTROLLER_THIS_TURN)
+        && !ctx
+            .state
+            .damage_dealt_to_players_this_turn
+            .get(&id)
+            .is_some_and(|players| players.contains(&ctx.controller))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::MATCHES_CHOSEN_EFFECT_COLOR)
+        || clause
+            .flags
+            .contains(ObjectFilterFlags::ATTACHED_TO_LOOP_OBJECT)
+    {
+        return false;
+    }
     if clause.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !p.defined.has_x_in_cost {
         return false;
     }
@@ -2332,6 +2359,13 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             SourceStateExpr::DonorControlledByController => {
                 i64::from(ctx.related_player == Some(ctx.controller)).into()
             }
+            SourceStateExpr::KickedIndex(idx) => i64::from(
+                ctx.state
+                    .cast_summaries
+                    .get(&ctx.source)
+                    .is_some_and(|s| s.kicker_indices_paid.contains(idx)),
+            )
+            .into(),
         },
         ValueExpr::CountOtherSharingSourceSubtype => {
             let subtypes = ctx
@@ -2382,6 +2416,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         ctx.state
                             .permanent_counter_count(o.object, CounterKind::Loyalty),
                     ),
+                    ObjectStatKind::ColorCount => {
+                        Some(RulesInteger::from_usize(o.current_colors.len()))
+                    }
                 }
             });
             op.evaluate(values)
@@ -2404,6 +2441,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         ctx.state
                             .permanent_counter_count(o.object, CounterKind::Loyalty),
                     ),
+                    ObjectStatKind::ColorCount => {
+                        Some(RulesInteger::from_usize(o.current_colors.len()))
+                    }
                 })
                 .unwrap_or_else(|| 0.into()),
             ValueObjectRef::AttachedHost => ctx
@@ -2427,6 +2467,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         ctx.state
                             .permanent_counter_count(o.object, CounterKind::Loyalty),
                     ),
+                    ObjectStatKind::ColorCount => {
+                        Some(RulesInteger::from_usize(o.current_colors.len()))
+                    }
                 })
                 .unwrap_or_else(|| 0.into()),
             ValueObjectRef::TriggerSubject
@@ -2449,6 +2492,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         ctx.state
                             .permanent_counter_count(o.object, CounterKind::Loyalty),
                     ),
+                    ObjectStatKind::ColorCount => {
+                        Some(RulesInteger::from_usize(o.current_colors.len()))
+                    }
                 })
                 .unwrap_or_else(|| 0.into()),
             _ => 0.into(),
@@ -2919,6 +2965,29 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .unwrap_or(0),
             )
             .into(),
+            PlayerStatExpr::PlayerCardsDrawnThisTurn(role) => resolve_world_player(ctx, *role)
+                .map_or_else(
+                    || 0.into(),
+                    |seat| {
+                        i64::from(
+                            ctx.state
+                                .cards_drawn_this_turn_counts
+                                .get(&seat)
+                                .copied()
+                                .unwrap_or(0),
+                        )
+                        .into()
+                    },
+                ),
+            PlayerStatExpr::CommanderCastCount(role) => resolve_world_player(ctx, *role)
+                .and_then(|seat| ctx.state.commander_casts_by_seat.get(&seat).cloned())
+                .unwrap_or_else(|| 0.into()),
+            PlayerStatExpr::OpponentMaxGraveyardSize => RulesInteger::from_usize(
+                opponents()
+                    .map(|opp| ctx.cards.graveyard(opp).len())
+                    .max()
+                    .unwrap_or(0),
+            ),
             PlayerStatExpr::LargestHandSize => {
                 let mut sizes: BTreeMap<SeatId, usize> = BTreeMap::new();
                 for o in ctx.cards.iter() {
@@ -3535,6 +3604,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                             ctx.state
                                 .permanent_counter_count(o.object, CounterKind::Loyalty),
                         ),
+                        ObjectStatKind::ColorCount => {
+                            Some(RulesInteger::from_usize(o.current_colors.len()))
+                        }
                     };
                     let Some(val) = val else {
                         continue;

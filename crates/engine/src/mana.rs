@@ -337,6 +337,8 @@ pub struct CastManaSummary {
     /// Whether an optional additional cost (kicker, bargain, buyback, entwine, etc.) was paid when casting.
     pub additional_cost_paid: bool,
     pub squad_count: u8,
+    /// Indices of printed kicker costs that were paid at least once when casting this spell.
+    pub kicker_indices_paid: BTreeSet<usize>,
 }
 impl Default for CastManaSummary {
     fn default() -> Self {
@@ -358,6 +360,7 @@ impl Default for CastManaSummary {
             paid_alternative: false,
             additional_cost_paid: false,
             squad_count: 0,
+            kicker_indices_paid: BTreeSet::new(),
         }
     }
 }

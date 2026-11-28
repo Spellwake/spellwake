@@ -43,6 +43,7 @@ fn snapshot_stat(snap: &ObjectSnapshot, stat: ObjectStatKind) -> Option<RulesInt
         ObjectStatKind::Toughness => snap.toughness.clone(),
         ObjectStatKind::ManaValue => Some(snap.mana_value.clone()),
         ObjectStatKind::Loyalty => snap.counters.get(&CounterKind::Loyalty).cloned(),
+        ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(snap.colors.len())),
     }
 }
 
@@ -63,6 +64,7 @@ fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<Rules
                 .clone()
                 .unwrap_or_else(|| RulesInteger::from(0)),
         ),
+        ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(card.current_colors.len())),
     }
 }
 
@@ -229,6 +231,22 @@ impl EffectWindow {
                         .or_else(|| self.window.cards().get(id).map(GameObject::owner))
                     {
                         out.push(seat);
+                    }
+                }
+            }
+            PlayerSelector::EachOtherOpponent => {
+                let excluded = self
+                    .resolving_player_at(
+                        crate::program::ResolvingPlayer::UniqueRelatedPlayer,
+                        cursor,
+                    )
+                    .ok();
+                for opp in self
+                    .combat_rules
+                    .opponents(self.window.participants(), controller)?
+                {
+                    if Some(opp) != excluded {
+                        out.push(opp);
                     }
                 }
             }

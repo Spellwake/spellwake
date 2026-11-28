@@ -986,7 +986,8 @@ mod tests {
             "v2:copy-exception-has-this-ability"
         );
 
-        // B8b: AdditionalCombat { followed_by_main: false } must fail closed.
+        // B8b: AdditionalCombat { followed_by_main: false } lowers to AdditionalCombat with
+        // followed_by_main: false (orthogonal TurnFlowOp flag, not a new PlayerMutation variant).
         let b8b_effects = vec![v2::Effect::MutatePlayer {
             player: v2::PlayerRef::You,
             mutation: v2::PlayerMutation::AdditionalCombat {
@@ -995,11 +996,24 @@ mod tests {
             duration: v2::Duration::Instant,
         }];
         let mut ctx_b8b = LowerCtx::new(&vocab, "No Main Combat", "No Main Combat");
-        assert_eq!(
-            crate::v2_lowering::effect::lower_effect_body(&b8b_effects, &mut ctx_b8b)
-                .expect_err("B8b: AdditionalCombat without main phase must fail closed")
-                .reason_code(),
-            "v2:additional-combat-without-main"
+        let b8b_body = crate::v2_lowering::effect::lower_effect_body(&b8b_effects, &mut ctx_b8b)
+            .expect("B8b: AdditionalCombat without main phase lowers cleanly");
+        assert!(
+            matches!(
+                b8b_body.instructions.as_slice(),
+                [spellwake_engine::program::Instruction::MutatePlayer(spec)]
+                    if matches!(
+                        spec.op,
+                        spellwake_engine::toolbox::PlayerMutation::TurnFlow(
+                            spellwake_engine::toolbox::TurnFlowOp::AdditionalCombat {
+                                followed_by_main: false,
+                                ..
+                            }
+                        )
+                    )
+            ),
+            "B8b: expected AdditionalCombat with followed_by_main: false, got {:?}",
+            b8b_body.instructions
         );
 
         // M2: Permanent NextSpellModifier with non-empty filter.zones must fail closed.

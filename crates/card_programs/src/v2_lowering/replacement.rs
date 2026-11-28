@@ -19,12 +19,13 @@ use spellwake_engine::{
     effects::CounterKind as EngineCounterKind,
     land::{EntryTap, LandType},
     program::{
-        BodyTarget, CardTypeMask as EngineCardTypeMask, Comparison, EffectSubject, EntryCopyRule,
-        EntryCopySpecExt, EntryCopyZone, EntryCounterAbility, Instruction, ObjectClause,
-        ObjectFilter, PlayerRelation, Program, ProgramKind, PublicZoneDestination,
-        ResolutionCondition, SourceRelation, TemporaryRuleKind, ValueExpr as EngineValueExpr,
-        ZoneActionKind, ZoneActionPredicate, ZoneObjectKind, ZoneReplacementAbility,
-        ZoneReplacementChoice, ZoneReplacementExtra, ZoneReplacementSubject,
+        BodyTarget, CardType, CardTypeMask as EngineCardTypeMask, Comparison, ConditionalCastCost,
+        EffectSubject, EntryCopyRule, EntryCopySpecExt, EntryCopyZone, EntryCounterAbility,
+        Instruction, ObjectClause, ObjectFilter, PlayerRelation, Program, ProgramKind,
+        PublicZoneDestination, ResolutionCondition, SourceRelation, SourceStateExpr,
+        TemporaryRuleKind, ValueExpr as EngineValueExpr, ZoneActionKind, ZoneActionPredicate,
+        ZoneObjectKind, ZoneReplacementAbility, ZoneReplacementChoice, ZoneReplacementExtra,
+        ZoneReplacementSubject,
     },
     toolbox::ApplyContinuousSpec,
 };
@@ -307,7 +308,32 @@ fn lower_replacement_with_condition(
             additional: _,
         } => lower_enters_with_counters(subject.as_ref(), kind, count, condition, program, ctx),
         v2::Replacement::AsEnters(effects) => {
-            if condition.is_some() {
+            if let Some(cond) = condition {
+                if !effects.is_empty()
+                    && effects.iter().all(|eff| {
+                        matches!(
+                            eff,
+                            v2::Effect::ApplyContinuous {
+                                duration: v2::Duration::Permanent,
+                                ..
+                            }
+                        )
+                    })
+                {
+                    for eff in effects {
+                        if let v2::Effect::ApplyContinuous { effect, .. } = eff {
+                            lower_static_into_program(
+                                &v2::StaticAbility::Conditional {
+                                    condition: cond.clone(),
+                                    inner: effect.clone(),
+                                },
+                                program,
+                                ctx,
+                            )?;
+                        }
+                    }
+                    return Ok(());
+                }
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-conditional-as-enters",
                 ));
@@ -1211,6 +1237,11 @@ pub(super) fn set_entry_tap(program: &mut Program, tap: EntryTap) -> LowerResult
         (Some(EntryTap::AlwaysChooseColor), EntryTap::Always | EntryTap::ChooseColor) => Ok(()),
         (Some(EntryTap::AlwaysChooseColorExcept(c)), EntryTap::Always) => {
             let _ = c;
+            Ok(())
+        }
+        (Some(EntryTap::AlwaysChooseColorExcept(c)), EntryTap::ChooseColorExcept(c2))
+            if c == c2 =>
+        {
             Ok(())
         }
         (Some(_), _) => Err(LoweringError::Unsupported(
@@ -2445,12 +2476,93 @@ fn lower_replacement_rule_kind(
         v2::ReplacementRuleKind::EntersWithChoiceCounter { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-enters-with-choice-counter",
         )),
-        v2::ReplacementRuleKind::EntersWithKeywords(_) => Err(LoweringError::Unsupported(
-            "v2:replacement-enters-with-keywords",
-        )),
-        v2::ReplacementRuleKind::EscapesWithCounters { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-escapes-with-counters",
-        )),
+        v2::ReplacementRuleKind::EntersWithKeywords(kws) => {
+            if !matches!(program.kind, ProgramKind::Permanent(_)) || kws.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-enters-with-keywords",
+                ));
+            }
+            lower_static_into_program(
+                &v2::StaticAbility::GrantKeywords {
+                    subject: v2::SubjectRef::SelfObject,
+                    keywords: kws.clone(),
+                    condition: condition.cloned(),
+                },
+                program,
+                ctx,
+            )
+        }
+        v2::ReplacementRuleKind::EscapesWithCounters { kind, count } => {
+            if condition.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-escapes-with-counters",
+                ));
+            }
+            let ek = lower_counter_kind(kind)?;
+            if !ek.is_permanent() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-nonpermanent-counter",
+                ));
+            }
+            if let Some(n) = lower_value_const(count)
+                && n <= 0
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-nonpositive-entry-counters",
+                ));
+            }
+            if ek == EngineCounterKind::PlusOne
+                && program.has_type(CardType::Creature)
+                && let Some(n) = lower_value_const(count)
+                && let Ok(n_u16) = u16::try_from(n)
+                && let Some(ConditionalCastCost::Escape { entry_counters, .. }) =
+                    &mut program.conditional_cost
+            {
+                *entry_counters =
+                    entry_counters
+                        .checked_add(n_u16)
+                        .ok_or(LoweringError::Unsupported(
+                            "v2:replacement-escapes-with-counters",
+                        ))?;
+                return Ok(());
+            }
+            if !matches!(program.kind, ProgramKind::Permanent(_))
+                || !matches!(
+                    program.conditional_cost,
+                    Some(ConditionalCastCost::Escape { .. })
+                )
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-escapes-with-counters",
+                ));
+            }
+            let amt = lower_value_expr(count, ctx)?;
+            if !amt.is_world_evaluable() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-escapes-with-counters",
+                ));
+            }
+            let escaped_cond = ResolutionCondition {
+                left: EngineValueExpr::Add(
+                    Box::new(EngineValueExpr::SourceState(
+                        SourceStateExpr::CastFromGraveyard,
+                    )),
+                    Box::new(EngineValueExpr::SourceState(
+                        SourceStateExpr::PaidAlternative,
+                    )),
+                ),
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::Literal(RulesInteger::from(2)),
+            };
+            program
+                .entry_counter_abilities
+                .push(EntryCounterAbility::ConditionalCounter {
+                    condition: Box::new(escaped_cond),
+                    kind: ek,
+                    amount: amt,
+                });
+            Ok(())
+        }
         v2::ReplacementRuleKind::ManaOverride(_) => {
             Err(LoweringError::Unsupported("v2:replacement-mana-override"))
         }
