@@ -11324,6 +11324,12 @@ pub fn body(value: &ExecutableBody) -> Value {
                     SearchSource::TargetOpponentLibrary => "TargetOpponentLibrary".to_owned(),
                     SearchSource::TargetPlayerLibrary => "TargetPlayerLibrary".to_owned(),
                     SearchSource::PlayerLibrary(seat) => format!("PlayerLibrary({})", seat.0),
+                    SearchSource::MultiZone {
+                        owner,
+                        graveyard,
+                        hand,
+                        library,
+                    } => format!("MultiZone({owner:?},gy={graveyard},hand={hand},lib={library})"),
                 };
                 json!({
                     "op":"SearchLibrary",

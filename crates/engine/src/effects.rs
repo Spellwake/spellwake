@@ -9522,6 +9522,125 @@ impl EffectWindow {
         {
             return false;
         }
+        if clause.flags.contains(ObjectFilterFlags::ATTACHED_TO_HOST)
+            && !ability_source
+                .and_then(|src| evaluated.get(src))
+                .and_then(|src| src.attached_to)
+                .is_some_and(|host| p.attached_to == Some(host))
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::ATTACHED_TO_CREATURE)
+            && !matches!(
+                p.attached_to,
+                Some(TargetRef::Object(host))
+                    if evaluated
+                        .get(host)
+                        .is_some_and(|h| h.zone == ObjectZone::Battlefield && h.is_creature())
+            )
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::ATTACHED_TO_LAND)
+            && !matches!(
+                p.attached_to,
+                Some(TargetRef::Object(host))
+                    if evaluated
+                        .get(host)
+                        .is_some_and(|h| h.zone == ObjectZone::Battlefield && h.has_type(CardType::Land))
+            )
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::GREATEST_POWER) {
+            let Some(pt) = p.power_toughness.as_ref() else {
+                return false;
+            };
+            let max_power = evaluated
+                .objects
+                .values()
+                .filter(|o| {
+                    o.zone == p.zone
+                        && o.controller == p.controller
+                        && o.has_type(CardType::Creature)
+                })
+                .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
+                .max();
+            if max_power != Some(&pt.derived.power) {
+                return false;
+            }
+        }
+        if clause.flags.contains(ObjectFilterFlags::LEAST_POWER) {
+            let Some(pt) = p.power_toughness.as_ref() else {
+                return false;
+            };
+            let min_power = evaluated
+                .objects
+                .values()
+                .filter(|o| {
+                    o.zone == p.zone
+                        && o.controller == p.controller
+                        && o.has_type(CardType::Creature)
+                })
+                .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
+                .min();
+            if min_power != Some(&pt.derived.power) {
+                return false;
+            }
+        }
+        if clause.flags.contains(ObjectFilterFlags::GREATEST_TOUGHNESS) {
+            let Some(pt) = p.power_toughness.as_ref() else {
+                return false;
+            };
+            let max_t = evaluated
+                .objects
+                .values()
+                .filter(|o| {
+                    o.zone == p.zone
+                        && o.controller == p.controller
+                        && o.has_type(CardType::Creature)
+                })
+                .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.toughness))
+                .max();
+            if max_t != Some(&pt.derived.toughness) {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::GREATEST_MANA_VALUE)
+        {
+            let Some(my_mv) = (if p.zone == ObjectZone::Battlefield {
+                self.permanent_mana_value(id)
+            } else {
+                self.copiable_program(id).map(Program::mana_value)
+            }) else {
+                return false;
+            };
+            let max_mv = evaluated
+                .objects
+                .values()
+                .filter(|o| {
+                    o.zone == p.zone
+                        && o.controller == p.controller
+                        && clause.any_types.matches_any(&o.current_types)
+                        && clause.required_types.matches_all(&o.current_types)
+                        && clause.forbidden_types.matches_none(&o.current_types)
+                })
+                .filter_map(|o| {
+                    if o.zone == ObjectZone::Battlefield {
+                        self.permanent_mana_value(o.object)
+                    } else {
+                        self.copiable_program(o.object).map(Program::mana_value)
+                    }
+                })
+                .max();
+            if max_mv.as_ref() != Some(&my_mv) {
+                return false;
+            }
+        }
         if clause
             .flags
             .contains(ObjectFilterFlags::SHARES_COLOR_WITH_TRIGGER)
@@ -9908,6 +10027,63 @@ impl EffectWindow {
                         .max()
                         .unwrap_or_else(|| 0.into()),
                 ),
+                A::ControllerGraveyardTypeCount(ct) => Some(RulesInteger::from_usize(
+                    self.window
+                        .cards()
+                        .graveyard(controller)
+                        .iter()
+                        .filter(|&&gid| evaluated.get(gid).is_some_and(|o| o.has_type(ct)))
+                        .count(),
+                )),
+                A::LastSacrificedManaValuePlusOne => self
+                    .resolution_cursor()
+                    .and_then(|c| c.results.last_sacrificed_mv.as_ref())
+                    .map(|mv| mv.plus(&1.into())),
+                A::ControllerGreatestAttackingPower => Some(
+                    evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(controller)
+                                && o.has_type(CardType::Creature)
+                                && self
+                                    .combat
+                                    .as_ref()
+                                    .is_some_and(|c| c.attacker(o.object).is_some())
+                        })
+                        .filter_map(|o| {
+                            o.power_toughness
+                                .as_ref()
+                                .map(|pt| pt.derived.power.clone())
+                        })
+                        .max()
+                        .unwrap_or_else(|| 0.into()),
+                ),
+                A::AttachedEquipmentGreatestManaValue => ability_source.map(|src| {
+                    evaluated
+                        .objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.attached_to == Some(TargetRef::Object(src))
+                                && o.current_artifact_subtypes
+                                    .contains(&crate::program::ArtifactSubtype::Equipment)
+                        })
+                        .filter_map(|o| self.permanent_mana_value(o.object))
+                        .max()
+                        .unwrap_or_else(|| 0.into())
+                }),
+                A::ControllerTotalCounters => {
+                    let mut total = RulesInteger::from(0);
+                    for o in evaluated.objects.values() {
+                        if o.zone == ObjectZone::Battlefield && o.controller == Some(controller) {
+                            total = total
+                                .plus(&self.characteristics.total_permanent_counters(o.object));
+                        }
+                    }
+                    Some(total)
+                }
             }
         };
         if let PowerFilter::CompareAnchor { op, anchor } = clause.power
@@ -10245,6 +10421,44 @@ impl EffectWindow {
                     let Some(p) = evaluated.get(id) else {
                         return false;
                     };
+                    let clause_owner_ok = |owner_filter: crate::program::ControllerFilter| -> bool {
+                        use crate::program::ControllerFilter;
+                        match owner_filter {
+                            ControllerFilter::Any => true,
+                            ControllerFilter::You | ControllerFilter::OwnerYou => {
+                                owner == controller
+                            }
+                            ControllerFilter::Opponent | ControllerFilter::OwnerOpponent => self
+                                .combat_rules
+                                .opponents(self.window.participants(), controller)
+                                .is_ok_and(|opponents| opponents.contains(&owner)),
+                            ControllerFilter::NotYou => owner != controller,
+                            ControllerFilter::TargetPlayer | ControllerFilter::TargetOpponent => {
+                                self.resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
+                                    .is_ok_and(|seat| owner == seat)
+                            }
+                            ControllerFilter::RelatedPlayer => self
+                                .resolving_player(
+                                    crate::program::ResolvingPlayer::UniqueRelatedPlayer,
+                                )
+                                .is_ok_and(|seat| owner == seat),
+                            ControllerFilter::ActivePlayer => owner == self.window.active_player(),
+                            ControllerFilter::DefendingPlayer => self
+                                .resolving_player(crate::program::ResolvingPlayer::DefendingPlayer)
+                                .is_ok_and(|seat| owner == seat),
+                            ControllerFilter::FirstTargetController => false,
+                            ControllerFilter::Player(seat) => owner == seat,
+                        }
+                    };
+                    let owner_matches = match filter {
+                        crate::program::ObjectFilter::Clause(c) => clause_owner_ok(c.owner),
+                        crate::program::ObjectFilter::Either(a, b) => {
+                            clause_owner_ok(a.owner) || clause_owner_ok(b.owner)
+                        }
+                    };
+                    if !owner_matches {
+                        return false;
+                    }
                     self.matches_graveyard_card(filter, p)
                 }
                 TargetZone::Exile {

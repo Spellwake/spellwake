@@ -37,14 +37,15 @@ use spellwake_engine::{
         ProgramKind, ResolutionCondition, ResolvingPlayer, SearchBattlefieldPostEntry,
         SearchCardMatcher, SearchDestination, SearchManaValue, SpliceAbility, SpliceQuality,
         SubjectDestination, TokenKeyword, TransferKeyword, TriggerCondition, TriggerEvent,
-        TriggerFromZone, TriggerGrouping, TriggerKeywordEvent, TriggerSpec, TriggerZone,
-        TriggeredAbility, UpkeepKeyword, ValueExpr as EngineValueExpr, ValueObjectRef,
+        TriggerFromZone, TriggerGrouping, TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec,
+        TriggerZone, TriggeredAbility, UpkeepKeyword, ValueExpr as EngineValueExpr, ValueObjectRef,
     },
     token::{AttackingDefenderScope, TokenDefinition, TokenName, TokenRecipients, TokenSubtype},
     toolbox::{
         ApplyContinuousSpec, ConditionExpr as EngineConditionExpr, CounterOp, DrawCardsSpec,
-        MutateObjectSpec, MutatePlayerSpec, ObjectMutation, ObjectQuery, PlayerSelector,
-        PromptChoiceSpec, StackOpSpec, TapStateOp, TokenCopySpec, ZoneDest, ZoneOpSpec,
+        GraveyardSemantics, MutateObjectSpec, MutatePlayerSpec, ObjectMutation, ObjectQuery,
+        PlayerSelector, PromptChoiceSpec, StackOpSpec, TapStateOp, TokenCopySpec, ZoneDest,
+        ZoneOpSpec,
     },
     turn::Step,
 };
@@ -235,6 +236,159 @@ fn lower_ward_trigger(costs: &[v2::Cost], ctx: &mut LowerCtx<'_>) -> LowerResult
         ctx.alloc_triggered_id(),
         instructions,
     ))
+}
+
+fn scale_cost_by_age_counters(cost: &v2::Cost) -> Option<v2::Cost> {
+    let age_count = || {
+        Box::new(v2::ValueExpr::CounterCount {
+            subject: Box::new(v2::SubjectRef::SelfObject),
+            kind: v2::CounterKind::Named("age".to_string()),
+        })
+    };
+    let scale_val = |v: &v2::ValueExpr| -> Option<v2::ValueExpr> {
+        if matches!(v, v2::ValueExpr::Var(_)) {
+            return None;
+        }
+        Some(v2::ValueExpr::Mul(Box::new(v.clone()), age_count()))
+    };
+    match cost {
+        v2::Cost::PayLife(amt) => Some(v2::Cost::PayLife(scale_val(amt)?)),
+        v2::Cost::PayEnergy(amt) => Some(v2::Cost::PayEnergy(scale_val(amt)?)),
+        v2::Cost::Mill(amt) => Some(v2::Cost::Mill(scale_val(amt)?)),
+        v2::Cost::Sacrifice { count, filter } => Some(v2::Cost::Sacrifice {
+            count: scale_val(count)?,
+            filter: filter.clone(),
+        }),
+        v2::Cost::Discard {
+            count,
+            filter,
+            random,
+        } => Some(v2::Cost::Discard {
+            count: scale_val(count)?,
+            filter: filter.clone(),
+            random: *random,
+        }),
+        v2::Cost::ExileTop { zone, count } => Some(v2::Cost::ExileTop {
+            zone: *zone,
+            count: scale_val(count)?,
+        }),
+        v2::Cost::Exile {
+            count,
+            filter,
+            from,
+        } => Some(v2::Cost::Exile {
+            count: scale_val(count)?,
+            filter: filter.clone(),
+            from: from.clone(),
+        }),
+        v2::Cost::PutCounters {
+            kind,
+            count,
+            subject,
+        } => Some(v2::Cost::PutCounters {
+            kind: kind.clone(),
+            count: scale_val(count)?,
+            subject: subject.clone(),
+        }),
+        v2::Cost::RemoveCounters {
+            kind,
+            count,
+            subject,
+        } => Some(v2::Cost::RemoveCounters {
+            kind: kind.clone(),
+            count: scale_val(count)?,
+            subject: subject.clone(),
+        }),
+        _ => None,
+    }
+}
+
+fn lower_cumulative_upkeep_trigger(
+    costs: &[v2::Cost],
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<TriggeredAbility> {
+    if let Ok(mana) = extract_fixed_mana_from_costs(costs, "v2:kw:cum-upkeep-non-mana") {
+        return Ok(UpkeepKeyword::CumulativeUpkeep.ability(ctx.alloc_triggered_id(), mana));
+    }
+    let [single] = costs else {
+        return Err(LoweringError::Unsupported("v2:kw:cum-upkeep-non-mana"));
+    };
+    let Some(scaled) = scale_cost_by_age_counters(single) else {
+        return Err(LoweringError::Unsupported("v2:kw:cum-upkeep-non-mana"));
+    };
+
+    let prev_in_trigger = ctx.in_trigger;
+    let prev_self = ctx.self_antecedent;
+    ctx.in_trigger = true;
+    ctx.self_antecedent = true;
+    let mut cost_acc = BodyAcc::new();
+    let lower_res = lower_player_mutation(
+        v2::PlayerRef::You,
+        &v2::PlayerMutation::PayCost(scaled),
+        &v2::Duration::Instant,
+        &mut cost_acc,
+        ctx,
+    );
+    ctx.in_trigger = prev_in_trigger;
+    ctx.self_antecedent = prev_self;
+    lower_res.map_err(|_| LoweringError::Unsupported("v2:kw:cum-upkeep-non-mana"))?;
+
+    if cost_acc.target_set
+        || cost_acc.target != BodyTarget::None
+        || cost_acc.instructions.is_empty()
+        || cost_acc.instructions.iter().any(|ins| {
+            matches!(
+                ins,
+                Instruction::BranchCondition { .. }
+                    | Instruction::Jump { .. }
+                    | Instruction::OptionalSequence { .. }
+            )
+        })
+    {
+        return Err(LoweringError::Unsupported("v2:kw:cum-upkeep-non-mana"));
+    }
+
+    let cost_ops = cost_acc.instructions;
+    let mut instructions = Vec::with_capacity(cost_ops.len() + 4);
+    instructions.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+        ObjectQuery::Source,
+        ObjectMutation::Counters(CounterOp::Add {
+            kind: EngineCounterKind::Age,
+            amount: EngineValueExpr::literal(1),
+        }),
+    ))));
+    instructions.push(Instruction::OptionalSequence {
+        chooser: ResolvingPlayer::Controller,
+        instructions: cost_ops.len(),
+    });
+    instructions.extend(cost_ops);
+    let branch_idx = instructions.len();
+    instructions.push(Instruction::BranchCondition {
+        condition: Box::new(EngineConditionExpr::Resolution(Box::new(
+            ResolutionCondition {
+                left: EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
+                comparison: Comparison::Less,
+                right: EngineValueExpr::Literal(1.into()),
+            },
+        ))),
+        destination: branch_idx + 2,
+    });
+    instructions.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+        ObjectQuery::Source,
+        ZoneDest::Graveyard {
+            semantics: GraveyardSemantics::Sacrifice,
+        },
+    ))));
+
+    Ok(TriggeredAbility {
+        id: ctx.alloc_triggered_id(),
+        condition: TriggerSpec::new(TriggerEvent::StepBegan {
+            step: Step::Upkeep,
+            player: TriggerPlayerScope::Relation(PlayerRelation::Controller),
+        }),
+        grouping: TriggerGrouping::EachOccurrence,
+        body: ExecutableBody::new(BodyTarget::None, instructions),
+    })
 }
 
 /// Lower a list of granted `v2::KeywordSpec` entries into layer-6 [`GrantedKeywordParts`].
@@ -597,9 +751,8 @@ pub(crate) fn lower_granted_keywords(
                     .push(UpkeepKeyword::Echo.ability(ctx.alloc_triggered_id(), mana));
             }
             (v2::KeywordKind::CumulativeUpkeep, Some(v2::KeywordParam::Cost(costs))) => {
-                let mana = extract_fixed_mana_from_costs(costs, "v2:kw:cum-upkeep-non-mana")?;
                 out.extra_triggers
-                    .push(UpkeepKeyword::CumulativeUpkeep.ability(ctx.alloc_triggered_id(), mana));
+                    .push(lower_cumulative_upkeep_trigger(costs, ctx)?);
             }
             (v2::KeywordKind::Crew, Some(v2::KeywordParam::Number(n))) => {
                 out.extra_activated.push((
@@ -2413,10 +2566,12 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::CumulativeUpkeep => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:cum-upkeep-non-mana")?;
+            let Some(v2::KeywordParam::Cost(costs)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:cum-upkeep-non-mana"));
+            };
             program
                 .triggered
-                .push(UpkeepKeyword::CumulativeUpkeep.ability(ctx.alloc_triggered_id(), mana));
+                .push(lower_cumulative_upkeep_trigger(costs, ctx)?);
             Ok(())
         }
         v2::KeywordKind::Recover => {

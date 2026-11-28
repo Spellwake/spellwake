@@ -273,12 +273,15 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         ts.restore(gcp);
     }
 
-    // `Unattach ~`
+    // `Unattach ~` / `Unattach an Equipment from ~`
     if ts.eat_word("unattach") {
         if ts.eat_tilde() {
             return Ok(Cost::UnattachSelf);
         }
-        return Err(ts.err("expected `~` after `unattach`"));
+        if ts.eat_phrase(&["an", "equipment", "from"]) && ts.eat_tilde() {
+            return Ok(Cost::UnattachEquipment);
+        }
+        return Err(ts.err("expected `~` or `an Equipment from ~` after `unattach`"));
     }
 
     // `Blight <val>`
@@ -575,8 +578,11 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Err(ts.err("expected `card(s)` after `mill` in cost"));
     }
 
-    // `Reveal ~ from your hand` / `Reveal your hand` / `Reveal <N> <filter> from your hand`
+    // `Reveal the player you chose` / `Reveal ~ from your hand` / `Reveal your hand` / `Reveal <N> <filter> from your hand`
     if ts.eat_word("reveal") {
+        if ts.eat_phrase(&["the", "player", "you", "chose"]) {
+            return Ok(Cost::RevealChosenPlayer);
+        }
         if ts.eat_phrase(&["your", "hand"]) {
             return Ok(Cost::RevealFromHand {
                 count: ValueExpr::Var(VarName::X),

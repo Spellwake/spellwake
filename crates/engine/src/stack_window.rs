@@ -1907,7 +1907,10 @@ impl StackWindow {
             || admitted.controller() != actor
             || !matches!(
                 admitted.kind(),
-                StackKind::ActivatedAbility { .. } | StackKind::Emblem { .. }
+                StackKind::ActivatedAbility { .. }
+                    | StackKind::Emblem { .. }
+                    | StackKind::CardSpell(_)
+                    | StackKind::SpellCopy { .. }
             )
             || moves.is_empty()
         {

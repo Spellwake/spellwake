@@ -874,7 +874,10 @@ pub(crate) fn lower_extra_cost_atom(
                 Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
             }
         }
-        v2::Cost::PayAnyAmountMana | v2::Cost::ChooseObject(_) => {
+        v2::Cost::PayAnyAmountMana
+        | v2::Cost::ChooseObject(_)
+        | v2::Cost::RevealChosenPlayer
+        | v2::Cost::UnattachEquipment => {
             Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
         }
     }

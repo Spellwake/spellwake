@@ -616,6 +616,7 @@ pub enum FilterPredicate {
     Named(String),
     DealtDamageBySelfThisTurn,
     KickedWith(ManaCost),
+    Modal,
     GreatestStat {
         stat: StatKind,
         scope: Box<ObjectFilter>,
@@ -955,6 +956,7 @@ pub enum ConditionFlag {
     IsNotTheirTurn,
     EvidenceWasCollected,
     ControlledTargetPermanent,
+    CreatureCardPutIntoGraveyardThisTurn,
 }
 
 /// Player-scoped boolean condition predicate.

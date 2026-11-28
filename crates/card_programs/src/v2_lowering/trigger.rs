@@ -1500,6 +1500,9 @@ fn lower_single_trigger_event(
                 TriggerGrouping::EachOccurrence,
             ))
         }
+        v2::TriggerEvent::DealsExcessDamage { .. } => {
+            Err(LoweringError::Unsupported("v2:trigger-deals-excess-damage"))
+        }
         v2::TriggerEvent::Global(kind) => lower_global_trigger(*kind),
     }
 }
@@ -2472,6 +2475,17 @@ fn lower_player_action_trigger(
                 "v2:trigger-gains-control-of-self",
             ));
         }
+        v2::PlayerTriggerKind::FinishesVoting => {
+            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::FinishedVoting)
+        }
+        v2::PlayerTriggerKind::Forages => {
+            return Err(LoweringError::Unsupported("v2:trigger-forages"));
+        }
+        v2::PlayerTriggerKind::InvestigatesFirstTime => {
+            return Err(LoweringError::Unsupported(
+                "v2:trigger-investigates-first-time",
+            ));
+        }
     };
     Ok((vec![spec], TriggerGrouping::EachOccurrence))
 }
@@ -2625,6 +2639,9 @@ fn lower_subject_state_trigger(
                 return Err(LoweringError::Unsupported(
                     "v2:trigger-subject-saddled-first-time",
                 ));
+            }
+            v2::SubjectTriggerKind::Evolves => {
+                return Err(LoweringError::Unsupported("v2:trigger-subject-evolves"));
             }
         };
         specs.push(spec);

@@ -1431,6 +1431,13 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
                     },
                 );
             }
+            "modal" => {
+                if has_filter_head(&flt, &card_types_seen, saw_subtype) {
+                    break;
+                }
+                ts.next_word();
+                flt.predicates.push(FilterPredicate::Modal);
+            }
             _ => {
                 if let Some(flag) = simple_filter_flag(&low) {
                     ts.next_word();
@@ -1568,6 +1575,7 @@ fn is_filter_modifier_word(w: &str, vocab: &crate::vocab::Vocabulary) -> bool {
                 | "enchanted"
                 | "face-down"
                 | "face-up"
+                | "modal"
                 | "colorless"
                 | "colored"
                 | "multicolored"

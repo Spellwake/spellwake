@@ -1363,6 +1363,9 @@ fn lower_landwalk_filter(f: &v2::ObjectFilter) -> LowerResult<KeywordAbility> {
     }
 
     if f.subtypes.len() == 1 && f.forbidden_supertypes.is_empty() {
+        if f.required_supertypes.is_empty() && f.subtypes[0].eq_ignore_ascii_case("Desert") {
+            return Ok(KeywordAbility::Desertwalk);
+        }
         let Some(lt) = LowerCtx::lookup_land_type(&f.subtypes[0]) else {
             return Err(LoweringError::Unsupported("v2:keyword:landwalk-subtype"));
         };
@@ -1500,6 +1503,7 @@ pub(crate) fn lower_step(step: ast::TurnStepAst) -> LowerResult<Step> {
         ast::TurnStepAst::PrecombatMain => Ok(Step::PrecombatMain),
         ast::TurnStepAst::PostcombatMain => Ok(Step::PostcombatMain),
         ast::TurnStepAst::BeginningOfCombat => Ok(Step::BeginningCombat),
+        ast::TurnStepAst::DeclareAttackers => Ok(Step::DeclareAttackers),
         ast::TurnStepAst::EndOfCombat => Ok(Step::EndCombat),
         ast::TurnStepAst::EndStep => Ok(Step::End),
         ast::TurnStepAst::CleanupStep => Ok(Step::Cleanup),
@@ -2707,7 +2711,7 @@ fn lower_target_object_filter(
                 Ok(BodyTarget::filtered_permanent(obj))
             }
             v2::ZoneKind::Graveyard => {
-                let obj = lower_object_filter(&cleaned, ctx)?;
+                let obj = lower_object_filter(filter, ctx)?;
                 match zone.owner {
                     v2::ZoneOwner::Default | v2::ZoneOwner::You => {
                         Ok(BodyTarget::filtered_own_graveyard(obj))
@@ -2717,6 +2721,36 @@ fn lower_target_object_filter(
                     }
                     v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer => {
                         Ok(BodyTarget::filtered_any_graveyard(obj, false))
+                    }
+                    v2::ZoneOwner::TargetPlayer => Ok(BodyTarget::filtered_any_graveyard(
+                        obj.with_owner(ControllerFilter::TargetPlayer),
+                        false,
+                    )),
+                    v2::ZoneOwner::TargetOpponent => Ok(BodyTarget::filtered_any_graveyard(
+                        obj.with_owner(ControllerFilter::TargetOpponent),
+                        true,
+                    )),
+                    v2::ZoneOwner::DefendingPlayer => Ok(BodyTarget::filtered_any_graveyard(
+                        obj.with_owner(ControllerFilter::DefendingPlayer),
+                        false,
+                    )),
+                    v2::ZoneOwner::ThatPlayer => {
+                        if ctx.last_player_target == Some(ResolvingPlayer::TargetPlayer) {
+                            Ok(BodyTarget::filtered_any_graveyard(
+                                obj.with_owner(ControllerFilter::TargetPlayer),
+                                false,
+                            ))
+                        } else if ctx.in_trigger
+                            && ctx.trigger_has_participant
+                            && !ctx.in_loop_player
+                        {
+                            Ok(BodyTarget::filtered_any_graveyard(
+                                obj.with_owner(ControllerFilter::RelatedPlayer),
+                                false,
+                            ))
+                        } else {
+                            Err(LoweringError::Unsupported("v2:target:scoped-graveyard"))
+                        }
                     }
                     _ => Err(LoweringError::Unsupported("v2:target:scoped-graveyard")),
                 }

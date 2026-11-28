@@ -249,6 +249,8 @@ pub enum Cost {
         subject: Option<SubjectRef>,
     },
     Behold(ObjectFilter),
+    RevealChosenPlayer,
+    UnattachEquipment,
     Or(Box<Cost>, Box<Cost>),
 }
 
@@ -426,6 +428,7 @@ pub enum ObjectMutation {
         controller: PlayerRef,
     },
     AttachTo(Box<SubjectRef>),
+    Unattach,
     ApplyRule(RuleRestrictionKind),
     CantBeRegenerated,
     StateAction(ObjectStateAction),
@@ -806,6 +809,7 @@ pub enum RuleRestrictionKind {
     CantAttackOrBlock,
     CantBeBlocked,
     CantBeCountered,
+    CantBeCopied,
     CantBeCast,
     CantBeTargetedBy(Box<ObjectFilter>),
     CantBeBlockedBy(Box<ObjectFilter>),
@@ -844,6 +848,7 @@ pub enum PlayerRestrictionKind {
     CantGainLife,
     CantSearchLibraries,
     CantDrawMoreThanOne,
+    CantDrawCards,
     CantCastMoreThanOnePerTurn,
     NoMaxHandSize,
     CantWinGame,
@@ -968,6 +973,7 @@ pub enum SubjectStaticRule {
         keep_existing: bool,
     },
     LoseKeywords(Vec<KeywordSpec>),
+    CantHaveOrGainKeywords(Vec<KeywordSpec>),
 }
 
 /// Zero-argument or scalar global static card flag.
@@ -1328,6 +1334,7 @@ pub enum ReplacementRuleKind {
     ManaOverride(ManaCost),
     LifeFloor(i32),
     ExploreAgain(ObjectFilter),
+    HalveOpponentCounters,
 }
 
 /// Typed replacement effect.
@@ -1421,6 +1428,9 @@ pub enum PlayerTriggerKind {
     Clashes,
     ActivatesBoast,
     GainsControlOfSelf,
+    FinishesVoting,
+    Forages,
+    InvestigatesFirstTime,
 }
 
 /// Single-subject state-transition trigger kind.
@@ -1449,6 +1459,7 @@ pub enum SubjectTriggerKind {
     BecomesRenowned,
     EnlistsCreature,
     BecomesSaddledFirstTime,
+    Evolves,
 }
 
 /// Player + filtered-object trigger kind.
@@ -1507,6 +1518,12 @@ pub enum TriggerEvent {
         or_planeswalker: bool,
     },
     DealsDamage {
+        combat_only: bool,
+        noncombat_only: bool,
+        source: Option<SubjectRef>,
+        target: Option<SubjectRef>,
+    },
+    DealsExcessDamage {
         combat_only: bool,
         noncombat_only: bool,
         source: Option<SubjectRef>,

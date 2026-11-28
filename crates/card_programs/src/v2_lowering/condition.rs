@@ -2610,6 +2610,13 @@ fn lower_condition_flag(flag: v2::ConditionFlag) -> LowerResult<ResolutionCondit
         v2::ConditionFlag::NoOtherCreatureHasGreaterPower => Err(LoweringError::Unsupported(
             "v2:cond:flag:no-other-greater-power",
         )),
+        v2::ConditionFlag::CreatureCardPutIntoGraveyardThisTurn => Ok(rc_ge_one(
+            EngineValueExpr::PlayerStat(PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                filter: Box::new(EngineObjectFilter::creature()),
+                from_battlefield_only: false,
+                controller: Some(ResolvingPlayer::Controller),
+            }),
+        )),
     }
 }
 

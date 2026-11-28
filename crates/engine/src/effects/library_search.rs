@@ -173,23 +173,48 @@ impl EffectWindow {
             },
             _ => entry.controller(),
         };
-        let (filter, other_library): (Option<&LibrarySearch>, Option<SeatId>) = match operation {
+        let (filter, other_library, search_lib, search_gy, search_hand): (
+            Option<&LibrarySearch>,
+            Option<SeatId>,
+            bool,
+            bool,
+            bool,
+        ) = match operation {
             Instruction::SearchLibrary { filter } => match filter.source {
-                SearchSource::PlayerLibrary(subject) => (Some(filter), Some(subject)),
+                SearchSource::PlayerLibrary(subject) => {
+                    (Some(filter), Some(subject), true, false, false)
+                }
                 SearchSource::TargetOpponentLibrary | SearchSource::TargetPlayerLibrary => {
                     let bound = self.instruction_target(entry)?;
                     let TargetRef::Player(subject) = bound.choice().target else {
                         return Err(EffectError::InconsistentProgram);
                     };
-                    (Some(filter), Some(subject))
+                    (Some(filter), Some(subject), true, false, false)
                 }
-                SearchSource::OwnLibrary | SearchSource::OwnLibraryOrGraveyard => {
-                    (Some(filter), None)
+                SearchSource::OwnLibrary => (Some(filter), None, true, false, false),
+                SearchSource::OwnLibraryOrGraveyard => (Some(filter), None, true, true, false),
+                SearchSource::MultiZone {
+                    owner,
+                    graveyard,
+                    hand,
+                    library,
+                } => {
+                    let subject = match owner {
+                        crate::program::ResolvingPlayer::Controller => entry.controller(),
+                        other => self.resolving_player(other)?,
+                    };
+                    let other = (subject != player).then_some(subject);
+                    (Some(filter), other, library, graveyard, hand)
                 }
             },
             _ => return Err(EffectError::WrongLibraryTopFrame),
         };
-        let library = self.window.cards().library(other_library.unwrap_or(player));
+        let zone_owner = other_library.unwrap_or(player);
+        let library = if search_lib {
+            self.window.cards().library(zone_owner)
+        } else {
+            &[]
+        };
         let counter_mana_value = match filter.and_then(LibrarySearch::source_counter_kind) {
             Some(kind) => Some(self.source_counter_value_at_resolution(entry, kind)?),
             None => None,
@@ -217,14 +242,22 @@ impl EffectWindow {
             Vec::new()
         };
         let mut eligible = Vec::new();
-        let searches_graveyard =
-            filter.is_some_and(|search| search.source == SearchSource::OwnLibraryOrGraveyard);
-        let graveyard = if searches_graveyard {
-            self.window.cards().graveyard(player)
+        let graveyard = if search_gy {
+            self.window.cards().graveyard(zone_owner)
         } else {
             &[]
         };
-        for &id in library.iter().chain(graveyard) {
+        let hand_ids: Vec<ObjectId> = if search_hand {
+            self.window
+                .cards()
+                .iter()
+                .filter(|card| card.zone() == ObjectZone::Hand(zone_owner))
+                .map(crate::object_identity::GameObject::id)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for &id in library.iter().chain(graveyard).chain(hand_ids.iter()) {
             let current = evaluated.get(id).ok_or(EffectError::InconsistentProgram)?;
             let Some(search) = filter else {
                 eligible.push(id);
@@ -1402,22 +1435,60 @@ impl EffectWindow {
         let mut moved_ids: Vec<ObjectId> = Vec::new();
         if !moves.is_empty() {
             let before = self.rules_snapshot(None)?;
-            let from_graveyard = matches!(
+            let has_non_library = matches!(
                 self.current_instruction()?,
                 Instruction::SearchLibrary { filter }
-                    if filter.source == SearchSource::OwnLibraryOrGraveyard
-            ) && matches!(moves, [(id, _)] if self.window.cards().get(*id).is_some_and(|card| card.zone() == ObjectZone::Graveyard(actor)) && bound.eligible_results().contains(id));
-            let (window, mut movements) = if from_graveyard {
-                let actual: Vec<_> = moves
-                    .iter()
-                    .copied()
-                    .filter(|(_, dest)| *dest != ObjectDestination::Graveyard)
-                    .collect();
-                if actual.is_empty() {
-                    (self.window.clone(), vec![])
-                } else {
-                    self.window.record_linked_return_moves(&actual)?
+                    if matches!(
+                        filter.source,
+                        SearchSource::OwnLibraryOrGraveyard | SearchSource::MultiZone { .. }
+                    )
+            ) && moves.iter().any(|(id, _)| {
+                self.window
+                    .cards()
+                    .get(*id)
+                    .is_some_and(|card| !matches!(card.zone(), ObjectZone::Library(_)))
+                    && bound.eligible_results().contains(id)
+            });
+            let (window, mut movements) = if has_non_library {
+                let mut lib_moves = Vec::new();
+                let mut non_lib_moves = Vec::new();
+                for &(id, dest) in moves {
+                    let is_lib = self
+                        .window
+                        .cards()
+                        .get(id)
+                        .is_some_and(|card| matches!(card.zone(), ObjectZone::Library(_)));
+                    if is_lib {
+                        lib_moves.push((id, dest));
+                    } else if !(dest == ObjectDestination::Graveyard
+                        && self
+                            .window
+                            .cards()
+                            .get(id)
+                            .is_some_and(|c| matches!(c.zone(), ObjectZone::Graveyard(_))))
+                    {
+                        non_lib_moves.push((id, dest));
+                    }
                 }
+                let mut cur_win = self.window.clone();
+                let mut all_moves = Vec::new();
+                if !lib_moves.is_empty() {
+                    let (w, mv) = cur_win.record_library_search_moves(
+                        cur_win.revision(),
+                        bound.entry(),
+                        bound.search_exile_owner().unwrap_or(actor),
+                        actor,
+                        &lib_moves,
+                    )?;
+                    cur_win = w;
+                    all_moves.extend(mv);
+                }
+                if !non_lib_moves.is_empty() {
+                    let (w, mv) = cur_win.record_linked_return_moves(&non_lib_moves)?;
+                    cur_win = w;
+                    all_moves.extend(mv);
+                }
+                (cur_win, all_moves)
             } else {
                 self.window.record_library_search_moves(
                     self.window.revision(),

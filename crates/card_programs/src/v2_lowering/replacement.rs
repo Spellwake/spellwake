@@ -1492,7 +1492,28 @@ fn lower_replacement_to_static_ability(
             add,
             factor,
         } => {
-            if *include_players || filter.is_empty() {
+            if *include_players {
+                if filter.any_permanent
+                    && filter.all_types.is_empty()
+                    && filter.any_types.is_empty()
+                    && filter.forbidden_types.is_empty()
+                    && filter.controller.is_none()
+                    && filter.predicates.is_empty()
+                    && filter.flags.is_empty()
+                    && matches!(kind, None | Some(v2::CounterKind::Any))
+                    && *add == 0
+                    && *factor == 2
+                {
+                    return Ok(StaticContinuousAbility::Modifier {
+                        id: ctx.alloc_static_id(),
+                        rule: StaticModifierRule::DoublePlacedCounters,
+                    });
+                }
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-counter-rule-player-scope",
+                ));
+            }
+            if filter.is_empty() {
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-counter-rule-player-scope",
                 ));
@@ -2288,6 +2309,20 @@ fn lower_replacement_rule_kind(
         )),
         v2::ReplacementRuleKind::ManaOverride(_) => {
             Err(LoweringError::Unsupported("v2:replacement-mana-override"))
+        }
+        v2::ReplacementRuleKind::HalveOpponentCounters => {
+            let cond = match condition {
+                Some(c) => Some(lower_static_source_condition(c, ctx)?),
+                None => None,
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::HalveOpponentCounters,
+                },
+                cond,
+            )
         }
     }
 }

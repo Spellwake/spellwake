@@ -724,6 +724,16 @@ pub enum DynamicStatAnchor {
     LastActionCount,
     /// Greatest power among creatures controlled by the resolving controller.
     ControllerGreatestCreaturePower,
+    /// Number of cards with `CardType` in the resolving controller's graveyard.
+    ControllerGraveyardTypeCount(CardType),
+    /// Mana value of the most recently sacrificed permanent plus one (Birthing Pod / Repurposing Bay).
+    LastSacrificedManaValuePlusOne,
+    /// Greatest power among attacking creatures controlled by the resolving controller.
+    ControllerGreatestAttackingPower,
+    /// Greatest mana value among Equipment attached to the ability source.
+    AttachedEquipmentGreatestManaValue,
+    /// Total number of counters among permanents controlled by the resolving controller.
+    ControllerTotalCounters,
 }
 
 impl DynamicStatAnchor {
@@ -1022,6 +1032,20 @@ impl ObjectFilterFlags {
     pub const ATTACHED_TO_SOURCE: Self = Self(1 << 73);
     /// Aura or Equipment currently attached to the resolving trigger's subject object.
     pub const ATTACHED_TO_TRIGGER: Self = Self(1 << 74);
+    /// Aura or Equipment currently attached to the permanent the ability source is attached to.
+    pub const ATTACHED_TO_HOST: Self = Self(1 << 75);
+    /// Aura or Equipment currently attached to a creature.
+    pub const ATTACHED_TO_CREATURE: Self = Self(1 << 76);
+    /// Aura or Equipment currently attached to a land.
+    pub const ATTACHED_TO_LAND: Self = Self(1 << 77);
+    /// Creature with the greatest power among creatures controlled by the same player (or in the same graveyard).
+    pub const GREATEST_POWER: Self = Self(1 << 78);
+    /// Creature with the least power among creatures controlled by the same player (or in the same graveyard).
+    pub const LEAST_POWER: Self = Self(1 << 79);
+    /// Creature with the greatest toughness among creatures controlled by the same player (or in the same graveyard).
+    pub const GREATEST_TOUGHNESS: Self = Self(1 << 80);
+    /// Permanent with the greatest mana value among matching permanents controlled by the same player (or in the same graveyard).
+    pub const GREATEST_MANA_VALUE: Self = Self(1 << 81);
 
     #[must_use]
     pub const fn union(self, other: Self) -> Self {

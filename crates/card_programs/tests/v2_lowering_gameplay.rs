@@ -7164,3 +7164,334 @@ fn stage4a_mega_wave_a4_4_syncopate_ground_seal_curse_of_the_swine_favored_hopli
         "Jeska's Will mode 0 must add {{R}} for each of Bob's 2 cards in hand"
     );
 }
+
+#[test]
+fn stage4a_mega_wave_a4_5_strive_optional_additional_cost_vorinclex_attached_host_and_greatest_power()
+ {
+    let vocab = test_vocab();
+
+    // 1. Strive: Blinding Flare (per_extra_target_cost = {R})
+    let blinding_flare = compile_card(
+        &vocab,
+        "Blinding Flare",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Strive \u{2014} This spell costs {R} more to cast for each target beyond the first.\nAny number of target creatures can't block this turn.",
+    );
+    assert!(
+        blinding_flare.per_extra_target_cost.is_some(),
+        "Strive must lower into Program::per_extra_target_cost"
+    );
+
+    // 2. Optional Additional Cost: Voltage Surge (KickerExtra sacrifice artifact -> 4 damage vs 2 damage)
+    let voltage_surge = compile_card(
+        &vocab,
+        "Voltage Surge",
+        "Instant",
+        Some("{R}"),
+        None,
+        "As an additional cost to cast this spell, you may sacrifice an artifact.\nVoltage Surge deals 2 damage to target creature or planeswalker. If this spell's additional cost was paid, Voltage Surge deals 4 damage instead.",
+    );
+    assert!(
+        !voltage_surge.additional_cast_costs.is_empty(),
+        "Voltage Surge must lower optional additional cost into AdditionalCastCost"
+    );
+
+    // 3. ATTACHED_TO_HOST: Golem-Skin Gauntlets (+1/+0 per Equipment attached to equipped creature)
+    let gauntlets = compile_card(
+        &vocab,
+        "Golem-Skin Gauntlets",
+        "Artifact \u{2014} Equipment",
+        Some("{1}"),
+        None,
+        "Equipped creature gets +1/+0 for each Equipment attached to it.\nEquip {2}",
+    );
+    let short_sword = compile_card(
+        &vocab,
+        "Short Sword",
+        "Artifact \u{2014} Equipment",
+        Some("{1}"),
+        None,
+        "Equipped creature gets +1/+1.\nEquip {1}",
+    );
+
+    // 4. Vorinclex, Monstrous Raider: HalveOpponentCounters parsed & lowered
+    let vorinclex = compile_card(
+        &vocab,
+        "Vorinclex, Monstrous Raider",
+        "Legendary Creature \u{2014} Beast",
+        Some("{4}{G}{G}"),
+        Some(("6", "6")),
+        "Trample, haste\nIf you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.\nIf an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.",
+    );
+
+    // 5. GREATEST_POWER: Triumph of Gerrard (Saga I, II -> +1/+1 counter on target creature you control with greatest power)
+    let grow_greatest = compile_card(
+        &vocab,
+        "Champion's Favor",
+        "Sorcery",
+        Some("{G}"),
+        None,
+        "Put two +1/+1 counters on target creature you control with the greatest power.",
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let hill_giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let relic = compile_card(&vocab, "Darksteel Relic", "Artifact", Some("{0}"), None, "");
+
+    let mut game = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: blinding_flare,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: voltage_surge,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: gauntlets,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: short_sword,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: hill_giant,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: relic,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: vorinclex,
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: grow_greatest,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Red, 5),
+            (ALICE, ManaType::Green, 2),
+            (ALICE, ManaType::Colourless, 5),
+        ],
+        4,
+    );
+
+    // A. Equip Short Sword (#4) and Golem-Skin Gauntlets (#3) to Alice's Bear (#5):
+    //    Bear starts 2/2 -> +1/+1 from Short Sword + +2/+0 (2 Equipment attached to host!) = 5/3!
+    let bear_id = object(&game, 5).id();
+    let short_sword_id = object(&game, 4).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: short_sword_id,
+            ability: first_activated_id(&game, 4),
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Colourless, 1)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+
+    let gauntlets_id = object(&game, 3).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::ActivateAbility {
+            source: gauntlets_id,
+            ability: first_activated_id(&game, 3),
+            target: TargetRef::Object(bear_id),
+            payment: pay_mana(&[(ManaType::Colourless, 2)]),
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let bear_pt = game
+        .execution()
+        .current_characteristics(bear_id)
+        .unwrap()
+        .unwrap()
+        .power_toughness
+        .as_ref()
+        .unwrap()
+        .derived
+        .clone();
+    assert_eq!(
+        bear_pt.power,
+        5.into(),
+        "Golem-Skin Gauntlets ATTACHED_TO_HOST must grant +2/+0 for 2 attached Equipment (2 base + 1 Short Sword + 2 Gauntlets = 5)"
+    );
+    assert_eq!(bear_pt.toughness, 3.into());
+
+    // B. Champion's Favor (GREATEST_POWER): Hill Giant (#6, power 3) is ILLEGAL target while Bear (#5) has power 5!
+    //    Targeting Bear (#5) succeeds AND Bob's Vorinclex (#8) halves 2 counters -> 1 counter (Bear becomes 6/4)!
+    let giant_id = object(&game, 6).id();
+    let bad_greatest = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&game, 10).id(),
+            target: Some(TargetRef::Object(giant_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        bad_greatest.is_err(),
+        "GREATEST_POWER must reject Hill Giant (power 3) when Bear has power 5"
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 10).id(),
+            target: Some(TargetRef::Object(bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let bear_pt_after = game
+        .execution()
+        .current_characteristics(bear_id)
+        .unwrap()
+        .unwrap()
+        .power_toughness
+        .as_ref()
+        .unwrap()
+        .derived
+        .clone();
+    assert_eq!(
+        bear_pt_after.power,
+        6.into(),
+        "Bob's Vorinclex (HalveOpponentCounters) must halve Alice's two +1/+1 counters to 1 (5 -> 6 power)"
+    );
+
+    // C. Strive: Blinding Flare targeting BOTH of Bob's creatures (#8 and #9) requires {R}{R} (1 base + 1 extra);
+    //    paying only {R} must fail, paying {R}{R} must succeed!
+    let bob_v_id = object(&game, 8).id();
+    let bob_bear_id = object(&game, 9).id();
+    let underpaid_strive = game.advance(GameInput {
+        basis: game.basis().clone(),
+        actor: ALICE,
+        command: GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                permanent_targets: vec![
+                    TargetRef::Object(bob_v_id),
+                    TargetRef::Object(bob_bear_id),
+                ],
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    });
+    assert!(
+        underpaid_strive.is_err(),
+        "Strive must reject casting Blinding Flare with 2 targets for only {{R}}"
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                permanent_targets: vec![
+                    TargetRef::Object(bob_v_id),
+                    TargetRef::Object(bob_bear_id),
+                ],
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 1).zone(), ObjectZone::Graveyard(ALICE));
+
+    // D. Optional Additional Cost: Voltage Surge sacrificing Darksteel Relic (#7) deals 4 damage to Hill Giant (#6, 3/3) and kills it!
+    let relic_id = object(&game, 7).id();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 2).id(),
+            target: Some(TargetRef::Object(giant_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                additional: [(0, 1.into())].into_iter().collect(),
+                objects: vec![CastResource::ExtraCost(relic_id)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 7).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Voltage Surge optional additional cost must sacrifice Darksteel Relic"
+    );
+    assert_eq!(
+        object(&game, 6).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Voltage Surge with additional cost paid must deal 4 damage and destroy 3/3 Hill Giant"
+    );
+}

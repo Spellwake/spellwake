@@ -951,6 +951,112 @@ fn matches_world_clause(
     {
         return false;
     }
+    if clause.flags.contains(ObjectFilterFlags::ATTACHED_TO_HOST)
+        && !ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| src.attached_to)
+            .is_some_and(|host| p.attached_to == Some(host))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ATTACHED_TO_CREATURE)
+        && !matches!(
+            p.attached_to,
+            Some(TargetRef::Object(host))
+                if ctx
+                    .objects
+                    .get(&host)
+                    .is_some_and(|h| h.zone == ObjectZone::Battlefield && h.is_creature())
+        )
+    {
+        return false;
+    }
+    if clause.flags.contains(ObjectFilterFlags::ATTACHED_TO_LAND)
+        && !matches!(
+            p.attached_to,
+            Some(TargetRef::Object(host))
+                if ctx
+                    .objects
+                    .get(&host)
+                    .is_some_and(|h| h.zone == ObjectZone::Battlefield && h.has_type(CardType::Land))
+        )
+    {
+        return false;
+    }
+    if clause.flags.contains(ObjectFilterFlags::GREATEST_POWER) {
+        let Some(pt) = p.power_toughness.as_ref() else {
+            return false;
+        };
+        let max_p = ctx
+            .objects
+            .values()
+            .filter(|o| {
+                o.zone == p.zone && o.controller == p.controller && o.has_type(CardType::Creature)
+            })
+            .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
+            .max();
+        if max_p != Some(&pt.derived.power) {
+            return false;
+        }
+    }
+    if clause.flags.contains(ObjectFilterFlags::LEAST_POWER) {
+        let Some(pt) = p.power_toughness.as_ref() else {
+            return false;
+        };
+        let min_p = ctx
+            .objects
+            .values()
+            .filter(|o| {
+                o.zone == p.zone && o.controller == p.controller && o.has_type(CardType::Creature)
+            })
+            .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
+            .min();
+        if min_p != Some(&pt.derived.power) {
+            return false;
+        }
+    }
+    if clause.flags.contains(ObjectFilterFlags::GREATEST_TOUGHNESS) {
+        let Some(pt) = p.power_toughness.as_ref() else {
+            return false;
+        };
+        let max_t = ctx
+            .objects
+            .values()
+            .filter(|o| {
+                o.zone == p.zone && o.controller == p.controller && o.has_type(CardType::Creature)
+            })
+            .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.toughness))
+            .max();
+        if max_t != Some(&pt.derived.toughness) {
+            return false;
+        }
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::GREATEST_MANA_VALUE)
+    {
+        let Some(my_mv) = object_mana_value(ctx, p) else {
+            return false;
+        };
+        let max_mv = ctx
+            .objects
+            .values()
+            .filter(|o| {
+                o.zone == p.zone
+                    && o.controller == p.controller
+                    && clause.any_types.matches_any(&o.current_types)
+                    && clause.required_types.matches_all(&o.current_types)
+                    && clause.forbidden_types.matches_none(&o.current_types)
+            })
+            .filter_map(|o| object_mana_value(ctx, o))
+            .max();
+        if max_mv.as_ref() != Some(&my_mv) {
+            return false;
+        }
+    }
     if clause
         .flags
         .contains(ObjectFilterFlags::SHARES_COLOR_WITH_TRIGGER)
@@ -1183,11 +1289,57 @@ fn matches_world_clause(
                     .max()
                     .unwrap_or_else(|| 0.into()),
             ),
+            DynamicStatAnchor::ControllerGraveyardTypeCount(ct) => Some(RulesInteger::from_usize(
+                ctx.objects
+                    .values()
+                    .filter(|o| o.zone == ObjectZone::Graveyard(ctx.controller) && o.has_type(ct))
+                    .count(),
+            )),
+            DynamicStatAnchor::ControllerGreatestAttackingPower => Some(
+                ctx.objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.has_type(CardType::Creature)
+                            && ctx.combat.is_some_and(|c| c.attacker(o.object).is_some())
+                    })
+                    .filter_map(|o| {
+                        o.power_toughness
+                            .as_ref()
+                            .map(|pt| pt.derived.power.clone())
+                    })
+                    .max()
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            DynamicStatAnchor::AttachedEquipmentGreatestManaValue => Some(
+                ctx.objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.attached_to == Some(TargetRef::Object(ctx.source))
+                            && o.current_artifact_subtypes
+                                .contains(&crate::program::ArtifactSubtype::Equipment)
+                    })
+                    .filter_map(|o| object_mana_value(ctx, o))
+                    .max()
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            DynamicStatAnchor::ControllerTotalCounters => {
+                let mut total = RulesInteger::from(0);
+                for o in ctx.objects.values() {
+                    if o.zone == ObjectZone::Battlefield && o.controller == Some(ctx.controller) {
+                        total = total.plus(&ctx.state.total_permanent_counters(o.object));
+                    }
+                }
+                Some(total)
+            }
             DynamicStatAnchor::TargetToughness
             | DynamicStatAnchor::TargetManaValue
             | DynamicStatAnchor::LastSacrificedPower
             | DynamicStatAnchor::LastSacrificedToughness
             | DynamicStatAnchor::LastSacrificedManaValue
+            | DynamicStatAnchor::LastSacrificedManaValuePlusOne
             | DynamicStatAnchor::LastMovedCount
             | DynamicStatAnchor::TriggeringDamage
             | DynamicStatAnchor::LastActionCount => None,

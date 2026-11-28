@@ -470,9 +470,17 @@ pub(super) fn parse_subject_static_ability(
                 || (had_comma12 && ts.eat_any_word(&["loses", "lose"])))
                 && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
             {
+                let cant_gain = ts.eat_any_phrase(&[
+                    &["and", "can't", "have", "or", "gain"],
+                    &["and", "cannot", "have", "or", "gain"],
+                ]) && try_parse(ts, parse_keyword_list).is_ok();
                 extra_parts.push(StaticAbility::SubjectRule {
                     subject: subject.clone(),
-                    rule: SubjectStaticRule::LoseKeywords(kws),
+                    rule: if cant_gain {
+                        SubjectStaticRule::CantHaveOrGainKeywords(kws)
+                    } else {
+                        SubjectStaticRule::LoseKeywords(kws)
+                    },
                     condition: condition.clone(),
                 });
                 continue;
@@ -1903,20 +1911,28 @@ pub(super) fn parse_subject_static_ability(
         ts.restore(vcp);
     }
 
-    // `<subj> lose[s] <keyword_list>` (e.g. `All creatures lose flying and islandwalk`)
+    // `<subj> lose[s] <keyword_list> [and can't have or gain <keyword_list>]`
     {
         let lkw_cp = ts.checkpoint();
         if ts.eat_any_word(&["lose", "loses"])
             && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
             && !kws.is_empty()
         {
+            let cant_gain = ts.eat_any_phrase(&[
+                &["and", "can't", "have", "or", "gain"],
+                &["and", "cannot", "have", "or", "gain"],
+            ]) && try_parse(ts, parse_keyword_list).is_ok();
             return finish_subject_static(
                 ts,
                 &subject,
                 &condition,
                 vec![StaticAbility::SubjectRule {
                     subject: subject.clone(),
-                    rule: SubjectStaticRule::LoseKeywords(kws),
+                    rule: if cant_gain {
+                        SubjectStaticRule::CantHaveOrGainKeywords(kws)
+                    } else {
+                        SubjectStaticRule::LoseKeywords(kws)
+                    },
                     condition: condition.clone(),
                 }],
             );

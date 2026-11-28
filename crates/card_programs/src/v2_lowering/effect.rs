@@ -26,9 +26,9 @@ use spellwake_engine::{
     token::TokenRecipients,
     toolbox::{
         AdjustLifeSpec, ApplyContinuousSpec, BindingId, ChoiceCategory,
-        ConditionExpr as EngineConditionExpr, ControlOp, DamageSourceQuery, DamageTargetQuery,
-        DealDamageSpec, ExecValue, GraveyardSemantics, LifeOp as EngineLifeOp, MutateObjectSpec,
-        MutatePlayerSpec, ObjectMutation as EngineObjectMutation, ObjectQuery,
+        ConditionExpr as EngineConditionExpr, ContinuousPayload, ControlOp, DamageSourceQuery,
+        DamageTargetQuery, DealDamageSpec, ExecValue, GraveyardSemantics, LifeOp as EngineLifeOp,
+        MutateObjectSpec, MutatePlayerSpec, ObjectMutation as EngineObjectMutation, ObjectQuery,
         PlayerMutation as EnginePlayerMutation, PlayerSelector, PromptChoiceSpec, PromptDomain,
         QueryZone, SubtypeChoiceKind, TagKey, TagValue, ZoneDest as EngineZoneDest, ZoneOpSpec,
     },
@@ -386,8 +386,8 @@ fn try_rewrite_target_player_anaphora_tail(
     changed.then_some(cloned)
 }
 
-/// Normalize target bounds so `x_target_count`, `up_to_x_target_count`, and graveyard
-/// `up_to_one` satisfy `ExecutableBody::validate_in_with_facts` invariants.
+/// Normalize target bounds so `x_target_count` and `up_to_x_target_count`
+/// satisfy `ExecutableBody::validate_in_with_facts` invariants.
 fn normalize_body_target_bounds(acc: &mut BodyAcc) {
     if (acc.x_target_count || acc.up_to_x_target_count) && acc.target_bounds.is_none() {
         let supports_bounds = matches!(
@@ -402,33 +402,6 @@ fn normalize_body_target_bounds(acc: &mut BodyAcc) {
         if supports_bounds {
             acc.target_bounds = Some((0, u16::MAX));
         }
-    }
-    if acc.up_to_one
-        && acc.target_bounds.is_none()
-        && matches!(
-            acc.target,
-            BodyTarget::Object {
-                zone: TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. },
-                ..
-            }
-        )
-        && acc.instructions.iter().any(|op| {
-            matches!(
-                op,
-                Instruction::ZoneOp(spec)
-                    if matches!(spec.source, ObjectQuery::Targets)
-                        && matches!(
-                            spec.destination,
-                            EngineZoneDest::Battlefield { .. }
-                                | EngineZoneDest::Hand
-                                | EngineZoneDest::Exile { .. }
-                                | EngineZoneDest::Library { .. }
-                        )
-            )
-        })
-    {
-        acc.up_to_one = false;
-        acc.target_bounds = Some((0, 1));
     }
 }
 
@@ -1479,8 +1452,12 @@ pub(crate) fn is_empty_entry_modifiers(mods: &v2::EntryModifiers) -> bool {
 }
 
 fn from_is_empty_or_library(from: &[v2::ZoneRef]) -> bool {
-    from.iter()
-        .all(|z| matches!(z.zone, v2::ZoneKind::Library | v2::ZoneKind::Graveyard))
+    from.iter().all(|z| {
+        matches!(
+            z.zone,
+            v2::ZoneKind::Library | v2::ZoneKind::Graveyard | v2::ZoneKind::Hand
+        )
+    })
 }
 
 fn is_pure_search_shuffle(eff: &v2::Effect) -> bool {
@@ -3399,6 +3376,12 @@ fn lower_one_effect(
             duration,
         } => {
             let dur = atoms::lower_duration(duration)?;
+            let is_zero_redirect = matches!(
+                repl.as_ref(),
+                v2::Replacement::DamageRule(v2::DamageReplacement::RedirectNext { amount, .. })
+                    if value::lower_value_const(amount) == Some(0)
+            );
+            let prev_len = acc.instructions.len();
             if let v2::Replacement::DamageRule(v2::DamageReplacement::RedirectNext {
                 amount,
                 from:
@@ -3430,10 +3413,24 @@ fn lower_one_effect(
                                 another: true,
                             },
                         });
-                    return replacement::lower_temporary_replacement(&normalized, dur, acc, ctx);
+                    replacement::lower_temporary_replacement(&normalized, dur, acc, ctx)?;
+                } else {
+                    replacement::lower_temporary_replacement(repl, dur, acc, ctx)?;
+                }
+            } else {
+                replacement::lower_temporary_replacement(repl, dur, acc, ctx)?;
+            }
+            if is_zero_redirect {
+                for ins in &mut acc.instructions[prev_len..] {
+                    if let Instruction::ApplyContinuous(spec) = ins
+                        && let ContinuousPayload::TemporaryRule(rule) = &mut spec.payload
+                        && let TemporaryRuleKind::RedirectNextDamage { amount, .. } = rule.as_mut()
+                    {
+                        *amount = None;
+                    }
                 }
             }
-            replacement::lower_temporary_replacement(repl, dur, acc, ctx)
+            Ok(())
         }
         v2::Effect::PromptChoice { chooser, kind } => lower_prompt_choice(*chooser, kind, acc, ctx),
         v2::Effect::Optional { actor, body } => lower_optional(*actor, body, acc, ctx),
@@ -3607,6 +3604,15 @@ fn lower_deal_damage(
             return Err(LoweringError::Unsupported(
                 "v2:divided-damage-non-controller",
             ));
+        }
+        if !matches!(
+            target,
+            v2::SubjectRef::TargetObject { .. }
+                | v2::SubjectRef::TargetPlayer { .. }
+                | v2::SubjectRef::AnyTarget
+                | v2::SubjectRef::AnyTargetCounted { .. }
+        ) {
+            return Err(LoweringError::Unsupported("v2:divided-damage-non-target"));
         }
         let (bt, t_count) = atoms::lower_subject_to_target(target, ctx)?;
         acc.register_target(bt, t_count)?;

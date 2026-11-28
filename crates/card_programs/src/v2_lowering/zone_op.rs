@@ -942,7 +942,7 @@ fn lower_search_library(
         return Err(LoweringError::Unsupported("v2:search-library-with-except"));
     }
 
-    let source = lower_search_source(from, acc)?;
+    let source = lower_search_source(from, acc, ctx)?;
     let (matcher, subj_count) = lower_search_matcher(subject, acc, ctx)?;
     let eff_count = count.or(subj_count);
     let destination = lower_search_destination(to, modifiers)?;
@@ -1044,7 +1044,7 @@ pub(crate) fn lower_split_search_library(
     if except.is_some() {
         return Err(LoweringError::Unsupported("v2:search-library-with-except"));
     }
-    let source = lower_search_source(from, acc)?;
+    let source = lower_search_source(from, acc, ctx)?;
     let (matcher, subj_count) = lower_search_matcher(subject, acc, ctx)?;
     let eff_count = count.or(subj_count);
     if is_multi_player_ref(actor) {
@@ -2512,7 +2512,11 @@ fn rewrite_loop_zone_owner(mut z: v2::ZoneRef, actor: v2::PlayerRef) -> v2::Zone
     z
 }
 
-fn lower_search_source(from: &[v2::ZoneRef], acc: &mut BodyAcc) -> LowerResult<SearchSource> {
+fn lower_search_source(
+    from: &[v2::ZoneRef],
+    acc: &mut BodyAcc,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<SearchSource> {
     if from.is_empty() {
         return Ok(SearchSource::OwnLibrary);
     }
@@ -2537,22 +2541,78 @@ fn lower_search_source(from: &[v2::ZoneRef], acc: &mut BodyAcc) -> LowerResult<S
             _ => Err(LoweringError::Unsupported("v2:search-library-owner")),
         };
     }
-    if from.len() == 2 {
-        let has_own_lib = from.iter().any(|z| {
-            z.zone == v2::ZoneKind::Library
-                && matches!(z.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You)
-        });
-        let has_own_gy = from.iter().any(|z| {
-            z.zone == v2::ZoneKind::Graveyard
-                && matches!(z.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You)
-        });
-        if has_own_lib && has_own_gy {
-            return Ok(SearchSource::OwnLibraryOrGraveyard);
+    let mut graveyard = false;
+    let mut hand = false;
+    let mut library = false;
+    let mut common_owner: Option<v2::ZoneOwner> = None;
+    for z in from {
+        match z.zone {
+            v2::ZoneKind::Graveyard => graveyard = true,
+            v2::ZoneKind::Hand => hand = true,
+            v2::ZoneKind::Library => library = true,
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:search-multi-zone-unsupported",
+                ));
+            }
+        }
+        if z.owner != v2::ZoneOwner::Default {
+            match common_owner {
+                None => common_owner = Some(z.owner),
+                Some(prev) if prev == z.owner => {}
+                Some(_) => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:search-multi-zone-unsupported",
+                    ));
+                }
+            }
         }
     }
-    Err(LoweringError::Unsupported(
-        "v2:search-multi-zone-unsupported",
-    ))
+    let eff_owner = common_owner.unwrap_or(v2::ZoneOwner::Default);
+    if library
+        && graveyard
+        && !hand
+        && matches!(eff_owner, v2::ZoneOwner::Default | v2::ZoneOwner::You)
+    {
+        return Ok(SearchSource::OwnLibraryOrGraveyard);
+    }
+    let owner = match eff_owner {
+        v2::ZoneOwner::Default | v2::ZoneOwner::You => ResolvingPlayer::Controller,
+        v2::ZoneOwner::TargetOpponent => {
+            acc.register_target(BodyTarget::SINGLE_OPPONENT, v2::TargetCount::Exact(1))?;
+            ResolvingPlayer::TargetPlayer
+        }
+        v2::ZoneOwner::TargetPlayer => {
+            acc.register_target(BodyTarget::SINGLE_PLAYER, v2::TargetCount::Exact(1))?;
+            ResolvingPlayer::TargetPlayer
+        }
+        v2::ZoneOwner::ThatPlayer => {
+            if ctx.last_player_target == Some(ResolvingPlayer::TargetPlayer) {
+                ResolvingPlayer::TargetPlayer
+            } else if ctx.has_object_target {
+                ResolvingPlayer::TargetController
+            } else if ctx.in_trigger && ctx.trigger_has_participant {
+                ResolvingPlayer::UniqueRelatedPlayer
+            } else {
+                return Err(LoweringError::Unsupported(
+                    "v2:search-multi-zone-unsupported",
+                ));
+            }
+        }
+        v2::ZoneOwner::DefendingPlayer => ResolvingPlayer::DefendingPlayer,
+        v2::ZoneOwner::ItsOwner if ctx.has_object_target => ResolvingPlayer::TargetOwner,
+        _ => {
+            return Err(LoweringError::Unsupported(
+                "v2:search-multi-zone-unsupported",
+            ));
+        }
+    };
+    Ok(SearchSource::MultiZone {
+        owner,
+        graveyard,
+        hand,
+        library,
+    })
 }
 
 fn lower_search_matcher<'a>(

@@ -270,6 +270,8 @@ pub(super) fn parse_subject_cant(
         ObjectMutation::CantBeRegenerated
     } else if ts.eat_phrase(&["be", "countered"]) {
         ObjectMutation::ApplyRule(RuleRestrictionKind::CantBeCountered)
+    } else if ts.eat_phrase(&["be", "copied"]) {
+        ObjectMutation::ApplyRule(RuleRestrictionKind::CantBeCopied)
     } else if ts.eat_phrase(&["phase", "out"]) {
         ObjectMutation::ApplyRule(RuleRestrictionKind::CantPhaseOut)
     } else if ts.eat_phrase(&["be", "cast"]) || ts.eat_phrase(&["be", "played"]) {

@@ -343,6 +343,31 @@ fn lower_dynamic_stat_anchor(
                 .ok()
                 .map(DynamicStatAnchor::SourceCounters)
         }
+        v2::ValueExpr::CounterCount {
+            subject,
+            kind: v2::CounterKind::Any,
+        } if matches!(
+            subject.as_ref(),
+            v2::SubjectRef::All(f) | v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f)
+                if is_plain_anchor_count_filter(f)
+                    && f.any_permanent
+                    && f.all_types.is_empty()
+                    && f.any_types.is_empty()
+                    && f.subtypes.is_empty()
+                    && ((f.controller == Some(ast::ControllerRelation::You)
+                        && f.zones.is_empty())
+                        || (f.controller.is_none()
+                            && matches!(
+                                f.zones.as_slice(),
+                                [v2::ZoneRef {
+                                    zone: v2::ZoneKind::Battlefield,
+                                    owner: v2::ZoneOwner::You
+                                }]
+                            )))
+        ) =>
+        {
+            Some(DynamicStatAnchor::ControllerTotalCounters)
+        }
         v2::ValueExpr::PlayerStat {
             player: v2::PlayerRef::You,
             stat,
@@ -385,6 +410,27 @@ fn lower_dynamic_stat_anchor(
                     )
                 {
                     return Some(DynamicStatAnchor::ObjectControllerGraveyardCount);
+                }
+            }
+            if f.controller.is_none()
+                && f.subtypes.is_empty()
+                && let [zone] = f.zones.as_slice()
+                && zone.zone == v2::ZoneKind::Graveyard
+                && matches!(zone.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You)
+            {
+                let all = lower_card_type_set(f.all_types);
+                let any = lower_card_type_set(f.any_types);
+                if all.len() == 1 && any.is_empty() {
+                    return all
+                        .into_iter()
+                        .next()
+                        .map(DynamicStatAnchor::ControllerGraveyardTypeCount);
+                }
+                if any.len() == 1 && all.is_empty() {
+                    return any
+                        .into_iter()
+                        .next()
+                        .map(DynamicStatAnchor::ControllerGraveyardTypeCount);
                 }
             }
             let controlled_bf = (f.controller == Some(ast::ControllerRelation::You)
@@ -507,6 +553,101 @@ fn lower_dynamic_stat_anchor(
                     ))) =>
         {
             Some(DynamicStatAnchor::ControllerGreatestCreaturePower)
+        }
+        v2::ValueExpr::AggregateStat {
+            op: v2::AggregateOp::Max,
+            stat: ast::StatKind::Power,
+            filter,
+        } if filter.forbidden_types.is_empty()
+            && filter.required_supertypes.is_empty()
+            && filter.forbidden_supertypes.is_empty()
+            && filter.subtypes.is_empty()
+            && filter.forbidden_subtypes.is_empty()
+            && filter.any_colors.is_empty()
+            && filter.forbidden_colors.is_empty()
+            && filter.color_arity.is_none()
+            && filter.owner.is_none()
+            && filter.combat == Some(ast::CombatState::Attacking)
+            && filter.tapped.is_none()
+            && filter.token.is_none()
+            && filter.required_keywords.is_empty()
+            && filter.forbidden_keywords.is_empty()
+            && filter.stat_bounds.is_empty()
+            && filter.flags.is_empty()
+            && filter.predicates.is_empty()
+            && ((filter.all_types == ast::CardTypeMask::CREATURE
+                && filter.any_types.is_empty())
+                || (filter.any_types == ast::CardTypeMask::CREATURE
+                    && filter.all_types.is_empty()))
+            && ((filter.controller == Some(ast::ControllerRelation::You)
+                && filter.zones.is_empty())
+                || (filter.controller.is_none()
+                    && matches!(
+                        filter.zones.as_slice(),
+                        [v2::ZoneRef {
+                            zone: v2::ZoneKind::Battlefield,
+                            owner: v2::ZoneOwner::You
+                        }]
+                    ))) =>
+        {
+            Some(DynamicStatAnchor::ControllerGreatestAttackingPower)
+        }
+        v2::ValueExpr::AggregateStat {
+            op: v2::AggregateOp::Max,
+            stat: ast::StatKind::ManaValue,
+            filter,
+        } if filter.all_types.is_empty()
+            && filter.any_types.is_empty()
+            && filter.forbidden_types.is_empty()
+            && filter.required_supertypes.is_empty()
+            && filter.forbidden_supertypes.is_empty()
+            && filter.subtypes.len() == 1
+            && filter.subtypes[0].eq_ignore_ascii_case("Equipment")
+            && filter.forbidden_subtypes.is_empty()
+            && filter.any_colors.is_empty()
+            && filter.forbidden_colors.is_empty()
+            && filter.color_arity.is_none()
+            && filter.controller.is_none()
+            && filter.owner.is_none()
+            && filter.zones.is_empty()
+            && filter.combat.is_none()
+            && filter.tapped.is_none()
+            && filter.token.is_none()
+            && filter.required_keywords.is_empty()
+            && filter.forbidden_keywords.is_empty()
+            && filter.stat_bounds.is_empty()
+            && filter.flags.is_empty()
+            && matches!(
+                filter.predicates.as_slice(),
+                [v2::FilterPredicate::AttachedTo(subj)]
+                    if matches!(
+                        subj.as_ref(),
+                        v2::SubjectRef::SelfObject
+                            | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource)
+                    ) || (!ctx.has_object_target
+                        && (ctx.self_antecedent || !ctx.in_trigger)
+                        && matches!(
+                            subj.as_ref(),
+                            v2::SubjectRef::Anaphora(
+                                v2::AnaphoraRef::It
+                                    | v2::AnaphoraRef::ThatCreature
+                                    | v2::AnaphoraRef::ThatPermanent
+                                    | v2::AnaphoraRef::ThatObject
+                            )
+                        ))
+            ) =>
+        {
+            Some(DynamicStatAnchor::AttachedEquipmentGreatestManaValue)
+        }
+        v2::ValueExpr::Add(a, b)
+            if (lower_value_const(a) == Some(1)
+                && lower_dynamic_stat_anchor(b, ctx)
+                    == Some(DynamicStatAnchor::LastSacrificedManaValue))
+                || (lower_value_const(b) == Some(1)
+                    && lower_dynamic_stat_anchor(a, ctx)
+                        == Some(DynamicStatAnchor::LastSacrificedManaValue)) =>
+        {
+            Some(DynamicStatAnchor::LastSacrificedManaValuePlusOne)
         }
         v2::ValueExpr::Add(a, b) if lower_value_const(b) == Some(0) => {
             lower_dynamic_stat_anchor(a, ctx)
@@ -1084,9 +1225,130 @@ const fn flag_error_code(rem: u32) -> &'static str {
     }
 }
 
+fn is_plain_single_type_host(flt: &v2::ObjectFilter, want: ast::CardTypeMask) -> bool {
+    let type_ok = (flt.all_types == want && flt.any_types.is_empty())
+        || (flt.any_types == want && flt.all_types.is_empty());
+    type_ok
+        && flt.controller.is_none()
+        && flt.zones.is_empty()
+        && flt.subtypes.is_empty()
+        && is_plain_anchor_count_filter(flt)
+}
+
+fn apply_greatest_or_least_stat(
+    clause: &mut ObjectClause,
+    stat: ast::StatKind,
+    greatest: bool,
+    scope: &v2::ObjectFilter,
+    filter_zones: &[v2::ZoneRef],
+) -> LowerResult<()> {
+    let err_tag = if greatest {
+        "v2:filter:pred:greatest-stat"
+    } else {
+        "v2:filter:pred:least-stat"
+    };
+    let flag = match (stat, greatest) {
+        (ast::StatKind::Power, true) => ObjectFilterFlags::GREATEST_POWER,
+        (ast::StatKind::Power, false) => ObjectFilterFlags::LEAST_POWER,
+        (ast::StatKind::Toughness, true) => ObjectFilterFlags::GREATEST_TOUGHNESS,
+        (ast::StatKind::ManaValue, true) => ObjectFilterFlags::GREATEST_MANA_VALUE,
+        _ => return Err(LoweringError::Unsupported(err_tag)),
+    };
+
+    if scope.is_empty() {
+        let single_player_ctrl = matches!(
+            clause.controller,
+            ControllerFilter::You
+                | ControllerFilter::TargetPlayer
+                | ControllerFilter::TargetOpponent
+                | ControllerFilter::RelatedPlayer
+                | ControllerFilter::ActivePlayer
+                | ControllerFilter::DefendingPlayer
+        );
+        let single_player_owner = matches!(
+            clause.owner,
+            ControllerFilter::You
+                | ControllerFilter::OwnerYou
+                | ControllerFilter::TargetPlayer
+                | ControllerFilter::TargetOpponent
+                | ControllerFilter::RelatedPlayer
+                | ControllerFilter::ActivePlayer
+                | ControllerFilter::DefendingPlayer
+        );
+        let single_owner_zone = matches!(
+            filter_zones,
+            [v2::ZoneRef {
+                zone: v2::ZoneKind::Graveyard | v2::ZoneKind::Hand | v2::ZoneKind::Library,
+                owner: v2::ZoneOwner::Default
+                    | v2::ZoneOwner::You
+                    | v2::ZoneOwner::TargetPlayer
+                    | v2::ZoneOwner::TargetOpponent
+                    | v2::ZoneOwner::ThatPlayer
+                    | v2::ZoneOwner::DefendingPlayer,
+            }]
+        );
+        if !single_player_ctrl && !single_player_owner && !single_owner_zone {
+            return Err(LoweringError::Unsupported(err_tag));
+        }
+        if matches!(stat, ast::StatKind::Power | ast::StatKind::Toughness)
+            && clause.any_types != EngineCardTypeMask::CREATURE
+            && !clause.required_types.contains(CardType::Creature)
+        {
+            return Err(LoweringError::Unsupported(err_tag));
+        }
+    } else {
+        if !is_plain_anchor_count_filter(scope)
+            || !scope.subtypes.is_empty()
+            || !scope.zones.is_empty()
+        {
+            return Err(LoweringError::Unsupported(err_tag));
+        }
+        let same_player_scope = matches!(
+            scope.controller,
+            Some(
+                ast::ControllerRelation::You
+                    | ast::ControllerRelation::ThatPlayer
+                    | ast::ControllerRelation::TargetPlayer
+                    | ast::ControllerRelation::TargetOpponent
+                    | ast::ControllerRelation::ActivePlayer
+                    | ast::ControllerRelation::DefendingPlayer
+            )
+        );
+        if !same_player_scope {
+            return Err(LoweringError::Unsupported(err_tag));
+        }
+        match stat {
+            ast::StatKind::Power | ast::StatKind::Toughness => {
+                let creature_only = (scope.all_types == ast::CardTypeMask::CREATURE
+                    && scope.any_types.is_empty())
+                    || (scope.any_types == ast::CardTypeMask::CREATURE
+                        && scope.all_types.is_empty());
+                if !creature_only {
+                    return Err(LoweringError::Unsupported(err_tag));
+                }
+            }
+            ast::StatKind::ManaValue => {
+                if !clause.forbidden_types.is_empty() {
+                    return Err(LoweringError::Unsupported(err_tag));
+                }
+                let scope_types = lower_engine_type_mask(scope.all_types.union(scope.any_types));
+                let clause_types = clause.any_types.union(clause.required_types);
+                if scope_types != clause_types {
+                    return Err(LoweringError::Unsupported(err_tag));
+                }
+            }
+            ast::StatKind::Loyalty => return Err(LoweringError::Unsupported(err_tag)),
+        }
+    }
+
+    clause.flags = clause.flags.union(flag);
+    Ok(())
+}
+
 fn apply_predicates_to_clause(
     clause: &mut ObjectClause,
     predicates: &[v2::FilterPredicate],
+    filter_zones: &[v2::ZoneRef],
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<(ObjectClause, ObjectClause)>> {
     let mut deferred_any_of: Vec<&[v2::ObjectFilter]> = Vec::new();
@@ -1106,6 +1368,13 @@ fn apply_predicates_to_clause(
                     clause.flags = clause.flags.union(ObjectFilterFlags::ATTACHED_TO_TARGET);
                 }
                 v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::EnchantedCreature
+                    | v2::AnaphoraRef::EquippedCreature
+                    | v2::AnaphoraRef::EnchantedPermanent,
+                ) => {
+                    clause.flags = clause.flags.union(ObjectFilterFlags::ATTACHED_TO_HOST);
+                }
+                v2::SubjectRef::Anaphora(
                     v2::AnaphoraRef::It
                     | v2::AnaphoraRef::ThatCreature
                     | v2::AnaphoraRef::ThatPermanent
@@ -1118,6 +1387,8 @@ fn apply_predicates_to_clause(
                     }
                     let flag = if ctx.has_object_target {
                         ObjectFilterFlags::ATTACHED_TO_TARGET
+                    } else if ctx.attached_host_antecedent {
+                        ObjectFilterFlags::ATTACHED_TO_HOST
                     } else if ctx.in_trigger {
                         ObjectFilterFlags::ATTACHED_TO_TRIGGER
                     } else if ctx.self_antecedent {
@@ -1126,6 +1397,17 @@ fn apply_predicates_to_clause(
                         return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
                     };
                     clause.flags = clause.flags.union(flag);
+                }
+                v2::SubjectRef::Group(flt)
+                | v2::SubjectRef::All(flt)
+                | v2::SubjectRef::Each(flt) => {
+                    if is_plain_single_type_host(flt, ast::CardTypeMask::CREATURE) {
+                        clause.flags = clause.flags.union(ObjectFilterFlags::ATTACHED_TO_CREATURE);
+                    } else if is_plain_single_type_host(flt, ast::CardTypeMask::LAND) {
+                        clause.flags = clause.flags.union(ObjectFilterFlags::ATTACHED_TO_LAND);
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
+                    }
                 }
                 _ => {
                     return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
@@ -1348,11 +1630,14 @@ fn apply_predicates_to_clause(
             v2::FilterPredicate::KickedWith(_) => {
                 return Err(LoweringError::Unsupported("v2:filter:pred:kicked-with"));
             }
-            v2::FilterPredicate::GreatestStat { .. } => {
-                return Err(LoweringError::Unsupported("v2:filter:pred:greatest-stat"));
+            v2::FilterPredicate::GreatestStat { stat, scope } => {
+                apply_greatest_or_least_stat(clause, *stat, true, scope, filter_zones)?;
             }
-            v2::FilterPredicate::LeastStat { .. } => {
-                return Err(LoweringError::Unsupported("v2:filter:pred:least-stat"));
+            v2::FilterPredicate::LeastStat { stat, scope } => {
+                apply_greatest_or_least_stat(clause, *stat, false, scope, filter_zones)?;
+            }
+            v2::FilterPredicate::Modal => {
+                return Err(LoweringError::Unsupported("v2:filter:pred:modal"));
             }
             v2::FilterPredicate::SameController => {
                 return Err(LoweringError::Unsupported("v2:filter:pred:same-controller"));
@@ -2291,7 +2576,8 @@ pub(crate) fn lower_object_filter(
     // Stat bounds, flags, and relational predicates.
     apply_stat_bounds_to_clause(&mut clause, &filter.stat_bounds, ctx)?;
     apply_flags_to_clause(&mut clause, filter.flags, ctx.in_trigger)?;
-    let pred_split = apply_predicates_to_clause(&mut clause, &filter.predicates, ctx)?;
+    let pred_split =
+        apply_predicates_to_clause(&mut clause, &filter.predicates, &filter.zones, ctx)?;
 
     match (keyword_split, pred_split) {
         (None, None) => Ok(EngineObjectFilter::Clause(clause)),
@@ -2776,16 +3062,47 @@ fn lower_filter_to_permanent_selector(
                 if matches!(
                     subj.as_ref(),
                     v2::SubjectRef::Group(ex)
-                        if ex.subtypes.len() == 1
-                            && ex.subtypes[0].eq_ignore_ascii_case("aura")
-                            && ex.all_types.is_empty()
-                            && ex.any_types.is_empty()
-                            && is_plain_anchor_count_filter(ex)
+                        if is_plain_anchor_count_filter(ex)
                             && ex.controller.is_none()
                             && ex.zones.is_empty()
                 ) =>
             {
-                sel.exclude_auras = true;
+                let v2::SubjectRef::Group(ex) = subj.as_ref() else {
+                    unreachable!("guarded above");
+                };
+                let has_types = !ex.all_types.is_empty() || !ex.any_types.is_empty();
+                let has_subs = !ex.subtypes.is_empty();
+                if has_types && has_subs {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                if has_types {
+                    if ex.all_types.0.count_ones() + ex.any_types.0.count_ones() > 1
+                        && !ex.all_types.is_empty()
+                    {
+                        return Err(LoweringError::Unsupported(
+                            "v2:selector:unsupported-predicate",
+                        ));
+                    }
+                    sel.forbidden_types
+                        .extend(lower_card_type_set(ex.all_types.union(ex.any_types)));
+                } else if has_subs {
+                    for raw in &ex.subtypes {
+                        for sub in resolve_subtype_or_batch(raw, ast::CardTypeMask::EMPTY, ctx)? {
+                            let sel_sub = single_subtype_to_selector(sub)?;
+                            if sel_sub == SelectorSubtype::Aura {
+                                sel.exclude_auras = true;
+                            } else {
+                                sel.forbidden_subtypes.insert(sel_sub);
+                            }
+                        }
+                    }
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
             }
             v2::FilterPredicate::HasCounterKind(ck) => match ck {
                 v2::CounterKind::Any => sel.any_counter = true,
@@ -2839,7 +3156,20 @@ fn lower_filter_to_permanent_selector(
                 property: v2::SharedProperty::Name,
                 reference,
                 negated,
-            } if matches!(reference.as_ref(), v2::SubjectRef::SelfObject) => {
+            } if matches!(
+                reference.as_ref(),
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource)
+            ) || (ctx.self_antecedent
+                && matches!(
+                    reference.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatObject
+                    )
+                )) =>
+            {
                 sel.name = if *negated {
                     NameFilter::DifferentFromSource
                 } else {

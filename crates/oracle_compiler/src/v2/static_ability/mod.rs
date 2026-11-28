@@ -1719,6 +1719,7 @@ fn parse_static_core_inner(
                     &["draw", "more", "than", "one", "card", "each", "turn"],
                     PlayerRestrictionKind::CantDrawMoreThanOne,
                 ),
+                (&["draw", "cards"], PlayerRestrictionKind::CantDrawCards),
             ];
             for &(phrase, restriction) in SIMPLE_PLAYER_RESTRICTIONS {
                 if ts.eat_phrase(phrase) {

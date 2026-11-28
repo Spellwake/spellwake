@@ -181,6 +181,7 @@ pub enum TurnStepAst {
     PostcombatMain,
     MainPhase,
     BeginningOfCombat,
+    DeclareAttackers,
     EndOfCombat,
     EndStep,
     CleanupStep,

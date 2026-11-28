@@ -612,6 +612,17 @@ pub(crate) fn lower_object_mutation(
                 ctx,
             )
         }
+        v2::ObjectMutation::Unattach => {
+            require_instant_duration(duration, "v2:unattach-unexpected-duration")?;
+            let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            emit_object_mutation_selected(
+                source,
+                selection,
+                EngineObjectMutation::Attach(AttachOp::Unattach),
+                acc,
+                ctx,
+            )
+        }
         v2::ObjectMutation::ApplyRule(rule) => {
             lower_apply_rule_mutation(subject, rule, duration, acc, ctx)
         }
@@ -828,12 +839,20 @@ pub(crate) fn lower_player_mutation(
             if new_target.is_some() {
                 return Err(LoweringError::Unsupported("v2:retarget-fixed-new-target"));
             }
+            if !matches!(subject.as_ref(), v2::SubjectRef::TargetObject { .. }) {
+                return Err(LoweringError::Unsupported("v2:retarget-non-target-subject"));
+            }
             let single_target_only = matches!(
                 subject.as_ref(),
                 v2::SubjectRef::TargetObject { filter, .. }
                     if filter.flags.contains(v2::FilterFlags::SINGLE_TARGET)
             );
             let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
+            if t_count != v2::TargetCount::Exact(1)
+                || !matches!(target, BodyTarget::Spell { .. } | BodyTarget::StackEntry(_))
+            {
+                return Err(LoweringError::Unsupported("v2:retarget-non-single-spell"));
+            }
             acc.register_target(target, t_count)?;
             acc.push(Instruction::StackOp(Box::new(StackOpSpec::retarget(
                 single_target_only,
@@ -1663,6 +1682,9 @@ fn lower_apply_rule_mutation(
             return Err(LoweringError::Unsupported(
                 "v2:mutation-cant-cause-sacrifice",
             ));
+        }
+        v2::RuleRestrictionKind::CantBeCopied => {
+            return Err(LoweringError::Unsupported("v2:rule-cant-be-copied"));
         }
     };
 

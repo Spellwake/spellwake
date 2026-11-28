@@ -920,6 +920,41 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
         ts.restore(ccp);
     }
 
+    // 1a2. `If an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.` (Vorinclex)
+    {
+        let vcp = ts.checkpoint();
+        if matches!(
+            try_parse(ts, crate::v2::filter::parse_player_ref),
+            Ok(PlayerRef::AnyOpponent)
+        ) && ts.eat_word("would")
+            && ts.eat_word("put")
+            && ts.eat_phrase(&["one", "or", "more", "counters"])
+            && ts.eat_word("on")
+            && ts.eat_phrase(&["a", "permanent", "or", "player"])
+            && ts.eat_comma()
+            && ts.eat_word("they")
+            && ts.eat_word("put")
+            && ts.eat_phrase(&["half", "that", "many"])
+        {
+            let _ = ts.eat_any_phrase(&[
+                &["of", "each", "of", "those", "kinds", "of", "counters"],
+                &["of", "those", "counters"],
+            ]);
+            if ts.eat_word("on")
+                && ts.eat_phrase(&["that", "permanent", "or", "player"])
+                && ts.eat_word("instead")
+            {
+                let _ = ts.eat_comma();
+                if ts.eat_phrase(&["rounded", "down"]) && eat_period_eof(ts) {
+                    return Ok(Replacement::Rule(
+                        crate::v2::ir::ReplacementRuleKind::HalveOpponentCounters,
+                    ));
+                }
+            }
+        }
+        ts.restore(vcp);
+    }
+
     // 1b. `If an effect would put one or more counters on <flt>, it puts twice that many of those counters on that permanent instead.`
     if ts.eat_phrase(&["an", "effect", "would", "put"])
         && ts.eat_phrase(&["one", "or", "more", "counters", "on"])

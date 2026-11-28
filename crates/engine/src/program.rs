@@ -746,6 +746,13 @@ pub enum SearchSource {
     TargetPlayerLibrary,
     /// Runtime-bound library of a specific seat (not statically authored).
     PlayerLibrary(crate::priority::SeatId),
+    /// Any combination of a resolved player's graveyard, hand, and/or library (e.g. Sowing Salt, Counterbore, Unmoored Ego).
+    MultiZone {
+        owner: ResolvingPlayer,
+        graveyard: bool,
+        hand: bool,
+        library: bool,
+    },
 }
 
 /// Card-characteristic predicate for a library search.
@@ -1170,6 +1177,10 @@ impl LibrarySearch {
             SearchSource::PlayerLibrary(_)
                 | SearchSource::TargetOpponentLibrary
                 | SearchSource::TargetPlayerLibrary
+                | SearchSource::MultiZone {
+                    owner: ResolvingPlayer::TargetPlayer,
+                    ..
+                }
         ) && !self.is_required()
             && !self.is_transfigure()
             && !self.is_haste_and_return()
@@ -2644,6 +2655,9 @@ impl Instruction {
                 matches!(
                     filter.source,
                     SearchSource::TargetOpponentLibrary | SearchSource::TargetPlayerLibrary
+                ) || matches!(
+                    filter.source,
+                    SearchSource::MultiZone { owner, .. } if is_target_player(owner)
                 ) || filter.curse_host() == Some(AuraSearchHost::TargetPlayer)
                     || is_target_player(filter.searcher)
                     || matches!(&filter.count, SearchCount::UpToExpr(e) if e.uses_target())
@@ -4125,7 +4139,12 @@ impl ExecutableBody {
             let valid_target = matches!(
                 self.target,
                 BodyTarget::Object {
-                    zone: TargetZone::Battlefield,
+                    zone: TargetZone::Battlefield
+                        | TargetZone::OwnGraveyard
+                        | TargetZone::AnyGraveyard { .. }
+                        | TargetZone::Exile {
+                            owned_flashback_only: false
+                        },
                     ..
                 }
             );
@@ -7725,6 +7744,17 @@ impl ExecutableBody {
                             return Err(DefinitionError::OperandFamily);
                         }
                         Some(OperandFamily::Player)
+                    } else if let SearchSource::MultiZone {
+                        owner,
+                        graveyard,
+                        hand,
+                        library,
+                    } = filter.source
+                    {
+                        if !(graveyard || hand || library) {
+                            return Err(DefinitionError::InvalidInstruction);
+                        }
+                        owner.validate(context, self.target, facts.definitely_exiled_target)?
                     } else if filter.searcher == ResolvingPlayer::TargetPlayer {
                         filter.searcher.validate(
                             context,

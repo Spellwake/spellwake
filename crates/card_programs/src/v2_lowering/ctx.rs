@@ -348,21 +348,7 @@ impl BodyAcc {
                 self.target_bounds = Some((n, n));
             }
             TargetCount::UpTo(1) => {
-                if matches!(
-                    target,
-                    BodyTarget::Object {
-                        zone: spellwake_engine::program::TargetZone::OwnGraveyard
-                            | spellwake_engine::program::TargetZone::AnyGraveyard { .. }
-                            | spellwake_engine::program::TargetZone::Exile {
-                                owned_flashback_only: false
-                            },
-                        ..
-                    }
-                ) {
-                    self.target_bounds = Some((0, 1));
-                } else {
-                    self.up_to_one = true;
-                }
+                self.up_to_one = true;
             }
             TargetCount::UpTo(n) if n > 1 => {
                 self.target_bounds = Some((0, n));
@@ -392,7 +378,10 @@ impl BodyAcc {
                 body.target,
                 BodyTarget::Object {
                     zone: spellwake_engine::program::TargetZone::OwnGraveyard
-                        | spellwake_engine::program::TargetZone::AnyGraveyard { .. },
+                        | spellwake_engine::program::TargetZone::AnyGraveyard { .. }
+                        | spellwake_engine::program::TargetZone::Exile {
+                            owned_flashback_only: false
+                        },
                     ..
                 }
             ) {

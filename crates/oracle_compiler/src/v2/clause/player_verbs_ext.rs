@@ -507,6 +507,43 @@ pub(super) fn try_parse_player_verb_ext(
         return Some(Err(ts.err("expected subject after `convert`")));
     }
 
+    // 4b. `unattach(es) <subj> [from <host>]` (`Stolen Uniform`, `Disarm`, `Carry Away`, `Fulgent Distraction`, `Akiri`)
+    if ts.eat_any_word(&["unattach", "unattaches"]) {
+        if let Ok(mut subject) = try_parse(ts, parse_subject_ref) {
+            let fcp = ts.checkpoint();
+            if ts.eat_word("from") {
+                if let Ok(host) = try_parse(ts, parse_subject_ref) {
+                    let attached = crate::v2::ir::FilterPredicate::AttachedTo(Box::new(host));
+                    let attached_ok = match &mut subject {
+                        SubjectRef::All(f)
+                        | SubjectRef::Each(f)
+                        | SubjectRef::Group(f)
+                        | SubjectRef::Counted { filter: f, .. }
+                        | SubjectRef::TargetObject { filter: f, .. } => {
+                            f.predicates.push(attached);
+                            true
+                        }
+                        _ => false,
+                    };
+                    if !attached_ok {
+                        ts.restore(fcp);
+                    }
+                } else {
+                    ts.restore(fcp);
+                }
+            }
+            return Some(Ok((
+                vec![mutate_obj(
+                    subject,
+                    ObjectMutation::Unattach,
+                    Duration::Instant,
+                )],
+                (),
+            )));
+        }
+        return Some(Err(ts.err("expected subject after `unattach`")));
+    }
+
     // 7. `reselect(s) which player [or permanent] <subj> is attacking` / `reselect(s) (its target | the targets) at random [for <subj>]`
     {
         let cp = ts.checkpoint();

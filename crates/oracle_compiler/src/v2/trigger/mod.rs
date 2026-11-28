@@ -114,6 +114,14 @@ pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
         }
         const DURING_STEPS: &[(&[&str], TurnStepAst)] = &[
             (&["during", "combat"], TurnStepAst::BeginningOfCombat),
+            (
+                &["during", "the", "declare", "attackers", "step"],
+                TurnStepAst::DeclareAttackers,
+            ),
+            (
+                &["during", "your", "declare", "attackers", "step"],
+                TurnStepAst::DeclareAttackers,
+            ),
             (&["during", "your", "main", "phase"], TurnStepAst::MainPhase),
             (&["during", "your", "untap", "step"], TurnStepAst::UntapStep),
         ];
@@ -444,6 +452,10 @@ pub fn parse_step_with_owner(ts: &mut TokenStream<'_>) -> PResult<(TurnStepAst, 
         (&["main", "phase"], TurnStepAst::MainPhase),
         (&["main", "phases"], TurnStepAst::MainPhase),
         (&["end", "of", "combat"], TurnStepAst::EndOfCombat),
+        (
+            &["declare", "attackers", "step"],
+            TurnStepAst::DeclareAttackers,
+        ),
         (&["combat"], TurnStepAst::BeginningOfCombat),
     ];
     let raw_step = eat_table(ts, STEP_NAMES).ok_or_else(|| ts.err("expected turn step name"))?;
@@ -1305,7 +1317,7 @@ fn parse_trigger_event_list_with_cond(
         (Some(p), None) => Some(p),
         (None, v) => v,
     };
-    let mut events = vec![first_ev];
+    let mut events = first_ev;
 
     // Optional compound trigger verbs sharing the same subject (`enters or attacks`, `enters or the creature it haunts dies`, `attacks or blocks`, `blocks or becomes blocked by ...`)
     loop {
@@ -1319,15 +1331,14 @@ fn parse_trigger_event_list_with_cond(
         }
         ts.restore(cp);
         if ts.eat_word("or")
-            && let Ok((next_ev, next_cond)) = try_parse(ts, |s| {
+            && let Ok((next_evs, next_cond)) = try_parse(ts, |s| {
                 subject_events::parse_subject_trigger_verb(s, subject.clone())
             })
         {
             // Share trailing object in `blocks or becomes blocked by <target>` across both verbs.
-            if let TriggerEvent::BecomesBlocked {
-                by: Some(ref by_subj),
-                ..
-            } = next_ev
+            if let Some(TriggerEvent::BecomesBlocked {
+                by: Some(by_subj), ..
+            }) = next_evs.first()
                 && let Some(TriggerEvent::Blocks {
                     blocked: prev_blocked @ None,
                     ..
@@ -1335,7 +1346,7 @@ fn parse_trigger_event_list_with_cond(
             {
                 *prev_blocked = Some(by_subj.clone());
             }
-            events.push(next_ev);
+            events.extend(next_evs);
             if let Some(c) = next_cond {
                 cond = Some(merge_cond(cond, c));
             }
@@ -2341,6 +2352,26 @@ fn try_parse_player_trigger_event(
         (
             &["searches", "a", "library"],
             PlayerTriggerKind::SearchesLibrary,
+        ),
+        (&["finish", "voting"], PlayerTriggerKind::FinishesVoting),
+        (&["finishes", "voting"], PlayerTriggerKind::FinishesVoting),
+        (&["forage"], PlayerTriggerKind::Forages),
+        (&["forages"], PlayerTriggerKind::Forages),
+        (
+            &["investigate", "for", "the", "first", "time", "each", "turn"],
+            PlayerTriggerKind::InvestigatesFirstTime,
+        ),
+        (
+            &[
+                "investigates",
+                "for",
+                "the",
+                "first",
+                "time",
+                "each",
+                "turn",
+            ],
+            PlayerTriggerKind::InvestigatesFirstTime,
         ),
     ];
     if let Some(action) = eat_table(ts, PLAYER_ACTION_3) {
