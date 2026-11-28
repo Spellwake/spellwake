@@ -14,7 +14,7 @@ use crate::v2::value::parse_value_expr;
 /// or `Sacrifice a white creature, a blue creature, and a black creature`,
 /// or `reveal a Dinosaur card from your hand or pay {1}`).
 pub fn parse_cost_list(ts: &mut TokenStream<'_>) -> PResult<Vec<Cost>> {
-    let mut costs = vec![parse_cost_or_alt(ts)?];
+    let mut costs = parse_cost_entry(ts)?;
     loop {
         let cp = ts.checkpoint();
         let has_sep = if ts.eat_comma() {
@@ -27,8 +27,8 @@ pub fn parse_cost_list(ts: &mut TokenStream<'_>) -> PResult<Vec<Cost>> {
             ts.restore(cp);
             break;
         }
-        if let Ok(next) = try_parse(ts, parse_cost_or_alt) {
-            costs.push(next);
+        if let Ok(next) = try_parse(ts, parse_cost_entry) {
+            costs.extend(next);
             continue;
         }
         // Conjoined mana + life cost (`Pay {B} and 1 life`)
@@ -50,16 +50,25 @@ pub fn parse_cost_list(ts: &mut TokenStream<'_>) -> PResult<Vec<Cost>> {
             }
             ts.restore(lcp);
         }
-        // Conjoined sacrifice/exile targets (`Sacrifice a Swamp and a Forest`, `Exile two cards from your graveyard and ~`)
+        // Conjoined sacrifice/exile/discard targets (`Sacrifice a Swamp and a Forest`,
+        // `Exile two cards from your graveyard and ~`, `Discard an Island card and another card`)
         if matches!(
             costs.last(),
             Some(
-                Cost::Sacrifice { .. } | Cost::SacrificeSelf | Cost::Exile { .. } | Cost::ExileSelf
+                Cost::Sacrifice { .. }
+                    | Cost::SacrificeSelf
+                    | Cost::Exile { .. }
+                    | Cost::ExileSelf
+                    | Cost::Discard { .. }
             )
         ) {
             let is_exile = matches!(costs.last(), Some(Cost::Exile { .. } | Cost::ExileSelf));
+            let discard_random = match costs.last() {
+                Some(Cost::Discard { random, .. }) => Some(*random),
+                _ => None,
+            };
             let scp = ts.checkpoint();
-            if ts.eat_tilde() || ts.eat_word("it") {
+            if discard_random.is_none() && (ts.eat_tilde() || ts.eat_word("it")) {
                 costs.push(if is_exile {
                     Cost::ExileSelf
                 } else {
@@ -80,7 +89,13 @@ pub fn parse_cost_list(ts: &mut TokenStream<'_>) -> PResult<Vec<Cost>> {
                 ValueExpr::Const(1)
             };
             if let Ok(filter) = try_parse(ts, parse_object_filter) {
-                costs.push(if is_exile {
+                costs.push(if let Some(random) = discard_random {
+                    Cost::Discard {
+                        count,
+                        filter: Some(filter),
+                        random,
+                    }
+                } else if is_exile {
                     Cost::Exile {
                         count,
                         filter,
@@ -97,6 +112,20 @@ pub fn parse_cost_list(ts: &mut TokenStream<'_>) -> PResult<Vec<Cost>> {
         break;
     }
     Ok(costs)
+}
+
+fn parse_cost_entry(ts: &mut TokenStream<'_>) -> PResult<Vec<Cost>> {
+    // Counted behold cost (`behold two creatures of that type` -> N copies of `Cost::Behold`)
+    let cp = ts.checkpoint();
+    if (ts.eat_word("behold") || ts.eat_word("beholding"))
+        && let Some(n) = ts.next_number(false)
+        && (2..=10).contains(&n)
+        && let Ok(filter) = try_parse(ts, parse_object_filter)
+    {
+        return Ok(vec![Cost::Behold(filter); usize::try_from(n).unwrap_or(1)]);
+    }
+    ts.restore(cp);
+    Ok(vec![parse_cost_or_alt(ts)?])
 }
 
 fn parse_cost_or_alt(ts: &mut TokenStream<'_>) -> PResult<Cost> {
@@ -161,13 +190,19 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Ok(Cost::UntapSelf);
     }
     if let Some(mana) = ts.eat_mana_cost() {
+        if ts.eat_phrase(&["any", "number", "of", "times"]) {
+            return Ok(Cost::ScaledMana {
+                base: mana,
+                scale: ValueExpr::Var(VarName::X),
+            });
+        }
         if let Some(scale) = crate::v2::parser::opt(ts, crate::v2::value::parse_for_each_expr) {
             return Ok(Cost::ScaledMana { base: mana, scale });
         }
         return Ok(Cost::Mana(mana));
     }
 
-    // `Pay <val> life` / `Pay {E}...` / `Pay <mana> [for each <expr>]` (including gerund `paying ...` after `by`)
+    // `Pay <val> life` / `Pay {E}...` / `Pay <mana> [any number of times | for each <expr>]` (including gerund `paying ...` after `by`)
     if ts.eat_word("pay") || ts.eat_word("paying") {
         let mut energy = 0i32;
         while matches!(
@@ -181,6 +216,12 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
             return Ok(Cost::PayEnergy(ValueExpr::Const(energy)));
         }
         if let Some(mana) = ts.eat_mana_cost() {
+            if ts.eat_phrase(&["any", "number", "of", "times"]) {
+                return Ok(Cost::ScaledMana {
+                    base: mana,
+                    scale: ValueExpr::Var(VarName::X),
+                });
+            }
             if let Some(scale) = crate::v2::parser::opt(ts, crate::v2::value::parse_for_each_expr) {
                 return Ok(Cost::ScaledMana { base: mana, scale });
             }
@@ -236,8 +277,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Err(ts.err("expected `life`, energy, or mana after `pay`"));
     }
 
-    // `Behold a/an <flt>`
-    if ts.eat_word("behold") {
+    // `Behold a/an <flt>` (including gerund `beholding ...` after `by`)
+    if ts.eat_word("behold") || ts.eat_word("beholding") {
         let filter = parse_object_filter(ts)?;
         return Ok(Cost::Behold(filter));
     }
@@ -365,6 +406,19 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
                 return Ok(Cost::ExileTop { zone, count });
             }
             ts.restore(t_cp);
+            // `the top <N> <filter> of <zone>` (e.g. `the top three black cards of your graveyard`)
+            if let Some(n) = ts.next_number(false)
+                && let Ok(filter) = try_parse(ts, parse_object_filter)
+                && ts.eat_word("of")
+                && let Ok(zone) = try_parse(ts, parse_zone_ref)
+            {
+                return Ok(Cost::Exile {
+                    count: ValueExpr::Const(n),
+                    filter,
+                    from: vec![zone],
+                });
+            }
+            ts.restore(t_cp);
             if let Ok(filter) = try_parse(ts, parse_object_filter)
                 && ts.eat_word("of")
                 && let Ok(zone) = try_parse(ts, parse_zone_ref)
@@ -404,8 +458,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         });
     }
 
-    // `Untap <N> [tapped] <filter>`
-    if ts.eat_word("untap") {
+    // `Untap <N> [tapped] <filter>` (including gerund `untapping ...` after `by`)
+    if ts.eat_word("untap") || ts.eat_word("untapping") {
         if ts.eat_tilde() {
             return Ok(Cost::UntapSelf);
         }
@@ -423,8 +477,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Ok(Cost::UntapTapped { count, filter });
     }
 
-    // `Tap ~` / `Tap <N> untapped <filter>`
-    if ts.eat_word("tap") {
+    // `Tap ~` / `Tap <N> untapped <filter>` (including gerund `tapping ...` after `by`)
+    if ts.eat_word("tap") || ts.eat_word("tapping") {
         if ts.eat_tilde() {
             return Ok(Cost::TapSelf);
         }
@@ -442,8 +496,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Ok(Cost::TapUntapped { count, filter });
     }
 
-    // `Return <subj> to its owner's hand`
-    if ts.eat_word("return") {
+    // `Return <subj> to its owner's hand` (including gerund `returning ...` after `by`)
+    if ts.eat_word("return") || ts.eat_word("returning") {
         let subject = {
             let xcp = ts.checkpoint();
             if ts.eat_word("x")
@@ -586,8 +640,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Err(ts.err("expected `from <subj>` in remove-counter cost"));
     }
 
-    // `Put <N> <kind> counter(s) on <subj>` OR `Put <subj> <dest>`
-    if ts.eat_word("put") {
+    // `Put <N> <kind> counter(s) on <subj>` OR `Put <subj> <dest>` (including gerund `putting ...`)
+    if ts.eat_word("put") || ts.eat_word("putting") {
         let pcp = ts.checkpoint();
         let count = if let Some(n) = ts.next_number(true) {
             ValueExpr::Const(n)
@@ -616,8 +670,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Err(ts.err("expected `counter(s) on <subj>` or zone move in put cost"));
     }
 
-    // `Mill <N> card(s)`
-    if ts.eat_word("mill") {
+    // `Mill <N> card(s)` (including gerund `milling ...`)
+    if ts.eat_word("mill") || ts.eat_word("milling") {
         let count = if let Some(n) = ts.next_number(true) {
             ValueExpr::Const(n)
         } else {
@@ -629,8 +683,8 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Err(ts.err("expected `card(s)` after `mill` in cost"));
     }
 
-    // `Reveal the player you chose` / `Reveal ~ from your hand` / `Reveal your hand` / `Reveal <N> <filter> from your hand`
-    if ts.eat_word("reveal") {
+    // `Reveal the player you chose` / `Reveal ~ from your hand` / `Reveal your hand` / `Reveal <N> <filter> from your hand` (including gerund `revealing ...`)
+    if ts.eat_word("reveal") || ts.eat_word("revealing") {
         if ts.eat_phrase(&["the", "player", "you", "chose"]) {
             return Ok(Cost::RevealChosenPlayer);
         }
@@ -665,8 +719,15 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Ok(Cost::RevealFromHand { count, filter });
     }
 
-    // `Choose <keywords>` OR `Choose <subj1> [or <subj2>]`
+    // `Choose a creature type` OR `Choose <keywords>` OR `Choose <subj1> [or <subj2>]`
     if ts.eat_word("choose") {
+        if ts.eat_phrase(&["a", "creature", "type"]) {
+            let flt = ObjectFilter {
+                predicates: vec![FilterPredicate::OfChosenCreatureType],
+                ..Default::default()
+            };
+            return Ok(Cost::ChooseObject(SubjectRef::Group(Box::new(flt))));
+        }
         if let Ok((kws, is_or)) = try_parse(ts, parse_keyword_list) {
             let flt = ObjectFilter {
                 required_keywords: kws.into_iter().map(|k| k.kind).collect(),

@@ -17,6 +17,7 @@ use crate::vocab::{lookup_card_type, lookup_color};
 
 pub(super) fn parse_additional_combat(ts: &mut TokenStream<'_>) -> PResult<Effect> {
     let _ = ts.eat_any_phrase(&[
+        &["after", "the", "first", "combat", "phase", "this", "turn"],
         &["after", "this", "phase"],
         &["after", "this", "main", "phase"],
         &["after", "this", "combat", "phase"],
@@ -46,8 +47,13 @@ pub(super) fn parse_additional_combat(ts: &mut TokenStream<'_>) -> PResult<Effec
         &["there's", "an", "additional", "combat", "phase"],
     ]) {
         let _ = ts.eat_phrase(&["after", "this", "phase"]);
+        let fcp = ts.checkpoint();
+        let _ = ts.eat_comma();
         let followed_by_main =
             ts.eat_phrase(&["followed", "by", "an", "additional", "main", "phase"]);
+        if !followed_by_main {
+            ts.restore(fcp);
+        }
         return Ok(mutate_player(
             PlayerRef::You,
             PlayerMutation::AdditionalCombat { followed_by_main },
@@ -75,6 +81,8 @@ pub(super) fn try_parse_extra_mana_spend_purpose(
         &["pay", "generic", "mana", "costs"],
         &["turn", "permanents", "face", "up"],
         &["turn", "a", "permanent", "face", "up"],
+        &["turn", "creatures", "face", "up"],
+        &["turn", "a", "creature", "face", "up"],
         &["activate", "power-up", "abilities"],
         &["activate", "equip", "abilities"],
         &["activate", "an", "equip", "ability"],
@@ -82,6 +90,19 @@ pub(super) fn try_parse_extra_mana_spend_purpose(
     if ts.eat_any_phrase(ACTIVATE_PURPOSES) {
         return Some(ManaSpendPurpose::ActivateAbilities(None));
     }
+    if ts.eat_any_phrase(&[
+        &["pay", "a", "cost", "that", "contains"],
+        &["pay", "costs", "that", "contain"],
+    ]) && let Some(mc) = ts.eat_mana_cost()
+    {
+        if mc.symbols == [crate::v2::ir::ManaSymbol::Colorless] {
+            return Some(ManaSpendPurpose::CostsContainingColorless);
+        }
+        if mc.symbols == [crate::v2::ir::ManaSymbol::VariableX] {
+            return Some(ManaSpendPurpose::CostsContainingX);
+        }
+    }
+    ts.restore(cp);
     if ts.eat_phrase(&["cast", "the", "last", "card", "exiled", "with"]) && ts.eat_tilde() {
         return Some(ManaSpendPurpose::CastFromZone(
             crate::v2::ir::ZoneKind::Exile,
@@ -238,6 +259,33 @@ pub(super) fn parse_activation_restrictions(
                     )),
                 ),
             )));
+        } else if ts.eat_phrase(&["during", "your", "end", "step"]) {
+            out.push(ActivationRestriction::OnlyIf(Box::new(
+                crate::v2::ir::ConditionExpr::And(
+                    Box::new(crate::v2::ir::ConditionExpr::Flag(
+                        crate::v2::ir::ConditionFlag::IsYourTurn,
+                    )),
+                    Box::new(crate::v2::ir::ConditionExpr::EventCheck(
+                        crate::v2::ir::EventCheckKind::DuringStep(crate::ast::TurnStepAst::EndStep),
+                    )),
+                ),
+            )));
+        } else if ts.eat_phrase(&["during", "any", "end", "step"]) {
+            out.push(ActivationRestriction::OnlyIf(Box::new(
+                crate::v2::ir::ConditionExpr::EventCheck(
+                    crate::v2::ir::EventCheckKind::DuringStep(crate::ast::TurnStepAst::EndStep),
+                ),
+            )));
+        } else if ts.eat_phrase(&["during", "your", "declare", "attackers", "step"]) {
+            out.push(ActivationRestriction::DuringYourTurn);
+            out.push(ActivationRestriction::DuringCombatStep(
+                CombatStepKind::DeclareAttackers,
+            ));
+        } else if ts.eat_phrase(&["during", "your", "declare", "blockers", "step"]) {
+            out.push(ActivationRestriction::DuringYourTurn);
+            out.push(ActivationRestriction::DuringCombatStep(
+                CombatStepKind::DeclareBlockers,
+            ));
         } else if ts.eat_phrase(&["during", "your", "turn"])
             || ts.eat_phrase(&["on", "your", "turn"])
         {
@@ -254,6 +302,9 @@ pub(super) fn parse_activation_restrictions(
                     crate::v2::ir::ConditionFlag::IsYourTurn,
                 ))),
             )));
+            if ts.eat_comma() && ts.eat_phrase(&["before", "attackers", "are", "declared"]) {
+                out.push(ActivationRestriction::BeforeAttackers);
+            }
         } else if ts.eat_phrase(&["during", "combat", "on", "an", "opponent's", "turn"])
             || ts.eat_phrase(&["during", "combat", "on", "opponents'", "turns"])
         {
@@ -263,9 +314,19 @@ pub(super) fn parse_activation_restrictions(
                     crate::v2::ir::ConditionFlag::IsYourTurn,
                 ))),
             )));
+            if ts.eat_phrase(&["before", "blockers", "are", "declared"]) {
+                out.push(ActivationRestriction::DuringCombatStep(
+                    CombatStepKind::DeclareAttackers,
+                ));
+            }
         } else if ts.eat_phrase(&["during", "combat", "on", "your", "turn"]) {
             out.push(ActivationRestriction::DuringCombat);
             out.push(ActivationRestriction::DuringYourTurn);
+            if ts.eat_phrase(&["before", "blockers", "are", "declared"]) {
+                out.push(ActivationRestriction::DuringCombatStep(
+                    CombatStepKind::DeclareAttackers,
+                ));
+            }
         } else if ts.eat_phrase(&["during", "the", "declare", "attackers", "step"]) {
             out.push(ActivationRestriction::DuringCombatStep(
                 CombatStepKind::DeclareAttackers,
@@ -334,15 +395,20 @@ pub(super) fn parse_activation_restrictions(
         {
             out.push(ActivationRestriction::ControlledContinuously);
         } else if ts.eat_word("if") {
-            // Split before trailing `and only ...` (`Activate only if <cond> and only once each turn`)
+            // Split before trailing `[,] and only ...` (`Activate only if <cond>[,] and only once each turn`)
             if let Some(ao_idx) = find_phrase_index(ts.tokens, ts.pos, &["and", "only"])
                 && ao_idx > ts.pos
             {
-                let cond_slice = &ts.tokens[ts.pos..ao_idx];
+                let end_idx = if matches!(ts.tokens[ao_idx - 1].kind, TokenKind::Comma) {
+                    ao_idx - 1
+                } else {
+                    ao_idx
+                };
+                let cond_slice = &ts.tokens[ts.pos..end_idx];
                 let mut cond_ts = ts.sub_stream(cond_slice, ParseStage::Effect);
                 let cond = parse_condition(&mut cond_ts)?;
                 cond_ts.expect_eof()?;
-                ts.commit_substream_eof(ao_idx, &cond_ts);
+                ts.commit_substream_eof(end_idx, &cond_ts);
                 out.push(ActivationRestriction::OnlyIf(Box::new(cond)));
             } else {
                 let mut cond = parse_condition(ts)?;
@@ -355,9 +421,15 @@ pub(super) fn parse_activation_restrictions(
         } else {
             return Err(ts.err("expected timing restriction after `Activate only`"));
         }
-        if ts.eat_phrase(&["and", "only"]) || ts.eat_word("and") {
+        let sep_cp = ts.checkpoint();
+        let had_comma = ts.eat_comma();
+        if ts.eat_phrase(&["and", "only"])
+            || ts.eat_any_word(&["and", "or"])
+            || (had_comma && ts.eat_word("only"))
+        {
             continue;
         }
+        ts.restore(sep_cp);
         break;
     }
     Ok(out)
@@ -513,6 +585,209 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
                         return Ok(effs);
                     }
                 }
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 4. `Spend only (<color> mana | mana of the chosen color) to activate this ability`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["spend", "only"]) {
+            let filter_opt = if ts.eat_phrase(&["mana", "of", "the", "chosen", "color"]) {
+                Some(ObjectFilter {
+                    predicates: vec![crate::v2::ir::FilterPredicate::OfChosenColor],
+                    ..Default::default()
+                })
+            } else if let Some(w) = ts.peek_word()
+                && let Some(color) = lookup_color(&w.to_ascii_lowercase())
+            {
+                ts.next_word();
+                ts.eat_word("mana").then(|| ObjectFilter {
+                    any_colors: color,
+                    ..Default::default()
+                })
+            } else {
+                None
+            };
+            if let Some(flt) = filter_opt
+                && ts.eat_phrase(&["to", "activate"])
+                && ts.eat_any_phrase(&[&["this", "ability"], &["it"]])
+                && ts.is_eof()
+            {
+                return Ok(vec![Effect::Restriction(vec![
+                    ActivationRestriction::OnlyIf(Box::new(
+                        crate::v2::ir::ConditionExpr::FilterCheck {
+                            kind: crate::v2::ir::FilterConditionKind::ManaSpentFrom,
+                            filter: Box::new(flt),
+                            value: 1,
+                        },
+                    )),
+                ])]);
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 5. `<player>'s maximum hand size is (reduced|increased) by <N> [dur]` (`Inspired Idea`)
+    {
+        let cp = ts.checkpoint();
+        const HAND_SIZE_OWNER: &[(&[&str], PlayerRef)] = &[
+            (&["your", "maximum", "hand", "size", "is"], PlayerRef::You),
+            (
+                &["each", "player's", "maximum", "hand", "size", "is"],
+                PlayerRef::EachPlayer,
+            ),
+            (
+                &["each", "opponent's", "maximum", "hand", "size", "is"],
+                PlayerRef::EachOpponent,
+            ),
+            (
+                &["that", "player's", "maximum", "hand", "size", "is"],
+                PlayerRef::ThatPlayer,
+            ),
+            (
+                &["their", "maximum", "hand", "size", "is"],
+                PlayerRef::ThatPlayer,
+            ),
+        ];
+        if let Some(player) = HAND_SIZE_OWNER
+            .iter()
+            .find_map(|&(p, who)| ts.eat_phrase(p).then_some(who))
+        {
+            let reduced = ts.eat_phrase(&["reduced", "by"]);
+            let increased = !reduced && ts.eat_phrase(&["increased", "by"]);
+            if (reduced || increased)
+                && let Some(n) = ts.next_number(false).and_then(|v| i16::try_from(v).ok())
+            {
+                let dur = super::subject_verbs::parse_trailing_duration(ts)
+                    .unwrap_or(Duration::Permanent);
+                if ts.is_eof() {
+                    let delta = if reduced { -n } else { n };
+                    return Ok(vec![apply_continuous(
+                        StaticAbility::HandSize {
+                            player,
+                            rule: crate::v2::ir::HandSizeRule::Delta(delta),
+                        },
+                        dur,
+                    )]);
+                }
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 6. `This cost is reduced by {M} [for each <expr>]` (`Draco`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["this", "cost", "is", "reduced", "by"])
+            && let Some(delta) = ts.eat_mana_cost()
+        {
+            let scale = crate::v2::parser::opt(ts, crate::v2::value::parse_for_each_expr);
+            if ts.is_eof() {
+                return Ok(vec![apply_continuous(
+                    StaticAbility::CostModifier {
+                        subject: ObjectFilter::default(),
+                        delta,
+                        less: true,
+                        scale,
+                        min_mana: None,
+                        condition: None,
+                    },
+                    Duration::Permanent,
+                )]);
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 7. `During your turn, ~ costs {M} less/more to cast` / `During turns other than yours, ~ costs {M} less/more to cast`
+    {
+        let cp = ts.checkpoint();
+        let cond_opt = if ts.eat_phrase(&["during", "your", "turn"]) {
+            Some(crate::v2::ir::ConditionExpr::Flag(
+                crate::v2::ir::ConditionFlag::IsYourTurn,
+            ))
+        } else if ts.eat_phrase(&["during", "turns", "other", "than", "yours"]) {
+            Some(crate::v2::ir::ConditionExpr::Not(Box::new(
+                crate::v2::ir::ConditionExpr::Flag(crate::v2::ir::ConditionFlag::IsYourTurn),
+            )))
+        } else {
+            None
+        };
+        if let Some(cond) = cond_opt
+            && ts.eat_comma()
+            && (ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]))
+            && ts.eat_word("costs")
+            && let Some(delta) = ts.eat_mana_cost()
+        {
+            let less = if ts.eat_phrase(&["less", "to", "cast"]) {
+                Some(true)
+            } else if ts.eat_phrase(&["more", "to", "cast"]) {
+                Some(false)
+            } else {
+                None
+            };
+            if let Some(less) = less
+                && ts.is_eof()
+            {
+                return Ok(vec![apply_continuous(
+                    StaticAbility::CostModifier {
+                        subject: ObjectFilter::default(),
+                        delta,
+                        less,
+                        scale: None,
+                        min_mana: None,
+                        condition: Some(cond),
+                    },
+                    Duration::Permanent,
+                )]);
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 8. `This spell costs {M1} less/more to cast if <c1> and {M2} less/more to cast if <c2>` (`Assassin's Ink`)
+    {
+        let cp = ts.checkpoint();
+        if (ts.eat_tilde() || ts.eat_phrase(&["this", "spell"])) && ts.eat_word("costs") {
+            let mut mods = Vec::new();
+            loop {
+                let m_cp = ts.checkpoint();
+                if let Some(delta) = ts.eat_mana_cost() {
+                    let less = if ts.eat_phrase(&["less", "to", "cast"]) {
+                        Some(true)
+                    } else if ts.eat_phrase(&["more", "to", "cast"]) {
+                        Some(false)
+                    } else {
+                        None
+                    };
+                    if let Some(less) = less
+                        && ts.eat_word("if")
+                        && let Ok(cond) = try_parse(ts, parse_condition)
+                    {
+                        mods.push(apply_continuous(
+                            StaticAbility::CostModifier {
+                                subject: ObjectFilter::default(),
+                                delta,
+                                less,
+                                scale: None,
+                                min_mana: None,
+                                condition: Some(cond),
+                            },
+                            Duration::Permanent,
+                        ));
+                        if ts.eat_word("and") {
+                            continue;
+                        }
+                        break;
+                    }
+                }
+                ts.restore(m_cp);
+                break;
+            }
+            if mods.len() >= 2 && ts.is_eof() {
+                return Ok(mods);
             }
         }
         ts.restore(cp);
@@ -701,11 +976,12 @@ pub(in crate::v2) fn compile_quoted_face(
     type_line: &str,
     oracle_text: &str,
 ) -> PResult<CompiledFaceV2> {
+    let cleaned = oracle_text.trim().trim_end_matches(',');
     let compiled = crate::v2::card::compile_face_v2(
         crate::FaceInput {
             name,
             type_line,
-            oracle_text,
+            oracle_text: cleaned,
         },
         ts.vocab,
     );
@@ -733,6 +1009,25 @@ pub(in crate::v2) fn eat_rounding(ts: &mut TokenStream<'_>, default: Rounding) -
         Some(false) => Rounding::Down,
         None => default,
     }
+}
+
+pub(in crate::v2) fn eat_in_addition_to_other_types_any(ts: &mut TokenStream<'_>) -> bool {
+    if ts.eat_in_addition_to_other_types() {
+        return true;
+    }
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["in", "addition", "to"])
+        && ts.eat_any_word(&["its", "their", "his", "her"])
+        && ts.eat_word("other")
+    {
+        let _ = ts.eat_phrase(&["colors", "and"]);
+        let _ = ts.eat_any_word(&["creature", "card", "land", "artifact", "permanent"]);
+        if ts.eat_word("types") {
+            return true;
+        }
+    }
+    ts.restore(cp);
+    false
 }
 
 pub(in crate::v2) fn eat_type_color_subtype_run(

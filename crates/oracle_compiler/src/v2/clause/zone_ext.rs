@@ -62,6 +62,123 @@ pub(super) fn parse_trailing_under_control(ts: &mut TokenStream<'_>, dest: &mut 
     }
 }
 
+/// Parse trailing `with <cnt> [additional|fewer] <kind> counter(s) [and ...] on it/them` or
+/// `and <cnt> [additional] <kind> counter(s) on it/them` (when `parse_zone_dest` already consumed
+/// the leading `with a <k1> counter`) after a `return` or `put` onto the battlefield.
+pub(super) fn parse_trailing_with_counters(
+    ts: &mut TokenStream<'_>,
+    modifiers: &mut EntryModifiers,
+) -> Vec<Effect> {
+    let mut extra = Vec::new();
+    let cp = ts.checkpoint();
+    let mut pairs: Vec<(CounterKind, ValueExpr)> = Vec::new();
+    if ts.eat_word("with") {
+        if ts.eat_phrase(&["a", "number", "of"])
+            && let Ok(kind) = try_parse(ts, parse_counter_kind)
+            && ts.eat_any_word(&["counters", "counter"])
+            && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]])
+            && ts.eat_phrase(&["equal", "to"])
+            && let Ok(count) = try_parse(ts, parse_value_expr)
+        {
+            extra.push(mutate_obj(
+                SubjectRef::Anaphora(AnaphoraRef::It),
+                ObjectMutation::PutCounters { kind, count },
+                Duration::Instant,
+            ));
+            return extra;
+        }
+        ts.restore(cp);
+        if ts.eat_word("with") {
+            loop {
+                let icp = ts.checkpoint();
+                if !pairs.is_empty() {
+                    let had_comma = ts.eat_comma();
+                    let had_and = ts.eat_word("and");
+                    if !had_comma && !had_and {
+                        ts.restore(icp);
+                        break;
+                    }
+                }
+                let count_opt = if ts.eat_phrase(&["an", "additional"])
+                    || ts.eat_any_word(&["a", "an", "another"])
+                {
+                    Some(ValueExpr::Const(1))
+                } else if let Ok(v) = try_parse(ts, parse_value_expr) {
+                    let _ = ts.eat_any_word(&["additional", "fewer"]);
+                    Some(v)
+                } else {
+                    None
+                };
+                if let Some(cnt) = count_opt
+                    && let Ok(kind) = try_parse(ts, parse_counter_kind)
+                    && ts.eat_any_word(&["counters", "counter"])
+                {
+                    pairs.push((kind, cnt));
+                    continue;
+                }
+                ts.restore(icp);
+                break;
+            }
+            if !pairs.is_empty() && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]]) {
+                for (kind, count) in pairs {
+                    if modifiers.with_counter.is_none()
+                        && let ValueExpr::Const(n) = count
+                        && let Ok(u) = u16::try_from(n)
+                    {
+                        modifiers.with_counter = Some((kind, u));
+                    } else {
+                        extra.push(mutate_obj(
+                            SubjectRef::Anaphora(AnaphoraRef::It),
+                            ObjectMutation::PutCounters { kind, count },
+                            Duration::Instant,
+                        ));
+                    }
+                }
+                return extra;
+            }
+        }
+        ts.restore(cp);
+    } else if modifiers.with_counter.is_some() {
+        // `parse_zone_dest` already consumed `with a <k1> counter`; consume chained `and <cnt2> [additional] <k2> counter(s) on it/them` (`Perennation`, `Gilraen`)
+        loop {
+            let icp = ts.checkpoint();
+            if ts.eat_word("and") {
+                let count_opt = if ts.eat_phrase(&["an", "additional"])
+                    || ts.eat_any_word(&["a", "an", "another"])
+                {
+                    Some(ValueExpr::Const(1))
+                } else if let Ok(v) = try_parse(ts, parse_value_expr) {
+                    let _ = ts.eat_any_word(&["additional", "fewer"]);
+                    Some(v)
+                } else {
+                    None
+                };
+                if let Some(cnt) = count_opt
+                    && let Ok(kind) = try_parse(ts, parse_counter_kind)
+                    && ts.eat_any_word(&["counters", "counter"])
+                {
+                    pairs.push((kind, cnt));
+                    continue;
+                }
+            }
+            ts.restore(icp);
+            break;
+        }
+        if !pairs.is_empty() && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]]) {
+            for (kind, count) in pairs {
+                extra.push(mutate_obj(
+                    SubjectRef::Anaphora(AnaphoraRef::It),
+                    ObjectMutation::PutCounters { kind, count },
+                    Duration::Instant,
+                ));
+            }
+            return extra;
+        }
+        ts.restore(cp);
+    }
+    extra
+}
+
 /// Parse extended `put(s)` clauses before general `put <subj> <dest>` dispatch.
 pub(super) fn try_parse_put_ext(
     ts: &mut TokenStream<'_>,
@@ -145,9 +262,42 @@ pub(super) fn try_parse_put_ext(
         ts.restore(cp);
     }
 
-    // 4. `put(s) all [the] [revealed | nonland | land] cards [...] <dest> [and the rest <dest2>]`
+    // 4. `put(s) all [but one of them | the [revealed | nonland | land] cards ...] <dest> [and the rest <dest2>]`
     {
         let cp = ts.checkpoint();
+        if ts.eat_phrase(&["all", "but", "one", "of", "them"])
+            && let Ok((mut dest, modifiers)) = try_parse(ts, parse_zone_dest)
+        {
+            parse_trailing_under_control(ts, &mut dest);
+            let mut out = vec![move_zone_op(
+                actor,
+                SubjectRef::Anaphora(AnaphoraRef::TheRest),
+                Vec::new(),
+                dest,
+                modifiers,
+                None,
+            )];
+            append_optional_and_the_rest(ts, actor, &mut out);
+            return Some(Ok((out, ())));
+        }
+        ts.restore(cp);
+        if ts.eat_phrase(&["the", "top", "card", "of", "the", "exiled", "pile"])
+            && let Ok((mut dest, modifiers)) = try_parse(ts, parse_zone_dest)
+        {
+            parse_trailing_under_control(ts, &mut dest);
+            return Some(Ok((
+                vec![move_zone_op(
+                    actor,
+                    SubjectRef::Anaphora(AnaphoraRef::TheExiledCard),
+                    Vec::new(),
+                    dest,
+                    modifiers,
+                    Some(exact_count(ValueExpr::Const(1))),
+                )],
+                (),
+            )));
+        }
+        ts.restore(cp);
         if ts.eat_word("all") {
             let _ = ts.eat_word("the");
             let mut from = Vec::new();
@@ -897,6 +1047,176 @@ pub(super) fn try_parse_put_ext(
             return Some(Ok((out, ())));
         }
         ts.restore(cp);
+        // `put(s) one of (those cards | them) <d1>, one <d2>, and one <d3>` (`Moment of Truth`, `Telling Time`)
+        if ts.eat_any_phrase(&[&["one", "of", "those", "cards"], &["one", "of", "them"]])
+            && let Ok((mut d1, m1)) = try_parse(ts, parse_zone_dest)
+            && ts.eat_comma()
+            && ts.eat_word("one")
+            && let Ok((mut d2, m2)) = try_parse(ts, parse_zone_dest)
+            && ts.eat_comma()
+            && ts.eat_phrase(&["and", "one"])
+            && let Ok((mut d3, m3)) = try_parse(ts, parse_zone_dest)
+        {
+            parse_trailing_under_control(ts, &mut d1);
+            parse_trailing_under_control(ts, &mut d2);
+            parse_trailing_under_control(ts, &mut d3);
+            return Some(Ok((
+                vec![
+                    move_zone_op(
+                        actor,
+                        SubjectRef::OneOfThem(ValueExpr::Const(1)),
+                        Vec::new(),
+                        d1,
+                        m1,
+                        None,
+                    ),
+                    move_zone_op(
+                        actor,
+                        SubjectRef::OneOfThem(ValueExpr::Const(1)),
+                        Vec::new(),
+                        d2,
+                        m2,
+                        None,
+                    ),
+                    move_zone_op(
+                        actor,
+                        SubjectRef::OneOfThem(ValueExpr::Const(1)),
+                        Vec::new(),
+                        d3,
+                        m3,
+                        None,
+                    ),
+                ],
+                (),
+            )));
+        }
+        ts.restore(cp);
+        // `put(s) all of (them | those cards) with (that | the chosen) name <dest>` (`Desperate Research`, `Wood Sage`)
+        if ts.eat_any_phrase(&[
+            &["all", "of", "them", "with", "that", "name"],
+            &["all", "of", "them", "with", "the", "chosen", "name"],
+            &["all", "of", "those", "cards", "with", "that", "name"],
+            &[
+                "all", "of", "those", "cards", "with", "the", "chosen", "name",
+            ],
+        ]) && let Ok((mut dest, modifiers)) = try_parse(ts, parse_zone_dest)
+        {
+            parse_trailing_under_control(ts, &mut dest);
+            let mut out = vec![move_zone_op(
+                actor,
+                SubjectRef::All(Box::new(ObjectFilter {
+                    any_card: true,
+                    predicates: vec![
+                        FilterPredicate::OfChosenName,
+                        FilterPredicate::AmongPriorCards,
+                    ],
+                    ..Default::default()
+                })),
+                Vec::new(),
+                dest,
+                modifiers,
+                None,
+            )];
+            append_optional_and_the_rest(ts, actor, &mut out);
+            return Some(Ok((out, ())));
+        }
+        ts.restore(cp);
+        // `put(s) <subj> [into <zone>] (second|third|...|tenth) from the top [of <zone>]` (`Long-Term Plans`, `Gandalf`, `Approach of the Second Sun`)
+        if let Ok(subject) = try_parse(ts, parse_subject_ref) {
+            let leading_owner = {
+                let zcp = ts.checkpoint();
+                if ts.eat_word("into")
+                    && let Ok(zr) = try_parse(ts, parse_zone_ref)
+                    && zr.zone == ZoneKind::Library
+                {
+                    Some(zr.owner)
+                } else {
+                    ts.restore(zcp);
+                    None
+                }
+            };
+            let pos_opt = if ts.eat_word("second") {
+                Some(2u16)
+            } else if ts.eat_word("third") {
+                Some(3u16)
+            } else if ts.eat_word("fourth") {
+                Some(4u16)
+            } else if ts.eat_word("fifth") {
+                Some(5u16)
+            } else if ts.eat_word("sixth") {
+                Some(6u16)
+            } else if ts.eat_word("seventh") {
+                Some(7u16)
+            } else if ts.eat_word("eighth") {
+                Some(8u16)
+            } else if ts.eat_word("ninth") {
+                Some(9u16)
+            } else if ts.eat_word("tenth") {
+                Some(10u16)
+            } else {
+                None
+            };
+            if let Some(n) = pos_opt
+                && ts.eat_phrase(&["from", "the", "top"])
+            {
+                let owner = if let Some(o) = leading_owner {
+                    o
+                } else if ts.eat_word("of")
+                    && let Ok(zr) = try_parse(ts, parse_zone_ref)
+                {
+                    zr.owner
+                } else {
+                    ZoneOwner::Default
+                };
+                let lib_pos = if ts.eat_phrase(&["or", "on", "the", "bottom"]) {
+                    crate::v2::ir::LibraryPosition::TopOrBottom
+                } else {
+                    crate::v2::ir::LibraryPosition::FromTop(n)
+                };
+                let first_eff = simple_zone_op(
+                    actor,
+                    ZoneOpKind::Move,
+                    subject.clone(),
+                    Vec::new(),
+                    Some(ZoneDest {
+                        zone: ZoneKind::Library,
+                        owner,
+                        library_position: Some(lib_pos),
+                        library_order: None,
+                        under_control: None,
+                    }),
+                );
+                return Some(Ok((
+                    maybe_wrap_put_or_dest(ts, actor, first_eff, &subject, &[], &None),
+                    (),
+                )));
+            }
+        }
+        ts.restore(cp);
+        // `put(s) that <subtype> card <dest>` (`Auratouched Mage`)
+        if ts.eat_word("that")
+            && let Some(w) = ts.peek_word()
+            && ts.vocab.lookup_subtype(&w.to_ascii_lowercase()).is_some()
+        {
+            ts.next_word();
+            if ts.eat_word("card")
+                && let Ok((mut dest, modifiers)) = try_parse(ts, parse_zone_dest)
+            {
+                parse_trailing_under_control(ts, &mut dest);
+                return Some(Ok((
+                    vec![move_zone_op(
+                        actor,
+                        SubjectRef::Anaphora(AnaphoraRef::ThatCard),
+                        Vec::new(),
+                        dest,
+                        modifiers,
+                        None,
+                    )],
+                    (),
+                )));
+            }
+        }
+        ts.restore(cp);
     }
 
     None
@@ -909,21 +1229,52 @@ pub(super) fn append_optional_and_the_rest(
     out: &mut Vec<Effect>,
 ) {
     let cp = ts.checkpoint();
-    if ts.eat_phrase(&["and", "the", "rest"])
-        && let Ok((mut d2, m2)) = try_parse(ts, parse_zone_dest)
-    {
-        parse_trailing_under_control(ts, &mut d2);
-        out.push(move_zone_op(
-            actor,
-            SubjectRef::Anaphora(AnaphoraRef::TheRest),
-            Vec::new(),
-            d2,
-            m2,
-            None,
-        ));
-    } else {
-        ts.restore(cp);
+    if ts.eat_phrase(&["and", "the", "rest"]) {
+        if let Ok((mut d2, m2)) = try_parse(ts, parse_zone_dest) {
+            parse_trailing_under_control(ts, &mut d2);
+            out.push(move_zone_op(
+                actor,
+                SubjectRef::Anaphora(AnaphoraRef::TheRest),
+                Vec::new(),
+                d2,
+                m2,
+                None,
+            ));
+            return;
+        }
+        let lib_pos = if ts.eat_phrase(&["on", "top", "of", "the", "library"]) {
+            Some(crate::v2::ir::LibraryPosition::Top)
+        } else if ts.eat_phrase(&["on", "the", "bottom", "of", "the", "library"]) {
+            Some(crate::v2::ir::LibraryPosition::Bottom)
+        } else {
+            None
+        };
+        if let Some(pos) = lib_pos {
+            let order = if ts.eat_phrase(&["in", "any", "order"]) {
+                Some(crate::v2::ir::LibraryOrder::AnyOrder)
+            } else if ts.eat_phrase(&["in", "a", "random", "order"]) {
+                Some(crate::v2::ir::LibraryOrder::RandomOrder)
+            } else {
+                None
+            };
+            out.push(move_zone_op(
+                actor,
+                SubjectRef::Anaphora(AnaphoraRef::TheRest),
+                Vec::new(),
+                ZoneDest {
+                    zone: ZoneKind::Library,
+                    owner: ZoneOwner::Default,
+                    library_position: Some(pos),
+                    library_order: order,
+                    under_control: None,
+                },
+                EntryModifiers::default(),
+                None,
+            ));
+            return;
+        }
     }
+    ts.restore(cp);
 }
 
 /// Wrap `put <subj> <dest1> or <dest2>` into a binary choice when `or <dest2>` immediately follows.
@@ -1066,18 +1417,133 @@ pub(super) fn try_parse_exile_ext(
     ts: &mut TokenStream<'_>,
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
-    // 1. `exile(s) the bottom card of <zone>`
+    // 1. `exile(s) the bottom card of <zone> [face down]`
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["the", "bottom", "card", "of"])
             && let Ok(zref) = try_parse(ts, parse_zone_ref)
         {
+            let face_down = ts.eat_phrase(&["face", "down"]);
             return Some(Ok((
                 vec![exile_zone_op(
                     actor,
                     zone_cards_subject(zref),
                     vec![zref],
+                    face_down,
+                    None,
+                    Some(exact_count(ValueExpr::Const(1))),
+                )],
+                (),
+            )));
+        }
+        ts.restore(cp);
+    }
+
+    // 1b. `exile(s) one [of them] face down` (`Clone Shell`, `Vivien, Champion of the Wilds`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_word("one") {
+            let _ = ts.eat_phrase(&["of", "them"]);
+            if ts.eat_phrase(&["face", "down"])
+                && !ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("with"))
+            {
+                return Some(Ok((
+                    vec![exile_zone_op(
+                        actor,
+                        SubjectRef::OneOfThem(ValueExpr::Const(1)),
+                        Vec::new(),
+                        true,
+                        None,
+                        Some(exact_count(ValueExpr::Const(1))),
+                    )],
+                    (),
+                )));
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 1b2. `exile(s) <val> of them at random` (`Orcish Librarian`)
+    {
+        let cp = ts.checkpoint();
+        if let Ok(val) = try_parse(ts, parse_value_expr)
+            && ts.eat_phrase(&["of", "them", "at", "random"])
+        {
+            return Some(Ok((
+                vec![exile_zone_op(
+                    actor,
+                    SubjectRef::Counted {
+                        filter: Box::new(ObjectFilter {
+                            any_card: true,
+                            flags: crate::v2::ir::FilterFlags::AT_RANDOM,
+                            predicates: vec![crate::v2::ir::FilterPredicate::AmongPriorCards],
+                            ..Default::default()
+                        }),
+                        count: exact_count(val.clone()),
+                    },
+                    Vec::new(),
                     false,
+                    None,
+                    Some(exact_count(val)),
+                )],
+                (),
+            )));
+        }
+        ts.restore(cp);
+    }
+
+    // 1c. `exile(s) all cards from all opponents' hands and graveyards` (`Ashiok, Nightmare Weaver`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["all", "cards", "from", "all", "opponents'", "hands"])
+            && ts.eat_phrase(&["and", "graveyards"])
+        {
+            let hand_z = ZoneRef {
+                zone: ZoneKind::Hand,
+                owner: ZoneOwner::Opponents,
+            };
+            let gy_z = ZoneRef {
+                zone: ZoneKind::Graveyard,
+                owner: ZoneOwner::Opponents,
+            };
+            return Some(Ok((
+                vec![exile_zone_op(
+                    actor,
+                    SubjectRef::All(Box::new(ObjectFilter {
+                        any_card: true,
+                        zones: vec![hand_z, gy_z],
+                        ..Default::default()
+                    })),
+                    vec![hand_z, gy_z],
+                    false,
+                    None,
+                    None,
+                )],
+                (),
+            )));
+        }
+        ts.restore(cp);
+    }
+
+    // 1d. `exile(s) the top card of each of those opponents' libraries` (`Breeches, Brazen Plunderer`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "top", "card", "of", "each", "of", "those"])
+            && ts.eat_phrase(&["opponents'", "libraries"])
+        {
+            let zref = ZoneRef {
+                zone: ZoneKind::Library,
+                owner: ZoneOwner::Opponents,
+            };
+            let face_down = ts.eat_phrase(&["face", "down"]);
+            return Some(Ok((
+                vec![exile_zone_op(
+                    actor,
+                    zone_cards_subject(zref),
+                    vec![zref],
+                    face_down,
                     None,
                     Some(exact_count(ValueExpr::Const(1))),
                 )],
@@ -1124,9 +1590,30 @@ pub(super) fn try_parse_exile_ext(
         ts.restore(cp);
     }
 
-    // 3. `exile(s) cards from [the top of] <zone> equal to <val>`
+    // 3. `exile(s) cards from [the top of] <zone> equal to <val>` OR `exile(s) cards equal to <val> from [the top of] <zone>`
     {
         let cp = ts.checkpoint();
+        if ts.eat_phrase(&["cards", "equal", "to"])
+            && let Ok(count) = try_parse(ts, parse_value_expr)
+            && ts.eat_word("from")
+        {
+            let _ = ts.eat_phrase(&["the", "top", "of"]);
+            if let Ok(zref) = try_parse(ts, parse_zone_ref) {
+                let face_down = ts.eat_phrase(&["face", "down"]);
+                return Some(Ok((
+                    vec![exile_zone_op(
+                        actor,
+                        zone_cards_subject(zref),
+                        vec![zref],
+                        face_down,
+                        None,
+                        Some(exact_count(count)),
+                    )],
+                    (),
+                )));
+            }
+        }
+        ts.restore(cp);
         if ts.eat_phrase(&["cards", "from"]) {
             let _ = ts.eat_phrase(&["the", "top", "of"]);
             if let Ok(zref) = try_parse(ts, parse_zone_ref)
@@ -1558,6 +2045,36 @@ pub(super) fn try_parse_shuffle_ext(
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
+    if ts.eat_any_phrase(&[&["their", "hand"], &["your", "hand"]])
+        && ts.eat_comma()
+        && ts.eat_word("graveyard")
+        && ts.eat_comma()
+        && ts.eat_word("and")
+        && let Ok(subj) = try_parse(ts, parse_subject_ref)
+        && ts.eat_word("into")
+        && let Ok(zref) = try_parse(ts, parse_zone_ref)
+    {
+        return Some(Ok((
+            vec![simple_zone_op(
+                actor,
+                ZoneOpKind::Shuffle,
+                subj,
+                vec![
+                    ZoneRef {
+                        zone: ZoneKind::Hand,
+                        owner: zref.owner,
+                    },
+                    ZoneRef {
+                        zone: ZoneKind::Graveyard,
+                        owner: zref.owner,
+                    },
+                ],
+                Some(shuffled_zone_dest(zref.zone, zref.owner)),
+            )],
+            (),
+        )));
+    }
+    ts.restore(cp);
     if ts.eat_phrase(&["that", "pile"]) {
         return Some(Ok((
             vec![simple_zone_op(
@@ -1687,6 +2204,34 @@ pub(super) fn try_parse_draw_ext(
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
+    if ts.eat_any_phrase(&[
+        &["cards", "and", "lose", "life", "equal", "to"],
+        &["cards", "and", "loses", "life", "equal", "to"],
+    ]) && let Ok(val) = try_parse(ts, parse_value_expr)
+    {
+        return Some(Ok((
+            vec![
+                counted_zone_op(
+                    actor,
+                    ZoneOpKind::Draw,
+                    SubjectRef::Player(actor),
+                    vec![ZoneRef {
+                        zone: ZoneKind::Library,
+                        owner: ZoneOwner::Default,
+                    }],
+                    Some(simple_zone_dest(ZoneKind::Hand, ZoneOwner::Default)),
+                    Some(exact_count(val.clone())),
+                ),
+                Effect::AdjustLife {
+                    player: actor,
+                    amount: val,
+                    op: crate::v2::ir::LifeOp::Lose,
+                },
+            ],
+            (),
+        )));
+    }
+    ts.restore(cp);
     let (count, up_to) = if ts.eat_phrase(&["up", "to"])
         && let Ok(v) = try_parse(ts, parse_value_expr)
         && ts.eat_any_word(&["cards", "card"])
