@@ -4341,12 +4341,17 @@ fn emit_object_mutation_selected(
             source,
             ObjectQuery::Source | ObjectQuery::AttachedHost | ObjectQuery::TriggerSubject
         ));
+    let mutates_source_in_place =
+        matches!(source, ObjectQuery::Source) && matches!(selection, ZoneSelection::All);
     let mut spec = MutateObjectSpec::with_selection(source, selection, op);
     let ok = ctx.alloc_binding()?;
     if bind_as_last_moved {
         let mutated = ctx.alloc_binding()?;
         spec.bind_mutated = Some(mutated);
         ctx.last_moved_binding = Some(mutated);
+        ctx.last_antecedent_is_source = false;
+    } else if mutates_source_in_place {
+        ctx.last_antecedent_is_source = true;
     }
     spec.bind_succeeded = Some(ok);
     ctx.last_succeeded_binding = Some(ok);
@@ -5298,7 +5303,7 @@ fn lower_mutation_source_and_selection(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(ObjectQuery, ZoneSelection)> {
     if let v2::SubjectRef::OneOfThem(val_expr) = subject {
-        let source = if let Some(slot) = ctx.last_moved_binding {
+        let source = if let Some(slot) = ctx.resolve_one_of_them_binding() {
             ObjectQuery::Bound(slot)
         } else if acc.target_set && atoms::target_is_object_like(acc.target) {
             ObjectQuery::Targets
@@ -6002,13 +6007,6 @@ fn try_lower_mana_spend_rider_kind(
         {
             Some(ManaSpendRiderKind::CastCopySpell)
         }
-
-        [
-            v2::Effect::Optional {
-                actor: v2::PlayerRef::You,
-                body,
-            },
-        ] if is_exile_spell_on_resolve(body) => Some(ManaSpendRiderKind::ExileOnResolveLinked),
 
         single if is_exile_spell_on_resolve(single) => {
             Some(ManaSpendRiderKind::ExileOnResolveLinked)

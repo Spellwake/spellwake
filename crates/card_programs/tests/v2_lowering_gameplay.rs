@@ -16246,3 +16246,483 @@ fn stage4b_adversarial_audit_remediation_live_gameplay() {
         "Artifact ability counter must counter the sacrificed artifact's ability via LKI (Bob draws 0)"
     );
 }
+
+#[test]
+fn gate4b_remediation_chained_one_of_them_and_objectless_trigger_anaphora() {
+    let vocab = test_vocab();
+
+    // (1) Blocker 2: Chained `OneOfThem` split (Gaze Over the Wilds exact oracle text)
+    //     run under `initialize_opening` so real library shuffle entropy is available.
+    let gaze_wilds = compile_card(
+        &vocab,
+        "Gaze Over the Wilds Test",
+        "Sorcery",
+        Some("{0}"),
+        None,
+        "Search your library for three land cards with different names, reveal them, then shuffle. Put one of those cards onto the battlefield, one into your hand, and one into your graveyard.",
+    );
+    let plains = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+    {
+        use spellwake_engine::{game::OpeningSetup, opening::MulliganChoice, shuffle::EntropyTape};
+        let mut opening_cards = Vec::new();
+        // Alice: 7 Gaze Over the Wilds on top (drawn in opening 7) + 4 distinct lands below.
+        for i in 1..=7u64 {
+            opening_cards.push(SeedCard {
+                card: CardId(i),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryBottom,
+                program: gaze_wilds.clone(),
+            });
+        }
+        opening_cards.push(SeedCard {
+            card: CardId(11),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: plains.clone(),
+        });
+        opening_cards.push(SeedCard {
+            card: CardId(12),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: island.clone(),
+        });
+        opening_cards.push(SeedCard {
+            card: CardId(13),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: forest.clone(),
+        });
+        opening_cards.push(SeedCard {
+            card: CardId(14),
+            owner: ALICE,
+            destination: ObjectDestination::LibraryBottom,
+            program: mountain.clone(),
+        });
+        // Bob: 11 Plains.
+        for i in 101..=111u64 {
+            opening_cards.push(SeedCard {
+                card: CardId(i),
+                owner: BOB,
+                destination: ObjectDestination::LibraryBottom,
+                program: plains.clone(),
+            });
+        }
+        // Identity Fisher-Yates words for two 11-card decks (10..=1 each) plus extra zeros for later shuffle.
+        let mut words: Vec<u64> = (1..=10u64).rev().collect();
+        words.extend((1..=10u64).rev());
+        words.extend(std::iter::repeat_n(0u64, 64));
+        let names = Arc::new(NameRules::literal_names());
+        let context = GameContext::new(
+            "v2-lowering-gameplay".into(),
+            vocab.rules_revision().into(),
+            "0000000000000000000000000000000000000000000000000000000000000000".into(),
+            "v2-lowering-gameplay-v1".into(),
+            "v2-lowering-gameplay".into(),
+            vocab.id(),
+            names.id(),
+        )
+        .expect("context");
+        let mut g_wilds = GameState::initialize_opening(
+            GameId(2),
+            context,
+            OpeningSetup {
+                seed: GameSeed::with_uniform_life(
+                    vec![ALICE, BOB],
+                    ALICE,
+                    opening_cards,
+                    vec![],
+                    vec![],
+                    20.into(),
+                    CombatRules::UnrestrictedFreeForAll,
+                    Arc::clone(&vocab),
+                    names,
+                ),
+                entropy: EntropyTape::new(words),
+            },
+        )
+        .expect("init opening game")
+        .into_state();
+        // Both players keep opening hands.
+        for _ in 0..2 {
+            g_wilds = reply(&g_wilds, DecisionReply::Mulligan(MulliganChoice::Keep));
+        }
+        // Advance to Turn 1 PrecombatMain.
+        for _ in 0..20 {
+            if g_wilds
+                .turn()
+                .is_some_and(|t| t.position().step == Step::PrecombatMain)
+            {
+                break;
+            }
+            g_wilds = pass(&g_wilds);
+        }
+        assert_eq!(g_wilds.turn().unwrap().position().step, Step::PrecombatMain);
+        assert_eq!(object(&g_wilds, 1).zone(), ObjectZone::Hand(ALICE));
+        assert_eq!(object(&g_wilds, 11).zone(), ObjectZone::Library(ALICE));
+        assert_eq!(object(&g_wilds, 12).zone(), ObjectZone::Library(ALICE));
+        assert_eq!(object(&g_wilds, 13).zone(), ObjectZone::Library(ALICE));
+        assert_eq!(object(&g_wilds, 14).zone(), ObjectZone::Library(ALICE));
+
+        // Cast Gaze Over the Wilds -> search Plains (11), Island (12), Forest (13).
+        g_wilds = advance(
+            &g_wilds,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: object(&g_wilds, 1).id(),
+                target: None,
+                payment: CastingPayment::default(),
+            },
+        )
+        .into_state();
+        g_wilds = resolve_top(&g_wilds);
+        let plains_id = object(&g_wilds, 11).id();
+        let island_id = object(&g_wilds, 12).id();
+        let forest_id = object(&g_wilds, 13).id();
+        assert!(
+            matches!(
+                g_wilds.pending_decision().map(|p| p.frame()),
+                Some(RuleFrame::LibraryTop(_))
+            ),
+            "Blocker 2: expected library search prompt for three lands with different names"
+        );
+        g_wilds = reply(
+            &g_wilds,
+            DecisionReply::LibraryTop(LibraryTopReply::SearchWithEntryColors {
+                selected: vec![plains_id, island_id, forest_id],
+                colors: vec![],
+            }),
+        );
+
+        // Step 1 of chained OneOfThem: choose Plains -> Battlefield.
+        assert!(
+            matches!(
+                g_wilds.pending_decision().map(|p| p.frame()),
+                Some(RuleFrame::PromptChoice(_))
+            ),
+            "Blocker 2: expected prompt to choose 1 of 3 lands for battlefield"
+        );
+        g_wilds = reply(
+            &g_wilds,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![plains_id])),
+        );
+        assert_eq!(
+            object(&g_wilds, 11).zone(),
+            ObjectZone::Battlefield,
+            "Blocker 2: first chosen land (Plains) must be on battlefield"
+        );
+
+        // Step 2 of chained OneOfThem: choose Island from the REMAINING 2 lands -> Hand.
+        assert!(
+            matches!(
+                g_wilds.pending_decision().map(|p| p.frame()),
+                Some(RuleFrame::PromptChoice(_))
+            ),
+            "Blocker 2: expected prompt to choose 1 of remaining 2 lands for hand"
+        );
+        g_wilds = reply(
+            &g_wilds,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![island_id])),
+        );
+        assert_eq!(
+            object(&g_wilds, 12).zone(),
+            ObjectZone::Hand(ALICE),
+            "Blocker 2: second chosen land (Island) must be in Alice's hand"
+        );
+
+        // Step 3 of chained OneOfThem: final remaining land (Forest) -> Graveyard.
+        if matches!(
+            g_wilds.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::PromptChoice(_))
+        ) {
+            g_wilds = reply(
+                &g_wilds,
+                DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![forest_id])),
+            );
+        }
+        assert_eq!(
+            object(&g_wilds, 11).zone(),
+            ObjectZone::Battlefield,
+            "Blocker 2: Plains must REMAIN on battlefield (never moved again)"
+        );
+        assert_eq!(
+            object(&g_wilds, 12).zone(),
+            ObjectZone::Hand(ALICE),
+            "Blocker 2: Island must REMAIN in hand (never moved again)"
+        );
+        assert_eq!(
+            object(&g_wilds, 13).zone(),
+            ObjectZone::Graveyard(ALICE),
+            "Blocker 2: third land (Forest) must be in Alice's graveyard"
+        );
+        assert_eq!(
+            object(&g_wilds, 14).zone(),
+            ObjectZone::Library(ALICE),
+            "Blocker 2: unsearched Mountain must remain in library"
+        );
+    }
+
+    // (2) Blocker 3: Object-less StepBegan trigger with `put a +1/+1 counter on this creature.
+    //     Then if its power is 5 or greater, create a 4/4 white Angel Soldier creature token with flying.`
+    let spellseeker_text = "At the beginning of each end step, if you've cast a noncreature spell this turn, put a +1/+1 counter on this creature. Then if its power is 5 or greater, create a 4/4 white Angel Soldier creature token with flying.";
+    let seeker_small = compile_card(
+        &vocab,
+        "Small Spellseeker Test",
+        "Creature \u{2014} Human Wizard",
+        Some("{2}{W}"),
+        Some(("3", "3")),
+        spellseeker_text,
+    );
+    let seeker_large = compile_card(
+        &vocab,
+        "Large Spellseeker Test",
+        "Creature \u{2014} Human Wizard",
+        Some("{3}{W}"),
+        Some(("4", "4")),
+        spellseeker_text,
+    );
+
+    // (3) Cleanup 1: `just beneath the top two cards` places target at 0-based index 2 (3rd from top).
+    let tuck_beneath_two = compile_card(
+        &vocab,
+        "Tuck Beneath Two Test",
+        "Sorcery",
+        Some("{1}{U}"),
+        None,
+        "Put target creature into its owner's library just beneath the top two cards of that library.",
+    );
+    let bob_bear = compile_card(
+        &vocab,
+        "Bob Bear Test",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // (4) Negative fail-closed checks:
+    //     (a) Object-less StepBegan trigger with unbound `its power` MUST fail closed.
+    assert!(
+        try_compile_card(
+            &vocab,
+            "Unbound Step Anaphora Test",
+            "Creature \u{2014} Wizard",
+            Some("{1}{U}"),
+            Some(("3", "3")),
+            "At the beginning of your end step, draw cards equal to its power.",
+        )
+        .is_err(),
+        "Blocker 3 fail-closed: object-less StepBegan trigger with unbound `its power` must fail closed"
+    );
+
+    //     (b) Cleanup 2: Optional `you may exile it` mana spend rider MUST fail closed.
+    assert!(
+        try_compile_card(
+            &vocab,
+            "Optional Exile Mana Test",
+            "Creature \u{2014} Elf Druid",
+            Some("{1}{G}"),
+            Some(("1", "1")),
+            "{T}: Add {G}. When you spend this mana to cast a creature spell, you may exile it.",
+        )
+        .is_err(),
+        "Cleanup 2 fail-closed: optional `you may exile it` mana spend rider must fail closed"
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: seeker_small,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: seeker_large,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: tuck_beneath_two,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bob_bear,
+            },
+            // Bob's library: 3 cards for `just beneath the top two cards` verification.
+            SeedCard {
+                card: CardId(21),
+                owner: BOB,
+                destination: ObjectDestination::LibraryBottom,
+                program: plains,
+            },
+            SeedCard {
+                card: CardId(22),
+                owner: BOB,
+                destination: ObjectDestination::LibraryBottom,
+                program: island,
+            },
+            SeedCard {
+                card: CardId(23),
+                owner: BOB,
+                destination: ObjectDestination::LibraryBottom,
+                program: forest,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 1), (ALICE, ManaType::Colourless, 1)],
+    );
+
+    // (3) Cast Tuck Beneath Two targeting Bob's Bear -> placed strictly beneath top 2 cards!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: Some(TargetRef::Object(object(&game, 5).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let bob_lib: Vec<CardId> = game
+        .execution()
+        .window()
+        .cards()
+        .library(BOB)
+        .iter()
+        .filter_map(|id| game.execution().window().cards().get(*id)?.card_id())
+        .collect();
+    assert_eq!(
+        &bob_lib[..4],
+        &[CardId(21), CardId(22), CardId(5), CardId(23)],
+        "Cleanup 1: `just beneath the top two cards` must place target at 0-based index 2"
+    );
+
+    // (2) Advance to End Step: Alice has cast noncreature spells this turn.
+    //     Both Spellseekers trigger! Order triggers if prompted and resolve both.
+    for _ in 0..40 {
+        if game.turn().is_some_and(|t| t.position().step == Step::End)
+            && (!game.execution().window().entries().is_empty()
+                || game.pending_decision().is_some())
+        {
+            break;
+        }
+        if matches!(
+            game.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            game = pass(&game);
+        }
+    }
+    if let Some(pending) = game.pending_decision()
+        && let RuleFrame::Triggers(order) = pending.frame()
+    {
+        let ids = order.instances().to_vec();
+        game = reply(&game, DecisionReply::OrderTriggers(ids));
+    }
+    assert_eq!(
+        game.execution().window().entries().len(),
+        2,
+        "Blocker 3: both Spellseekers must trigger at end step after casting noncreature spell"
+    );
+    game = resolve_top(&game);
+    game = resolve_top(&game);
+
+    // Small Spellseeker (3/3 -> 4/4): +1/+1 counter placed, power 4 < 5 -> NO token.
+    let small_chars = game
+        .execution()
+        .current_characteristics(object(&game, 2).id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        small_chars.power_toughness.as_ref().unwrap().derived.power,
+        4.into(),
+        "Blocker 3 negative: 3/3 Spellseeker must grow to 4/4"
+    );
+    // Large Spellseeker (4/4 -> 5/5): +1/+1 counter placed, power 5 >= 5 -> creates 1 4/4 Angel Soldier token!
+    let large_chars = game
+        .execution()
+        .current_characteristics(object(&game, 3).id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        large_chars.power_toughness.as_ref().unwrap().derived.power,
+        5.into(),
+        "Blocker 3 positive: 4/4 Spellseeker must grow to 5/5"
+    );
+    let angel_tokens: Vec<_> = game
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield && c.is_token())
+        .collect();
+    assert_eq!(
+        angel_tokens.len(),
+        1,
+        "Blocker 3: ONLY the 5/5 Spellseeker must create a 4/4 Angel Soldier token (3/3->4/4 creates 0)"
+    );
+    let token_chars = game
+        .execution()
+        .current_characteristics(angel_tokens[0].id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        token_chars.power_toughness.as_ref().unwrap().derived.power,
+        4.into()
+    );
+    assert_eq!(
+        token_chars
+            .power_toughness
+            .as_ref()
+            .unwrap()
+            .derived
+            .toughness,
+        4.into()
+    );
+    assert!(token_chars.has_keyword(spellwake_engine::characteristics::KeywordAbility::Flying));
+}

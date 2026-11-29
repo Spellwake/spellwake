@@ -928,7 +928,7 @@ pub fn parse_zone_dest(ts: &mut TokenStream<'_>) -> PResult<(ZoneDest, EntryModi
                 && ts.eat_word("of")
                 && try_parse(ts, parse_zone_ref).is_ok()
             {
-                let d = u16::try_from(n).unwrap_or(1);
+                let d = u16::try_from(n.saturating_add(1)).unwrap_or(2);
                 library_position = Some(LibraryPosition::FromTop(d));
             } else {
                 ts.restore(jb_cp);

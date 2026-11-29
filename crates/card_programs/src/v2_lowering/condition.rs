@@ -774,18 +774,28 @@ fn lower_match_object_ref(
             {
                 Ok(MatchObjectRef::AbilitySource)
             }
-            v2::AnaphoraRef::It
+            anaph @ (v2::AnaphoraRef::It
             | v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThatPermanent
             | v2::AnaphoraRef::ThatCard
             | v2::AnaphoraRef::ThatSpell
             | v2::AnaphoraRef::ThatToken
             | v2::AnaphoraRef::ThatLand
-            | v2::AnaphoraRef::ThatObject => {
+            | v2::AnaphoraRef::ThatObject) => {
                 if ctx.has_object_target {
                     Ok(MatchObjectRef::TargetObject)
-                } else if ctx.in_trigger {
+                } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                     Ok(MatchObjectRef::TriggerSubject)
+                } else if ctx.in_trigger {
+                    if matches!(anaph, v2::AnaphoraRef::It)
+                        && (ctx.last_antecedent_is_source || ctx.self_antecedent)
+                    {
+                        Ok(MatchObjectRef::AbilitySource)
+                    } else {
+                        Err(LoweringError::Unsupported(
+                            "v2:cond:unbound-trigger-match-anaphora",
+                        ))
+                    }
                 } else {
                     Ok(MatchObjectRef::AbilitySource)
                 }
@@ -814,16 +824,26 @@ fn lower_counter_subject_ref(
             Ok(CounterSubjectRef::TargetObject)
         }
         v2::SubjectRef::Anaphora(
-            v2::AnaphoraRef::It
+            anaph @ (v2::AnaphoraRef::It
             | v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThatPermanent
             | v2::AnaphoraRef::ThatObject
-            | v2::AnaphoraRef::ThatSource,
+            | v2::AnaphoraRef::ThatSource),
         ) => {
             if ctx.has_object_target {
                 Ok(CounterSubjectRef::TargetObject)
-            } else if ctx.in_trigger {
+            } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                 Ok(CounterSubjectRef::TriggerSubject)
+            } else if ctx.in_trigger {
+                if matches!(anaph, v2::AnaphoraRef::It)
+                    && (ctx.last_antecedent_is_source || ctx.self_antecedent)
+                {
+                    Ok(CounterSubjectRef::AbilitySource)
+                } else {
+                    Err(LoweringError::Unsupported(
+                        "v2:cond:unbound-trigger-counter-subject",
+                    ))
+                }
             } else {
                 Ok(CounterSubjectRef::AbilitySource)
             }
@@ -3434,7 +3454,7 @@ fn lower_shares_type_condition(
                 ValueObjectRef::TriggeringSpell
             } else if ctx.has_object_target {
                 ValueObjectRef::TargetObject
-            } else if ctx.in_trigger {
+            } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                 ValueObjectRef::TriggerSubject
             } else {
                 return Err(LoweringError::Unsupported("v2:cond:shares-type-with"));

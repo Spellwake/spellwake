@@ -9426,7 +9426,7 @@ fn lower_prompt_choice(
             }
             let (query, min, max, constraint, max_total_power) = match subj {
                 v2::SubjectRef::OneOfThem(val_expr) => {
-                    let q = if let Some(slot) = ctx.last_moved_binding {
+                    let q = if let Some(slot) = ctx.resolve_one_of_them_binding() {
                         ObjectQuery::Bound(slot)
                     } else if acc.target_set && atoms::target_is_object_like(acc.target) {
                         ObjectQuery::Targets

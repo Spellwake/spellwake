@@ -50,6 +50,7 @@ pub(crate) struct LowerCtx<'a> {
     pub next_binding_slot: u16,
     pub in_trigger: bool,
     pub trigger_has_participant: bool,
+    pub trigger_has_object_subject: bool,
     pub trigger_is_spell_cast: bool,
     pub trigger_damage_event: Option<EventValueKind>,
     pub has_object_target: bool,
@@ -59,8 +60,10 @@ pub(crate) struct LowerCtx<'a> {
     pub bound_x_slot: Option<BindingId>,
     pub last_moved_binding: Option<BindingId>,
     pub last_unchosen_binding: Option<BindingId>,
+    pub one_of_them_pool: Option<(BindingId, BindingId)>,
     pub last_succeeded_binding: Option<BindingId>,
     pub self_antecedent: bool,
+    pub last_antecedent_is_source: bool,
     pub attached_host_antecedent: bool,
     pub delayed_tag_key: Option<(TagKey, Option<spellwake_engine::toolbox::QueryZone>)>,
     pub is_spell_body: bool,
@@ -141,6 +144,7 @@ impl<'a> LowerCtx<'a> {
             next_binding_slot: 1,
             in_trigger: false,
             trigger_has_participant: true,
+            trigger_has_object_subject: true,
             trigger_is_spell_cast: false,
             trigger_damage_event: None,
             has_object_target: false,
@@ -150,8 +154,10 @@ impl<'a> LowerCtx<'a> {
             bound_x_slot: None,
             last_moved_binding: None,
             last_unchosen_binding: None,
+            one_of_them_pool: None,
             last_succeeded_binding: None,
             self_antecedent: false,
+            last_antecedent_is_source: false,
             attached_host_antecedent: false,
             delayed_tag_key: None,
             is_spell_body: false,
@@ -177,7 +183,9 @@ impl<'a> LowerCtx<'a> {
         self.last_player_target = None;
         self.trigger_damage_event = None;
         self.self_antecedent = false;
+        self.last_antecedent_is_source = false;
         self.attached_host_antecedent = false;
+        self.one_of_them_pool = None;
         self.delayed_tag_key = None;
         self.last_damage_was_self = false;
         self.last_zone_put = None;
@@ -188,6 +196,19 @@ impl<'a> LowerCtx<'a> {
         self.last_energy_paid = false;
         self.last_prevented_damage = false;
         self.trigger_event_kind = None;
+    }
+
+    /// Resolve the active `OneOfThem` pool binding: when the prior instruction was itself a
+    /// `OneOfThem` split whose `moved_id` is still `self.last_moved_binding`, return the
+    /// remaining unchosen pool; otherwise return `self.last_moved_binding`.
+    #[must_use]
+    pub fn resolve_one_of_them_binding(&self) -> Option<BindingId> {
+        if let Some((expected_moved, remaining_pool)) = self.one_of_them_pool
+            && self.last_moved_binding == Some(expected_moved)
+        {
+            return Some(remaining_pool);
+        }
+        self.last_moved_binding
     }
 
     /// Run `f` with a clean inner lowering context for granted permanent/emblem abilities,

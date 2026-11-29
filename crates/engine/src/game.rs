@@ -669,8 +669,8 @@ pub struct GameState {
     basis: GameBasis,
     execution: Box<EffectWindow>,
     attack_mana: Option<std::sync::Arc<attack_mana::AttackManaHistory>>,
-    pending: Option<DecisionState>,
-    counter_replacement: Option<counter_replacement::SuspendedCounterPlacement>,
+    pending: Option<Box<DecisionState>>,
+    counter_replacement: Option<Box<counter_replacement::SuspendedCounterPlacement>>,
     next_decision: u64,
     turn: Option<TurnScheduler>,
     opening: Option<OpeningState>,
@@ -1144,12 +1144,12 @@ impl GameState {
         if self.conclusion.is_some() {
             None
         } else {
-            self.pending.as_ref()
+            self.pending.as_deref()
         }
     }
     /// Original inactive decision retained after game end; never rebound as a capability.
     pub fn retained_terminal_decision(&self) -> Option<&DecisionState> {
-        self.conclusion.as_ref().and(self.pending.as_ref())
+        self.conclusion.as_ref().and(self.pending.as_deref())
     }
     /// Exact root-owned result/cause, available only after actual game conclusion.
     pub fn conclusion(&self) -> Option<&GameConclusion> {
@@ -2694,12 +2694,12 @@ impl GameState {
             .next_decision
             .checked_add(1)
             .ok_or(GameError::DecisionIdentityExhausted)?;
-        self.pending = Some(DecisionState {
+        self.pending = Some(Box::new(DecisionState {
             id,
             basis: self.basis.clone(),
             chooser: frame.chooser(),
             frame,
-        });
+        }));
         Ok(())
     }
     fn accept_mana_progress(

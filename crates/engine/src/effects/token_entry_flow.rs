@@ -1176,7 +1176,7 @@ impl EffectWindow {
                     revision: self.revision,
                     chooser: member.creator,
                     member: member.member,
-                    preview: member.clone(),
+                    preview: Box::new(member.clone()),
                     rule,
                     eligible_reveals: Vec::new(),
                 }));
@@ -1290,7 +1290,7 @@ impl EffectWindow {
                 revision: self.revision,
                 chooser,
                 member: member.member,
-                preview: member.clone(),
+                preview: Box::new(member.clone()),
                 rule,
                 eligible_reveals,
             }));
@@ -1437,7 +1437,7 @@ impl EffectWindow {
                 return Ok(Some(crate::token::TokenAuraChoiceFrame {
                     revision: self.revision,
                     chooser,
-                    preview: preview.clone(),
+                    preview: Box::new(preview.clone()),
                     domain,
                 }));
             }

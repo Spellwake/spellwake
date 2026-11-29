@@ -234,15 +234,20 @@ pub(crate) fn lower_triggered_ability(
     };
 
     let prev_has_participant = ctx.trigger_has_participant;
+    let prev_has_object_subject = ctx.trigger_has_object_subject;
     let prev_is_spell_cast = ctx.trigger_is_spell_cast;
     let prev_damage_event = ctx.trigger_damage_event;
     let prev_trigger_event_kind = ctx.trigger_event_kind;
     let prev_self_antecedent = ctx.self_antecedent;
+    let prev_last_antecedent_is_source = ctx.last_antecedent_is_source;
     let prev_attached_host_antecedent = ctx.attached_host_antecedent;
     ctx.trigger_has_participant = !specs.is_empty()
         && specs
             .iter()
             .all(|s| trigger_spec_has_participant(s, grouping));
+    ctx.trigger_has_object_subject =
+        !specs.is_empty() && specs.iter().all(trigger_spec_has_object_subject);
+    ctx.last_antecedent_is_source = false;
     ctx.trigger_is_spell_cast = !effective_spec.events.is_empty()
         && effective_spec
             .events
@@ -269,10 +274,12 @@ pub(crate) fn lower_triggered_ability(
     let exec_body_res =
         lower_triggered_body_with_extra_guard(&exec_effects, remaining_cond, extra_guard, ctx);
     ctx.trigger_has_participant = prev_has_participant;
+    ctx.trigger_has_object_subject = prev_has_object_subject;
     ctx.trigger_is_spell_cast = prev_is_spell_cast;
     ctx.trigger_damage_event = prev_damage_event;
     ctx.trigger_event_kind = prev_trigger_event_kind;
     ctx.self_antecedent = prev_self_antecedent;
+    ctx.last_antecedent_is_source = prev_last_antecedent_is_source;
     ctx.attached_host_antecedent = prev_attached_host_antecedent;
     let exec_body = exec_body_res?;
 
@@ -581,9 +588,11 @@ fn lower_trigger_events_inner(
             let prev = ctx.in_trigger;
             let prev_is_spell_cast = ctx.trigger_is_spell_cast;
             let prev_has_participant = ctx.trigger_has_participant;
+            let prev_has_object_subject = ctx.trigger_has_object_subject;
             let prev_damage_event = ctx.trigger_damage_event;
             let prev_trigger_event_kind = ctx.trigger_event_kind;
             let prev_self_antecedent = ctx.self_antecedent;
+            let prev_last_antecedent_is_source = ctx.last_antecedent_is_source;
             let prev_attached_host_antecedent = ctx.attached_host_antecedent;
             ctx.in_trigger = true;
             ctx.trigger_is_spell_cast = !spec.events.is_empty()
@@ -594,6 +603,9 @@ fn lower_trigger_events_inner(
             ctx.trigger_has_participant = lowered_specs
                 .iter()
                 .all(|s| trigger_spec_has_participant(s, grouping));
+            ctx.trigger_has_object_subject = !lowered_specs.is_empty()
+                && lowered_specs.iter().all(trigger_spec_has_object_subject);
+            ctx.last_antecedent_is_source = false;
             ctx.trigger_damage_event = infer_trigger_damage_event(&lowered_specs);
             ctx.trigger_event_kind = infer_trigger_event_kind(&spec.events);
             if spec
@@ -619,9 +631,11 @@ fn lower_trigger_events_inner(
             ctx.in_trigger = prev;
             ctx.trigger_is_spell_cast = prev_is_spell_cast;
             ctx.trigger_has_participant = prev_has_participant;
+            ctx.trigger_has_object_subject = prev_has_object_subject;
             ctx.trigger_damage_event = prev_damage_event;
             ctx.trigger_event_kind = prev_trigger_event_kind;
             ctx.self_antecedent = prev_self_antecedent;
+            ctx.last_antecedent_is_source = prev_last_antecedent_is_source;
             ctx.attached_host_antecedent = prev_attached_host_antecedent;
 
             match res {
@@ -654,6 +668,8 @@ fn lower_trigger_events_inner(
     // propagate the damage-event kind and high-level event family so `that much` inside the
     // delayed body binds accurately.
     if ctx.in_trigger {
+        ctx.trigger_has_object_subject =
+            !merged.is_empty() && merged.iter().all(trigger_spec_has_object_subject);
         if let Some(ev) = infer_trigger_damage_event(&merged) {
             ctx.trigger_damage_event = Some(ev);
         }
@@ -716,6 +732,10 @@ fn trigger_event_establishes_attached_host_antecedent(ev: &v2::TriggerEvent) -> 
         | v2::TriggerEvent::DealtDamage { subject, .. }
         | v2::TriggerEvent::BecomesTarget { subject, .. }
         | v2::TriggerEvent::LoseControl { subject, .. } => is_host(subject),
+        v2::TriggerEvent::StepBegins {
+            owner: v2::StepOwner::EnchantedController,
+            ..
+        } => true,
         _ => false,
     }
 }
@@ -1218,6 +1238,73 @@ fn trigger_spec_has_participant(spec: &EngineTriggerSpec, grouping: TriggerGroup
         return false;
     }
     trigger_event_has_participant(&spec.event)
+}
+
+fn trigger_spec_has_object_subject(spec: &EngineTriggerSpec) -> bool {
+    trigger_event_has_object_subject(&spec.event)
+}
+
+/// True iff every runtime trigger cause emitted for `event` populates
+/// `TriggerCause::subject_object_id()` (matching `crates/engine/src/occurrence/causes.rs`).
+fn trigger_event_has_object_subject(event: &EngineTriggerEvent) -> bool {
+    match event {
+        EngineTriggerEvent::AnyOf(events) => {
+            !events.is_empty() && events.iter().all(trigger_event_has_object_subject)
+        }
+        EngineTriggerEvent::StepBegan { .. }
+        | EngineTriggerEvent::LifeChanged { .. }
+        | EngineTriggerEvent::PlayerLosesGame(_)
+        | EngineTriggerEvent::ScopedPlayerLosesGame(_)
+        | EngineTriggerEvent::PlayerTargeted { .. }
+        | EngineTriggerEvent::Planar(_)
+        | EngineTriggerEvent::SchemeSetInMotion
+        | EngineTriggerEvent::ManualTabletopClaim { .. } => false,
+        EngineTriggerEvent::Attacks { mode, .. } => {
+            !matches!(mode, AttackTriggerMode::GroupTotalPowerAtLeast(_))
+        }
+        EngineTriggerEvent::CountersChanged { kind, .. } => {
+            !matches!(kind, EngineCounterTriggerKind::SagaChapter(_))
+        }
+        EngineTriggerEvent::Keyword(kw) => !matches!(
+            kw,
+            spellwake_engine::program::TriggerKeywordEvent::Upkeep(_)
+        ),
+        EngineTriggerEvent::PlayerAction { action, .. }
+        | EngineTriggerEvent::ScopedPlayerAction { action, .. } => !matches!(
+            action,
+            PlayerTriggerAction::DrewCard { .. }
+                | PlayerTriggerAction::DrewCardExceptFirstInDrawStep
+                | PlayerTriggerAction::Scried
+                | PlayerTriggerAction::Surveilled
+                | PlayerTriggerAction::SagaFinalChapterResolved
+        ),
+        EngineTriggerEvent::Enters { .. }
+        | EngineTriggerEvent::EntersWithoutBeingPlayed { .. }
+        | EngineTriggerEvent::LeavesBattlefield { .. }
+        | EngineTriggerEvent::LeavesBattlefieldWithoutDying { .. }
+        | EngineTriggerEvent::Dies { .. }
+        | EngineTriggerEvent::PutIntoGraveyard { .. }
+        | EngineTriggerEvent::Exiled { .. }
+        | EngineTriggerEvent::ReturnedToHand { .. }
+        | EngineTriggerEvent::LeavesGraveyard { .. }
+        | EngineTriggerEvent::PutIntoLibrary { .. }
+        | EngineTriggerEvent::BlocksOrBlocked { .. }
+        | EngineTriggerEvent::DealsDamage { .. }
+        | EngineTriggerEvent::DealsNoncombatDamage { .. }
+        | EngineTriggerEvent::DealsAtLeastDamage { .. }
+        | EngineTriggerEvent::DealtDamage { .. }
+        | EngineTriggerEvent::StatusChanged { .. }
+        | EngineTriggerEvent::AbilityActivated { .. }
+        | EngineTriggerEvent::BecomesAttached { .. }
+        | EngineTriggerEvent::DoorUnlocked { .. }
+        | EngineTriggerEvent::Exploits { .. }
+        | EngineTriggerEvent::DayNightChanged
+        | EngineTriggerEvent::ChoiceMade { .. }
+        | EngineTriggerEvent::StateThreshold(_)
+        | EngineTriggerEvent::SpellCast { .. }
+        | EngineTriggerEvent::Targeted { .. }
+        | EngineTriggerEvent::TargetedByController { .. } => true,
+    }
 }
 
 fn trigger_event_damage_kind(event: &EngineTriggerEvent) -> Option<EventValueKind> {

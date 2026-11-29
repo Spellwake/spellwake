@@ -305,8 +305,18 @@ pub(crate) fn lower_value_object_ref(
                 } else if matches!(anaph, v2::AnaphoraRef::ThatCard) && ctx.last_zone_put.is_some()
                 {
                     Ok(ValueObjectRef::LastMoved)
-                } else if ctx.in_trigger {
+                } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                     Ok(ValueObjectRef::TriggerSubject)
+                } else if ctx.in_trigger {
+                    if matches!(anaph, v2::AnaphoraRef::It)
+                        && (ctx.last_antecedent_is_source || ctx.self_antecedent)
+                    {
+                        Ok(ValueObjectRef::AbilitySource)
+                    } else {
+                        Err(LoweringError::Unsupported(
+                            "v2:value:unbound-trigger-object-stat",
+                        ))
+                    }
                 } else if ctx.is_spell_body {
                     if ctx.last_zone_put.is_some() {
                         Ok(ValueObjectRef::LastMoved)
@@ -2306,19 +2316,29 @@ fn lower_counter_count_expr(
         ) => CounterSubjectRef::AttachedHost,
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget) => CounterSubjectRef::TargetObject,
         v2::SubjectRef::Anaphora(
-            v2::AnaphoraRef::It
+            anaph @ (v2::AnaphoraRef::It
             | v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThatPermanent
             | v2::AnaphoraRef::ThatCard
             | v2::AnaphoraRef::ThatToken
             | v2::AnaphoraRef::ThatLand
             | v2::AnaphoraRef::ThatObject
-            | v2::AnaphoraRef::ThatSource,
+            | v2::AnaphoraRef::ThatSource),
         ) => {
             if ctx.has_object_target {
                 CounterSubjectRef::TargetObject
-            } else if ctx.in_trigger {
+            } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                 CounterSubjectRef::TriggerSubject
+            } else if ctx.in_trigger {
+                if matches!(anaph, v2::AnaphoraRef::It)
+                    && (ctx.last_antecedent_is_source || ctx.self_antecedent)
+                {
+                    CounterSubjectRef::AbilitySource
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:value:unbound-trigger-counter-subject",
+                    ));
+                }
             } else {
                 CounterSubjectRef::AbilitySource
             }

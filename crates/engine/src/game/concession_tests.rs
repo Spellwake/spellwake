@@ -187,9 +187,9 @@ fn conclude(state: &GameState, actor: SeatId) -> NativeCandidate {
     assert!(terminal.pending_turn_work().is_none());
     assert_eq!(
         terminal.retained_terminal_decision(),
-        state.pending.as_ref()
+        state.pending.as_deref()
     );
-    if let Some(pending) = state.pending.as_ref() {
+    if let Some(pending) = state.pending.as_deref() {
         assert_ne!(pending.basis(), terminal.basis());
     }
     for command in [
@@ -197,7 +197,7 @@ fn conclude(state: &GameState, actor: SeatId) -> NativeCandidate {
         GameCommand::Reply {
             decision: state
                 .pending
-                .as_ref()
+                .as_deref()
                 .map_or(DecisionId(0), DecisionState::id),
             choice: DecisionReply::Discard(vec![]),
         },

@@ -2055,6 +2055,7 @@ struct BuiltZoneSource {
     source: ObjectQuery,
     selection: ZoneSelection,
     prior_source_binding: Option<BindingId>,
+    is_one_of_them: bool,
 }
 
 // Parameters mirror the orthogonal fields of `v2::Effect::ZoneOp` and lowering accumulators.
@@ -2070,7 +2071,7 @@ fn build_source_and_selection(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<BuiltZoneSource> {
     if let v2::SubjectRef::OneOfThem(val_expr) = subject {
-        let mut source = if let Some(src_slot) = ctx.last_moved_binding {
+        let mut source = if let Some(src_slot) = ctx.resolve_one_of_them_binding() {
             ObjectQuery::Bound(src_slot)
         } else if acc.target_set && atoms::target_is_object_like(acc.target) {
             ObjectQuery::Targets
@@ -2101,6 +2102,7 @@ fn build_source_and_selection(
                 hidden: hidden_prompt,
             },
             prior_source_binding: None,
+            is_one_of_them: true,
         });
     }
 
@@ -2258,6 +2260,7 @@ fn build_source_and_selection(
                 source,
                 selection,
                 prior_source_binding,
+                is_one_of_them: false,
             });
         }
     }
@@ -2269,6 +2272,7 @@ fn build_source_and_selection(
             source,
             selection: ZoneSelection::All,
             prior_source_binding: None,
+            is_one_of_them: false,
         });
     };
 
@@ -2292,6 +2296,7 @@ fn build_source_and_selection(
             hidden: hidden_prompt,
         },
         prior_source_binding: None,
+        is_one_of_them: false,
     })
 }
 
@@ -2303,14 +2308,21 @@ fn emit_zone_op_with_prior(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let Some(src_slot) = built.prior_source_binding else {
-        return emit_zone_op(
+        emit_zone_op(
             built.source,
             built.selection,
             destination,
             shuffle_library,
             acc,
             ctx,
-        );
+        )?;
+        if built.is_one_of_them
+            && let (Some(moved_id), Some(unchosen_id)) =
+                (ctx.last_moved_binding, ctx.last_unchosen_binding)
+        {
+            ctx.one_of_them_pool = Some((moved_id, unchosen_id));
+        }
+        return Ok(());
     };
 
     match built.selection {

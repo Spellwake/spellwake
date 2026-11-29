@@ -3817,7 +3817,7 @@ pub(crate) fn lower_anaphora_to_query(
                     filter: None,
                 });
             }
-            if ctx.in_trigger {
+            if ctx.in_trigger && ctx.trigger_has_object_subject {
                 return Ok(ObjectQuery::TriggerSubject);
             }
             if matches!(anaph, v2::AnaphoraRef::ThatToken) {
@@ -3868,6 +3868,18 @@ pub(crate) fn lower_anaphora_to_query(
                     }
                     _ => {}
                 }
+            }
+            if ctx.attached_host_antecedent
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatLand
+                        | v2::AnaphoraRef::ThatObject
+                )
+            {
+                return Ok(ObjectQuery::AttachedHost);
             }
             if ctx.self_antecedent && matches!(anaph, v2::AnaphoraRef::It) {
                 return Ok(ObjectQuery::Source);
