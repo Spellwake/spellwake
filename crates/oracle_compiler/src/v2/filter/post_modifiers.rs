@@ -678,7 +678,7 @@ pub(super) fn parse_filter_post_modifiers(
             if ts.eat_any_phrase(&[
                 &["blocking", "or", "being", "blocked", "by"],
                 &["blocking", "or", "blocked", "by"],
-            ]) && (ts.eat_tilde() || ts.eat_word("it"))
+            ]) && ts.eat_tilde()
             {
                 flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
                 continue;
@@ -848,9 +848,10 @@ pub(super) fn parse_filter_post_modifiers(
             if ts.eat_any_phrase(&[
                 &["that", "blocked", "or", "was", "blocked", "by"],
                 &["that", "blocked", "or", "were", "blocked", "by"],
-            ]) && (ts.eat_tilde() || ts.eat_word("it"))
+            ]) && ts.eat_tilde()
+                && !ts.peek_phrase(&["this", "turn"])
             {
-                let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
+                let _ = ts.eat_phrase(&["this", "combat"]);
                 flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
                 continue;
             }
@@ -1438,16 +1439,6 @@ pub(super) fn parse_filter_post_modifiers(
             if ts.eat_phrase(&["different", "controllers"]) {
                 flt.predicates
                     .push(FilterPredicate::ControlledByDifferentPlayers);
-                continue;
-            }
-            if (ts.eat_phrase(&["an", "activated", "ability"])
-                || ts.eat_phrase(&["activated", "abilities"]))
-                && ts.eat_any_phrase(&[
-                    &["that", "isn't", "a", "mana", "ability"],
-                    &["that", "aren't", "mana", "abilities"],
-                ])
-            {
-                flt.predicates.push(FilterPredicate::NotManaAbility);
                 continue;
             }
             if let Some(flag) = eat_phrase_table(
@@ -2346,10 +2337,8 @@ pub(super) fn parse_filter_post_modifiers(
                             flt.owner = Some(ControllerRelation::OwnerYou);
                             continue;
                         }
-                        let had_top = had_conj && ts.eat_phrase(&["the", "top", "of"]);
                         if let Ok(mut z2) = try_parse(ts, parse_zone_ref) {
                             let is_exile_verb = !had_prep
-                                && !had_top
                                 && z2.zone == ZoneKind::Exile
                                 && ts.peek().is_some_and(|t| match t.kind {
                                     TokenKind::Tilde => true,

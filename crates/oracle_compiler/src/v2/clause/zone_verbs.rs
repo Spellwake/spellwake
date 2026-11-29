@@ -1594,7 +1594,7 @@ fn parse_zone_verb_frame_inner(
             }
         };
         let is_random_put = ts.eat_phrase(&["a", "random"]) || ts.eat_word("random");
-        let subject = if let Ok(mut s) = try_parse(ts, parse_subject_ref) {
+        let mut subject = if let Ok(mut s) = try_parse(ts, parse_subject_ref) {
             if is_random_put && let SubjectRef::Group(ref mut flt) = s {
                 flt.flags = flt.flags.union(crate::v2::ir::FilterFlags::AT_RANDOM);
             }
@@ -1653,13 +1653,28 @@ fn parse_zone_verb_frame_inner(
             }
             ts.restore(t_cp);
         }
-        let _ = ts.eat_any_phrase(&[
+        if ts.eat_any_phrase(&[
             &["from", "among", "the", "milled", "cards"],
             &["from", "among", "the", "exiled", "cards"],
             &["from", "among", "the", "revealed", "cards"],
             &["from", "among", "those", "cards"],
             &["from", "among", "them"],
-        ]);
+        ]) {
+            let pred = crate::v2::ir::FilterPredicate::AmongPriorCards;
+            match &mut subject {
+                SubjectRef::Group(f)
+                | SubjectRef::All(f)
+                | SubjectRef::Each(f)
+                | SubjectRef::Counted { filter: f, .. }
+                | SubjectRef::TargetObject { filter: f, .. } => {
+                    if !f.predicates.contains(&pred) {
+                        f.predicates.push(pred);
+                    }
+                }
+                SubjectRef::OneOfThem(_) => {}
+                _ => return Err(ts.err("cannot attach `from among` predicate to subject")),
+            }
+        }
         let mut from = parse_from_zone_list(ts)?;
         if ts.peek_phrase(&["both", "on"]) {
             let _ = ts.eat_word("both");
@@ -1929,14 +1944,14 @@ fn parse_zone_verb_frame_inner(
         }
         {
             let scp = ts.checkpoint();
-            if let Ok(subject) = try_parse(ts, parse_subject_ref) {
+            if let Ok(mut subject) = try_parse(ts, parse_subject_ref) {
                 let mut from = Vec::new();
                 {
                     let zcp = ts.checkpoint();
                     if ts.eat_word("and")
                         && let Ok(fz) = try_parse(ts, parse_zone_ref)
                     {
-                        from.push(fz);
+                        subject = SubjectRef::Compound(vec![subject, all_zone_cards_subject(fz)]);
                     } else {
                         ts.restore(zcp);
                     }

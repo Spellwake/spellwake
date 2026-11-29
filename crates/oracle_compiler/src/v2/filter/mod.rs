@@ -1036,13 +1036,17 @@ fn parse_object_filter_opts(
     struct TypeSubtypeBranch {
         card_types: Vec<CardTypeMask>,
         subtypes: Vec<String>,
+        required_supertypes: SupertypeMask,
     }
     let mut card_types_seen: Vec<CardTypeMask> = Vec::new();
     let mut saw_subtype = false;
     let mut ts_branches: Vec<TypeSubtypeBranch> = Vec::new();
     let mut cur_branch = TypeSubtypeBranch::default();
     let flush_branch = |branches: &mut Vec<TypeSubtypeBranch>, cur: &mut TypeSubtypeBranch| {
-        if !cur.card_types.is_empty() || !cur.subtypes.is_empty() {
+        if !cur.card_types.is_empty()
+            || !cur.subtypes.is_empty()
+            || !cur.required_supertypes.is_empty()
+        {
             branches.push(std::mem::take(cur));
         }
     };
@@ -1068,6 +1072,7 @@ fn parse_object_filter_opts(
         // NEVER eat a leading comma before any modifier has been parsed, nor once a head noun/type/subtype has been parsed.
         if ts.pos > loop_start && ts.eat_comma() {
             if !has_filter_head(&flt, &card_types_seen, saw_subtype)
+                && cur_branch.required_supertypes.is_empty()
                 && (ts.peek_word().is_some_and(|w| is_filter_modifier_word(w, ts.vocab))
                     || (ts.peek_word().is_some_and(|w| {
                         w.eq_ignore_ascii_case("or") || w.eq_ignore_ascii_case("and/or")
@@ -1075,6 +1080,26 @@ fn parse_object_filter_opts(
                         matches!(t.kind, TokenKind::Word(nw) if is_filter_modifier_word(nw, ts.vocab))
                     })))
             {
+                continue;
+            }
+            // Allow Oxford comma after a positive supertype in a disjunctive list
+            // (e.g. `basic, Sphere, or Locus land`), flushing the supertype into its own branch
+            // so it is never AND-merged onto sibling subtype branches.
+            if allow_comma_or
+                && !has_filter_head(&flt, &card_types_seen, saw_subtype)
+                && !cur_branch.required_supertypes.is_empty()
+                && (lookup_subtype_at(ts, 0).is_some()
+                    || ts.peek_word().is_some_and(|w| {
+                        let low = w.to_ascii_lowercase();
+                        lookup_supertype(&low).is_some() || lookup_card_type(&low).is_some()
+                    })
+                    || (ts.peek_word().is_some_and(|w| {
+                        w.eq_ignore_ascii_case("or") || w.eq_ignore_ascii_case("and/or")
+                    }) && ts.peek_n(1).is_some_and(|t| {
+                        matches!(t.kind, TokenKind::Word(nw) if is_filter_modifier_word(nw, ts.vocab))
+                    })))
+            {
+                flush_branch(&mut ts_branches, &mut cur_branch);
                 continue;
             }
             // Allow Oxford comma in spell/ability lists (`instant spell, sorcery spell, activated ability, or triggered ability`)
@@ -1583,7 +1608,7 @@ fn parse_object_filter_opts(
                     }
                 } else if let Some(st) = lookup_supertype(&low) {
                     ts.next_word();
-                    flt.required_supertypes = flt.required_supertypes.union(st);
+                    cur_branch.required_supertypes = cur_branch.required_supertypes.union(st);
                 } else if let Some(ct) = lookup_card_type(&low) {
                     ts.next_word();
                     card_types_seen.push(ct);
@@ -1608,6 +1633,22 @@ fn parse_object_filter_opts(
 
     flush_branch(&mut ts_branches, &mut cur_branch);
 
+    // Lift a leading supertype shared across a disjunction (`legendary artifact or creature`,
+    // `basic Plains or Island`), while keeping standalone supertype branches (`basic, Sphere, or Locus land`)
+    // and non-leading branch supertypes (`Knight, Aura, Equipment, or legendary artifact`) branch-local.
+    if ts_branches.len() >= 2
+        && !ts_branches[0].required_supertypes.is_empty()
+        && (!ts_branches[0].card_types.is_empty() || !ts_branches[0].subtypes.is_empty())
+        && ts_branches[1..]
+            .iter()
+            .all(|b| b.required_supertypes.is_empty())
+    {
+        flt.required_supertypes = flt
+            .required_supertypes
+            .union(ts_branches[0].required_supertypes);
+        ts_branches[0].required_supertypes = SupertypeMask::default();
+    }
+
     // Finalize explicit `all_types` (AND) vs `any_types` (OR), keeping mixed type+subtype
     // disjunctions (e.g. `instant, sorcery, and/or Tamiyo planeswalker cards`) scoped to
     // their own `AnyOf` branches rather than AND-requiring branch-local subtypes across all types.
@@ -1623,13 +1664,16 @@ fn parse_object_filter_opts(
                     flt.any_types = flt.any_types.union(ct);
                 }
             }
+            flt.required_supertypes = flt.required_supertypes.union(single.required_supertypes);
             flt.subtypes.extend(single.subtypes.iter().cloned());
         }
         many => {
-            let all_pure_single_types = many
+            let all_pure_single_types = many.iter().all(|b| {
+                b.subtypes.is_empty() && b.required_supertypes.is_empty() && b.card_types.len() <= 1
+            });
+            let shared_head_subtypes = many
                 .iter()
-                .all(|b| b.subtypes.is_empty() && b.card_types.len() <= 1);
-            let shared_head_subtypes = many.iter().all(|b| b.subtypes.len() == 1)
+                .all(|b| b.subtypes.len() == 1 && b.required_supertypes.is_empty())
                 && many[..many.len() - 1]
                     .iter()
                     .all(|b| b.card_types.is_empty());
@@ -1658,19 +1702,38 @@ fn parse_object_filter_opts(
                     }
                 }
             } else {
+                // Propagate trailing shared head card type when earlier branches are pure
+                // supertype/subtype modifiers (e.g. `basic, Sphere, or Locus land` ->
+                // `AnyOf([Basic Land, Sphere Land, Locus Land])`), without leaking a standalone
+                // final card type onto standalone subtype branches (`Knight, Aura, Equipment, or legendary artifact`).
+                let shared_head_types: Option<Vec<CardTypeMask>> = many.last().and_then(|last| {
+                    let earlier = &many[..many.len() - 1];
+                    let earlier_have_no_types = earlier.iter().all(|b| b.card_types.is_empty());
+                    let last_has_modifier_head = !last.card_types.is_empty()
+                        && (!last.subtypes.is_empty()
+                            || earlier.iter().all(|b| b.subtypes.is_empty()));
+                    (earlier_have_no_types && last_has_modifier_head)
+                        .then(|| last.card_types.clone())
+                });
                 let branch_filters = ts_branches
                     .into_iter()
                     .map(|b| {
                         let mut bf = ObjectFilter::default();
-                        if b.card_types.len() >= 2 {
-                            for ct in b.card_types {
+                        let cts = if b.card_types.is_empty() {
+                            shared_head_types.as_deref().unwrap_or(&[])
+                        } else {
+                            b.card_types.as_slice()
+                        };
+                        if cts.len() >= 2 {
+                            for &ct in cts {
                                 bf.all_types = bf.all_types.union(ct);
                             }
                         } else {
-                            for ct in b.card_types {
+                            for &ct in cts {
                                 bf.any_types = bf.any_types.union(ct);
                             }
                         }
+                        bf.required_supertypes = b.required_supertypes;
                         bf.subtypes = b.subtypes;
                         bf
                     })
@@ -1726,10 +1789,37 @@ fn parse_object_filter_opts(
             break;
         }
         if saw_or && branches.len() >= 2 {
+            let mut outer_flags = FilterFlags::EMPTY;
+            if flt.flags.contains(FilterFlags::EXCLUDE_SELF) {
+                flt.flags = FilterFlags(flt.flags.0 & !FilterFlags::EXCLUDE_SELF.0);
+                outer_flags = outer_flags.union(FilterFlags::EXCLUDE_SELF);
+            }
             let mut all_branches = Vec::with_capacity(1 + branches.len());
             all_branches.push(flt);
             all_branches.extend(branches);
+            if let Some((last, earlier)) = all_branches.split_last_mut() {
+                if let Some(ctrl) = last.controller
+                    && earlier.iter().all(|b| b.controller.is_none())
+                {
+                    for b in earlier.iter_mut() {
+                        b.controller = Some(ctrl);
+                    }
+                }
+                if let Some(owner) = last.owner
+                    && earlier.iter().all(|b| b.owner.is_none())
+                {
+                    for b in earlier.iter_mut() {
+                        b.owner = Some(owner);
+                    }
+                }
+                if !last.zones.is_empty() && earlier.iter().all(|b| b.zones.is_empty()) {
+                    for b in earlier.iter_mut() {
+                        b.zones.clone_from(&last.zones);
+                    }
+                }
+            }
             return Ok(ObjectFilter {
+                flags: outer_flags,
                 predicates: vec![FilterPredicate::AnyOf(all_branches)],
                 ..Default::default()
             });

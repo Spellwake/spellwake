@@ -180,19 +180,13 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Ok(Cost::UntapSelf);
     }
     if let Some(mana) = ts.eat_mana_cost() {
-        if ts.eat_phrase(&["any", "number", "of", "times"]) {
-            return Ok(Cost::ScaledMana {
-                base: mana,
-                scale: ValueExpr::Var(VarName::X),
-            });
-        }
         if let Some(scale) = crate::v2::parser::opt(ts, crate::v2::value::parse_for_each_expr) {
             return Ok(Cost::ScaledMana { base: mana, scale });
         }
         return Ok(Cost::Mana(mana));
     }
 
-    // `Pay <val> life` / `Pay {E}...` / `Pay <mana> [any number of times | for each <expr>]` (including gerund `paying ...` after `by`)
+    // `Pay <val> life` / `Pay {E}...` / `Pay <mana> [for each <expr>]` (including gerund `paying ...` after `by`)
     if ts.eat_word("pay") || ts.eat_word("paying") {
         let mut energy = 0i32;
         while matches!(
@@ -206,12 +200,6 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
             return Ok(Cost::PayEnergy(ValueExpr::Const(energy)));
         }
         if let Some(mana) = ts.eat_mana_cost() {
-            if ts.eat_phrase(&["any", "number", "of", "times"]) {
-                return Ok(Cost::ScaledMana {
-                    base: mana,
-                    scale: ValueExpr::Var(VarName::X),
-                });
-            }
             if let Some(scale) = crate::v2::parser::opt(ts, crate::v2::value::parse_for_each_expr) {
                 return Ok(Cost::ScaledMana { base: mana, scale });
             }
@@ -396,30 +384,7 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
                 return Ok(Cost::ExileTop { zone, count });
             }
             ts.restore(t_cp);
-            // `the top <N> <filter> of <zone>` (e.g. `the top three black cards of your graveyard`)
-            if let Some(n) = ts.next_number(false)
-                && let Ok(filter) = try_parse(ts, parse_object_filter)
-                && ts.eat_word("of")
-                && let Ok(zone) = try_parse(ts, parse_zone_ref)
-            {
-                return Ok(Cost::Exile {
-                    count: ValueExpr::Const(n),
-                    filter,
-                    from: vec![zone],
-                });
-            }
-            ts.restore(t_cp);
-            if let Ok(filter) = try_parse(ts, parse_object_filter)
-                && ts.eat_word("of")
-                && let Ok(zone) = try_parse(ts, parse_zone_ref)
-            {
-                return Ok(Cost::Exile {
-                    count: ValueExpr::Const(1),
-                    filter,
-                    from: vec![zone],
-                });
-            }
-            ts.restore(t_cp);
+            return Err(ts.err("expected `card(s) of <zone>` after `exile the top`"));
         }
         let _ = ts.eat_phrase(&["up", "to"]);
         let mut count =

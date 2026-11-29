@@ -152,7 +152,10 @@ fn eat_plus_x_slash_plus_y(ts: &mut TokenStream<'_>) -> bool {
     false
 }
 
-fn parse_xy_component_val(ts: &mut TokenStream<'_>) -> Option<ValueExpr> {
+fn parse_xy_component_val(
+    ts: &mut TokenStream<'_>,
+    allow_exiled_its_toughness: bool,
+) -> Option<ValueExpr> {
     let cp = ts.checkpoint();
     if ts.eat_phrase(&["half", "the", "number", "of"])
         && let Ok(flt) = try_parse(ts, parse_object_filter)
@@ -178,7 +181,7 @@ fn parse_xy_component_val(ts: &mut TokenStream<'_>) -> Option<ValueExpr> {
         });
     }
     ts.restore(cp);
-    if ts.eat_phrase(&["its", "toughness"]) {
+    if allow_exiled_its_toughness && ts.eat_phrase(&["its", "toughness"]) {
         return Some(ValueExpr::ObjectStat {
             subject: Box::new(crate::v2::ir::SubjectRef::Anaphora(
                 crate::v2::ir::AnaphoraRef::TheExiledCard,
@@ -284,11 +287,21 @@ pub(super) fn parse_subject_static_ability(
             if eat_plus_x_slash_plus_y(ts)
                 && ts.eat_comma()
                 && ts.eat_phrase(&["where", "x", "is"])
-                && let Some(expr_x) = parse_xy_component_val(ts)
+                && let Some(expr_x) = parse_xy_component_val(ts, false)
             {
+                let x_refs_exiled = matches!(
+                    &expr_x,
+                    ValueExpr::ObjectStat { subject, .. }
+                        if matches!(
+                            subject.as_ref(),
+                            crate::v2::ir::SubjectRef::Anaphora(
+                                crate::v2::ir::AnaphoraRef::TheExiledCard
+                            )
+                        )
+                );
                 let _ = ts.eat_comma();
                 if ts.eat_phrase(&["and", "y", "is"])
-                    && let Some(expr_y) = parse_xy_component_val(ts)
+                    && let Some(expr_y) = parse_xy_component_val(ts, x_refs_exiled)
                 {
                     return Ok(StaticAbility::Compound(vec![
                         StaticAbility::BindVariable {
@@ -1306,28 +1319,6 @@ pub(super) fn parse_subject_static_ability(
         ts.restore(st_cp);
     }
 
-    // `<subj> lose(s) all land types and abilities` (`Alpine Moon`, `Lithoform Blight`)
-    {
-        let llt_cp = ts.checkpoint();
-        if ts.eat_any_word(&["lose", "loses"])
-            && ts.eat_phrase(&["all", "land", "types", "and", "abilities"])
-        {
-            let parts = vec![
-                StaticAbility::SetSubtypes {
-                    subject: subject.clone(),
-                    subtypes: Vec::new(),
-                    keep_existing: false,
-                },
-                StaticAbility::RemoveAllAbilities {
-                    subject: subject.clone(),
-                    except_mana: false,
-                },
-            ];
-            return finish_subject_static(ts, &subject, &condition, parts);
-        }
-        ts.restore(llt_cp);
-    }
-
     // `<subj> lose(s) all abilities [except mana abilities]`
     {
         let lose_cp = ts.checkpoint();
@@ -1855,18 +1846,26 @@ pub(super) fn parse_subject_static_ability(
                 && let crate::v2::ir::SubjectRef::Group(ref flt)
                 | crate::v2::ir::SubjectRef::All(ref flt)
                 | crate::v2::ir::SubjectRef::Each(ref flt) = subject
-                && let Some(kw) = flt.required_keywords.first().copied().or_else(|| {
-                    flt.predicates.iter().find_map(|p| match p {
-                        crate::v2::ir::FilterPredicate::HasNamedAbility(kw) => Some(*kw),
-                        _ => None,
-                    })
-                })
             {
-                return Ok(StaticAbility::SubjectRule {
-                    subject,
-                    rule: SubjectStaticRule::IgnoreKeywordForBlocking(kw),
-                    condition,
-                });
+                let mut kws = flt.required_keywords.clone();
+                for p in &flt.predicates {
+                    if let crate::v2::ir::FilterPredicate::HasNamedAbility(kw) = p
+                        && !kws.contains(kw)
+                    {
+                        kws.push(*kw);
+                    }
+                }
+                if !kws.is_empty() {
+                    let parts = kws
+                        .into_iter()
+                        .map(|kw| StaticAbility::SubjectRule {
+                            subject: subject.clone(),
+                            rule: SubjectStaticRule::IgnoreKeywordForBlocking(kw),
+                            condition: condition.clone(),
+                        })
+                        .collect();
+                    return Ok(super::wrap_compound(parts));
+                }
             }
         }
         ts.restore(ig_cp);

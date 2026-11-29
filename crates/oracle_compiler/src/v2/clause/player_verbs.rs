@@ -488,32 +488,6 @@ pub(super) fn parse_player_verb_frame(
                 return Ok((out, ()));
             }
             ts.restore(cant_cp);
-            if ts.eat_phrase(&["can't", "attack"])
-                && let Ok(first_tgt) = try_parse(ts, parse_subject_ref)
-            {
-                let ocp = ts.checkpoint();
-                let atk_tgt = if ts.eat_word("or")
-                    && let Ok(second_tgt) = try_parse(ts, parse_subject_ref)
-                {
-                    SubjectRef::Compound(vec![first_tgt, second_tgt])
-                } else {
-                    ts.restore(ocp);
-                    first_tgt
-                };
-                let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
-                return Ok((
-                    vec![apply_continuous(
-                        StaticAbility::RuleRestriction {
-                            subject: Some(atk_tgt),
-                            rule: crate::v2::ir::RuleRestrictionKind::CantAttack,
-                            condition: None,
-                        },
-                        duration,
-                    )],
-                    (),
-                ));
-            }
-            ts.restore(cant_cp);
             if ts.eat_phrase(&["can't", "activate", "abilities"]) {
                 let except_mana = crate::v2::static_ability::eat_except_mana_abilities(ts);
                 let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
@@ -2116,59 +2090,6 @@ pub(super) fn parse_player_verb_frame(
 
     // 5. `gain(s) control of <subj> [dur]`
     if ts.eat_any_phrase(&[&["gain", "control", "of"], &["gains", "control", "of"]]) {
-        let ocp = ts.checkpoint();
-        if ts.eat_phrase(&["one", "of"]) {
-            let flt_opt = if ts.eat_word("those") {
-                try_parse(ts, parse_object_filter).ok()
-            } else {
-                let ctrl_opt = if ts.eat_phrase(&["that", "player's"]) || ts.eat_word("their") {
-                    Some(crate::ast::ControllerRelation::ThatPlayer)
-                } else if ts.eat_phrase(&["target", "opponent's"]) {
-                    Some(crate::ast::ControllerRelation::TargetOpponent)
-                } else if ts.eat_phrase(&["target", "player's"]) {
-                    Some(crate::ast::ControllerRelation::TargetPlayer)
-                } else if ts.eat_word("your") {
-                    Some(crate::ast::ControllerRelation::You)
-                } else {
-                    None
-                };
-                if let Some(ctrl) = ctrl_opt
-                    && let Ok(mut f) = try_parse(ts, parse_object_filter)
-                {
-                    f.controller = Some(ctrl);
-                    Some(f)
-                } else {
-                    None
-                }
-            };
-            if let Some(flt) = flt_opt {
-                let _ = ts.eat_any_phrase(&[&["of", "their", "choice"], &["of", "your", "choice"]]);
-                let duration = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
-                let anaph = if (flt.any_types.0 & crate::ast::CardTypeMask::LAND.0) != 0 {
-                    crate::v2::ir::AnaphoraRef::ThatLand
-                } else {
-                    crate::v2::ir::AnaphoraRef::ThatPermanent
-                };
-                return Ok((
-                    vec![
-                        prompt_choice(
-                            actor,
-                            ChoiceKind::ChooseObject(SubjectRef::Counted {
-                                filter: Box::new(flt),
-                                count: exact_count(ValueExpr::Const(1)),
-                            }),
-                        ),
-                        mutate_obj(
-                            SubjectRef::Anaphora(anaph),
-                            ObjectMutation::GainControl { controller: actor },
-                            duration,
-                        ),
-                    ],
-                    (),
-                ));
-            }
-        }
-        ts.restore(ocp);
         let subject = parse_subject_ref(ts)?;
         let duration = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
         return Ok((
@@ -2450,25 +2371,6 @@ pub(super) fn parse_player_verb_frame(
             return choose_char(CharacteristicKind::CardType);
         }
         if ts.eat_phrase(&["a", "color"]) {
-            let of_cp = ts.checkpoint();
-            if ts.eat_word("of")
-                && let Ok(flt) = try_parse(ts, parse_object_filter)
-            {
-                return Ok((
-                    vec![
-                        prompt_choice(
-                            actor,
-                            ChoiceKind::ChooseObject(SubjectRef::Group(Box::new(flt))),
-                        ),
-                        prompt_choice(
-                            actor,
-                            ChoiceKind::ChooseCharacteristic(CharacteristicKind::Color),
-                        ),
-                    ],
-                    (),
-                ));
-            }
-            ts.restore(of_cp);
             if ts.eat_phrase(&["other", "than"]) {
                 while let Some(w) = ts.peek_word() {
                     if crate::vocab::lookup_color(&w.to_ascii_lowercase()).is_some() {

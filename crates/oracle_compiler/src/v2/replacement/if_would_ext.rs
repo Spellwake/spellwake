@@ -70,58 +70,6 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                             {
                                 rider.extend(r);
                                 ts.commit_substream_eof(end, &sub);
-                            } else {
-                                // `remove that many <kind> counters from it, then give <player> a <kind2> counter for each <kind> counter removed this way` (`Bloatfly Swarm`)
-                                let mut bsub = ts.sub_stream(
-                                    &ts.tokens[start..end],
-                                    crate::v2::ir::ParseStage::Effect,
-                                );
-                                if bsub.eat_phrase(&["remove", "that", "many"])
-                                    && let Ok(kind1) =
-                                        try_parse(&mut bsub, crate::v2::filter::parse_counter_kind)
-                                    && bsub.eat_any_word(&["counters", "counter"])
-                                    && bsub.eat_phrase(&["from", "it"])
-                                    && bsub.eat_comma()
-                                    && bsub.eat_phrase(&["then", "give"])
-                                    && let Ok(player) =
-                                        try_parse(&mut bsub, crate::v2::filter::parse_player_ref)
-                                    && bsub.eat_any_word(&["a", "an"])
-                                    && let Ok(kind2) =
-                                        try_parse(&mut bsub, crate::v2::filter::parse_counter_kind)
-                                    && bsub.eat_any_word(&["counter", "counters"])
-                                    && bsub.eat_phrase(&["for", "each"])
-                                    && let Ok(kind3) =
-                                        try_parse(&mut bsub, crate::v2::filter::parse_counter_kind)
-                                    && kind3 == kind1
-                                    && bsub.eat_any_word(&["counter", "counters"])
-                                    && bsub.eat_phrase(&["removed", "this", "way"])
-                                    && bsub.is_eof()
-                                {
-                                    rider.push(crate::v2::ir::Effect::MutateObject {
-                                        subject: SubjectRef::Anaphora(
-                                            crate::v2::ir::AnaphoraRef::It,
-                                        ),
-                                        mutation: crate::v2::ir::ObjectMutation::RemoveCounters {
-                                            kind: kind1,
-                                            count: Some(ValueExpr::PriorActionCount(
-                                                crate::v2::ir::PriorActionKind::ThatMany,
-                                            )),
-                                            all: false,
-                                        },
-                                        duration: crate::v2::ir::Duration::Instant,
-                                    });
-                                    rider.push(crate::v2::ir::Effect::MutatePlayer {
-                                        player,
-                                        mutation: crate::v2::ir::PlayerMutation::GainCounters {
-                                            kind: kind2,
-                                            count: ValueExpr::PriorActionCount(
-                                                crate::v2::ir::PriorActionKind::CountersRemovedThisWay,
-                                            ),
-                                        },
-                                        duration: crate::v2::ir::Duration::Instant,
-                                    });
-                                    ts.commit_substream_eof(end, &bsub);
-                                }
                             }
                         }
                     }
@@ -541,175 +489,24 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                     }
                     ts.restore(ex_cp);
 
-                    // Optional skip draw (`you may skip that draw instead`) (`Obstinate Familiar`)
-                    let os_cp = ts.checkpoint();
-                    if player == PlayerRef::You
-                        && ts.eat_phrase(&["you", "may", "skip", "that", "draw", "instead"])
-                        && eat_period_eof(ts)
+                    let dcp = ts.checkpoint();
+                    // `you may instead <effect sentences>`
+                    if ts.eat_phrase(&["you", "may", "instead"])
+                        && let Some(effs) = parse_effect_sentences_commit(ts)
                     {
                         return Ok(wrap_while_cond(
                             while_cond,
                             Replacement::EventInstead {
                                 event: TriggerEvent::PlayerAction {
-                                    player: PlayerRef::You,
+                                    player,
                                     action: PlayerTriggerKind::CardDrawn,
                                 },
                                 instead: vec![crate::v2::ir::Effect::Optional {
                                     actor: PlayerRef::You,
-                                    body: vec![crate::v2::ir::Effect::ApplyReplacement {
-                                        replacement: Box::new(Replacement::PlayerRule {
-                                            player: PlayerRef::You,
-                                            rule: PlayerReplacementKind::SkipDraw,
-                                        }),
-                                        duration: crate::v2::ir::Duration::Instant,
-                                    }],
+                                    body: effs,
                                 }],
                             },
                         ));
-                    }
-                    ts.restore(os_cp);
-
-                    // `<actor> exiles the top card of (<zone_ref> | one of their opponents' libraries) [face down] instead.`
-                    let sf_cp = ts.checkpoint();
-                    if let Ok(exiler) = try_parse(ts, crate::v2::filter::parse_player_ref)
-                        && ts.eat_any_word(&["exiles", "exile"])
-                        && ts.eat_phrase(&["the", "top", "card", "of"])
-                    {
-                        let lib_zone =
-                            if ts.eat_phrase(&["one", "of", "their", "opponents'", "libraries"]) {
-                                Some(crate::v2::ir::ZoneRef {
-                                    zone: crate::v2::ir::ZoneKind::Library,
-                                    owner: crate::v2::ir::ZoneOwner::Opponent,
-                                })
-                            } else {
-                                try_parse(ts, crate::v2::filter::parse_zone_ref)
-                                    .ok()
-                                    .filter(|z| z.zone == crate::v2::ir::ZoneKind::Library)
-                            };
-                        let face_down = ts.eat_phrase(&["face", "down"]);
-                        if let Some(from_lib) = lib_zone
-                            && ts.eat_word("instead")
-                            && eat_period_eof(ts)
-                        {
-                            return Ok(wrap_while_cond(
-                                while_cond,
-                                Replacement::EventInstead {
-                                    event: TriggerEvent::PlayerAction {
-                                        player,
-                                        action: PlayerTriggerKind::CardDrawn,
-                                    },
-                                    instead: vec![crate::v2::ir::Effect::ZoneOp {
-                                        actor: exiler,
-                                        op: crate::v2::ir::ZoneOpKind::Exile {
-                                            face_down,
-                                            counters: None,
-                                        },
-                                        subject: SubjectRef::Counted {
-                                            filter: Box::new(ObjectFilter {
-                                                any_card: true,
-                                                ..Default::default()
-                                            }),
-                                            count: crate::v2::ir::CountSpec {
-                                                count: ValueExpr::Const(1),
-                                                up_to: false,
-                                                any_number: false,
-                                            },
-                                        },
-                                        from: vec![from_lib],
-                                        to: Some(crate::v2::ir::ZoneDest {
-                                            zone: crate::v2::ir::ZoneKind::Exile,
-                                            owner: crate::v2::ir::ZoneOwner::Default,
-                                            library_position: Some(
-                                                crate::v2::ir::LibraryPosition::Top,
-                                            ),
-                                            library_order: None,
-                                            under_control: None,
-                                        }),
-                                        modifiers: crate::v2::ir::EntryModifiers {
-                                            face_down,
-                                            ..Default::default()
-                                        },
-                                        except: None,
-                                        count: None,
-                                    }],
-                                },
-                            ));
-                        }
-                    }
-                    ts.restore(sf_cp);
-
-                    let dcp = ts.checkpoint();
-                    // `you may instead <effect sentences>`
-                    if ts.eat_phrase(&["you", "may", "instead"]) {
-                        // `put the top card of the pile you exiled <dest>`
-                        let pt_cp = ts.checkpoint();
-                        if ts.eat_word("put")
-                            && ts.eat_phrase(&["the", "top", "card", "of"])
-                            && ts.eat_phrase(&["the", "pile", "you", "exiled"])
-                            && let Ok((mut dest, _)) =
-                                try_parse(ts, crate::v2::filter::parse_zone_dest)
-                            && eat_period_eof(ts)
-                        {
-                            if dest.library_position.is_none() {
-                                dest.library_position = Some(crate::v2::ir::LibraryPosition::Top);
-                            }
-                            return Ok(wrap_while_cond(
-                                while_cond,
-                                Replacement::EventInstead {
-                                    event: TriggerEvent::PlayerAction {
-                                        player,
-                                        action: PlayerTriggerKind::CardDrawn,
-                                    },
-                                    instead: vec![crate::v2::ir::Effect::Optional {
-                                        actor: PlayerRef::You,
-                                        body: vec![crate::v2::ir::Effect::ZoneOp {
-                                            actor: PlayerRef::You,
-                                            op: crate::v2::ir::ZoneOpKind::Move,
-                                            subject: SubjectRef::Counted {
-                                                filter: Box::new(ObjectFilter {
-                                                    any_card: true,
-                                                    flags:
-                                                        crate::v2::ir::FilterFlags::EXILED_WITH_SELF,
-                                                    predicates: vec![
-                                                        crate::v2::ir::FilterPredicate::InChosenPile,
-                                                    ],
-                                                    ..Default::default()
-                                                }),
-                                                count: crate::v2::ir::CountSpec {
-                                                    count: ValueExpr::Const(1),
-                                                    up_to: false,
-                                                    any_number: false,
-                                                },
-                                            },
-                                            from: vec![crate::v2::ir::ZoneRef {
-                                                zone: crate::v2::ir::ZoneKind::Exile,
-                                                owner: crate::v2::ir::ZoneOwner::You,
-                                            }],
-                                            to: Some(dest),
-                                            modifiers: crate::v2::ir::EntryModifiers::default(),
-                                            except: None,
-                                            count: None,
-                                        }],
-                                    }],
-                                },
-                            ));
-                        }
-                        ts.restore(pt_cp);
-                        if let Some(effs) = parse_effect_sentences_commit(ts) {
-                            return Ok(wrap_while_cond(
-                                while_cond,
-                                Replacement::EventInstead {
-                                    event: TriggerEvent::PlayerAction {
-                                        player,
-                                        action: PlayerTriggerKind::CardDrawn,
-                                    },
-                                    instead: vec![crate::v2::ir::Effect::Optional {
-                                        actor: PlayerRef::You,
-                                        body: effs,
-                                    }],
-                                },
-                            ));
-                        }
                     }
                     ts.restore(dcp);
                     if let Ok(instead) = parse_instead_clause(ts)
@@ -954,43 +751,24 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
         ts.restore(cp);
     }
 
-    // 1g9. `If <flt> would connive, <instead>` (`Leader, Super-Genius`)
-    {
-        let cp = ts.checkpoint();
-        if let Ok(filter) = try_parse(ts, parse_object_filter)
-            && ts.eat_phrase(&["would", "connive"])
-            && ts.eat_comma()
-            && let Ok(instead) = parse_instead_clause(ts)
-            && eat_period_eof(ts)
-        {
-            return Ok(Replacement::EventInstead {
-                event: TriggerEvent::SubjectState {
-                    subject: SubjectRef::Group(Box::new(filter)),
-                    event: crate::v2::ir::SubjectTriggerKind::Connives,
-                },
-                instead,
-            });
-        }
-        ts.restore(cp);
-    }
-
-    // 1g10. `If <subj> would untap during (your | its controller's) untap step, <instead>` (`Freyalise's Winds`, `Bewitching Leechcraft`)
+    // 1g10. `If <subj> would untap during your untap step, <instead>` (`Bewitching Leechcraft`)
     {
         let cp = ts.checkpoint();
         if let Ok(subject) = try_parse(ts, parse_subject_ref)
-            && ts.eat_phrase(&["would", "untap", "during"])
-            && ts.eat_any_phrase(&[
-                &["your", "untap", "step"],
-                &["its", "controller's", "untap", "step"],
-            ])
+            && ts.eat_phrase(&["would", "untap", "during", "your", "untap", "step"])
             && ts.eat_comma()
         {
             let ev = TriggerEvent::SubjectState {
                 subject,
                 event: crate::v2::ir::SubjectTriggerKind::BecomesUntapped,
             };
-            let untap_cond = crate::v2::ir::ConditionExpr::EventCheck(
-                crate::v2::ir::EventCheckKind::DuringStep(crate::ast::TurnStepAst::UntapStep),
+            let untap_cond = crate::v2::ir::ConditionExpr::And(
+                Box::new(crate::v2::ir::ConditionExpr::Flag(
+                    crate::v2::ir::ConditionFlag::IsYourTurn,
+                )),
+                Box::new(crate::v2::ir::ConditionExpr::EventCheck(
+                    crate::v2::ir::EventCheckKind::DuringStep(crate::ast::TurnStepAst::UntapStep),
+                )),
             );
             let m_cp = ts.checkpoint();
             if let Some(rep) = try_parse_multi_sentence_instead(ts, ev.clone()) {
@@ -1006,178 +784,6 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                 return Ok(Replacement::ConditionalEnters {
                     condition: untap_cond,
                     inner: Box::new(Replacement::EventInstead { event: ev, instead }),
-                });
-            }
-        }
-        ts.restore(cp);
-    }
-
-    // 1g12. `If <player> who controls at least as many <flt> as <other> [do|does] would put <put_flt> <dest>, <actor> instead puts/put <subj> <dest2> [,] then sacrifices/sacrifice <sac_flt> [of their choice].` (`Land Equilibrium`)
-    {
-        let cp = ts.checkpoint();
-        if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
-            && ts.eat_phrase(&["who", "controls", "at", "least", "as", "many"])
-            && let Ok(count_flt) = try_parse(ts, parse_object_filter)
-            && ts.eat_word("as")
-            && let Ok(other) = try_parse(ts, crate::v2::filter::parse_player_ref)
-        {
-            let _ = ts.eat_any_word(&["do", "does"]);
-            if ts.eat_phrase(&["would", "put"])
-                && let Ok(mut put_flt) = try_parse(ts, parse_object_filter)
-                && let Ok((dest, _)) = try_parse(ts, crate::v2::filter::parse_zone_dest)
-                && ts.eat_comma()
-                && let Ok(actor) = try_parse(ts, crate::v2::filter::parse_player_ref)
-                && ts.eat_word("instead")
-                && ts.eat_any_word(&["puts", "put"])
-                && let Ok(put_subj) = try_parse(ts, parse_subject_ref)
-                && let Ok((dest2, _)) = try_parse(ts, crate::v2::filter::parse_zone_dest)
-            {
-                let _ = ts.eat_comma();
-                if ts.eat_word("then")
-                    && ts.eat_any_word(&["sacrifices", "sacrifice"])
-                    && let Ok(sac_flt) = try_parse(ts, parse_object_filter)
-                {
-                    let _ = ts.eat_phrase(&["of", "their", "choice"]);
-                    if eat_period_eof(ts) {
-                        let mut lhs_flt = count_flt.clone();
-                        lhs_flt.controller = Some(crate::ast::ControllerRelation::ThatPlayer);
-                        let mut rhs_flt = count_flt;
-                        rhs_flt.controller = Some(match other {
-                            PlayerRef::You => crate::ast::ControllerRelation::You,
-                            _ => crate::ast::ControllerRelation::ThatPlayer,
-                        });
-                        let condition = crate::v2::ir::ConditionExpr::Compare {
-                            lhs: Box::new(ValueExpr::Count(Box::new(lhs_flt))),
-                            op: crate::ast::CompareOp::Ge,
-                            rhs: Box::new(ValueExpr::Count(Box::new(rhs_flt))),
-                        };
-                        if put_flt.controller.is_none() {
-                            put_flt.controller = match player {
-                                PlayerRef::AnyOpponent | PlayerRef::EachOpponent => {
-                                    Some(crate::ast::ControllerRelation::Opponent)
-                                }
-                                PlayerRef::You => Some(crate::ast::ControllerRelation::You),
-                                _ => None,
-                            };
-                        }
-                        return Ok(Replacement::ConditionalEnters {
-                            condition,
-                            inner: Box::new(Replacement::EventInstead {
-                                event: TriggerEvent::ZoneChange {
-                                    from: None,
-                                    exclude_from: None,
-                                    to: Some(dest.zone),
-                                    subject: SubjectRef::Group(Box::new(put_flt)),
-                                },
-                                instead: vec![
-                                    crate::v2::ir::Effect::ZoneOp {
-                                        actor,
-                                        op: crate::v2::ir::ZoneOpKind::Move,
-                                        subject: put_subj,
-                                        from: Vec::new(),
-                                        to: Some(dest2),
-                                        modifiers: crate::v2::ir::EntryModifiers::default(),
-                                        except: None,
-                                        count: None,
-                                    },
-                                    crate::v2::ir::Effect::ZoneOp {
-                                        actor,
-                                        op: crate::v2::ir::ZoneOpKind::Sacrifice,
-                                        subject: SubjectRef::Group(Box::new(sac_flt)),
-                                        from: Vec::new(),
-                                        to: None,
-                                        modifiers: crate::v2::ir::EntryModifiers::default(),
-                                        except: None,
-                                        count: Some(crate::v2::ir::CountSpec {
-                                            count: ValueExpr::Const(1),
-                                            up_to: false,
-                                            any_number: false,
-                                        }),
-                                    },
-                                ],
-                            }),
-                        });
-                    }
-                }
-            }
-        }
-        ts.restore(cp);
-    }
-
-    // 1g13. `If a spell or ability you control would counter a spell, instead exile that spell and you may play that card without paying its mana cost.` (`Guile`)
-    {
-        let cp = ts.checkpoint();
-        let counter_player = if ts.eat_phrase(&["a", "spell", "or", "ability"]) {
-            if ts.eat_phrase(&["you", "control"]) {
-                Some(PlayerRef::You)
-            } else if ts.eat_phrase(&["an", "opponent", "controls"]) {
-                Some(PlayerRef::AnyOpponent)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-        if let Some(player) = counter_player
-            && ts.eat_phrase(&["would", "counter", "a", "spell"])
-            && ts.eat_comma()
-            && ts.eat_word("instead")
-            && ts.eat_word("exile")
-            && let Ok(exile_subj) = try_parse(ts, parse_subject_ref)
-            && ts.eat_word("and")
-            && let Ok(play_actor) = try_parse(ts, crate::v2::filter::parse_player_ref)
-            && ts.eat_word("may")
-        {
-            let cast_only = if ts.eat_word("cast") {
-                Some(true)
-            } else if ts.eat_word("play") {
-                Some(false)
-            } else {
-                None
-            };
-            if let Some(cast_only) = cast_only
-                && let Ok(card_subj) = try_parse(ts, parse_subject_ref)
-                && ts.eat_phrase(&["without", "paying", "its", "mana", "cost"])
-                && eat_period_eof(ts)
-            {
-                return Ok(Replacement::EventInstead {
-                    event: TriggerEvent::PlayerAction {
-                        player,
-                        action: PlayerTriggerKind::CountersSpell,
-                    },
-                    instead: vec![
-                        crate::v2::ir::Effect::ZoneOp {
-                            actor: player,
-                            op: crate::v2::ir::ZoneOpKind::Exile {
-                                face_down: false,
-                                counters: None,
-                            },
-                            subject: exile_subj,
-                            from: Vec::new(),
-                            to: Some(crate::v2::ir::ZoneDest {
-                                zone: crate::v2::ir::ZoneKind::Exile,
-                                owner: crate::v2::ir::ZoneOwner::Default,
-                                library_position: None,
-                                library_order: None,
-                                under_control: None,
-                            }),
-                            modifiers: crate::v2::ir::EntryModifiers::default(),
-                            except: None,
-                            count: None,
-                        },
-                        crate::v2::ir::Effect::Optional {
-                            actor: play_actor,
-                            body: vec![crate::v2::ir::Effect::MutatePlayer {
-                                player: play_actor,
-                                mutation: crate::v2::ir::PlayerMutation::GrantPlayPermission {
-                                    cast_only,
-                                    subject: Box::new(card_subj),
-                                    free: true,
-                                },
-                                duration: crate::v2::ir::Duration::Instant,
-                            }],
-                        },
-                    ],
                 });
             }
         }

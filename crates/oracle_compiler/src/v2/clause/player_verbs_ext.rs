@@ -385,46 +385,6 @@ pub(super) fn try_parse_choose_ext(
         ts.restore(cp);
     }
 
-    // 11c. `choose(s) (one|a) <flt> of each color [from it | from <zone>]` (`Noxious Vapors`)
-    {
-        let cp = ts.checkpoint();
-        if ts.eat_any_word(&["one", "a"])
-            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
-            && ts.eat_phrase(&["of", "each", "color"])
-        {
-            if ts.eat_phrase(&["from", "it"]) {
-                if flt.zones.is_empty() {
-                    flt.zones.push(ZoneRef {
-                        zone: ZoneKind::Hand,
-                        owner: ZoneOwner::ThatPlayer,
-                    });
-                }
-            } else if ts.eat_word("from")
-                && let Ok(zr) = try_parse(ts, parse_zone_ref)
-            {
-                flt.zones.push(zr);
-            }
-            let mut color_flt = flt.clone();
-            color_flt
-                .predicates
-                .push(crate::v2::ir::FilterPredicate::OfThatColor);
-            return Some(Ok((
-                vec![Effect::ForEach {
-                    over: ForEachDomain::ColorAmong(Box::new(flt)),
-                    body: vec![prompt_choice(
-                        actor,
-                        ChoiceKind::ChooseObject(SubjectRef::Counted {
-                            filter: Box::new(color_flt),
-                            count: exact_count(ValueExpr::Const(1)),
-                        }),
-                    )],
-                }],
-                (),
-            )));
-        }
-        ts.restore(cp);
-    }
-
     // 12. `choose(s) from [among] <subj|it|them> <obj1> [, <obj2>, and <objN>]`
     {
         let cp = ts.checkpoint();
@@ -962,28 +922,6 @@ pub(super) fn try_parse_have_ext(
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
-    if ts.eat_phrase(&["any", "number", "of", "them", "phase", "out"]) {
-        return Some(Ok((
-            vec![mutate_obj(
-                SubjectRef::Counted {
-                    filter: Box::new(ObjectFilter {
-                        any_permanent: true,
-                        predicates: vec![crate::v2::ir::FilterPredicate::AmongPriorCards],
-                        ..Default::default()
-                    }),
-                    count: CountSpec {
-                        count: ValueExpr::Const(0),
-                        up_to: false,
-                        any_number: true,
-                    },
-                },
-                ObjectMutation::StateAction(ObjectStateAction::PhaseOut),
-                Duration::Instant,
-            )],
-            (),
-        )));
-    }
-    ts.restore(cp);
     if let Ok(subject) = try_parse(ts, parse_subject_ref) {
         if ts.eat_word("assign")
             && ts.eat_any_word(&["its", "their"])
@@ -1033,16 +971,6 @@ pub(super) fn try_parse_roll_ext(
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let cp = ts.checkpoint();
-    if ts.eat_word("again") {
-        return Some(Ok((
-            vec![player_action(
-                actor,
-                PlayerActionKind::RepeatProcessOnce,
-                Duration::Instant,
-            )],
-            (),
-        )));
-    }
     let count_expr = if ts.eat_any_word(&["a", "an"]) {
         ValueExpr::Const(1)
     } else if let Ok(v) = try_parse(ts, parse_value_expr) {

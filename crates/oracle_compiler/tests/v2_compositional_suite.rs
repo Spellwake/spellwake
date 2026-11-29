@@ -2726,21 +2726,40 @@ fn v2_wave7_compositional_grammar_deep_ir_assertions() {
         )
     ));
 
-    // 8. Deem Inferior (`second from the top or on the bottom` -> `LibraryPosition::TopOrBottom`)
+    // 8. Deem Inferior (`second from the top or on the bottom` -> lossless `ChooseBranch([FromTop(2), Bottom])`)
     let deem = compile_v2_strict(
         "Deem Inferior",
         "Sorcery",
         "The owner of target nonland permanent puts it into their library second from the top or on the bottom.",
         &vocab,
     );
-    assert!(matches!(
-        deem.faces[0].spell_effects.as_slice(),
-        [Effect::ZoneOp {
-            op: ZoneOpKind::Move,
-            to: Some(dest),
-            ..
-        }] if dest.library_position == Some(LibraryPosition::TopOrBottom)
-    ));
+    assert!(
+        matches!(
+            deem.faces[0].spell_effects.as_slice(),
+            [
+                Effect::PromptChoice {
+                    kind: ChoiceKind::ChooseObject(SubjectRef::TargetObject { .. }),
+                    ..
+                },
+                Effect::PromptChoice {
+                    chooser: PlayerRef::ItsOwner,
+                    kind: ChoiceKind::ChooseBranch(branches),
+                }
+            ] if branches.len() == 2
+                && matches!(
+                    branches[0].as_slice(),
+                    [Effect::ZoneOp { op: ZoneOpKind::Move, to: Some(d), .. }]
+                        if d.library_position == Some(LibraryPosition::FromTop(2))
+                )
+                && matches!(
+                    branches[1].as_slice(),
+                    [Effect::ZoneOp { op: ZoneOpKind::Move, to: Some(d), .. }]
+                        if d.library_position == Some(LibraryPosition::Bottom)
+                )
+        ),
+        "Deem Inferior got: {:#?}",
+        deem.faces[0].spell_effects
+    );
 
     // 9. Stegron (`keep_existing_types: true` on `gets +3/+1 and becomes a Dinosaur in addition to its other types`)
     let stegron = compile_v2_strict(
@@ -6068,11 +6087,10 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
     };
     use spellwake_oracle_compiler::v2::ir::{
         Ability, ActivationRestriction, AggregateOp, AnaphoraRef, CastPermissionMode, ChoiceKind,
-        ConditionExpr, ConditionFlag, CopyException, Cost, CounterKind, DelayedTriggerKind,
-        Duration, Effect, FilterFlags, FilterPredicate, FilterStaticKind, ForEachDomain,
-        KeywordKind, LifeOp, ObjectMutation, PlayerConditionKind, PlayerMutation, PlayerRef,
-        PlayerRestrictionKind, PlayerTriggerKind, PriorActionKind, Replacement,
-        RuleRestrictionKind, ScaledPlayerAction, StaticAbility, SubjectRef, TokenSpec,
+        ConditionExpr, ConditionFlag, CopyException, CounterKind, DelayedTriggerKind, Duration,
+        Effect, FilterFlags, FilterPredicate, FilterStaticKind, ForEachDomain, LifeOp,
+        ObjectMutation, PlayerConditionKind, PlayerMutation, PlayerRef, PlayerRestrictionKind,
+        PriorActionKind, Replacement, RuleRestrictionKind, StaticAbility, SubjectRef, TokenSpec,
         TriggerEvent, TurnEventKind, ValueExpr, ZoneKind, ZoneOpKind, ZoneOwner,
     };
 
@@ -6258,106 +6276,7 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         .collect();
     assert_eq!(searched_mvs, vec![3, 2, 1]);
 
-    // 6. Heart of Kiran: Crew alternative cost scoped to SelfObject + loyalty removal from planeswalker you control
-    let kiran = compile_v2_strict(
-        "Heart of Kiran",
-        "Legendary Artifact — Vehicle",
-        "Flying, vigilance\nYou may remove a loyalty counter from a planeswalker you control rather than pay Heart of Kiran's crew cost.\nCrew 3",
-        &vocab,
-    );
-    assert!(
-        kiran.faces[0].statics.iter().any(|s| matches!(
-            s,
-            StaticAbility::ZoneCastPermission {
-                player: PlayerRef::You,
-                filter: Some(f),
-                subject: Some(SubjectRef::SelfObject),
-                mode: CastPermissionMode::AlternativeCost(costs),
-                ..
-            } if f.is_ability
-                && f.required_keywords.contains(&KeywordKind::Crew)
-                && matches!(
-                    costs.as_slice(),
-                    [Cost::RemoveCounters {
-                        kind: CounterKind::Loyalty,
-                        count: ValueExpr::Const(1),
-                        subject: Some(SubjectRef::Group(pw)),
-                    }] if (pw.any_types.0 & CardTypeMask::PLANESWALKER.0) != 0
-                        && pw.controller == Some(ControllerRelation::You)
-                )
-        )),
-        "Heart of Kiran must emit Crew ZoneCastPermission with loyalty removal from planeswalker you control, got: {:#?}",
-        kiran.faces[0].statics
-    );
-
-    // 7. Share the Spoils: Compound(ZoneCastPermission(ActivePlayer, EXILED_WITH_SELF), FilterRule(SpendManaAsAnyColor)) + linked trigger
-    let spoils = compile_v2_strict(
-        "Share the Spoils",
-        "Enchantment",
-        "When Share the Spoils enters and whenever an opponent loses the game, each player exiles the top card of their library.\nDuring each player's turn, that player may play a land or cast a spell from among cards exiled with Share the Spoils, and they may spend mana as though it were mana of any color to cast that spell. When they do, exile the top card of their library.",
-        &vocab,
-    );
-    assert_eq!(spoils.faces[0].abilities.len(), 2);
-    assert!(
-        spoils.faces[0].statics.iter().any(|s| matches!(
-            s,
-            StaticAbility::Compound(parts)
-                if parts.iter().any(|p| matches!(
-                    p,
-                    StaticAbility::ZoneCastPermission {
-                        player: PlayerRef::ActivePlayer,
-                        filter: Some(f),
-                        mode: CastPermissionMode::PlayFromZone { top_only: false, lands: true, spells: true },
-                        ..
-                    } if f.flags.contains(FilterFlags::EXILED_WITH_SELF)
-                )) && parts.iter().any(|p| matches!(
-                    p,
-                    StaticAbility::FilterRule {
-                        kind: FilterStaticKind::SpendManaAsAnyColor,
-                        ..
-                    }
-                ))
-        )),
-        "Share the Spoils must emit ActivePlayer ZoneCastPermission + SpendManaAsAnyColor, got: {:#?}",
-        spoils.faces[0].statics
-    );
-
-    // 8. Enhanced Surveillance: optional +2 surveil replacement
-    let surveillance = compile_v2_strict(
-        "Enhanced Surveillance",
-        "Enchantment",
-        "You may look at an additional two cards each time you surveil.\nExile Enhanced Surveillance: Shuffle your graveyard into your library.",
-        &vocab,
-    );
-    assert!(
-        surveillance.faces[0].replacements.iter().any(|r| matches!(
-            r,
-            Replacement::EventInstead {
-                event: TriggerEvent::PlayerAction {
-                    player: PlayerRef::You,
-                    action: PlayerTriggerKind::Surveil,
-                },
-                instead,
-            } if matches!(
-                instead.as_slice(),
-                [Effect::Optional { actor: PlayerRef::You, body }]
-                    if matches!(
-                        body.as_slice(),
-                        [Effect::MutatePlayer {
-                            mutation: PlayerMutation::ScaledAction {
-                                kind: ScaledPlayerAction::Surveil,
-                                amount: ValueExpr::Add(_, rhs),
-                            },
-                            ..
-                        }] if matches!(rhs.as_ref(), ValueExpr::Const(2))
-                    )
-            )
-        )),
-        "Enhanced Surveillance must emit Optional Surveil +2 replacement, got: {:#?}",
-        surveillance.faces[0].replacements
-    );
-
-    // 9. Angelic Arbiter: per-controller CantAttackUnless + EachOpponent CantCastSpells(AttackedThisTurn)
+    // 9. Angelic Arbiter: per-controller CantAttackUnless + EachOpponent CantCastSpells(ThatPlayer AttackedThisTurn)
     let arbiter = compile_v2_strict(
         "Angelic Arbiter",
         "Creature — Angel",
@@ -6397,55 +6316,13 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
                 player: PlayerRef::EachOpponent,
                 restriction: PlayerRestrictionKind::CantCastSpells,
                 condition: Some(ConditionExpr::PlayerCheck {
-                    player: PlayerRef::EachOpponent,
+                    player: PlayerRef::ThatPlayer,
                     kind: PlayerConditionKind::AttackedThisTurn,
                 }),
             }
         ),
-        "Angelic Arbiter clause 2 must bind EachOpponent AttackedThisTurn, got: {:#?}",
+        "Angelic Arbiter clause 2 must bind ThatPlayer AttackedThisTurn, got: {:#?}",
         arbiter.faces[0].statics
-    );
-
-    // 10. Guile: exact CountersSpell replacement -> Exile(ThatSpell) + Optional(GrantPlayPermission(free: true))
-    let guile = compile_v2_strict(
-        "Guile",
-        "Creature — Elemental Incarnation",
-        "Guile can't be blocked except by three or more creatures.\nIf a spell or ability you control would counter a spell, instead exile that spell and you may play that card without paying its mana cost.\nWhen Guile is put into a graveyard from anywhere, shuffle it into its owner's library.",
-        &vocab,
-    );
-    assert!(
-        guile.faces[0].replacements.iter().any(|r| matches!(
-            r,
-            Replacement::EventInstead {
-                event: TriggerEvent::PlayerAction {
-                    player: PlayerRef::You,
-                    action: PlayerTriggerKind::CountersSpell,
-                },
-                instead,
-            } if matches!(
-                instead.as_slice(),
-                [
-                    Effect::ZoneOp {
-                        op: ZoneOpKind::Exile { .. },
-                        subject: SubjectRef::Anaphora(AnaphoraRef::ThatSpell),
-                        ..
-                    },
-                    Effect::Optional { actor: PlayerRef::You, body }
-                ] if matches!(
-                    body.as_slice(),
-                    [Effect::MutatePlayer {
-                        mutation: PlayerMutation::GrantPlayPermission {
-                            cast_only: false,
-                            free: true,
-                            ..
-                        },
-                        ..
-                    }]
-                )
-            )
-        )),
-        "Guile must emit exact CountersSpell -> Exile(ThatSpell) + Optional free play, got: {:#?}",
-        guile.faces[0].replacements
     );
 
     // 11. Scythe Specter: lossless GreatestStat(ManaValue) + AggregateStat(Max, ManaValue)
@@ -6517,61 +6394,6 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         }),
         "Medomai's Prophecy Ch. III must preserve UntilEndOfTurn + FirstTimeEachTurn, got: {:#?}",
         medomai.faces[0].abilities
-    );
-
-    // 13. Repeated Reverberation: single `UntilEndOfTurn` -> `DelayedTrigger` with all 3 events + `Copy(ThatObject, 2)` + folded `Optional(Retarget(TheCopies))`
-    let reverb = compile_v2_strict(
-        "Repeated Reverberation",
-        "Instant",
-        "When you next cast an instant spell, cast a sorcery spell, or activate a loyalty ability this turn, copy that spell or ability twice. You may choose new targets for the copies.",
-        &vocab,
-    );
-    assert!(
-        matches!(
-            reverb.faces[0].spell_effects.as_slice(),
-            [Effect::ScopedDuration {
-                duration: Duration::UntilEndOfTurn,
-                body,
-            }] if matches!(
-                body.as_slice(),
-                [Effect::DelayedTrigger {
-                    trigger: DelayedTriggerKind::Event(trig),
-                    body: trig_body,
-                }] if trig.events.len() == 3
-                    && trig.events.iter().any(|ev| matches!(
-                        ev,
-                        TriggerEvent::PlayerAction {
-                            player: PlayerRef::You,
-                            action: PlayerTriggerKind::LoyaltyAbilityActivated,
-                        }
-                    ))
-                    && matches!(
-                        trig_body.as_slice(),
-                        [
-                            Effect::CopyObject {
-                                subject: SubjectRef::Anaphora(AnaphoraRef::ThatObject),
-                                count: ValueExpr::Const(2),
-                                ..
-                            },
-                            Effect::Optional {
-                                actor: PlayerRef::You,
-                                body: opt_body,
-                            }
-                        ] if matches!(
-                            opt_body.as_slice(),
-                            [Effect::MutatePlayer {
-                                mutation: PlayerMutation::Retarget { subject, .. },
-                                ..
-                            }] if matches!(
-                                subject.as_ref(),
-                                SubjectRef::Anaphora(AnaphoraRef::TheCopies)
-                            )
-                        )
-                    )
-            )
-        ),
-        "Repeated Reverberation must fold Optional(Retarget(TheCopies)) inside DelayedTrigger with CopyObject(ThatObject, 2), got: {:#?}",
-        reverb.faces[0].spell_effects
     );
 
     // 14. Bioplasm (+X/+Y), Sworn Defender (SetDynamicBasePT), Hammerheim (6 landwalk keywords)
@@ -6770,22 +6592,6 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         }] if branches.len() == 6 && branches.iter().all(|b| b.len() == 3)
     ));
 
-    let niv = compile_v2_strict(
-        "Niv-Mizzet Reborn",
-        "Legendary Creature — Dragon Avatar",
-        "Flying\nWhen Niv-Mizzet Reborn enters, reveal the top ten cards of your library. For each color pair, choose a card that's exactly those colors from among them. Put the chosen cards into your hand and the rest on the bottom of your library in a random order.",
-        &vocab,
-    );
-    assert!(matches!(
-        niv.faces[0].abilities.as_slice(),
-        [Ability::Triggered { body, .. }]
-            if body
-                .iter()
-                .filter(|e| matches!(e, Effect::PromptChoice { .. }))
-                .count()
-                == 10
-    ));
-
     let multi_choice = compile_v2_strict(
         "Multiple Choice",
         "Sorcery",
@@ -6941,7 +6747,7 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
                                 ..
                             },
                             ..
-                        } if f.owner == Some(ControllerRelation::Opponent)
+                        } if f.owner == Some(ControllerRelation::OwnerOpponent)
                     )
         )),
         "Anafenza branch 2 must propagate opponent graveyard owner onto filter, got: {:#?}",
@@ -7336,7 +7142,7 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         karazikar.faces[0].abilities
     );
 
-    // 22. Sixth-remediation deep-IR checks: Haldan (HasCounterKind(fetch) + scoped SpendManaAsAnyColor) & Dragonspark Reactor (exact amount.clone())
+    // 22. Sixth-remediation deep-IR checks: Haldan (split lands vs noncreature spells + HasCounterKind(fetch) + scoped SpendManaAsAnyColor) & Dragonspark Reactor (exact amount.clone())
     let haldan = compile_v2_strict(
         "Haldan, Avid Arcanist",
         "Legendary Creature — Human Wizard",
@@ -7347,13 +7153,29 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         haldan.faces[0].statics.iter().any(|s| matches!(
             s,
             StaticAbility::Compound(parts)
-                if parts.len() == 2
+                if parts.len() == 3
                     && matches!(
                         &parts[0],
                         StaticAbility::ZoneCastPermission {
                             player: PlayerRef::You,
                             filter: Some(f),
                             zone: Some(z),
+                            mode: CastPermissionMode::PlayFromZone { lands: true, spells: false, .. },
+                            ..
+                        } if z.zone == ZoneKind::Exile
+                            && !f.any_spell
+                            && f.predicates.iter().any(|p| matches!(
+                                p,
+                                FilterPredicate::HasCounterKind(CounterKind::Named(n)) if n == "fetch"
+                            ))
+                    )
+                    && matches!(
+                        &parts[1],
+                        StaticAbility::ZoneCastPermission {
+                            player: PlayerRef::You,
+                            filter: Some(f),
+                            zone: Some(z),
+                            mode: CastPermissionMode::PlayFromZone { lands: false, spells: true, .. },
                             ..
                         } if z.zone == ZoneKind::Exile
                             && f.predicates.iter().any(|p| matches!(
@@ -7362,7 +7184,7 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
                             ))
                     )
                     && matches!(
-                        &parts[1],
+                        &parts[2],
                         StaticAbility::FilterRule {
                             filter: sf,
                             kind: FilterStaticKind::SpendManaAsAnyColor,
@@ -7373,7 +7195,7 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
                             ))
                     )
         )),
-        "Haldan must preserve HasCounterKind(fetch) on BOTH ZoneCastPermission and SpendManaAsAnyColor, got: {:#?}",
+        "Haldan must split land play vs noncreature spell cast and preserve HasCounterKind(fetch) on all 3 parts, got: {:#?}",
         haldan.faces[0].statics
     );
 
@@ -7419,24 +7241,6 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         firespout.faces[0].spell_effects
     );
 
-    let moonhold = compile_v2_strict(
-        "Moonhold",
-        "Instant",
-        "Target player can't play lands this turn if {R} was spent to cast this spell and can't cast creature spells this turn if {W} was spent to cast this spell.",
-        &vocab,
-    );
-    assert!(
-        matches!(
-            moonhold.faces[0].spell_effects.as_slice(),
-            [
-                Effect::BranchCondition { then_body: b1, .. },
-                Effect::BranchCondition { then_body: b2, .. }
-            ] if !b1.is_empty() && !b2.is_empty()
-        ),
-        "Moonhold must emit TWO sibling BranchConditions (not nested!), got: {:#?}",
-        moonhold.faces[0].spell_effects
-    );
-
     let forge = compile_v2_strict(
         "Forge of Heroes",
         "Land",
@@ -7479,8 +7283,8 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
                     }] if matches!(
                         subject.as_ref(),
                         SubjectRef::Group(f)
-                            if f.any_spell
-                                && !f.any_permanent
+                            if !f.any_permanent
+                                && f.token.is_none()
                                 && f.controller == Some(ControllerRelation::You)
                                 && f.predicates.contains(&FilterPredicate::AffectedByPriorAction(PriorActionKind::CreatedThisWay))
                     )
@@ -7947,6 +7751,106 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Instant",
             "Exile target permanent you control. Return that card to the battlefield under its owner's control at the beginning of the next end step. If it enters as a creature, it enters with an additional +1/+1 counter on it.",
         ),
+        (
+            "Freyalise's Winds",
+            "Enchantment",
+            "Whenever a permanent becomes tapped, put a wind counter on it.\nIf a permanent with a wind counter on it would untap during its controller's untap step, remove all wind counters from it instead.",
+        ),
+        (
+            "Worms of the Earth",
+            "Enchantment",
+            "Players can't play lands.\nLands can't enter the battlefield.\nAt the beginning of each upkeep, any player may sacrifice two lands of their choice or have this enchantment deal 5 damage to that player. If a player does either, destroy this enchantment.",
+        ),
+        (
+            "Heart of Kiran",
+            "Legendary Artifact — Vehicle",
+            "Flying, vigilance\nYou may remove a loyalty counter from a planeswalker you control rather than pay Heart of Kiran's crew cost.\nCrew 3",
+        ),
+        (
+            "Share the Spoils",
+            "Enchantment",
+            "When Share the Spoils enters and whenever an opponent loses the game, each player exiles the top card of their library.\nDuring each player's turn, that player may play a land or cast a spell from among cards exiled with Share the Spoils, and they may spend mana as though it were mana of any color to cast that spell. When they do, exile the top card of their library.",
+        ),
+        (
+            "Enhanced Surveillance",
+            "Enchantment",
+            "You may look at an additional two cards each time you surveil.\nExile Enhanced Surveillance: Shuffle your graveyard into your library.",
+        ),
+        (
+            "Guile",
+            "Creature — Elemental Incarnation",
+            "Guile can't be blocked except by three or more creatures.\nIf a spell or ability you control would counter a spell, instead exile that spell and you may play that card without paying its mana cost.\nWhen Guile is put into a graveyard from anywhere, shuffle it into its owner's library.",
+        ),
+        (
+            "Niv-Mizzet Reborn",
+            "Legendary Creature — Dragon Avatar",
+            "Flying\nWhen Niv-Mizzet Reborn enters, reveal the top ten cards of your library. For each color pair, choose a card that's exactly those colors from among them. Put the chosen cards into your hand and the rest on the bottom of your library in a random order.",
+        ),
+        (
+            "Moonhold",
+            "Instant",
+            "Target player can't play lands this turn if {R} was spent to cast this spell and can't cast creature spells this turn if {W} was spent to cast this spell.",
+        ),
+        (
+            "Repeated Reverberation",
+            "Instant",
+            "When you next cast an instant spell, cast a sorcery spell, or activate a loyalty ability this turn, copy that spell or ability twice. You may choose new targets for the copies.",
+        ),
+        (
+            "Draco",
+            "Artifact Creature — Dragon",
+            "Domain — This spell costs {2} less to cast for each basic land type among lands you control.\nFlying\nDomain — At the beginning of your upkeep, sacrifice this creature unless you pay {10}. This cost is reduced by {2} for each basic land type among lands you control.",
+        ),
+        (
+            "Displaced Dinosaurs",
+            "Creature — Dinosaur",
+            "As a historic permanent enters under your control, it becomes a 7/7 Dinosaur creature in addition to its other types.",
+        ),
+        (
+            "Shared Fate",
+            "Enchantment",
+            "If a player would draw a card, that player exiles the top card of one of their opponents' libraries face down instead.\nEach player may look at and play cards they exiled with this enchantment.",
+        ),
+        (
+            "Bitter Feud",
+            "Enchantment",
+            "As this enchantment enters, choose two players.\nIf a source controlled by one of the chosen players would deal damage to the other chosen player or a permanent that player controls, that source deals double that damage to that player or permanent instead.",
+        ),
+        (
+            "Flame of Anor",
+            "Instant",
+            "Choose one. If you control a Wizard as you cast this spell, you may choose two instead.\n• Target player draws two cards.\n• Destroy target artifact.\n• Flame of Anor deals 5 damage to target creature.",
+        ),
+        (
+            "The Fourth Doctor",
+            "Legendary Creature — Time Lord Doctor",
+            "You may look at the top card of your library any time.\nOnce each turn, you may play a historic land or cast a historic spell from the top of your library. When you do, create a Food token.",
+        ),
+        (
+            "Ravenous Trap",
+            "Instant — Trap",
+            "If an opponent had three or more cards put into their graveyard from anywhere this turn, you may pay {0} rather than pay this spell's mana cost.\nExile target player's graveyard.",
+        ),
+        (
+            "Kazuul, Tyrant of the Cliffs",
+            "Legendary Creature — Ogre Warrior",
+            "Whenever a creature an opponent controls attacks, if you're the defending player, create a 3/3 red Ogre creature token unless that creature's controller pays {3}.",
+        ),
+        (
+            "Kaya, Ghost Assassin",
+            "Legendary Planeswalker — Kaya",
+            "0: Exile Kaya or up to one target creature. Return that card to the battlefield under its owner's control at the beginning of your next upkeep. You lose 2 life.\n−1: Each opponent loses 2 life and you gain 2 life.\n−2: Each opponent discards a card and you draw a card.",
+        ),
+        (
+            "Niko Defies Destiny",
+            "Enchantment — Saga",
+            "I — You gain 2 life for each foretold card you own in exile.\nII — Add {W}{U}. Spend this mana only to foretell cards or cast spells with foretell.\nIII — Return target card with foretell from your graveyard to your hand.",
+        ),
+        (
+            "Ral Zarek",
+            "Legendary Planeswalker — Ral",
+            "+1: Tap target permanent, then untap another target permanent.\n−2: Ral Zarek deals 3 damage to any target.\n−7: Flip five coins. Take an extra turn after this one for each coin that comes up heads.",
+        ),
     ];
 
     for &(name, type_line, oracle_text) in must_fail_closed {
@@ -8193,5 +8097,177 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             && semester_json.matches("\"ConditionalEnters\"").count() == 2
             && !semester_json.contains("\"BranchCondition\""),
         "Semester's End must fold 2 independent ConditionalEnters into DelayedTrigger without outer BranchCondition, got: {semester_json}"
+    );
+
+    // 4-lane full-diff sweep positive deep-IR guards:
+    // 1. `Priority Boarding` folds `IfPrevious` inside `ReflexiveTrigger`
+    let boarding = compile_v2_strict(
+        "Priority Boarding",
+        "Enchantment",
+        "Whenever you roll a die, you may reveal the top card of your library. Do this only once each turn. Whenever you reveal a card with mana value less than the result this way, you may exile it. If you do, you may play it this turn.",
+        &vocab,
+    );
+    let boarding_json = serde_json::to_string(&boarding.faces[0].abilities).unwrap();
+    assert!(
+        boarding_json.contains("\"ReflexiveTrigger\"") && boarding_json.contains("\"IfPrevious\""),
+        "Priority Boarding must fold IfPrevious inside ReflexiveTrigger: {boarding_json}"
+    );
+    assert!(
+        matches!(
+            boarding.faces[0].abilities.as_slice(),
+            [Ability::Triggered { body, .. }] if body.len() == 3
+        ),
+        "Priority Boarding trigger body must have 3 effects (IfPrevious folded into ReflexiveTrigger), got: {:#?}",
+        boarding.faces[0].abilities
+    );
+
+    // 2. `Bewitching Leechcraft` preserves `IsYourTurn` + `DuringStep(UntapStep)`
+    let leechcraft = compile_v2_strict(
+        "Bewitching Leechcraft",
+        "Enchantment — Aura",
+        "Enchant creature\nWhen this Aura enters, tap enchanted creature and put a +1/+1 counter on it.\nEnchanted creature has \"If this creature would untap during your untap step, remove a +1/+1 counter from it instead. If you do, untap it.\"",
+        &vocab,
+    );
+    let leech_json = serde_json::to_string(&leechcraft.faces[0].statics).unwrap();
+    assert!(
+        leech_json.contains("\"IsYourTurn\"") && leech_json.contains("\"UntapStep\""),
+        "Bewitching Leechcraft must guard with IsYourTurn + DuringStep(UntapStep): {leech_json}"
+    );
+
+    // 3. `An Unearthly Child` wraps all 3 Oxford-or branches inside `AnyOf` (no outer `Doctor` conjunction)
+    let unearthly = compile_v2_strict(
+        "An Unearthly Child",
+        "Enchantment — Saga",
+        "I — Search your library for a Doctor card, reveal it, put it into your hand, then shuffle.\nII — Exile the top card of your library. You may play it until the end of your next turn.\nIII — Look at the top six cards of your library. You may reveal a Doctor card, a card with doctor's companion, or a Vehicle card from among them and put it into your hand. Put the rest on the bottom of your library in a random order.",
+        &vocab,
+    );
+    let unearthly_json = serde_json::to_string(&unearthly.faces[0].abilities[2]).unwrap();
+    assert!(
+        unearthly_json.contains("\"AnyOf\"")
+            && unearthly_json.contains("\"Doctor\"")
+            && unearthly_json.contains("\"DoctorsCompanion\"")
+            && unearthly_json.contains("\"Vehicle\""),
+        "An Unearthly Child Ch III must emit 3-way AnyOf: {unearthly_json}"
+    );
+
+    // 4. `Monument to Perfection` emits `AnyOf([Basic Land, Sphere Land, Locus Land])` (no BASIC+Sphere conjunction)
+    let monument = compile_v2_strict(
+        "Monument to Perfection",
+        "Artifact",
+        "{3}, {T}: Search your library for a basic, Sphere, or Locus land card, reveal it, put it into your hand, then shuffle.\n{3}: This artifact becomes a 9/9 Phyrexian Construct artifact creature with indestructible and toxic 9 until end of turn. Activate only if there are nine or more lands with different names among the basic, Sphere, and Locus lands you control.",
+        &vocab,
+    );
+    let monument_json = serde_json::to_string(&monument.faces[0].abilities[0]).unwrap();
+    assert!(
+        monument_json.contains("\"AnyOf\"")
+            && monument_json.contains("\"required_supertypes\":1")
+            && !monument_json.contains(
+                "\"required_supertypes\":1,\"forbidden_supertypes\":0,\"subtypes\":[\"Sphere\""
+            ),
+        "Monument to Perfection must separate basic from Sphere/Locus via AnyOf: {monument_json}"
+    );
+
+    // 5. `Sutured Ghoul` does NOT restrict `"their total toughness"` with `any_permanent: true`
+    let sutured = compile_v2_strict(
+        "Sutured Ghoul",
+        "Creature — Zombie",
+        "Trample\nAs this creature enters, exile any number of creature cards from your graveyard.\nThis creature's power is equal to the total power of the exiled cards and its toughness is equal to their total toughness.",
+        &vocab,
+    );
+    let sutured_json = serde_json::to_string(&sutured.faces[0].statics).unwrap();
+    assert!(
+        !sutured_json.contains("\"any_permanent\":true"),
+        "Sutured Ghoul toughness must not require any_permanent:true on exiled cards: {sutured_json}"
+    );
+
+    // 6. `Guardian Project` & `Selvala, Heart of the Wilds` exclude `Anaphora(It)`, NOT `EXCLUDE_SELF`
+    let guardian = compile_v2_strict(
+        "Guardian Project",
+        "Enchantment",
+        "Whenever a nontoken creature you control enters, if it doesn't have the same name as another creature you control or a creature card in your graveyard, draw a card.",
+        &vocab,
+    );
+    let guardian_json = serde_json::to_string(&guardian.faces[0].abilities).unwrap();
+    assert!(
+        guardian_json.contains("\"Exclude\":{\"Anaphora\":\"It\"}"),
+        "Guardian Project must exclude It rather than EXCLUDE_SELF: {guardian_json}"
+    );
+
+    let selvala = compile_v2_strict(
+        "Selvala, Heart of the Wilds",
+        "Legendary Creature — Elf Scout",
+        "Whenever another creature enters, its controller may draw a card if its power is greater than each other creature's power.\n{G}, {T}: Add X mana in any combination of colors, where X is the greatest power among creatures you control.",
+        &vocab,
+    );
+    let selvala_json = serde_json::to_string(&selvala.faces[0].abilities[0]).unwrap();
+    assert!(
+        selvala_json.contains("\"Exclude\":{\"Anaphora\":\"It\"}"),
+        "Selvala must exclude It rather than EXCLUDE_SELF: {selvala_json}"
+    );
+
+    // 7. `Etrata, the Silencer` strips `ExiledThisWay` from `owns three or more exiled cards`
+    let etrata = compile_v2_strict(
+        "Etrata, the Silencer",
+        "Legendary Creature — Vampire Assassin",
+        "This creature can't be blocked.\nWhenever this creature deals combat damage to a player, exile target creature that player controls and put a hit counter on that card. That player loses the game if they own three or more exiled cards with hit counters on them. Etrata's owner shuffles Etrata into their library.",
+        &vocab,
+    );
+    let etrata_json = serde_json::to_string(&etrata.faces[0].abilities).unwrap();
+    assert!(
+        !etrata_json.contains("\"ExiledThisWay\""),
+        "Etrata must strip ExiledThisWay from permanent hit-counter exile check: {etrata_json}"
+    );
+
+    // 8. `Crystal Skull, Isu Spyglass` preserves `top_only: true`
+    let skull = compile_v2_strict(
+        "Crystal Skull, Isu Spyglass",
+        "Legendary Artifact",
+        "You may look at the top card of your library any time.\nYou may play historic lands and cast historic spells from the top of your library.\n{T}: Add {U}.",
+        &vocab,
+    );
+    let skull_json = serde_json::to_string(&skull.faces[0].statics).unwrap();
+    assert!(
+        skull_json.contains("\"top_only\":true") && !skull_json.contains("\"top_only\":false"),
+        "Crystal Skull must preserve top_only:true: {skull_json}"
+    );
+
+    // 9. `Sacred Ground` preserves `OwnerYou` on graveyard zone change
+    let sacred = compile_v2_strict(
+        "Sacred Ground",
+        "Enchantment",
+        "Whenever a spell or ability an opponent controls causes a land to be put into your graveyard from the battlefield, return that card to the battlefield.",
+        &vocab,
+    );
+    let sacred_json = serde_json::to_string(&sacred.faces[0].abilities).unwrap();
+    assert!(
+        sacred_json.contains("\"owner\":\"OwnerYou\""),
+        "Sacred Ground must preserve OwnerYou on graveyard trigger: {sacred_json}"
+    );
+
+    // 10. `Solphim, Mayhem Dominus` targets `SameTarget` and `ThatSource` in noncombat double damage
+    let solphim = compile_v2_strict(
+        "Solphim, Mayhem Dominus",
+        "Legendary Creature — Phyrexian Horror",
+        "If a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals double that damage to that player or permanent instead.\n{1}{R/P}{R/P}, Discard two cards: Put an indestructible counter on Solphim.",
+        &vocab,
+    );
+    let solphim_json = serde_json::to_string(&solphim.faces[0].replacements).unwrap();
+    assert!(
+        solphim_json.contains("\"source\":{\"Anaphora\":\"ThatSource\"}")
+            && solphim_json.contains("\"target\":{\"Anaphora\":\"SameTarget\"}"),
+        "Solphim must target SameTarget from ThatSource: {solphim_json}"
+    );
+
+    // 11. `Scuttling Sentinel` preserves CR 205.1b (`keep_existing_colors: false` on `in addition to its other types`)
+    let scuttling = compile_v2_strict(
+        "Scuttling Sentinel",
+        "Creature — Crab",
+        "Defender\n{U}: Until end of turn, target creature becomes a blue Crab in addition to its other types.",
+        &vocab,
+    );
+    let scuttling_json = serde_json::to_string(&scuttling.faces[0].abilities).unwrap();
+    assert!(
+        scuttling_json.contains("\"keep_existing_colors\":false"),
+        "Scuttling Sentinel must set keep_existing_colors:false (CR 205.1b): {scuttling_json}"
     );
 }

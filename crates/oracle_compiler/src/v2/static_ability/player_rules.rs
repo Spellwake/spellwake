@@ -58,6 +58,102 @@ fn play_from_zone(
     )
 }
 
+fn land_filter_from_spell_filter(spell_flt: &ObjectFilter) -> Option<ObjectFilter> {
+    let mut land_flt = ObjectFilter::default();
+    if spell_flt
+        .flags
+        .contains(crate::v2::ir::FilterFlags::EXILED_WITH_SELF)
+    {
+        land_flt.flags = land_flt
+            .flags
+            .union(crate::v2::ir::FilterFlags::EXILED_WITH_SELF);
+    }
+    if spell_flt
+        .flags
+        .contains(crate::v2::ir::FilterFlags::WITH_ANY_COUNTER)
+    {
+        land_flt.flags = land_flt
+            .flags
+            .union(crate::v2::ir::FilterFlags::WITH_ANY_COUNTER);
+    }
+    land_flt.owner = spell_flt.owner;
+    for pred in &spell_flt.predicates {
+        if matches!(
+            pred,
+            crate::v2::ir::FilterPredicate::HasCounterKind(_)
+                | crate::v2::ir::FilterPredicate::AmongPriorCards
+                | crate::v2::ir::FilterPredicate::AffectedByPriorAction(
+                    crate::v2::ir::PriorActionKind::ExiledThisWay
+                )
+        ) {
+            land_flt.predicates.push(pred.clone());
+        }
+    }
+    if land_flt.is_empty() {
+        None
+    } else {
+        Some(land_flt)
+    }
+}
+
+fn play_lands_and_cast_from_zone(
+    player: PlayerRef,
+    spell_flt: Option<ObjectFilter>,
+    zone: crate::v2::ir::ZoneRef,
+    top_only: bool,
+    condition: Option<ConditionExpr>,
+) -> StaticAbility {
+    if let Some(ref sf) = spell_flt
+        && sf.any_spell
+    {
+        let land_flt = land_filter_from_spell_filter(sf);
+        return StaticAbility::Compound(vec![
+            play_from_zone(
+                player,
+                land_flt,
+                zone,
+                top_only,
+                true,
+                false,
+                condition.clone(),
+            ),
+            play_from_zone(player, spell_flt, zone, top_only, false, true, condition),
+        ]);
+    }
+    play_from_zone(player, spell_flt, zone, top_only, true, true, condition)
+}
+
+fn wrap_spend_rule(filter: ObjectFilter, condition: Option<ConditionExpr>) -> StaticAbility {
+    let rule = StaticAbility::FilterRule {
+        filter,
+        kind: FilterStaticKind::SpendManaAsAnyColor,
+    };
+    match condition {
+        Some(c) => StaticAbility::Conditional {
+            condition: c,
+            inner: Box::new(rule),
+        },
+        None => rule,
+    }
+}
+
+fn append_static(base: StaticAbility, extra: StaticAbility) -> StaticAbility {
+    match base {
+        StaticAbility::Compound(mut items) => {
+            items.push(extra);
+            StaticAbility::Compound(items)
+        }
+        other => StaticAbility::Compound(vec![other, extra]),
+    }
+}
+
+fn slice_has_top_of(tokens: &[crate::v2::lexer::Token<'_>]) -> bool {
+    tokens.windows(2).any(|w| {
+        matches!(w[0].kind, crate::v2::lexer::TokenKind::Word(s) if s.eq_ignore_ascii_case("top"))
+            && matches!(w[1].kind, crate::v2::lexer::TokenKind::Word(s) if s.eq_ignore_ascii_case("of"))
+    })
+}
+
 fn eat_each_turn_suffix(ts: &mut TokenStream<'_>) {
     let _ = ts.eat_any_phrase(&[
         &["on", "each", "of", "your", "turns"],
@@ -210,7 +306,7 @@ pub(super) fn parse_player_static_ability(
                         && let Ok(flt2) = try_parse(ts, parse_object_filter)
                     {
                         let cast_cond = ConditionExpr::PlayerTurnEvent {
-                            player,
+                            player: super::bound_player_for_inner_cond(player),
                             event: crate::v2::ir::TurnEventKind::SpellCast,
                             filter: Some(Box::new(flt1)),
                             min_count: 1,
@@ -275,7 +371,7 @@ pub(super) fn parse_player_static_ability(
                                 condition: Some(and_cond(
                                     condition,
                                     ConditionExpr::PlayerCheck {
-                                        player,
+                                        player: super::bound_player_for_inner_cond(player),
                                         kind: crate::v2::ir::PlayerConditionKind::AttackedThisTurn,
                                     },
                                 )),
@@ -541,26 +637,8 @@ pub(super) fn parse_player_static_ability(
                     if ts.eat_phrase(&["this", "spell's", "mana", "cost"]) {
                         return Ok(StaticAbility::AlternativeCost(costs));
                     }
-                    if ts.eat_tilde() && ts.eat_word("'s") {
-                        if ts.eat_phrase(&["mana", "cost"]) {
-                            return Ok(StaticAbility::AlternativeCost(costs));
-                        }
-                        if let Ok(kw) = try_parse(ts, crate::v2::filter::parse_keyword_kind)
-                            && ts.eat_word("cost")
-                        {
-                            return Ok(StaticAbility::ZoneCastPermission {
-                                player: PlayerRef::You,
-                                filter: Some(ObjectFilter {
-                                    is_ability: true,
-                                    required_keywords: vec![kw],
-                                    ..Default::default()
-                                }),
-                                subject: Some(SubjectRef::SelfObject),
-                                zone: None,
-                                mode: CastPermissionMode::AlternativeCost(costs),
-                                condition,
-                            });
-                        }
+                    if ts.eat_tilde() && ts.eat_word("'s") && ts.eat_phrase(&["mana", "cost"]) {
+                        return Ok(StaticAbility::AlternativeCost(costs));
                     }
                     if ts.eat_phrase(&["the", "mana", "cost", "for"])
                         && let Ok(filter) = try_parse(ts, parse_object_filter)
@@ -940,23 +1018,14 @@ pub(super) fn parse_player_static_ability(
                     ]);
                 if condition.is_none() && spend_matched {
                     // `to pay the activation costs of ~'s abilities` (`Manascape Refractor`)
-                    if ts.eat_phrase(&["to", "pay", "the", "activation", "costs", "of"])
+                    if player == PlayerRef::You
+                        && ts.eat_phrase(&["to", "pay", "the", "activation", "costs", "of"])
                         && ts.eat_tilde()
                         && ts.eat_phrase(&["'s", "abilities"])
                     {
                         return Ok(StaticAbility::FilterRule {
                             filter: ObjectFilter {
                                 predicates: vec![crate::v2::ir::FilterPredicate::NamedSelf],
-                                ..Default::default()
-                            },
-                            kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
-                        });
-                    }
-                    // `to activate those abilities` (`Drana and Linvala`)
-                    if ts.eat_phrase(&["to", "activate", "those", "abilities"]) {
-                        return Ok(StaticAbility::FilterRule {
-                            filter: ObjectFilter {
-                                is_ability: true,
                                 ..Default::default()
                             },
                             kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
@@ -1095,29 +1164,29 @@ pub(super) fn parse_player_static_ability(
                                 .as_mut()
                                 .and_then(|f| f.zones.pop())
                                 .unwrap_or_else(exile_zone);
-                            return Ok(play_from_zone(
-                                player, spell_flt, zone, false, true, true, condition,
+                            return Ok(play_lands_and_cast_from_zone(
+                                player, spell_flt, zone, false, condition,
                             ));
                         }
-                        if ts.eat_any_phrase(&[
-                            &["among", "cards", "exiled", "with"],
-                            &["among", "cards", "you", "own", "exiled", "with"],
-                            &["among", "cards", "they", "exiled", "with"],
-                        ]) && ts.eat_tilde()
-                        {
+                        let owned_by_you =
+                            ts.eat_phrase(&["among", "cards", "you", "own", "exiled", "with"]);
+                        let exiled_with =
+                            owned_by_you || ts.eat_phrase(&["among", "cards", "exiled", "with"]);
+                        if exiled_with && ts.eat_tilde() {
                             let _ = ts.eat_phrase(&["this", "turn"]);
                             let mut exiled_flt = spell_flt.unwrap_or_default();
                             exiled_flt.flags = exiled_flt
                                 .flags
                                 .union(crate::v2::ir::FilterFlags::EXILED_WITH_SELF);
-                            let base = play_from_zone(
+                            if owned_by_you {
+                                exiled_flt.owner = Some(crate::ast::ControllerRelation::OwnerYou);
+                            }
+                            let base = play_lands_and_cast_from_zone(
                                 player,
-                                Some(exiled_flt),
+                                Some(exiled_flt.clone()),
                                 exile_zone(),
                                 false,
-                                true,
-                                true,
-                                condition,
+                                condition.clone(),
                             );
                             let sc_cp = ts.checkpoint();
                             if ts.eat_comma()
@@ -1147,30 +1216,23 @@ pub(super) fn parse_player_static_ability(
                                     }
                                     _ => None,
                                 };
-                                return Ok(StaticAbility::Compound(vec![
+                                let mut spend_flt = exiled_flt;
+                                spend_flt.any_spell = true;
+                                spend_flt.controller = ctrl;
+                                return Ok(append_static(
                                     base,
-                                    StaticAbility::FilterRule {
-                                        filter: ObjectFilter {
-                                            any_spell: true,
-                                            controller: ctrl,
-                                            flags: crate::v2::ir::FilterFlags::EXILED_WITH_SELF,
-                                            ..Default::default()
-                                        },
-                                        kind: FilterStaticKind::SpendManaAsAnyColor,
-                                    },
-                                ]));
+                                    wrap_spend_rule(spend_flt, condition),
+                                ));
                             }
                             ts.restore(sc_cp);
                             return Ok(base);
                         }
                         if ts.eat_phrase(&["among", "those", "cards"]) {
-                            return Ok(play_from_zone(
+                            return Ok(play_lands_and_cast_from_zone(
                                 player,
                                 spell_flt,
                                 exile_zone(),
                                 false,
-                                true,
-                                true,
                                 condition,
                             ));
                         }
@@ -1197,14 +1259,12 @@ pub(super) fn parse_player_static_ability(
                             if spend_flt.zones.is_empty() {
                                 spend_flt.zones.push(exile_zone());
                             }
-                            let base = play_from_zone(
+                            let base = play_lands_and_cast_from_zone(
                                 player,
                                 final_flt,
                                 exile_zone(),
                                 false,
-                                true,
-                                true,
-                                condition,
+                                condition.clone(),
                             );
                             let sc_cp = ts.checkpoint();
                             if ts.eat_comma()
@@ -1234,13 +1294,10 @@ pub(super) fn parse_player_static_ability(
                                     }
                                     _ => None,
                                 };
-                                return Ok(StaticAbility::Compound(vec![
+                                return Ok(append_static(
                                     base,
-                                    StaticAbility::FilterRule {
-                                        filter: spend_flt,
-                                        kind: FilterStaticKind::SpendManaAsAnyColor,
-                                    },
-                                ]));
+                                    wrap_spend_rule(spend_flt, condition),
+                                ));
                             }
                             ts.restore(sc_cp);
                             return Ok(base);
@@ -1249,20 +1306,18 @@ pub(super) fn parse_player_static_ability(
                             && let Ok(mut among_flt) = try_parse(ts, parse_object_filter)
                         {
                             let zone = among_flt.zones.pop().unwrap_or_else(exile_zone);
-                            return Ok(play_from_zone(
+                            return Ok(play_lands_and_cast_from_zone(
                                 player,
                                 spell_flt.or(Some(among_flt)),
                                 zone,
                                 false,
-                                true,
-                                true,
                                 condition,
                             ));
                         }
                         let top_only = ts.eat_phrase(&["the", "top", "of"]);
                         if let Ok(zone) = try_parse(ts, parse_zone_ref) {
-                            return Ok(play_from_zone(
-                                player, spell_flt, zone, top_only, true, true, condition,
+                            return Ok(play_lands_and_cast_from_zone(
+                                player, spell_flt, zone, top_only, condition,
                             ));
                         }
                     }
@@ -1271,66 +1326,80 @@ pub(super) fn parse_player_static_ability(
             }
             {
                 let plcp = ts.checkpoint();
-                if ts.eat_phrase(&["may", "play"])
-                    && let Ok(mut play_flt) = try_parse(ts, parse_object_filter)
-                    && ts.eat_phrase(&["and", "cast"])
-                    && let Ok(mut cast_flt) = try_parse(ts, parse_object_filter)
-                {
-                    let top_only = ts.eat_phrase(&["from", "the", "top", "of"]);
-                    let zone = if top_only {
-                        opt(ts, parse_zone_ref)
-                    } else if ts.eat_word("from") {
-                        let _ = ts.eat_phrase(&["the", "top", "of"]);
-                        opt(ts, parse_zone_ref)
-                    } else {
-                        cast_flt.zones.pop().or_else(|| play_flt.zones.pop())
-                    };
-                    let is_land_filter = (play_flt.any_types.0 & crate::ast::CardTypeMask::LAND.0)
-                        != 0
-                        || (play_flt.all_types.0 & crate::ast::CardTypeMask::LAND.0) != 0;
-                    let is_plain_land = play_flt
-                        == ObjectFilter {
-                            any_types: crate::ast::CardTypeMask::LAND,
-                            ..Default::default()
-                        }
-                        || play_flt
-                            == ObjectFilter {
-                                all_types: crate::ast::CardTypeMask::LAND,
-                                ..Default::default()
-                            };
-                    if let Some(zone) = zone {
-                        if is_plain_land {
-                            return Ok(play_from_zone(
-                                player,
-                                Some(cast_flt),
-                                zone,
-                                top_only,
-                                true,
-                                true,
-                                condition,
-                            ));
-                        }
-                        if is_land_filter {
-                            return Ok(StaticAbility::Compound(vec![
-                                play_from_zone(
-                                    player,
-                                    Some(play_flt),
-                                    zone,
-                                    top_only,
-                                    true,
-                                    false,
-                                    condition.clone(),
-                                ),
-                                play_from_zone(
-                                    player,
-                                    Some(cast_flt),
-                                    zone,
-                                    top_only,
-                                    false,
-                                    true,
-                                    condition,
-                                ),
-                            ]));
+                if ts.eat_phrase(&["may", "play"]) {
+                    let play_start = ts.pos;
+                    if let Ok(mut play_flt) = try_parse(ts, parse_object_filter) {
+                        let play_end = ts.pos;
+                        if ts.eat_phrase(&["and", "cast"]) {
+                            let cast_start = ts.pos;
+                            if let Ok(mut cast_flt) = try_parse(ts, parse_object_filter) {
+                                let cast_end = ts.pos;
+                                let mut top_only = ts.eat_phrase(&["from", "the", "top", "of"]);
+                                let zone = if top_only {
+                                    opt(ts, parse_zone_ref)
+                                } else if ts.eat_word("from") {
+                                    top_only = ts.eat_phrase(&["the", "top", "of"]);
+                                    opt(ts, parse_zone_ref)
+                                } else if let Some(z) = cast_flt.zones.pop() {
+                                    top_only = slice_has_top_of(&ts.tokens[cast_start..cast_end]);
+                                    Some(z)
+                                } else if let Some(z) = play_flt.zones.pop() {
+                                    top_only = slice_has_top_of(&ts.tokens[play_start..play_end]);
+                                    Some(z)
+                                } else {
+                                    None
+                                };
+                                let is_land_filter = (play_flt.any_types.0
+                                    & crate::ast::CardTypeMask::LAND.0)
+                                    != 0
+                                    || (play_flt.all_types.0 & crate::ast::CardTypeMask::LAND.0)
+                                        != 0;
+                                let is_plain_land = play_flt
+                                    == ObjectFilter {
+                                        any_types: crate::ast::CardTypeMask::LAND,
+                                        ..Default::default()
+                                    }
+                                    || play_flt
+                                        == ObjectFilter {
+                                            all_types: crate::ast::CardTypeMask::LAND,
+                                            ..Default::default()
+                                        };
+                                if let Some(zone) = zone {
+                                    if is_plain_land {
+                                        return Ok(play_from_zone(
+                                            player,
+                                            Some(cast_flt),
+                                            zone,
+                                            top_only,
+                                            true,
+                                            true,
+                                            condition,
+                                        ));
+                                    }
+                                    if is_land_filter {
+                                        return Ok(StaticAbility::Compound(vec![
+                                            play_from_zone(
+                                                player,
+                                                Some(play_flt),
+                                                zone,
+                                                top_only,
+                                                true,
+                                                false,
+                                                condition.clone(),
+                                            ),
+                                            play_from_zone(
+                                                player,
+                                                Some(cast_flt),
+                                                zone,
+                                                top_only,
+                                                false,
+                                                true,
+                                                condition,
+                                            ),
+                                        ]));
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -13,7 +13,7 @@ use crate::v2::ir::{
     FilterConditionKind, FilterFlags, FilterPredicate, GlobalTriggerKind, KeywordKind, ManaSymbol,
     ObjectFilter, ObjectStateKind, PlayerConditionKind, PlayerObjectTriggerKind, PlayerRef,
     PlayerTriggerKind, PriorActionKind, StepOwner, SubjectConditionKind, SubjectRef,
-    SubjectTriggerKind, TriggerEvent, TriggerSpec, TurnEventKind, ValueExpr, ZoneKind,
+    SubjectTriggerKind, TriggerEvent, TriggerSpec, TurnEventKind, ValueExpr, ZoneKind, ZoneOwner,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{Checkpoint, PResult, TokenStream, opt, try_parse};
@@ -737,7 +737,7 @@ fn parse_trigger_event_list_with_cond(
         ts.restore(acp);
     }
 
-    // `a mana ability of (~ | equipped creature | enchanted creature | <flt>) resolves`
+    // `a mana ability of (~ | <flt>) resolves`
     // Per CR 605.3b, activated mana abilities resolve immediately upon activation.
     {
         let mcp = ts.checkpoint();
@@ -750,22 +750,10 @@ fn parse_trigger_event_list_with_cond(
                         ..Default::default()
                     }),
                 })
-            } else if ts.eat_phrase(&["equipped", "creature"]) {
-                Some(ConditionExpr::SubjectMatches {
-                    subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::EquippedCreature)),
-                    filter: Box::new(ObjectFilter {
-                        any_types: CardTypeMask::CREATURE,
-                        ..Default::default()
-                    }),
-                })
-            } else if ts.eat_phrase(&["enchanted", "creature"]) {
-                Some(ConditionExpr::SubjectMatches {
-                    subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::EnchantedCreature)),
-                    filter: Box::new(ObjectFilter {
-                        any_types: CardTypeMask::CREATURE,
-                        ..Default::default()
-                    }),
-                })
+            } else if ts.peek_word().is_some_and(|w| {
+                w.eq_ignore_ascii_case("equipped") || w.eq_ignore_ascii_case("enchanted")
+            }) {
+                None
             } else if let Ok(flt) = try_parse(ts, parse_object_filter) {
                 Some(ConditionExpr::SubjectMatches {
                     subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatPermanent)),
@@ -1037,21 +1025,6 @@ fn parse_trigger_event_list_with_cond(
                 ));
             }
             ts.restore(after_cause);
-            if ts.eat_word("destroys")
-                && let Ok(subject) = try_parse(ts, parse_subject_ref)
-            {
-                let source_cond = ConditionExpr::And(
-                    Box::new(ConditionExpr::SubjectMatches {
-                        subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatSource)),
-                        filter: Box::new(cause),
-                    }),
-                    Box::new(ConditionExpr::EventCheck(EventCheckKind::PriorObjectEvent(
-                        PriorActionKind::DestroyedThisWay,
-                    ))),
-                );
-                return Ok((vec![TriggerEvent::Dies { subject }], Some(source_cond)));
-            }
-            ts.restore(after_cause);
             if ts.eat_word("causes") {
                 let inner_cp = ts.checkpoint();
                 if let Ok(player) = try_parse(ts, parse_player_ref)
@@ -1076,28 +1049,93 @@ fn parse_trigger_event_list_with_cond(
                     }
                 }
                 ts.restore(inner_cp);
-                if let Ok(subject) = try_parse(ts, parse_subject_ref)
+                if let Ok(mut subject) = try_parse(ts, parse_subject_ref)
                     && ts.eat_phrase(&["to", "be", "put", "into"])
                     && let Ok(z) = try_parse(ts, parse_zone_ref)
                 {
-                    let from = if ts.eat_word("from") {
-                        try_parse(ts, parse_zone_ref).ok().map(|zf| zf.zone)
+                    let dest_owner_ok = if z.zone == ZoneKind::Graveyard {
+                        let req_owner = match z.owner {
+                            ZoneOwner::You => Some(Some(ControllerRelation::OwnerYou)),
+                            ZoneOwner::Opponent | ZoneOwner::Opponents => {
+                                Some(Some(ControllerRelation::OwnerOpponent))
+                            }
+                            ZoneOwner::ThatPlayer => {
+                                Some(Some(ControllerRelation::OwnerThatPlayer))
+                            }
+                            ZoneOwner::Any
+                            | ZoneOwner::All
+                            | ZoneOwner::Default
+                            | ZoneOwner::ItsOwner
+                            | ZoneOwner::TheirOwners
+                            | ZoneOwner::EachPlayer => Some(None),
+                            ZoneOwner::TargetOpponent
+                            | ZoneOwner::TargetPlayer
+                            | ZoneOwner::DefendingPlayer
+                            | ZoneOwner::ThatCreatureOwner => None,
+                        };
+                        match req_owner {
+                            Some(None) => true,
+                            Some(Some(owner_rel)) => match &mut subject {
+                                SubjectRef::Group(flt)
+                                | SubjectRef::All(flt)
+                                | SubjectRef::Each(flt)
+                                | SubjectRef::Counted { filter: flt, .. } => {
+                                    if flt.owner.is_none() {
+                                        flt.owner = Some(owner_rel);
+                                        true
+                                    } else {
+                                        flt.owner == Some(owner_rel)
+                                    }
+                                }
+                                _ => false,
+                            },
+                            None => false,
+                        }
                     } else {
-                        None
+                        matches!(
+                            z.owner,
+                            ZoneOwner::Default
+                                | ZoneOwner::Any
+                                | ZoneOwner::All
+                                | ZoneOwner::ItsOwner
+                                | ZoneOwner::TheirOwners
+                                | ZoneOwner::EachPlayer
+                        )
                     };
-                    let source_cond = ConditionExpr::SubjectMatches {
-                        subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatSource)),
-                        filter: Box::new(cause),
+                    let from_opt = {
+                        let from_cp = ts.checkpoint();
+                        if ts.eat_word("from") {
+                            match try_parse(ts, parse_zone_ref) {
+                                Ok(zf)
+                                    if zf.zone == ZoneKind::Battlefield
+                                        || zf.owner == ZoneOwner::Default =>
+                                {
+                                    Some(Some(zf.zone))
+                                }
+                                _ => {
+                                    ts.restore(from_cp);
+                                    None
+                                }
+                            }
+                        } else {
+                            Some(None)
+                        }
                     };
-                    return Ok((
-                        vec![TriggerEvent::ZoneChange {
-                            from,
-                            exclude_from: None,
-                            to: Some(z.zone),
-                            subject,
-                        }],
-                        Some(source_cond),
-                    ));
+                    if dest_owner_ok && let Some(from) = from_opt {
+                        let source_cond = ConditionExpr::SubjectMatches {
+                            subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatSource)),
+                            filter: Box::new(cause),
+                        };
+                        return Ok((
+                            vec![TriggerEvent::ZoneChange {
+                                from,
+                                exclude_from: None,
+                                to: Some(z.zone),
+                                subject,
+                            }],
+                            Some(source_cond),
+                        ));
+                    }
                 }
             }
         }
@@ -1575,7 +1613,8 @@ fn parse_trigger_event_list_with_cond(
                 return Err(err);
             }
         };
-    let mut cond = match (post_cond, verb_cond) {
+    let has_first_verb_cond = verb_cond.is_some();
+    let cond = match (post_cond, verb_cond) {
         (Some(p), Some(v)) => Some(merge_cond(Some(p), v)),
         (Some(p), None) => Some(p),
         (None, v) => v,
@@ -1587,8 +1626,8 @@ fn parse_trigger_event_list_with_cond(
     {
         let list_cp = ts.checkpoint();
         let mut extra = Vec::new();
-        let mut extra_cond: Option<ConditionExpr> = None;
         let mut saw_or = false;
+        let mut leaked_cond = false;
         loop {
             let step_cp = ts.checkpoint();
             if !ts.eat_comma() {
@@ -1606,10 +1645,10 @@ fn parse_trigger_event_list_with_cond(
             if let Ok((more_evs, more_cond)) = try_parse(ts, |s| {
                 subject_events::parse_subject_trigger_verb(s, subject.clone())
             }) {
-                extra.extend(more_evs);
-                if let Some(mc) = more_cond {
-                    extra_cond = Some(merge_cond(extra_cond, mc));
+                if more_cond.is_some() || has_first_verb_cond {
+                    leaked_cond = true;
                 }
+                extra.extend(more_evs);
                 if had_or {
                     saw_or = true;
                     break;
@@ -1620,10 +1659,12 @@ fn parse_trigger_event_list_with_cond(
             break;
         }
         if saw_or && !extra.is_empty() {
-            events.extend(extra);
-            if let Some(ec) = extra_cond {
-                cond = Some(merge_cond(cond, ec));
+            if leaked_cond {
+                return Err(
+                    ts.err("per-verb trigger condition cannot leak across `or`-list events")
+                );
             }
+            events.extend(extra);
         } else {
             ts.restore(list_cp);
         }
@@ -1633,6 +1674,11 @@ fn parse_trigger_event_list_with_cond(
     loop {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["or", "the", "creature", "it", "haunts", "dies"]) {
+            if has_first_verb_cond {
+                return Err(
+                    ts.err("per-verb trigger condition cannot leak across `or`-list events")
+                );
+            }
             events.push(TriggerEvent::SubjectState {
                 subject: subject.clone(),
                 event: SubjectTriggerKind::DiesOrHauntedDies,
@@ -1645,6 +1691,11 @@ fn parse_trigger_event_list_with_cond(
                 subject_events::parse_subject_trigger_verb(s, subject.clone())
             })
         {
+            if next_cond.is_some() || has_first_verb_cond {
+                return Err(
+                    ts.err("per-verb trigger condition cannot leak across `or`-list events")
+                );
+            }
             // Share trailing object in `blocks or becomes blocked by <target>` across both verbs.
             if let Some(TriggerEvent::BecomesBlocked {
                 by: Some(by_subj), ..
@@ -1657,9 +1708,6 @@ fn parse_trigger_event_list_with_cond(
                 *prev_blocked = Some(by_subj.clone());
             }
             events.extend(next_evs);
-            if let Some(c) = next_cond {
-                cond = Some(merge_cond(cond, c));
-            }
             continue;
         }
         ts.restore(cp);
@@ -1676,7 +1724,6 @@ fn try_parse_player_trigger_event_with_cond(
     // Cast triggers with optional spell-cast qualifiers (mana produced by ~, targets, other than first spell).
     {
         let ccp = ts.checkpoint();
-        let _ = ts.eat_word("next");
         if !ts.peek_phrase(&["cast", "or", "copy"])
             && !ts.peek_phrase(&["casts", "or", "copies"])
             && !ts.peek_phrase(&["cast", "or", "cycle"])
@@ -1707,61 +1754,6 @@ fn try_parse_player_trigger_event_with_cond(
             )));
         }
         ts.restore(ccp);
-    }
-
-    // `<player> choose(s) a creature as (your|their) Ring-bearer` (CR 701.52a: happens iff the Ring tempts you while you control a creature)
-    {
-        let rcp = ts.checkpoint();
-        if ts.eat_any_phrase(&[
-            &["choose", "a", "creature", "as", "your", "ring-bearer"],
-            &["chooses", "a", "creature", "as", "their", "ring-bearer"],
-        ]) {
-            return Ok(Some((
-                vec![TriggerEvent::Global(GlobalTriggerKind::RingTemptsYou)],
-                Some(ConditionExpr::Controls {
-                    player,
-                    filter: Box::new(ObjectFilter {
-                        any_types: CardTypeMask::CREATURE,
-                        ..Default::default()
-                    }),
-                    min_count: 1,
-                }),
-            )));
-        }
-        ts.restore(rcp);
-    }
-
-    // `<player> play(s) a card with <N> or more card types` (`Rendmaw, Creaking Nest`)
-    {
-        let pcp = ts.checkpoint();
-        if ts.eat_any_word(&["play", "plays"])
-            && ts.eat_phrase(&["a", "card", "with"])
-            && let Some(n) = ts.next_number(false)
-            && n >= 1
-            && ts.eat_phrase(&["or", "more", "card", "types"])
-        {
-            let type_cond = ConditionExpr::Compare {
-                lhs: Box::new(ValueExpr::DistinctCardTypesAmong(Box::new(ObjectFilter {
-                    any_card: true,
-                    predicates: vec![FilterPredicate::AmongPriorCards],
-                    ..Default::default()
-                }))),
-                op: CompareOp::Ge,
-                rhs: Box::new(ValueExpr::Const(n)),
-            };
-            return Ok(Some((
-                vec![TriggerEvent::PlayerObjectEvent {
-                    player,
-                    kind: PlayerObjectTriggerKind::CardPlayed,
-                    filter: Some(ObjectFilter {
-                        any_card: true,
-                        ..Default::default()
-                    }),
-                }],
-                Some(type_cond),
-            )));
-        }
-        ts.restore(pcp);
     }
 
     // `<player> roll(s) a <N> or higher` (`Mr. House`, `Monoxa`)
@@ -1901,77 +1893,18 @@ fn try_parse_player_trigger_event_with_cond(
     }
 
     // `<player> activate(s) a loyalty ability [of <flt>]`
-    // or `activate(s) (~'s | a/an) <kw> [or <kw2>] ability`
     // or `activate(s) an ability [of <flt>] [that isn't a mana ability]`
     // or `activate(s) (a/an) <type>'s ability`
     {
         let acp = ts.checkpoint();
         if ts.eat_any_word(&["activate", "activates"]) {
-            // `activate(s) (~'s | a | an) <kw> [or <kw2>] ability` (excluding `boast`, which maps to `PlayerTriggerKind::ActivatesBoast`)
-            {
-                let kcp = ts.checkpoint();
-                let is_self_poss = ts.eat_tilde() && ts.eat_word("'s");
-                if (is_self_poss || ts.eat_any_word(&["a", "an"]))
-                    && let Ok(kw1) = try_parse(ts, parse_keyword_kind)
-                    && !matches!(kw1, KeywordKind::Boast)
-                {
-                    let kw2 = {
-                        let ocp = ts.checkpoint();
-                        if ts.eat_word("or")
-                            && let Ok(k2) = try_parse(ts, parse_keyword_kind)
-                        {
-                            Some(k2)
-                        } else {
-                            ts.restore(ocp);
-                            None
-                        }
-                    };
-                    if ts.eat_word("ability") {
-                        let mut cond =
-                            ConditionExpr::EventCheck(EventCheckKind::KeywordCostPaid(kw1));
-                        if let Some(k2) = kw2 {
-                            cond = ConditionExpr::Or(
-                                Box::new(cond),
-                                Box::new(ConditionExpr::EventCheck(
-                                    EventCheckKind::KeywordCostPaid(k2),
-                                )),
-                            );
-                        }
-                        if is_self_poss {
-                            let self_cond = ConditionExpr::SubjectMatches {
-                                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatPermanent)),
-                                filter: Box::new(ObjectFilter {
-                                    predicates: vec![FilterPredicate::NamedSelf],
-                                    ..Default::default()
-                                }),
-                            };
-                            cond = merge_cond(Some(self_cond), cond);
-                        }
-                        return Ok(Some((
-                            vec![TriggerEvent::AbilityActivated {
-                                player,
-                                non_mana_only: true,
-                            }],
-                            Some(cond),
-                        )));
-                    }
-                }
-                ts.restore(kcp);
-            }
             if ts.eat_phrase(&["a", "loyalty", "ability"]) {
                 let mut source_cond = None;
                 if ts.eat_word("of") {
-                    if ts.eat_phrase(&["enchanted", "planeswalker"]) {
-                        source_cond = Some(ConditionExpr::SubjectMatches {
-                            subject: Box::new(SubjectRef::Anaphora(
-                                AnaphoraRef::EnchantedPermanent,
-                            )),
-                            filter: Box::new(ObjectFilter {
-                                any_types: CardTypeMask::PLANESWALKER,
-                                ..Default::default()
-                            }),
-                        });
-                    } else if let Ok(flt) = try_parse(ts, parse_object_filter) {
+                    if !ts.peek_word().is_some_and(|w| {
+                        w.eq_ignore_ascii_case("enchanted") || w.eq_ignore_ascii_case("equipped")
+                    }) && let Ok(flt) = try_parse(ts, parse_object_filter)
+                    {
                         source_cond = Some(ConditionExpr::SubjectMatches {
                             subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatPermanent)),
                             filter: Box::new(flt),
@@ -2035,43 +1968,10 @@ fn try_parse_player_trigger_event_with_cond(
             if ts.eat_phrase(&["an", "ability"]) {
                 let mut source_cond = None;
                 if ts.eat_word("of") {
-                    if ts.eat_phrase(&["enchanted", "artifact"]) {
-                        source_cond = Some(ConditionExpr::SubjectMatches {
-                            subject: Box::new(SubjectRef::Anaphora(
-                                AnaphoraRef::EnchantedPermanent,
-                            )),
-                            filter: Box::new(ObjectFilter {
-                                any_types: CardTypeMask::ARTIFACT,
-                                ..Default::default()
-                            }),
-                        });
-                    } else if ts.eat_phrase(&["enchanted", "creature"]) {
-                        source_cond = Some(ConditionExpr::SubjectMatches {
-                            subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::EnchantedCreature)),
-                            filter: Box::new(ObjectFilter {
-                                any_types: CardTypeMask::CREATURE,
-                                ..Default::default()
-                            }),
-                        });
-                    } else if ts.eat_phrase(&["equipped", "creature"]) {
-                        source_cond = Some(ConditionExpr::SubjectMatches {
-                            subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::EquippedCreature)),
-                            filter: Box::new(ObjectFilter {
-                                any_types: CardTypeMask::CREATURE,
-                                ..Default::default()
-                            }),
-                        });
-                    } else if ts.eat_phrase(&["enchanted", "permanent"]) {
-                        source_cond = Some(ConditionExpr::SubjectMatches {
-                            subject: Box::new(SubjectRef::Anaphora(
-                                AnaphoraRef::EnchantedPermanent,
-                            )),
-                            filter: Box::new(ObjectFilter {
-                                any_permanent: true,
-                                ..Default::default()
-                            }),
-                        });
-                    } else if let Ok(flt) = try_parse(ts, parse_object_filter) {
+                    if !ts.peek_word().is_some_and(|w| {
+                        w.eq_ignore_ascii_case("enchanted") || w.eq_ignore_ascii_case("equipped")
+                    }) && let Ok(flt) = try_parse(ts, parse_object_filter)
+                    {
                         source_cond = Some(ConditionExpr::SubjectMatches {
                             subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatPermanent)),
                             filter: Box::new(flt),
@@ -2461,18 +2361,6 @@ fn try_parse_player_trigger_event(
         }
         ts.restore(pcp);
     }
-    // `<player> give(s) a gift` (CR 702.174 — paying a Gift keyword cost)
-    {
-        let gcp = ts.checkpoint();
-        if player == PlayerRef::You
-            && ts.eat_any_phrase(&[&["give", "a", "gift"], &["gives", "a", "gift"]])
-        {
-            return Ok(Some(vec![TriggerEvent::KeywordCostPaid {
-                keyword: KeywordKind::Gift,
-            }]));
-        }
-        ts.restore(gcp);
-    }
     // Die roll triggers
     {
         let rcp = ts.checkpoint();
@@ -2625,24 +2513,16 @@ fn try_parse_player_trigger_event(
             && ts.eat_any_phrase(&[&["a"], &["an"], &["one", "or", "more"]])
         {
             let kind = opt(ts, parse_counter_kind).unwrap_or(CounterKind::Any);
-            if ts.eat_any_word(&["counter", "counters"]) {
-                let subject_opt = if ts.eat_word("from") {
-                    try_parse(ts, parse_subject_ref).ok()
-                } else if ts.peek_phrase(&["this", "way"])
-                    || matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Comma))
-                {
-                    Some(SubjectRef::SelfObject)
-                } else {
-                    None
-                };
-                if let Some(subject) = subject_opt {
-                    let while_exiled = ts.eat_phrase(&["while", "it's", "exiled"]);
-                    return Ok(Some(vec![TriggerEvent::CounterEvent {
-                        subject,
-                        kind,
-                        event: CounterTriggerKind::Removed { while_exiled },
-                    }]));
-                }
+            if ts.eat_any_word(&["counter", "counters"])
+                && ts.eat_word("from")
+                && let Ok(subject) = try_parse(ts, parse_subject_ref)
+            {
+                let while_exiled = ts.eat_phrase(&["while", "it's", "exiled"]);
+                return Ok(Some(vec![TriggerEvent::CounterEvent {
+                    subject,
+                    kind,
+                    event: CounterTriggerKind::Removed { while_exiled },
+                }]));
             }
         }
         ts.restore(lcp);

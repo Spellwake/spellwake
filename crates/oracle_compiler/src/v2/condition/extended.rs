@@ -159,10 +159,8 @@ pub(super) fn parse_there_are_condition(ts: &mut TokenStream<'_>) -> Option<Cond
                 min_count: u16::from(u8::try_from(min_count).unwrap_or(4)),
             });
         }
-        if ts.eat_any_phrase(&[
-            &["card", "types", "among"],
-            &["permanent", "types", "among"],
-        ]) && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+        if ts.eat_phrase(&["card", "types", "among"])
+            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
         {
             let domain = if matches!(flt.predicates.last(), Some(FilterPredicate::AnyOf(v)) if v.len() == 1)
                 && let Some(FilterPredicate::AnyOf(mut v)) = flt.predicates.pop()
@@ -974,14 +972,8 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
             (&["chose"], PriorActionKind::ChosenThisWay),
         ];
         if try_parse(ts, parse_player_ref).is_ok() {
-            let neg = ts.eat_any_word(&["didn't", "don't", "doesn't", "can't"]);
-            let is_put = ts.eat_any_word(&["put", "puts"]);
-            let action_opt = if is_put {
-                Some(PriorActionKind::ReturnedThisWay)
-            } else {
-                eat_table(ts, PLAYER_PRIOR_VERBS)
-            };
-            if let Some(action) = action_opt {
+            let neg = ts.eat_any_word(&["didn't", "don't", "doesn't"]);
+            if let Some(action) = eat_table(ts, PLAYER_PRIOR_VERBS) {
                 let is_no = ts.eat_word("no");
                 let count_cmp = if is_no {
                     None
@@ -998,13 +990,7 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
                             owner: dest.owner,
                         });
                     }
-                    let has_this_way = ts.eat_phrase(&["this", "way"]);
-                    let ok_tail = if is_put {
-                        has_this_way && !flt.zones.is_empty()
-                    } else {
-                        has_this_way || (neg && at_cond_boundary(ts))
-                    };
-                    if ok_tail {
+                    if ts.eat_phrase(&["this", "way"]) {
                         if let Some((op, n)) = count_cmp
                             && !(op == CompareOp::Ge && n == 1)
                         {

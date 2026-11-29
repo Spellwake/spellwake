@@ -17,7 +17,9 @@ fn try_parse_player_relative_subject(ts: &mut TokenStream<'_>, p: PlayerRef) -> 
         let wcp = ts.checkpoint();
         if ts.eat_phrase(&["who", "controls"]) || ts.eat_phrase(&["who", "control"]) {
             if ts.eat_phrase(&["the", "most"]) || ts.eat_word("most") {
-                if let Ok(flt) = try_parse(ts, parse_object_filter) {
+                if !matches!(p, PlayerRef::TargetPlayer | PlayerRef::TargetOpponent)
+                    && let Ok(flt) = try_parse(ts, parse_object_filter)
+                {
                     return Some(SubjectRef::PlayerWhoControls {
                         player: PlayerRef::MostObjectsPlayer,
                         filter: Box::new(flt),
@@ -99,9 +101,7 @@ fn try_parse_player_relative_subject(ts: &mut TokenStream<'_>, p: PlayerRef) -> 
         }
         ts.restore(dcp);
     }
-    if ts.eat_phrase(&["dealt", "damage", "this", "way"])
-        || ts.eat_phrase(&["dealt", "combat", "damage", "this", "way"])
-    {
+    if ts.eat_phrase(&["dealt", "combat", "damage", "this", "way"]) {
         return Some(SubjectRef::PlayersDealtCombatDamageBy {
             player: p,
             source: Box::new(ObjectFilter::default()),
@@ -227,13 +227,6 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     SubjectRef::Group(Box::new(other_flt)),
                 ]));
             }
-        }
-        ts.restore(cp);
-        if ts.eat_word("or")
-            && let Ok(other) = try_parse(ts, parse_trailing_target_conjunct)
-            && is_safe_compound_follow(ts)
-        {
-            return Ok(SubjectRef::Compound(vec![SubjectRef::SelfObject, other]));
         }
         ts.restore(cp);
         return Ok(SubjectRef::SelfObject);
@@ -417,27 +410,6 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     },
                 ]));
             }
-        }
-        ts.restore(ex_cp);
-        // `any target other than <object_subj>` (e.g. `any target other than that permanent`)
-        if ts.eat_phrase(&["other", "than"])
-            && let Ok(excl_subj) = try_parse(ts, parse_subject_ref)
-            && !matches!(excl_subj, SubjectRef::Player(_))
-        {
-            return Ok(SubjectRef::Compound(vec![
-                SubjectRef::TargetPlayer {
-                    opponent_only: false,
-                    count: TargetCount::Exact(1),
-                },
-                SubjectRef::TargetObject {
-                    filter: Box::new(ObjectFilter {
-                        predicates: vec![FilterPredicate::Exclude(Box::new(excl_subj))],
-                        ..Default::default()
-                    }),
-                    count: TargetCount::Exact(1),
-                    another: false,
-                },
-            ]));
         }
         ts.restore(ex_cp);
         return Ok(SubjectRef::AnyTarget);
@@ -1105,7 +1077,9 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         ]));
     }
     let is_copies_word = ts.peek_phrase(&["the", "copies"]) || ts.peek_phrase(&["those", "copies"]);
+    let anaph_start = ts.pos;
     if let Some(an) = parse_anaphora(ts) {
+        let anaph_end = ts.pos;
         if ts.eat_phrase(&["and/or", "players"]) || ts.eat_phrase(&["or", "players"]) {
             return Ok(SubjectRef::Compound(vec![
                 SubjectRef::Anaphora(an),
@@ -1135,14 +1109,12 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     ..Default::default()
                 },
                 AnaphoraRef::TheCopy => ObjectFilter {
-                    any_spell: true,
                     predicates: vec![FilterPredicate::AffectedByPriorAction(
                         PriorActionKind::CreatedThisWay,
                     )],
                     ..Default::default()
                 },
                 AnaphoraRef::TheCopies if is_copies_word => ObjectFilter {
-                    any_spell: true,
                     predicates: vec![FilterPredicate::AffectedByPriorAction(
                         PriorActionKind::CreatedThisWay,
                     )],
@@ -1156,13 +1128,37 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     )],
                     ..Default::default()
                 },
-                AnaphoraRef::SameTarget => ObjectFilter {
-                    any_permanent: true,
-                    predicates: vec![FilterPredicate::AffectedByPriorAction(
-                        PriorActionKind::ChosenThisWay,
-                    )],
-                    ..Default::default()
-                },
+                AnaphoraRef::SameTarget => {
+                    let mut flt = ObjectFilter {
+                        predicates: vec![FilterPredicate::AffectedByPriorAction(
+                            PriorActionKind::ChosenThisWay,
+                        )],
+                        ..Default::default()
+                    };
+                    let slice = &ts.tokens[anaph_start..anaph_end];
+                    let has_or = slice.iter().any(
+                        |t| matches!(t.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("or")),
+                    );
+                    if !has_or && let Some(TokenKind::Word(last)) = slice.last().map(|t| &t.kind) {
+                        match last.to_ascii_lowercase().as_str() {
+                            "card" | "cards" => flt.any_card = true,
+                            "creature" | "creatures" => flt.any_types = CardTypeMask::CREATURE,
+                            "permanent" | "permanents" => flt.any_permanent = true,
+                            "land" | "lands" => flt.any_types = CardTypeMask::LAND,
+                            "artifact" | "artifacts" => flt.any_types = CardTypeMask::ARTIFACT,
+                            "enchantment" | "enchantments" => {
+                                flt.any_types = CardTypeMask::ENCHANTMENT;
+                            }
+                            "spell" | "spells" => flt.any_spell = true,
+                            "token" | "tokens" => {
+                                flt.any_permanent = true;
+                                flt.token = Some(true);
+                            }
+                            _ => {}
+                        }
+                    }
+                    flt
+                }
                 _ => ObjectFilter {
                     any_permanent: true,
                     ..Default::default()
@@ -1232,7 +1228,6 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             })
         {
             let mut flt = ObjectFilter {
-                any_permanent: true,
                 predicates: vec![FilterPredicate::OfChosenPlayer(chooser)],
                 ..Default::default()
             };

@@ -1071,7 +1071,7 @@ pub(super) fn try_parse_put_ext(
             if let Some(n) = pos_opt
                 && ts.eat_phrase(&["from", "the", "top"])
             {
-                let owner = if let Some(o) = leading_owner {
+                let mut owner = if let Some(o) = leading_owner {
                     o
                 } else if ts.eat_word("of")
                     && let Ok(zr) = try_parse(ts, parse_zone_ref)
@@ -1080,11 +1080,47 @@ pub(super) fn try_parse_put_ext(
                 } else {
                     ZoneOwner::Default
                 };
-                let lib_pos = if ts.eat_phrase(&["or", "on", "the", "bottom"]) {
-                    crate::v2::ir::LibraryPosition::TopOrBottom
-                } else {
-                    crate::v2::ir::LibraryPosition::FromTop(n)
-                };
+                if ts.eat_phrase(&["or", "on", "the", "bottom"]) {
+                    if owner == ZoneOwner::Default
+                        && ts.eat_word("of")
+                        && let Ok(zr) = try_parse(ts, parse_zone_ref)
+                    {
+                        owner = zr.owner;
+                    }
+                    let top_eff = simple_zone_op(
+                        actor,
+                        ZoneOpKind::Move,
+                        subject.clone(),
+                        Vec::new(),
+                        Some(ZoneDest {
+                            zone: ZoneKind::Library,
+                            owner,
+                            library_position: Some(crate::v2::ir::LibraryPosition::FromTop(n)),
+                            library_order: None,
+                            under_control: None,
+                        }),
+                    );
+                    let bottom_eff = simple_zone_op(
+                        actor,
+                        ZoneOpKind::Move,
+                        subject,
+                        Vec::new(),
+                        Some(ZoneDest {
+                            zone: ZoneKind::Library,
+                            owner,
+                            library_position: Some(crate::v2::ir::LibraryPosition::Bottom),
+                            library_order: None,
+                            under_control: None,
+                        }),
+                    );
+                    return Some(Ok((
+                        vec![prompt_choice(
+                            actor,
+                            ChoiceKind::ChooseBranch(vec![vec![top_eff], vec![bottom_eff]]),
+                        )],
+                        (),
+                    )));
+                }
                 let first_eff = simple_zone_op(
                     actor,
                     ZoneOpKind::Move,
@@ -1093,7 +1129,7 @@ pub(super) fn try_parse_put_ext(
                     Some(ZoneDest {
                         zone: ZoneKind::Library,
                         owner,
-                        library_position: Some(lib_pos),
+                        library_position: Some(crate::v2::ir::LibraryPosition::FromTop(n)),
                         library_order: None,
                         under_control: None,
                     }),
@@ -1534,32 +1570,6 @@ pub(super) fn try_parse_exile_ext(
         ts.restore(cp);
     }
 
-    // 1d. `exile(s) the top card of each of those opponents' libraries` (`Breeches, Brazen Plunderer`)
-    {
-        let cp = ts.checkpoint();
-        if ts.eat_phrase(&["the", "top", "card", "of", "each", "of", "those"])
-            && ts.eat_phrase(&["opponents'", "libraries"])
-        {
-            let zref = ZoneRef {
-                zone: ZoneKind::Library,
-                owner: ZoneOwner::Opponents,
-            };
-            let face_down = ts.eat_phrase(&["face", "down"]);
-            return Some(Ok((
-                vec![exile_zone_op(
-                    actor,
-                    zone_cards_subject(zref),
-                    vec![zref],
-                    face_down,
-                    None,
-                    Some(exact_count(ValueExpr::Const(1))),
-                )],
-                (),
-            )));
-        }
-        ts.restore(cp);
-    }
-
     // 2. `exile(s) the top [<val>] card(s)` WITHOUT `of <lib>` (defaults to actor's library)
     {
         let cp = ts.checkpoint();
@@ -1698,48 +1708,7 @@ pub(super) fn try_parse_exile_ext(
         ts.restore(cp);
     }
 
-    // 6. `exile(s) all but the bottom [<val>] card(s) of <zone> [face down]` (`Doomsday Excruciator`)
-    {
-        let cp = ts.checkpoint();
-        if ts.eat_phrase(&["all", "but", "the", "bottom"]) {
-            let keep = if ts.eat_word("card") {
-                Some(ValueExpr::Const(1))
-            } else if let Ok(n) = try_parse(ts, parse_value_expr)
-                && ts.eat_any_word(&["cards", "card"])
-            {
-                Some(n)
-            } else {
-                None
-            };
-            if let Some(keep) = keep
-                && ts.eat_word("of")
-                && let Ok(zref) = try_parse(ts, parse_zone_ref)
-            {
-                let face_down = ts.eat_phrase(&["face", "down"]);
-                let count = ValueExpr::Sub(
-                    Box::new(ValueExpr::PlayerStat {
-                        player: actor,
-                        stat: crate::ast::PlayerStatKind::CardsInLibrary,
-                    }),
-                    Box::new(keep),
-                );
-                return Some(Ok((
-                    vec![exile_zone_op(
-                        actor,
-                        all_zone_cards_subject(zref),
-                        vec![zref],
-                        face_down,
-                        None,
-                        Some(exact_count(count)),
-                    )],
-                    (),
-                )));
-            }
-        }
-        ts.restore(cp);
-    }
-
-    // 7. `exile(s) the top <N> <flt> of <zone>`
+    // 6. `exile(s) the top <N> <flt> of <zone>`
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["the", "top"])
@@ -2262,25 +2231,40 @@ pub(super) fn try_parse_shuffle_ext(
         && ts.eat_word("into")
         && let Ok(zref) = try_parse(ts, parse_zone_ref)
     {
-        return Some(Ok((
-            vec![simple_zone_op(
-                actor,
-                ZoneOpKind::Shuffle,
-                subj,
-                vec![
-                    ZoneRef {
-                        zone: ZoneKind::Hand,
-                        owner: zref.owner,
-                    },
-                    ZoneRef {
-                        zone: ZoneKind::Graveyard,
-                        owner: zref.owner,
-                    },
-                ],
-                Some(shuffled_zone_dest(zref.zone, zref.owner)),
-            )],
-            (),
-        )));
+        let hand_z = ZoneRef {
+            zone: ZoneKind::Hand,
+            owner: zref.owner,
+        };
+        let gy_z = ZoneRef {
+            zone: ZoneKind::Graveyard,
+            owner: zref.owner,
+        };
+        let compound = SubjectRef::Compound(vec![
+            all_zone_cards_subject(hand_z),
+            all_zone_cards_subject(gy_z),
+            subj,
+        ]);
+        let wrap_each = matches!(actor, PlayerRef::EachPlayer | PlayerRef::EachOpponent);
+        let eff = simple_zone_op(
+            if wrap_each {
+                PlayerRef::ThatPlayer
+            } else {
+                actor
+            },
+            ZoneOpKind::Shuffle,
+            compound,
+            Vec::new(),
+            Some(shuffled_zone_dest(zref.zone, zref.owner)),
+        );
+        let out = if wrap_each {
+            vec![Effect::ForEach {
+                over: crate::v2::ir::ForEachDomain::Player(actor),
+                body: vec![eff],
+            }]
+        } else {
+            vec![eff]
+        };
+        return Some(Ok((out, ())));
     }
     ts.restore(cp);
     if ts.eat_phrase(&["that", "pile"]) {

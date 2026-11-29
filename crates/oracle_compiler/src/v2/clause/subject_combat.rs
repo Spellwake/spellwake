@@ -126,44 +126,6 @@ pub(super) fn parse_subject_cant(
                 duration,
             )]);
         }
-        if ts.eat_phrase(&["play", "lands"]) {
-            let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
-            let base = apply_continuous(
-                StaticAbility::CantCastSpellsMatching {
-                    player,
-                    filter: crate::v2::ir::ObjectFilter {
-                        any_types: CardTypeMask::LAND,
-                        ..Default::default()
-                    },
-                    condition: None,
-                },
-                duration,
-            );
-            let mut out = {
-                let icp = ts.checkpoint();
-                if ts.eat_word("if")
-                    && let Ok(cond) = try_parse(ts, parse_condition)
-                {
-                    vec![Effect::BranchCondition {
-                        condition: cond,
-                        then_body: vec![base],
-                        else_body: Vec::new(),
-                    }]
-                } else {
-                    ts.restore(icp);
-                    vec![base]
-                }
-            };
-            let acp = ts.checkpoint();
-            if ts.eat_phrase(&["and", "can't"])
-                && let Ok(more) = try_parse(ts, |s| parse_subject_cant(s, subject.clone()))
-            {
-                out.extend(more);
-            } else {
-                ts.restore(acp);
-            }
-            return Ok(out);
-        }
         let is_win = ts.eat_phrase(&["win", "the", "game"]);
         if is_win || ts.eat_phrase(&["lose", "the", "game"]) {
             let also_other = if is_win {
@@ -419,14 +381,15 @@ pub(super) fn parse_subject_cant(
                 subtypes.push("~".to_string());
             }
             if !subtypes.is_empty() || !add_types.is_empty() || !colors.is_empty() {
-                let keep_existing_types = super::eat_in_addition_to_other_types_any(ts);
+                let (keep_existing_types, keep_existing_colors) =
+                    super::eat_in_addition_to_other_types_any(ts);
                 let d2 = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
                 if !colors.is_empty() {
                     out.push(mutate_obj(
                         SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It),
                         ObjectMutation::BecomeColors {
                             colors,
-                            keep_existing_colors: keep_existing_types,
+                            keep_existing_colors,
                         },
                         d2.clone(),
                     ));
@@ -551,10 +514,6 @@ pub(super) fn parse_trailing_duration(ts: &mut TokenStream<'_>) -> Option<Durati
             Duration::UntilYourNextEndStep,
         ),
         (
-            &["until", "the", "end", "of", "your", "next", "upkeep"],
-            Duration::UntilYourNextUpkeep,
-        ),
-        (
             &["until", "your", "next", "upkeep"],
             Duration::UntilYourNextUpkeep,
         ),
@@ -671,12 +630,17 @@ pub(super) fn parse_trailing_duration(ts: &mut TokenStream<'_>) -> Option<Durati
             )));
         }
         ts.restore(fcp);
-        if (ts.eat_tilde() || ts.eat_word("it"))
-            && ts.eat_phrase(&["remains", "on", "the", "battlefield"])
+        if let Some(subj) = if ts.eat_tilde() {
+            Some(SubjectRef::SelfObject)
+        } else if ts.eat_word("it") {
+            Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It))
+        } else {
+            None
+        } && ts.eat_phrase(&["remains", "on", "the", "battlefield"])
         {
             return Some(Duration::ForAsLongAs(Box::new(
                 crate::v2::ir::ConditionExpr::InZone {
-                    subject: Box::new(SubjectRef::SelfObject),
+                    subject: Box::new(subj),
                     zone: crate::v2::ir::ZoneRef {
                         zone: crate::v2::ir::ZoneKind::Battlefield,
                         owner: crate::v2::ir::ZoneOwner::Any,
@@ -794,46 +758,6 @@ pub(super) fn parse_extra_subject_predicates(
         ts.restore(cp);
     }
 
-    // 2b. `<subj> can be the target(s) of spells and abilities (you control | controlled by <player>) as though (it|they) didn't have (hexproof|shroud)` (`Detection Tower`, `Autumn Willow`)
-    {
-        let cp = ts.checkpoint();
-        if ts.eat_any_phrase(&[
-            &[
-                "can",
-                "be",
-                "the",
-                "targets",
-                "of",
-                "spells",
-                "and",
-                "abilities",
-            ],
-            &[
-                "can",
-                "be",
-                "the",
-                "target",
-                "of",
-                "spells",
-                "and",
-                "abilities",
-            ],
-        ]) && ts.eat_phrase(&["you", "control"])
-            && ts.eat_phrase(&["as", "though"])
-            && ts.eat_any_word(&["it", "they"])
-            && ts.eat_phrase(&["didn't", "have"])
-            && ts.eat_word("hexproof")
-        {
-            let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
-            return Ok(vec![mutate_obj(
-                subject,
-                ObjectMutation::ApplyRule(RuleRestrictionKind::CanBeTargetedWithoutHexproof),
-                duration,
-            )]);
-        }
-        ts.restore(cp);
-    }
-
     // 3. `<subj> isn't/aren't [a/an] <card_type> [dur]` (`RemoveTypes` — card types only, never subtypes)
     {
         let cp = ts.checkpoint();
@@ -896,10 +820,8 @@ pub(super) fn parse_extra_subject_predicates(
                 {
                     keywords = kws;
                 }
-                if ts.eat_word("named") {
-                    super::player_verbs_ext::eat_proper_name_words(ts);
-                }
-                let keep_existing_types = super::eat_in_addition_to_other_types_any(ts);
+                let (keep_existing_types, keep_existing_colors) =
+                    super::eat_in_addition_to_other_types_any(ts);
                 let duration = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
                 let mut out = Vec::new();
                 if !colors.is_empty() {
@@ -907,7 +829,7 @@ pub(super) fn parse_extra_subject_predicates(
                         subject.clone(),
                         ObjectMutation::BecomeColors {
                             colors,
-                            keep_existing_colors: keep_existing_types,
+                            keep_existing_colors,
                         },
                         duration.clone(),
                     ));
@@ -991,20 +913,15 @@ pub(super) fn parse_extra_subject_predicates(
                 let base_pt = ts.next_base_pt();
                 let (add_types, colors, subtypes) =
                     eat_type_color_subtype_run(ts, true, false, false);
-                if ts.eat_word("named") {
-                    super::player_verbs_ext::eat_proper_name_words(ts);
-                }
                 let mut keywords = Vec::new();
                 if ts.eat_word("with")
                     && let Ok((kws, _)) = try_parse(ts, crate::v2::filter::parse_keyword_list)
                 {
                     keywords = kws;
                 }
-                if ts.eat_word("named") {
-                    super::player_verbs_ext::eat_proper_name_words(ts);
-                }
                 if base_pt.is_some() || !add_types.is_empty() || !subtypes.is_empty() {
-                    let keep_existing_types = super::eat_in_addition_to_other_types_any(ts);
+                    let (keep_existing_types, keep_existing_colors) =
+                        super::eat_in_addition_to_other_types_any(ts);
                     let duration = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
                     let mut out = Vec::new();
                     if !colors.is_empty() {
@@ -1012,7 +929,7 @@ pub(super) fn parse_extra_subject_predicates(
                             subject.clone(),
                             ObjectMutation::BecomeColors {
                                 colors,
-                                keep_existing_colors: keep_existing_types,
+                                keep_existing_colors,
                             },
                             duration.clone(),
                         ));

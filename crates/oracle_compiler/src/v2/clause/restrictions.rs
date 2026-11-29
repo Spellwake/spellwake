@@ -17,7 +17,6 @@ use crate::vocab::{lookup_card_type, lookup_color};
 
 pub(super) fn parse_additional_combat(ts: &mut TokenStream<'_>) -> PResult<Effect> {
     let _ = ts.eat_any_phrase(&[
-        &["after", "the", "first", "combat", "phase", "this", "turn"],
         &["after", "this", "phase"],
         &["after", "this", "main", "phase"],
         &["after", "this", "combat", "phase"],
@@ -81,8 +80,6 @@ pub(super) fn try_parse_extra_mana_spend_purpose(
         &["pay", "generic", "mana", "costs"],
         &["turn", "permanents", "face", "up"],
         &["turn", "a", "permanent", "face", "up"],
-        &["turn", "creatures", "face", "up"],
-        &["turn", "a", "creature", "face", "up"],
         &["activate", "power-up", "abilities"],
         &["activate", "equip", "abilities"],
         &["activate", "an", "equip", "ability"],
@@ -428,7 +425,7 @@ pub(super) fn parse_activation_restrictions(
         let sep_cp = ts.checkpoint();
         let had_comma = ts.eat_comma();
         if ts.eat_phrase(&["and", "only"])
-            || ts.eat_any_word(&["and", "or"])
+            || ts.eat_word("and")
             || (had_comma && ts.eat_word("only"))
         {
             continue;
@@ -594,46 +591,7 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
         ts.restore(cp);
     }
 
-    // 4. `Spend only (<color> mana | mana of the chosen color) to activate this ability`
-    {
-        let cp = ts.checkpoint();
-        if ts.eat_phrase(&["spend", "only"]) {
-            let filter_opt = if ts.eat_phrase(&["mana", "of", "the", "chosen", "color"]) {
-                Some(ObjectFilter {
-                    predicates: vec![crate::v2::ir::FilterPredicate::OfChosenColor],
-                    ..Default::default()
-                })
-            } else if let Some(w) = ts.peek_word()
-                && let Some(color) = lookup_color(&w.to_ascii_lowercase())
-            {
-                ts.next_word();
-                ts.eat_word("mana").then(|| ObjectFilter {
-                    any_colors: color,
-                    ..Default::default()
-                })
-            } else {
-                None
-            };
-            if let Some(flt) = filter_opt
-                && ts.eat_phrase(&["to", "activate"])
-                && ts.eat_any_phrase(&[&["this", "ability"], &["it"]])
-                && ts.is_eof()
-            {
-                return Ok(vec![Effect::Restriction(vec![
-                    ActivationRestriction::OnlyIf(Box::new(
-                        crate::v2::ir::ConditionExpr::FilterCheck {
-                            kind: crate::v2::ir::FilterConditionKind::ManaSpentFrom,
-                            filter: Box::new(flt),
-                            value: 1,
-                        },
-                    )),
-                ])]);
-            }
-        }
-        ts.restore(cp);
-    }
-
-    // 5. `<player>'s maximum hand size is (reduced|increased) by <N> [dur]` (`Inspired Idea`)
+    // 4. `<player>'s maximum hand size is (reduced|increased) by <N> [dur]` (`Inspired Idea`)
     {
         let cp = ts.checkpoint();
         const HAND_SIZE_OWNER: &[(&[&str], PlayerRef)] = &[
@@ -681,31 +639,7 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
         ts.restore(cp);
     }
 
-    // 6. `This cost is reduced by {M} [for each <expr>]` (`Draco`)
-    {
-        let cp = ts.checkpoint();
-        if ts.eat_phrase(&["this", "cost", "is", "reduced", "by"])
-            && let Some(delta) = ts.eat_mana_cost()
-        {
-            let scale = crate::v2::parser::opt(ts, crate::v2::value::parse_for_each_expr);
-            if ts.is_eof() {
-                return Ok(vec![apply_continuous(
-                    StaticAbility::CostModifier {
-                        subject: ObjectFilter::default(),
-                        delta,
-                        less: true,
-                        scale,
-                        min_mana: None,
-                        condition: None,
-                    },
-                    Duration::Permanent,
-                )]);
-            }
-        }
-        ts.restore(cp);
-    }
-
-    // 7. `During your turn, ~ costs {M} less/more to cast` / `During turns other than yours, ~ costs {M} less/more to cast`
+    // 6. `During your turn, ~ costs {M} less/more to cast` / `During turns other than yours, ~ costs {M} less/more to cast`
     {
         let cp = ts.checkpoint();
         let cond_opt = if ts.eat_phrase(&["during", "your", "turn"]) {
@@ -1068,23 +1002,23 @@ pub(in crate::v2) fn eat_rounding(ts: &mut TokenStream<'_>, default: Rounding) -
     }
 }
 
-pub(in crate::v2) fn eat_in_addition_to_other_types_any(ts: &mut TokenStream<'_>) -> bool {
-    if ts.eat_in_addition_to_other_types() {
-        return true;
-    }
+pub(in crate::v2) fn eat_in_addition_to_other_types_any(ts: &mut TokenStream<'_>) -> (bool, bool) {
     let cp = ts.checkpoint();
     if ts.eat_phrase(&["in", "addition", "to"])
         && ts.eat_any_word(&["its", "their", "his", "her"])
         && ts.eat_word("other")
     {
-        let _ = ts.eat_phrase(&["colors", "and"]);
+        let keep_colors = ts.eat_phrase(&["colors", "and"]);
         let _ = ts.eat_any_word(&["creature", "card", "land", "artifact", "permanent"]);
         if ts.eat_word("types") {
-            return true;
+            return (true, keep_colors);
         }
     }
     ts.restore(cp);
-    false
+    if ts.eat_in_addition_to_other_types() {
+        return (true, false);
+    }
+    (false, false)
 }
 
 pub(in crate::v2) fn eat_type_color_subtype_run(

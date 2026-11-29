@@ -156,17 +156,6 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
     }
     ts.restore(cp);
 
-    // `(it's | ~ is) paired with a creature with soulbond` (`Flowering Lumberknot`)
-    if (ts.eat_phrase(&["it's", "paired"]) || (ts.eat_tilde() && ts.eat_phrase(&["is", "paired"])))
-        && ts.eat_phrase(&["with", "a", "creature", "with", "soulbond"])
-    {
-        return Ok(ConditionExpr::SubjectState {
-            subject: Box::new(SubjectRef::SelfObject),
-            state: ObjectStateKind::Paired,
-        });
-    }
-    ts.restore(cp);
-
     // `(it | ~) has a/an <kind> counter on it` (`Bloatfly Swarm`)
     if (ts.eat_word("it") || ts.eat_tilde())
         && ts.eat_word("has")
@@ -436,7 +425,7 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
     }
     ts.restore(cp);
 
-    // `at least <N> other <flt> attack/block`
+    // `at least <N> [other] <flt> attack/block`
     if ts.eat_phrase(&["at", "least"])
         && let Some(n) = ts.next_number(false)
         && let Ok(mut flt) = try_parse(ts, parse_object_filter)
@@ -450,7 +439,6 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
         };
         if let Some(combat) = combat {
             flt.combat = Some(combat);
-            flt.flags = flt.flags.union(FilterFlags::EXCLUDE_SELF);
             return Ok(ConditionExpr::Compare {
                 lhs: Box::new(ValueExpr::Count(Box::new(flt))),
                 op: CompareOp::Ge,
@@ -506,19 +494,44 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
             None
         };
         if let Some(op) = op_opt
-            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
         {
-            flt.controller = Some(match player {
-                PlayerRef::You => ControllerRelation::You,
-                PlayerRef::ThatPlayer => ControllerRelation::ThatPlayer,
-                PlayerRef::AnyOpponent | PlayerRef::EachOpponent => ControllerRelation::Opponent,
-                _ => ControllerRelation::ThatPlayer,
-            });
-            return Ok(ConditionExpr::Compare {
-                lhs: Box::new(ValueExpr::Count(Box::new(flt))),
-                op,
-                rhs: Box::new(ValueExpr::Const(n)),
-            });
+            let is_singular_player = matches!(
+                player,
+                PlayerRef::You
+                    | PlayerRef::ThatPlayer
+                    | PlayerRef::DefendingPlayer
+                    | PlayerRef::ActivePlayer
+                    | PlayerRef::TargetPlayer
+                    | PlayerRef::TargetOpponent
+                    | PlayerRef::EnchantedPlayer
+            );
+            match op {
+                CompareOp::Ge => {
+                    if let Ok(min_count) = u16::try_from(n)
+                        && min_count >= 1
+                    {
+                        return Ok(ConditionExpr::Controls {
+                            player,
+                            filter: Box::new(flt),
+                            min_count,
+                        });
+                    }
+                }
+                CompareOp::Le if is_singular_player => {
+                    if let Some(next_n) = n.checked_add(1)
+                        && let Ok(min_count) = u16::try_from(next_n)
+                        && min_count >= 1
+                    {
+                        return Ok(ConditionExpr::Not(Box::new(ConditionExpr::Controls {
+                            player,
+                            filter: Box::new(flt),
+                            min_count,
+                        })));
+                    }
+                }
+                _ => {}
+            }
         }
     }
     ts.restore(cp);
@@ -946,20 +959,6 @@ pub(crate) fn parse_static_value_expr(ts: &mut TokenStream<'_>) -> PResult<Value
             player,
             stat: crate::ast::PlayerStatKind::CardsInHand,
         });
-    }
-    ts.restore(cp);
-    // `<N> minus the number of those card types` (`Winter, Misanthropic Guide`)
-    if let Some(n) = ts.next_number(false)
-        && ts.eat_phrase(&["minus", "the", "number", "of"])
-        && ts.eat_phrase(&["those", "card", "types"])
-    {
-        return Ok(ValueExpr::Sub(
-            Box::new(ValueExpr::Const(n)),
-            Box::new(ValueExpr::DistinctCardTypes(crate::v2::ir::ZoneRef {
-                zone: crate::v2::ir::ZoneKind::Graveyard,
-                owner: crate::v2::ir::ZoneOwner::You,
-            })),
-        ));
     }
     ts.restore(cp);
     // `the number of cards in <zone> that are instant cards, sorcery cards, and/or have an Adventure`

@@ -5,7 +5,7 @@ use crate::v2::filter::{
     parse_counter_kind, parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
-    AnaphoraRef, ConditionExpr, CounterKind, FilterFlags, FilterPredicate, KeywordKind, ManaSymbol,
+    AnaphoraRef, ConditionExpr, CounterKind, FilterFlags, FilterPredicate, ManaSymbol,
     ObjectFilter, PlayerConditionKind, PlayerRef, PriorActionKind, SubjectRef, TurnEventKind,
     ValueExpr, ZoneKind, ZoneOwner, ZoneRef,
 };
@@ -14,8 +14,7 @@ use crate::v2::parser::{PResult, TokenStream, try_parse};
 
 use super::{
     eat_counted_filter_tails, eat_domain_lands_player, eat_table, eat_turn_event_actor,
-    parse_attacked_player_condition, parse_graveyard_with_condition, parse_player_whose_condition,
-    player_stat, turn_event,
+    parse_graveyard_with_condition, parse_player_whose_condition, player_stat, turn_event,
 };
 
 /// Parse the expression following `for each ` or `for every ` into a typed [`ValueExpr`].
@@ -243,12 +242,12 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             ts.next_word();
             if ts.eat_phrase(&["mana", "symbol", "in", "the", "mana", "costs", "of"])
                 && let Ok(flt) = try_parse(ts, parse_object_filter)
-                && flt.any_permanent
-                && flt.controller == Some(ControllerRelation::You)
-                && flt.zones.is_empty()
-                && flt.predicates.is_empty()
-                && flt.any_types.is_empty()
-                && flt.forbidden_types.is_empty()
+                && flt
+                    == (ObjectFilter {
+                        any_permanent: true,
+                        controller: Some(ControllerRelation::You),
+                        ..Default::default()
+                    })
             {
                 return Ok(ValueExpr::Devotion(c));
             }
@@ -347,27 +346,10 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         }
         ts.restore(ccp);
     }
-    // `for each [coin] flip [you win|won|lose|lost]` / `for each coin that (comes|came) up (heads|tails)`
+    // `for each [coin] flip [you win|won|lose|lost]`
     {
         let fcp = ts.checkpoint();
-        if ts.eat_word("coin") {
-            if ts.eat_word("that")
-                && ts.eat_any_word(&["comes", "came"])
-                && ts.eat_word("up")
-                && ts.eat_any_word(&["heads", "tails"])
-            {
-                return Ok(ValueExpr::PriorActionCount(PriorActionKind::ThatMany));
-            }
-            if ts.eat_word("flip") {
-                let ycp = ts.checkpoint();
-                if ts.eat_word("you") && !ts.eat_any_word(&["win", "won", "lose", "lost"]) {
-                    ts.restore(ycp);
-                }
-                return Ok(ValueExpr::PriorActionCount(PriorActionKind::ThatMany));
-            }
-        }
-        ts.restore(fcp);
-        if ts.eat_word("flip") {
+        if ts.eat_phrase(&["coin", "flip"]) || ts.eat_word("flip") {
             let ycp = ts.checkpoint();
             if ts.eat_word("you") && !ts.eat_any_word(&["win", "won", "lose", "lost"]) {
                 ts.restore(ycp);
@@ -375,56 +357,6 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             return Ok(ValueExpr::PriorActionCount(PriorActionKind::ThatMany));
         }
         ts.restore(fcp);
-    }
-    // `for each (one|permanent|creature|card) <player> gained control of this way`
-    {
-        let gcp = ts.checkpoint();
-        let kind_opt = if ts.eat_word("one") {
-            Some(0u8)
-        } else if ts.eat_word("permanent") {
-            Some(1)
-        } else if ts.eat_word("creature") {
-            Some(2)
-        } else if ts.eat_word("card") {
-            Some(3)
-        } else {
-            None
-        };
-        if let Some(kind) = kind_opt
-            && let Ok(player) = try_parse(ts, parse_player_ref)
-            && ts.eat_phrase(&["gained", "control", "of", "this", "way"])
-        {
-            if kind == 0 && player == PlayerRef::You {
-                return Ok(ValueExpr::PriorActionCount(PriorActionKind::ThatMany));
-            }
-            let ctrl = match player {
-                PlayerRef::You => Some(ControllerRelation::You),
-                PlayerRef::ThatPlayer => Some(ControllerRelation::ThatPlayer),
-                PlayerRef::AnyOpponent | PlayerRef::EachOpponent => {
-                    Some(ControllerRelation::Opponent)
-                }
-                PlayerRef::TargetOpponent => Some(ControllerRelation::TargetOpponent),
-                PlayerRef::TargetPlayer => Some(ControllerRelation::TargetPlayer),
-                _ => None,
-            };
-            if let Some(ctrl) = ctrl {
-                let mut flt = ObjectFilter {
-                    controller: Some(ctrl),
-                    predicates: vec![FilterPredicate::AffectedByPriorAction(
-                        PriorActionKind::ThatMany,
-                    )],
-                    ..Default::default()
-                };
-                match kind {
-                    0 | 1 => flt.any_permanent = true,
-                    2 => flt.all_types = crate::ast::CardTypeMask::CREATURE,
-                    3 => flt.any_card = true,
-                    _ => {}
-                }
-                return Ok(ValueExpr::Count(Box::new(flt)));
-            }
-        }
-        ts.restore(gcp);
     }
     // `for each graveyard with <condition>`
     {
@@ -582,12 +514,6 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             None
         };
         if let Some(opponents_only) = opp_only {
-            if let Some(cond) = parse_attacked_player_condition(ts) {
-                return Ok(ValueExpr::CountPlayersWithCondition {
-                    opponents_only,
-                    condition: Box::new(cond),
-                });
-            }
             {
                 let dcp = ts.checkpoint();
                 let _ = ts.eat_any_phrase(&[&["who", "was"], &["that", "was"]]);
@@ -855,20 +781,8 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         ts.restore(cp);
     }
 
-    // `[foretold] <filter> [tails] [beyond the first]` -> Count(flt) [Sub 1]
-    let fcp = ts.checkpoint();
-    let foretold = ts.eat_word("foretold");
-    let mut flt = match parse_object_filter(ts) {
-        Ok(f) => f,
-        Err(e) => {
-            ts.restore(fcp);
-            return Err(e);
-        }
-    };
-    if foretold {
-        flt.required_keywords.push(KeywordKind::Foretell);
-        flt.flags = flt.flags.union(FilterFlags::FACE_DOWN);
-    }
+    // `<filter> [tails] [beyond the first]` -> Count(flt) [Sub 1]
+    let mut flt = parse_object_filter(ts)?;
     eat_counted_filter_tails(ts, &mut flt);
     let mut expr = ValueExpr::Count(Box::new(flt));
     if ts.eat_phrase(&["beyond", "the", "first"]) {

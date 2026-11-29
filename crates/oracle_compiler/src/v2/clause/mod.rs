@@ -939,6 +939,116 @@ fn try_fold_delayed_enters_replacement(
     Ok(())
 }
 
+/// Fold a trailing `If you do, ...` / `If you don't, ...` sentence (`Effect::IfPrevious`)
+/// into an immediately preceding `ReflexiveTrigger` (including one wrapped in a single-branch
+/// `BranchCondition`, e.g. `Priority Boarding`) so the follow-up stays inside the reflexive trigger.
+fn try_fold_reflexive_if_previous(
+    prev: &mut [Effect],
+    effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    if !matches!(effs.as_slice(), [Effect::IfPrevious { .. }]) {
+        return Err(effs);
+    }
+    let rbody_opt = match prev.last_mut() {
+        Some(Effect::ReflexiveTrigger(rbody)) => Some(rbody),
+        Some(Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        }) if else_body.is_empty() => match then_body.last_mut() {
+            Some(Effect::ReflexiveTrigger(rbody)) => Some(rbody),
+            _ => None,
+        },
+        _ => None,
+    };
+    let Some(rbody) = rbody_opt else {
+        return Err(effs);
+    };
+    rbody.extend(effs);
+    Ok(())
+}
+
+/// Fold a trailing `<subj> can't be regenerated.` sentence (`ObjectMutation::CantBeRegenerated`)
+/// into matching `Destroy` branches of an immediately preceding `ChooseBranch` (`Catastrophe`,
+/// `Reign of Terror`).
+fn try_fold_choose_branch_cant_be_regenerated(
+    prev: &mut [Effect],
+    effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    use crate::v2::ir::AnaphoraRef;
+    let [
+        Effect::MutateObject {
+            subject: regen_subj,
+            mutation: ObjectMutation::CantBeRegenerated,
+            ..
+        },
+    ] = effs.as_slice()
+    else {
+        return Err(effs);
+    };
+    let Some(Effect::PromptChoice {
+        kind: ChoiceKind::ChooseBranch(branches),
+        ..
+    }) = prev.last_mut()
+    else {
+        return Err(effs);
+    };
+    let applies_to_all = matches!(
+        regen_subj,
+        SubjectRef::Player(PlayerRef::ThatPlayer)
+            | SubjectRef::Anaphora(
+                AnaphoraRef::It
+                    | AnaphoraRef::Them
+                    | AnaphoraRef::ThatCreature
+                    | AnaphoraRef::ThoseCreatures
+                    | AnaphoraRef::ThatPermanent
+                    | AnaphoraRef::ThosePermanents
+            )
+    );
+    let regen_types = match regen_subj {
+        SubjectRef::All(f) | SubjectRef::Group(f) | SubjectRef::Each(f)
+            if !f.any_types.is_empty() || !f.all_types.is_empty() =>
+        {
+            Some(f.any_types.union(f.all_types))
+        }
+        _ => None,
+    };
+    let mut updated = false;
+    for branch in branches.iter_mut() {
+        for eff in branch.iter_mut() {
+            if let Effect::ZoneOp {
+                op: ZoneOpKind::Destroy { can_regenerate },
+                subject: destroy_subj,
+                ..
+            } = eff
+            {
+                let matches_branch = if applies_to_all {
+                    true
+                } else if let Some(rt) = regen_types {
+                    match destroy_subj {
+                        SubjectRef::All(bf)
+                        | SubjectRef::Group(bf)
+                        | SubjectRef::Each(bf)
+                        | SubjectRef::TargetObject { filter: bf, .. }
+                        | SubjectRef::Counted { filter: bf, .. } => {
+                            let bt = bf.any_types.union(bf.all_types);
+                            (bt.0 & rt.0) != 0
+                        }
+                        _ => false,
+                    }
+                } else {
+                    false
+                };
+                if matches_branch {
+                    *can_regenerate = false;
+                    updated = true;
+                }
+            }
+        }
+    }
+    if updated { Ok(()) } else { Err(effs) }
+}
+
 /// Refine `OneOfThem(cnt)` subjects in follow-up cast/move sentences after `ExileUntilReveal`
 /// so they inherit the exact stopped-card filter and prior-action predicate (`Invasion of Alara`).
 fn refine_exile_until_one_of_them(
@@ -1090,7 +1200,6 @@ pub fn parse_effect_body_str(
     let mut out = Vec::new();
     let mut errors = Vec::new();
     let mut prev_sentence_start = 0usize;
-    let mut prev_prev_sentence_start = 0usize;
     let mut pending_count_x: Option<(crate::v2::ir::ValueExpr, crate::v2::ir::Span)> = None;
     let mut pending_repeat_domain: Option<(ForEachDomain, usize, crate::v2::ir::Span)> = None;
     let mut pending_type_order: Option<([crate::ast::CardTypeMask; 3], crate::v2::ir::Span)> = None;
@@ -1108,7 +1217,6 @@ pub fn parse_effect_body_str(
                 sentence_ext::try_parse_ordered_sacrifice_body(types, slice, body, vocab)
         {
             pending_type_order = None;
-            prev_prev_sentence_start = prev_sentence_start;
             prev_sentence_start = out.len();
             out.push(eff);
             return;
@@ -1195,14 +1303,6 @@ pub fn parse_effect_body_str(
                 body,
                 vocab,
             )
-            || sentence_ext::try_expand_repeat_process_for_filters(
-                &mut out,
-                prev_sentence_start,
-                prev_prev_sentence_start,
-                slice,
-                body,
-                vocab,
-            )
             || sentence_ext::try_expand_do_the_same_for_keywords(
                 &mut out,
                 prev_sentence_start,
@@ -1217,7 +1317,6 @@ pub fn parse_effect_body_str(
                 body,
                 vocab,
             )
-            || sentence_ext::try_merge_winters_chill_pay_only(&mut out, slice, body, vocab)
         {
             return;
         }
@@ -1251,6 +1350,19 @@ pub fn parse_effect_body_str(
                         Ok(()) => return,
                         Err(e) => e,
                     };
+                    effs =
+                        match try_fold_reflexive_if_previous(&mut out[prev_sentence_start..], effs)
+                        {
+                            Ok(()) => return,
+                            Err(e) => e,
+                        };
+                    effs = match try_fold_choose_branch_cant_be_regenerated(
+                        &mut out[prev_sentence_start..],
+                        effs,
+                    ) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
                     effs = match try_fold_branch_chosen_player_followup(
                         &mut out[prev_sentence_start..],
                         slice,
@@ -1260,7 +1372,6 @@ pub fn parse_effect_body_str(
                         Err(e) => e,
                     };
                 }
-                prev_prev_sentence_start = prev_sentence_start;
                 prev_sentence_start = out.len();
                 if let Some((expr, _)) = pending_count_x.take() {
                     if effs.is_empty() {
@@ -1743,7 +1854,6 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                 None
             };
             if let Some(ok) = succeeded {
-                let _ = ts.eat_word("either");
                 let extra_or_cond = if ts.eat_phrase(&["or", "if"]) {
                     opt(ts, parse_condition)
                 } else {
@@ -1970,20 +2080,6 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                 &["that", "card", "remains", "exiled"],
             ]) {
                 Some(Duration::ForAsLongAsExiled)
-            } else if ts.eat_phrase(&[
-                "that", "card", "remains", "on", "top", "of", "your", "library",
-            ]) {
-                Some(Duration::ForAsLongAs(Box::new(
-                    crate::v2::ir::ConditionExpr::InZone {
-                        subject: Box::new(SubjectRef::Anaphora(
-                            crate::v2::ir::AnaphoraRef::ThatCard,
-                        )),
-                        zone: crate::v2::ir::ZoneRef {
-                            zone: crate::v2::ir::ZoneKind::Library,
-                            owner: crate::v2::ir::ZoneOwner::You,
-                        },
-                    },
-                )))
             } else if (ts.eat_tilde() || ts.eat_word("it"))
                 && ts.eat_phrase(&["remains", "attached", "to"])
                 && let Some(host_ref) = if ts.eat_word("it") {
@@ -3144,21 +3240,8 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         ts.restore(seq_cp);
     }
 
-    // 12. Clause sequence with automatic player-actor propagation (plus fallback `, or` branch choice for `<eff1>, or <eff2>` like `Turnabout`)!
-    let effs = parse_clause_seq(ts, None)?;
-    let or_cp = ts.checkpoint();
-    if !ts.is_eof() && ts.eat_comma() && ts.eat_word("or") {
-        if let Ok(rhs) = try_parse(ts, |s| parse_clause_seq(s, None))
-            && ts.is_eof()
-        {
-            return Ok(vec![prompt_choice(
-                PlayerRef::You,
-                ChoiceKind::ChooseBranch(vec![effs, rhs]),
-            )]);
-        }
-        ts.restore(or_cp);
-    }
-    Ok(effs)
+    // 12. Clause sequence with automatic player-actor propagation.
+    parse_clause_seq(ts, None)
 }
 
 fn parse_villainous_choice(ts: &mut TokenStream<'_>) -> PResult<Effect> {

@@ -390,18 +390,12 @@ pub(super) fn parse_prevent_damage(ts: &mut TokenStream<'_>) -> PResult<Effect> 
             continue;
         }
         if ts.eat_word("by") {
-            let bcp = ts.checkpoint();
-            if let Ok(src) = try_parse(ts, parse_subject_ref) {
-                source = Some(src);
+            if ts.eat_phrase(&["a", "source", "of", "your", "choice"])
+                || ts.eat_phrase(&["a", "source", "of", "their", "choice"])
+            {
+                source = Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatObject));
             } else {
-                ts.restore(bcp);
-                if ts.eat_phrase(&["a", "source", "of", "your", "choice"])
-                    || ts.eat_phrase(&["a", "source", "of", "their", "choice"])
-                {
-                    source = Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatObject));
-                } else {
-                    source = Some(parse_subject_ref(ts)?);
-                }
+                source = Some(parse_subject_ref(ts)?);
             }
             continue;
         }

@@ -243,20 +243,6 @@ pub(super) fn parse_static_subject_tail(
             }
             ts.restore(has_cp);
         }
-        // `[it/they] loses/lose all creature types` (`Curse of Conformity`)
-        {
-            let lose_ct_cp = ts.checkpoint();
-            let _ = ts.eat_any_word(&["it", "they"]);
-            if ts.eat_any_word(&["loses", "lose"]) && ts.eat_phrase(&["all", "creature", "types"]) {
-                parts.push(StaticAbility::SetSubtypes {
-                    subject: subject.clone(),
-                    subtypes: Vec::new(),
-                    keep_existing: false,
-                });
-                continue;
-            }
-            ts.restore(lose_ct_cp);
-        }
         // `[it/they] loses/lose <kws>` (distinct from `loses all ...`)
         {
             let lose_cp = ts.checkpoint();

@@ -453,7 +453,7 @@ pub(super) fn try_parse_extended_post_modifier(
         if ts.eat_any_phrase(&[
             &["blocking", "or", "being", "blocked", "by"],
             &["blocking", "or", "blocked", "by"],
-        ]) && (ts.eat_tilde() || ts.eat_word("it"))
+        ]) && ts.eat_tilde()
         {
             flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
             return Ok(true);
@@ -493,16 +493,43 @@ pub(super) fn try_parse_extended_post_modifier(
             && !ts.peek_phrase(&["them"])
             && let Ok(src_flt) = try_parse(ts, parse_object_filter)
         {
-            flt.zones.extend(src_flt.zones);
-            flt.flags = flt.flags.union(src_flt.flags);
-            flt.forbidden_types = flt.forbidden_types.union(src_flt.forbidden_types);
-            if flt.controller.is_none() {
-                flt.controller = src_flt.controller;
+            let has_uncopied = !src_flt.all_types.is_empty()
+                || !src_flt.any_types.is_empty()
+                || !src_flt.subtypes.is_empty()
+                || !src_flt.forbidden_subtypes.is_empty()
+                || !src_flt.required_supertypes.is_empty()
+                || !src_flt.forbidden_supertypes.is_empty()
+                || !src_flt.any_colors.is_empty()
+                || !src_flt.forbidden_colors.is_empty()
+                || src_flt.color_arity.is_some()
+                || !src_flt.stat_bounds.is_empty()
+                || src_flt.tapped.is_some()
+                || src_flt.token.is_some()
+                || src_flt.combat.is_some()
+                || !src_flt.required_keywords.is_empty()
+                || !src_flt.forbidden_keywords.is_empty()
+                || src_flt.any_permanent
+                || src_flt.any_card
+                || src_flt.any_spell
+                || src_flt.is_ability
+                || (src_flt.controller.is_some()
+                    && flt.controller.is_some()
+                    && flt.controller != src_flt.controller)
+                || (src_flt.owner.is_some() && flt.owner.is_some() && flt.owner != src_flt.owner);
+            if has_uncopied {
+                flt.predicates.push(FilterPredicate::AnyOf(vec![src_flt]));
+            } else {
+                flt.zones.extend(src_flt.zones);
+                flt.flags = flt.flags.union(src_flt.flags);
+                flt.forbidden_types = flt.forbidden_types.union(src_flt.forbidden_types);
+                if flt.controller.is_none() {
+                    flt.controller = src_flt.controller;
+                }
+                if flt.owner.is_none() {
+                    flt.owner = src_flt.owner;
+                }
+                flt.predicates.extend(src_flt.predicates);
             }
-            if flt.owner.is_none() {
-                flt.owner = src_flt.owner;
-            }
-            flt.predicates.extend(src_flt.predicates);
             flt.predicates.push(FilterPredicate::AmongPriorCards);
             return Ok(true);
         }
@@ -758,7 +785,9 @@ pub(super) fn try_parse_extended_post_modifier(
             && ts.eat_phrase(&["or", "of"])
             && let Ok(other) = try_parse(ts, parse_object_filter)
         {
-            flt.predicates.push(FilterPredicate::AnyOf(vec![other]));
+            let first = std::mem::take(flt);
+            flt.predicates
+                .push(FilterPredicate::AnyOf(vec![first, other]));
             return Ok(true);
         }
         ts.restore(ucp);
@@ -804,20 +833,28 @@ pub(super) fn try_parse_extended_post_modifier(
                     extras.push(next_flt);
                     continue;
                 }
-                if matches!(next_flt.predicates.last(), Some(FilterPredicate::AnyOf(_)))
-                    && let Some(FilterPredicate::AnyOf(tail)) = next_flt.predicates.pop()
+                if next_flt.predicates.len() == 1
+                    && matches!(next_flt.predicates.first(), Some(FilterPredicate::AnyOf(_)))
                 {
-                    extras.push(next_flt);
-                    extras.extend(tail);
-                    saw_or = true;
-                    break;
+                    let tail = next_flt.predicates.pop();
+                    if next_flt == ObjectFilter::default()
+                        && let Some(FilterPredicate::AnyOf(tail)) = tail
+                    {
+                        extras.extend(tail);
+                        saw_or = true;
+                        break;
+                    }
                 }
             }
             ts.restore(icp);
             break;
         }
         if saw_or && extras.len() >= 2 {
-            flt.predicates.push(FilterPredicate::AnyOf(extras));
+            let first = std::mem::take(flt);
+            let mut all = Vec::with_capacity(1 + extras.len());
+            all.push(first);
+            all.extend(extras);
+            flt.predicates.push(FilterPredicate::AnyOf(all));
             return Ok(true);
         }
         ts.restore(ocp);
@@ -1310,7 +1347,7 @@ fn try_parse_extended_with_body(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter
 fn try_parse_thats_predicate(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> PResult<bool> {
     {
         let ccp = ts.checkpoint();
-        if ts.eat_word("blocking") && (ts.eat_tilde() || ts.eat_word("it")) {
+        if ts.eat_word("blocking") && ts.eat_tilde() {
             flt.combat = Some(CombatState::BlockingSelf);
             return Ok(true);
         }
