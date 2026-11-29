@@ -2251,6 +2251,19 @@ impl EffectWindow {
                     .iter()
                     .filter(|(player, _)| **player != controller)
                     .fold(0.into(), |total: RulesInteger, (_, loss)| total.plus(loss))),
+                PlayerStatExpr::OpponentLostLifeLastTurn => Ok(self
+                    .characteristics
+                    .life_lost_last_turn
+                    .iter()
+                    .filter(|(player, _)| **player != controller)
+                    .fold(0.into(), |total: RulesInteger, (_, loss)| total.plus(loss))),
+                PlayerStatExpr::OpponentsCardsDrawnThisTurn => Ok(self
+                    .cards_drawn_this_turn
+                    .iter()
+                    .filter(|(player, _)| **player != controller)
+                    .fold(0.into(), |total: RulesInteger, (_, count)| {
+                        total.plus(count)
+                    })),
                 PlayerStatExpr::CardsDrawnThisTurn => Ok(self
                     .cards_drawn_this_turn
                     .get(&controller)
@@ -4597,6 +4610,41 @@ impl EffectWindow {
                             _ => None,
                         })
                         .unwrap_or_else(|| 0.into());
+                    Ok(val)
+                }
+                EventValueKind::TriggeringSpellTreasureManaSpent
+                | EventValueKind::TriggeringSpellSnowManaSpent
+                | EventValueKind::TriggeringSpellCreatureManaSpent => {
+                    let summary = cursor
+                        .and_then(|c| self.execution_bindings(c.entry))
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.causes.members().first())
+                        .and_then(|cause| match &cause.related {
+                            crate::occurrence::TriggerRelated::SpellCast(cast) => self
+                                .characteristics
+                                .cast_summaries
+                                .get(&cast.spell().object.id()),
+                            crate::occurrence::TriggerRelated::ZoneChange { before, after } => self
+                                .characteristics
+                                .cast_summaries
+                                .get(&after.object.id())
+                                .or_else(|| {
+                                    self.characteristics.cast_summaries.get(&before.object.id())
+                                }),
+                            _ => None,
+                        });
+                    let val = match kind {
+                        EventValueKind::TriggeringSpellTreasureManaSpent => {
+                            summary.map_or_else(|| 0.into(), |s| s.treasure_mana.clone())
+                        }
+                        EventValueKind::TriggeringSpellSnowManaSpent => {
+                            summary.map_or_else(|| 0.into(), |s| s.snow_mana.clone())
+                        }
+                        EventValueKind::TriggeringSpellCreatureManaSpent => {
+                            summary.map_or_else(|| 0.into(), |s| s.creature_mana.clone())
+                        }
+                        _ => 0.into(),
+                    };
                     Ok(val)
                 }
                 EventValueKind::MatchedOccurrences => {

@@ -92,6 +92,14 @@ pub enum SpellCostModifier {
         matching: SpellFilter,
         mana: crate::mana::ManaCost,
     },
+    /// Reduce cost of qualifying spells by a mana cost (colored and/or generic).
+    /// When `colored_only` is true, colored symbols reduce only matching colored pips (CR 118.7b exception: Ragemonger, Edgewalker, Bard Class).
+    DiscountMana {
+        any_player: bool,
+        matching: SpellFilter,
+        mana: crate::mana::ManaCost,
+        colored_only: bool,
+    },
     /// Reduce cost of other spells of `subtype` from battlefield or command zone (eminence).
     SubtypeDiscountFromCommandOrBattlefield {
         subtype: CreatureTypeId,
@@ -494,6 +502,12 @@ pub enum StaticUntapRule {
     SourceSkipsUntap,
     /// CR 502.3: Controller may choose not to untap this permanent during their untap step.
     MayChooseNotToUntapSource,
+    /// Players matching `player` can't untap more than `max` permanents matching `filter` during their untap steps (Static Orb, Winter Orb, Smoke, Imi Statue, Damping Field, Dovin Baan).
+    UntapCap {
+        player: crate::program::PlayerRelation,
+        max: u8,
+        filter: Box<crate::program::ObjectFilter>,
+    },
 }
 
 /// Static prohibition, cast limit, targeting restriction, or transform restriction.
@@ -566,6 +580,14 @@ pub enum StaticRestriction {
         selector: Box<PermanentSelector>,
         auras_only: bool,
         colors: crate::program::ColorMask,
+    },
+    /// Extended targeting/enchantment restriction on matching permanents (Gaea's Revenge, Spectral Shield, Fiendslayer Paladin, Anti-Magic Aura).
+    CantBeTargetedByExtended {
+        selector: Box<PermanentSelector>,
+        any_spell: bool,
+        non_colors: crate::program::ColorMask,
+        opponent_spells_of_colors: crate::program::ColorMask,
+        other_auras: bool,
     },
     /// Source controller can't cast more than one spell each turn (Moderation).
     ControllerOneSpellPerTurn,
@@ -706,6 +728,12 @@ pub enum StaticModifierRule {
     },
     Ascend,
     AdditionalBlockWhileMonarch,
+    /// Players matching `player` may spend mana as though it were mana of any color (or any type when `any_type` is true), optionally restricted to spells matching `filter` (Chromatic Orrery, Vizier of the Menagerie).
+    SpendManaAsAnyColor {
+        player: crate::program::PlayerRelation,
+        filter: Option<Box<SpellFilter>>,
+        any_type: bool,
+    },
 }
 
 /// Scope of activated abilities affected by [`StaticModifierRule::ActivatedAbilityCost`].
@@ -1036,6 +1064,7 @@ impl StaticContinuousAbility {
                         | StaticRestriction::CannotBeSacrificed(_)
                         | StaticRestriction::CannotBeUntapped(_)
                         | StaticRestriction::CantBeTargetedBy { .. }
+                        | StaticRestriction::CantBeTargetedByExtended { .. }
                         | StaticRestriction::ControllerOneSpellPerTurn
                         | StaticRestriction::OpponentsCantCastDuringCombat
                         | StaticRestriction::OpponentsSorceryOnly
@@ -1089,7 +1118,8 @@ impl StaticContinuousAbility {
                         | StaticModifierRule::BecomesDayIfNeither
                         | StaticModifierRule::ExtraEntryLoyalty
                         | StaticModifierRule::AdditionalCreatureDeathTrigger
-                        | StaticModifierRule::AdditionalTrigger(_),
+                        | StaticModifierRule::AdditionalTrigger(_)
+                        | StaticModifierRule::SpendManaAsAnyColor { .. },
                     ..
                 }
         )
@@ -1113,7 +1143,8 @@ impl StaticContinuousAbility {
                     }
                 }
                 SpellCostModifier::Increase { matching, .. }
-                | SpellCostModifier::IncreaseMana { matching, .. } => {
+                | SpellCostModifier::IncreaseMana { matching, .. }
+                | SpellCostModifier::DiscountMana { matching, .. } => {
                     matching.rewrite_creature_type(change.from, change.to);
                 }
                 SpellCostModifier::FirstSpellRule { filter, .. }
@@ -1217,6 +1248,7 @@ impl StaticContinuousAbility {
                 | StaticRestriction::CannotBeSacrificed(sel)
                 | StaticRestriction::CannotBeUntapped(sel)
                 | StaticRestriction::CantBeTargetedBy { selector: sel, .. }
+                | StaticRestriction::CantBeTargetedByExtended { selector: sel, .. }
                 | StaticRestriction::EnterUntapped(sel)
                 | StaticRestriction::ProhibitEntering(sel) => {
                     if let Some(st) = &mut sel.creature_subtype {
@@ -1310,7 +1342,8 @@ impl StaticContinuousAbility {
                         .validate_vocabulary(vocabulary)
                         .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
                 }
-                SpellCostModifier::IncreaseMana { matching, mana, .. } => {
+                SpellCostModifier::IncreaseMana { matching, mana, .. }
+                | SpellCostModifier::DiscountMana { matching, mana, .. } => {
                     if !mana.valid() || mana.total() == 0.into() {
                         return Err(CharacteristicDefinitionError::EmptyParts);
                     }
@@ -1549,8 +1582,16 @@ impl StaticContinuousAbility {
                 return Ok(());
             }
             Self::UntapRule { rule, .. } => {
-                if let StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(selector) = rule {
-                    return selector.validate(vocabulary);
+                match rule {
+                    StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(selector) => {
+                        return selector.validate(vocabulary);
+                    }
+                    StaticUntapRule::UntapCap { filter, .. } => {
+                        return filter
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType);
+                    }
+                    _ => {}
                 }
                 return Ok(());
             }
@@ -1660,6 +1701,14 @@ impl StaticContinuousAbility {
                     }
                     StaticModifierRule::ModifyMaxHandSize { delta: 0, .. } => {
                         return Err(CharacteristicDefinitionError::EmptyParts);
+                    }
+                    StaticModifierRule::SpendManaAsAnyColor {
+                        filter: Some(filter),
+                        ..
+                    } => {
+                        filter
+                            .validate_vocabulary(vocabulary)
+                            .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
                     StaticModifierRule::ActivatedAbilityCost {
                         scope,
@@ -1985,6 +2034,7 @@ impl StaticContinuousAbility {
                 | StaticPart::SetPTToOwnManaValue
                 | StaticPart::GrantProtectionChosenColor
                 | StaticPart::GrantProtectionChosenPlayer
+                | StaticPart::RetainSourceAttachmentOnProtection
                 | StaticPart::ModifyPTPerOwnColor { .. }
                 | StaticPart::SwitchPT => {}
             }
@@ -2021,6 +2071,7 @@ fn validate_static_restriction(
         | StaticRestriction::CannotBeSacrificed(selector)
         | StaticRestriction::CannotBeUntapped(selector)
         | StaticRestriction::CantBeTargetedBy { selector, .. }
+        | StaticRestriction::CantBeTargetedByExtended { selector, .. }
         | StaticRestriction::EnterUntapped(selector)
         | StaticRestriction::ProhibitEntering(selector) => selector.validate(vocabulary),
         StaticRestriction::PreventCounters {

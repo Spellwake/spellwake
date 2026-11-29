@@ -46,20 +46,20 @@ fn eat_colors_subtypes_types_comma_and(
     crate::ast::ColorMask,
     Vec<String>,
     crate::ast::CardTypeMask,
-    bool,
+    crate::ast::SupertypeMask,
 ) {
     let mut colors = crate::ast::ColorMask::EMPTY;
     let mut subtypes = Vec::new();
     let mut card_types = crate::ast::CardTypeMask::EMPTY;
-    let mut saw_supertype = false;
+    let mut supertypes = crate::ast::SupertypeMask::EMPTY;
     while let Some(w) = ts.peek_word() {
         let low = w.to_ascii_lowercase();
         if let Some(c) = crate::vocab::lookup_color(&low) {
             ts.next_word();
             colors = colors.union(c);
-        } else if allow_supertype && crate::vocab::lookup_supertype(&low).is_some() {
+        } else if allow_supertype && let Some(st) = crate::vocab::lookup_supertype(&low) {
             ts.next_word();
-            saw_supertype = true;
+            supertypes = supertypes.union(st);
         } else if let Some(sub) = ts.vocab.lookup_subtype(&low) {
             ts.next_word();
             subtypes.push(sub.to_string());
@@ -84,7 +84,7 @@ fn eat_colors_subtypes_types_comma_and(
             break;
         }
     }
-    (colors, subtypes, card_types, saw_supertype)
+    (colors, subtypes, card_types, supertypes)
 }
 
 fn eat_colors_subtypes_types_and(
@@ -1263,9 +1263,12 @@ pub(super) fn parse_subject_static_ability(
         if ts.eat_any_word(&["are", "is"]) {
             let _ = ts.eat_word("also");
             let _ = ts.eat_any_word(&["a", "an"]);
-            let (colors, subtypes, card_types, saw_supertype) =
+            let (colors, subtypes, card_types, supertypes) =
                 eat_colors_subtypes_types_comma_and(ts, true);
-            if !subtypes.is_empty() || !card_types.is_empty() || !colors.is_empty() || saw_supertype
+            if !subtypes.is_empty()
+                || !card_types.is_empty()
+                || !colors.is_empty()
+                || !supertypes.is_empty()
             {
                 let keep_existing = ts.eat_in_addition_to_other_types();
                 let mut parts = Vec::new();
@@ -1279,6 +1282,16 @@ pub(super) fn parse_subject_static_ability(
                         condition: condition.clone(),
                     });
                 }
+                if !supertypes.is_empty() {
+                    parts.push(StaticAbility::SubjectRule {
+                        subject: subject.clone(),
+                        rule: SubjectStaticRule::SetSupertypes {
+                            supertypes,
+                            keep_existing: true,
+                        },
+                        condition: condition.clone(),
+                    });
+                }
                 if !card_types.is_empty() {
                     parts.push(StaticAbility::SetCardTypes {
                         subject: subject.clone(),
@@ -1286,7 +1299,7 @@ pub(super) fn parse_subject_static_ability(
                         keep_existing,
                     });
                 }
-                if !subtypes.is_empty() || (saw_supertype && card_types.is_empty()) {
+                if !subtypes.is_empty() {
                     parts.push(StaticAbility::SetSubtypes {
                         subject: subject.clone(),
                         subtypes,
@@ -1306,10 +1319,10 @@ pub(super) fn parse_subject_static_ability(
             && ts.eat_phrase(&["all", "land", "types", "and", "abilities"])
         {
             let parts = vec![
-                StaticAbility::SetSubtypes {
+                StaticAbility::SubjectRule {
                     subject: subject.clone(),
-                    subtypes: Vec::new(),
-                    keep_existing: false,
+                    rule: SubjectStaticRule::LoseAllLandTypes,
+                    condition: condition.clone(),
                 },
                 StaticAbility::RemoveAllAbilities {
                     subject: subject.clone(),

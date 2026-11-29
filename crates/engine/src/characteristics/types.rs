@@ -746,6 +746,8 @@ pub enum ResolvedPart {
     CannotBeTargetedBySpellsOfColors(crate::program::ColorMask),
     /// Layer 6 effect granting a static restriction to this permanent.
     GrantRestriction(Box<StaticRestriction>),
+    /// CR 702.16n: Protection granted by the source Aura `ObjectId` does not detach that Aura.
+    RetainSourceAttachmentOnProtection(ObjectId),
     /// Multiple Layer 6 ability parts bundled by characteristic evaluation for a single effect.
     CompoundAbilities(Vec<ResolvedPart>),
     SetPT(PowerToughness),
@@ -775,6 +777,7 @@ impl ResolvedPart {
             | Self::CannotBeTargetedByColors(_)
             | Self::CannotBeTargetedBySpellsOfColors(_)
             | Self::GrantRestriction(_)
+            | Self::RetainSourceAttachmentOnProtection(_)
             | Self::CompoundAbilities(_) => CharacteristicBucket::Abilities,
             Self::SetPT(_) | Self::SetPower(_) | Self::SetToughness(_) => {
                 CharacteristicBucket::SetPT
@@ -1472,6 +1475,8 @@ pub enum StaticPart {
     GrantProtectionChosenColor,
     /// Grant layer-six protection against the player chosen as the source entered the battlefield (e.g. True-Name Nemesis).
     GrantProtectionChosenPlayer,
+    /// CR 702.16n: Protection granted by the source Aura does not remove that source Aura from the affected permanent (Green/Red/Black/White/Blue/Flickering/Pentarch Ward, Floating Shield).
+    RetainSourceAttachmentOnProtection,
     Abilities(AbilityChange),
     BlockingRestriction(BlockingRestriction),
     /// Layer 6 effect granting a static restriction to affected permanents (for example The Book of Exalted Deeds).
@@ -1511,6 +1516,7 @@ impl StaticPart {
             | Self::GrantSubtypeProtection { .. }
             | Self::GrantProtectionChosenColor
             | Self::GrantProtectionChosenPlayer
+            | Self::RetainSourceAttachmentOnProtection
             | Self::Abilities(_)
             | Self::BlockingRestriction(_)
             | Self::GrantRestriction(_) => CharacteristicBucket::Abilities,
@@ -2790,6 +2796,16 @@ pub struct ObjectCharacteristics {
     pub cannot_be_targeted_by_colors: crate::program::ColorMask,
     /// Active restriction prevents spells (but not abilities) of any color in this mask from targeting this permanent.
     pub cannot_be_targeted_by_spells_of_colors: crate::program::ColorMask,
+    /// Active restriction prevents any spell from targeting this permanent (Spectral Shield, Anti-Magic Aura).
+    pub cannot_be_targeted_by_spells: bool,
+    /// Active restriction prevents spells or abilities that lack a color in this mask from targeting this permanent (Gaea's Revenge: non-green).
+    pub cannot_be_targeted_by_non_colors: crate::program::ColorMask,
+    /// Active restriction prevents spells of any color in this mask controlled by an opponent from targeting this permanent (Fiendslayer Paladin).
+    pub cannot_be_targeted_by_opponent_spells_of_colors: crate::program::ColorMask,
+    /// Source Aura object IDs that grant "can't be enchanted by other Auras" to this permanent (Anti-Magic Aura).
+    pub cannot_be_enchanted_by_other_auras: BTreeSet<ObjectId>,
+    /// Source Aura object IDs whose protection effect explicitly does not remove them from this permanent (CR 702.16n: Ward cycle).
+    pub protection_exempt_attachments: BTreeSet<ObjectId>,
     /// Seats that may target this permanent as though it did not have hexproof.
     pub hexproof_ignored_by: BTreeSet<SeatId>,
     /// Sum of surviving printed and granted toxic values (CR 702.164b).

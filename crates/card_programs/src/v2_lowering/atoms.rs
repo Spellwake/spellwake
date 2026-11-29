@@ -840,6 +840,7 @@ pub(crate) fn lower_counter_kind(kind: &v2::CounterKind) -> LowerResult<EngineCo
 
 fn lower_keyword_counter_kind(kw: v2::KeywordKind) -> LowerResult<EngineCounterKind> {
     match kw {
+        // CR 122.1b keyword counters supported directly by the engine.
         v2::KeywordKind::Flying => Ok(EngineCounterKind::Flying),
         v2::KeywordKind::FirstStrike => Ok(EngineCounterKind::FirstStrike),
         v2::KeywordKind::DoubleStrike => Ok(EngineCounterKind::DoubleStrike),
@@ -853,6 +854,138 @@ fn lower_keyword_counter_kind(kw: v2::KeywordKind) -> LowerResult<EngineCounterK
         v2::KeywordKind::Shadow => Ok(EngineCounterKind::Shadow),
         v2::KeywordKind::Trample => Ok(EngineCounterKind::Trample),
         v2::KeywordKind::Vigilance => Ok(EngineCounterKind::Vigilance),
+        // Non-CR-122.1b keyword names used purely as named marker counters on cards
+        // (e.g. fuse, plot, training, echo, surge, vanishing, etc.). Route through
+        // `lower_named_counter_kind` so canonical variants (Fuse, Plot, Training)
+        // match named counters and others become `EngineCounterKind::Custom`.
+        v2::KeywordKind::Fuse => lower_named_counter_kind("fuse"),
+        v2::KeywordKind::Plot => lower_named_counter_kind("plot"),
+        v2::KeywordKind::Training => lower_named_counter_kind("training"),
+        v2::KeywordKind::Echo => lower_named_counter_kind("echo"),
+        v2::KeywordKind::Surge => lower_named_counter_kind("surge"),
+        v2::KeywordKind::Vanishing => lower_named_counter_kind("vanishing"),
+        v2::KeywordKind::Fading => lower_named_counter_kind("fading"),
+        v2::KeywordKind::Hideaway => lower_named_counter_kind("hideaway"),
+        v2::KeywordKind::Exalted => lower_named_counter_kind("exalted"),
+        v2::KeywordKind::Soulbond => lower_named_counter_kind("soulbond"),
+        v2::KeywordKind::Morph => lower_named_counter_kind("morph"),
+        v2::KeywordKind::Disguise => lower_named_counter_kind("disguise"),
+        v2::KeywordKind::Suspend => lower_named_counter_kind("suspend"),
+        v2::KeywordKind::Madness => lower_named_counter_kind("madness"),
+        v2::KeywordKind::Foretell => lower_named_counter_kind("foretell"),
+        v2::KeywordKind::Cipher => lower_named_counter_kind("cipher"),
+        v2::KeywordKind::Cascade => lower_named_counter_kind("cascade"),
+        v2::KeywordKind::Storm => lower_named_counter_kind("storm"),
+        v2::KeywordKind::Emerge => lower_named_counter_kind("emerge"),
+        v2::KeywordKind::Riot => lower_named_counter_kind("riot"),
+        v2::KeywordKind::Kicker => lower_named_counter_kind("kicker"),
+        v2::KeywordKind::Flashback => lower_named_counter_kind("flashback"),
+        v2::KeywordKind::Cycling => lower_named_counter_kind("cycling"),
+        v2::KeywordKind::Convoke => lower_named_counter_kind("convoke"),
+        v2::KeywordKind::Delve => lower_named_counter_kind("delve"),
+        v2::KeywordKind::Rebound => lower_named_counter_kind("rebound"),
+        v2::KeywordKind::Retrace => lower_named_counter_kind("retrace"),
+        v2::KeywordKind::Buyback => lower_named_counter_kind("buyback"),
+        v2::KeywordKind::Entwine => lower_named_counter_kind("entwine"),
+        v2::KeywordKind::Overload => lower_named_counter_kind("overload"),
+        v2::KeywordKind::Miracle => lower_named_counter_kind("miracle"),
+        v2::KeywordKind::Warp => lower_named_counter_kind("warp"),
+        v2::KeywordKind::Escape => lower_named_counter_kind("escape"),
+        v2::KeywordKind::Unearth => lower_named_counter_kind("unearth"),
+        v2::KeywordKind::Blitz => lower_named_counter_kind("blitz"),
+        v2::KeywordKind::Dash => lower_named_counter_kind("dash"),
+        v2::KeywordKind::Evoke => lower_named_counter_kind("evoke"),
+        v2::KeywordKind::Bestow => lower_named_counter_kind("bestow"),
+        v2::KeywordKind::Ninjutsu => lower_named_counter_kind("ninjutsu"),
+        v2::KeywordKind::Crew => lower_named_counter_kind("crew"),
+        v2::KeywordKind::Saddle => lower_named_counter_kind("saddle"),
+        v2::KeywordKind::Station => lower_named_counter_kind("station"),
+        v2::KeywordKind::Partner => lower_named_counter_kind("partner"),
+        v2::KeywordKind::Companion => lower_named_counter_kind("companion"),
+        v2::KeywordKind::Affinity => lower_named_counter_kind("affinity"),
+        v2::KeywordKind::Evolve => lower_named_counter_kind("evolve"),
+        v2::KeywordKind::Outlast => lower_named_counter_kind("outlast"),
+        v2::KeywordKind::Exploit => lower_named_counter_kind("exploit"),
+        v2::KeywordKind::Renown => lower_named_counter_kind("renown"),
+        v2::KeywordKind::Awaken => lower_named_counter_kind("awaken"),
+        v2::KeywordKind::Escalate => lower_named_counter_kind("escalate"),
+        v2::KeywordKind::Fabricate => lower_named_counter_kind("fabricate"),
+        v2::KeywordKind::Improvise => lower_named_counter_kind("improvise"),
+        v2::KeywordKind::Aftermath => lower_named_counter_kind("aftermath"),
+        v2::KeywordKind::Embalm => lower_named_counter_kind("embalm"),
+        v2::KeywordKind::Eternalize => lower_named_counter_kind("eternalize"),
+        v2::KeywordKind::Ascend => lower_named_counter_kind("ascend"),
+        v2::KeywordKind::Assist => lower_named_counter_kind("assist"),
+        v2::KeywordKind::Mentor => lower_named_counter_kind("mentor"),
+        v2::KeywordKind::Spectacle => lower_named_counter_kind("spectacle"),
+        v2::KeywordKind::Afterlife => lower_named_counter_kind("afterlife"),
+        v2::KeywordKind::Mutate => lower_named_counter_kind("mutate"),
+        v2::KeywordKind::Encore => lower_named_counter_kind("encore"),
+        v2::KeywordKind::Boast => lower_named_counter_kind("boast"),
+        v2::KeywordKind::Disturb => lower_named_counter_kind("disturb"),
+        v2::KeywordKind::Cleave => lower_named_counter_kind("cleave"),
+        v2::KeywordKind::Reconfigure => lower_named_counter_kind("reconfigure"),
+        v2::KeywordKind::Compleated => lower_named_counter_kind("compleated"),
+        v2::KeywordKind::Casualty => lower_named_counter_kind("casualty"),
+        v2::KeywordKind::Enlist => lower_named_counter_kind("enlist"),
+        v2::KeywordKind::Squad => lower_named_counter_kind("squad"),
+        v2::KeywordKind::Prototype => lower_named_counter_kind("prototype"),
+        v2::KeywordKind::Backup => lower_named_counter_kind("backup"),
+        v2::KeywordKind::Bargain => lower_named_counter_kind("bargain"),
+        v2::KeywordKind::Craft => lower_named_counter_kind("craft"),
+        v2::KeywordKind::Offspring => lower_named_counter_kind("offspring"),
+        v2::KeywordKind::Impending => lower_named_counter_kind("impending"),
+        v2::KeywordKind::Harmonize => lower_named_counter_kind("harmonize"),
+        v2::KeywordKind::Mobilize => lower_named_counter_kind("mobilize"),
+        v2::KeywordKind::Rampage => lower_named_counter_kind("rampage"),
+        v2::KeywordKind::Bushido => lower_named_counter_kind("bushido"),
+        v2::KeywordKind::Modular => lower_named_counter_kind("modular"),
+        v2::KeywordKind::Sunburst => lower_named_counter_kind("sunburst"),
+        v2::KeywordKind::Dredge => lower_named_counter_kind("dredge"),
+        v2::KeywordKind::Bloodthirst => lower_named_counter_kind("bloodthirst"),
+        v2::KeywordKind::Graft => lower_named_counter_kind("graft"),
+        v2::KeywordKind::Ripple => lower_named_counter_kind("ripple"),
+        v2::KeywordKind::Recover => lower_named_counter_kind("recover"),
+        v2::KeywordKind::Frenzy => lower_named_counter_kind("frenzy"),
+        v2::KeywordKind::Absorb => lower_named_counter_kind("absorb"),
+        v2::KeywordKind::Fortify => lower_named_counter_kind("fortify"),
+        v2::KeywordKind::Transfigure => lower_named_counter_kind("transfigure"),
+        v2::KeywordKind::Champion => lower_named_counter_kind("champion"),
+        v2::KeywordKind::Prowl => lower_named_counter_kind("prowl"),
+        v2::KeywordKind::Reinforce => lower_named_counter_kind("reinforce"),
+        v2::KeywordKind::Conspire => lower_named_counter_kind("conspire"),
+        v2::KeywordKind::Devour => lower_named_counter_kind("devour"),
+        v2::KeywordKind::Scavenge => lower_named_counter_kind("scavenge"),
+        v2::KeywordKind::Unleash => lower_named_counter_kind("unleash"),
+        v2::KeywordKind::Tribute => lower_named_counter_kind("tribute"),
+        v2::KeywordKind::Melee => lower_named_counter_kind("melee"),
+        v2::KeywordKind::Undaunted => lower_named_counter_kind("undaunted"),
+        v2::KeywordKind::Ingest => lower_named_counter_kind("ingest"),
+        v2::KeywordKind::Meld => lower_named_counter_kind("meld"),
+        v2::KeywordKind::Ravenous => lower_named_counter_kind("ravenous"),
+        v2::KeywordKind::Demonstrate => lower_named_counter_kind("demonstrate"),
+        v2::KeywordKind::Freerunning => lower_named_counter_kind("freerunning"),
+        v2::KeywordKind::Splice => lower_named_counter_kind("splice"),
+        v2::KeywordKind::Soulshift => lower_named_counter_kind("soulshift"),
+        v2::KeywordKind::Firebending => lower_named_counter_kind("firebending"),
+        v2::KeywordKind::Replicate => lower_named_counter_kind("replicate"),
+        v2::KeywordKind::Sneak => lower_named_counter_kind("sneak"),
+        v2::KeywordKind::Teamwork => lower_named_counter_kind("teamwork"),
+        v2::KeywordKind::Mayhem => lower_named_counter_kind("mayhem"),
+        v2::KeywordKind::Amplify => lower_named_counter_kind("amplify"),
+        v2::KeywordKind::Gift => lower_named_counter_kind("gift"),
+        v2::KeywordKind::Provoke => lower_named_counter_kind("provoke"),
+        v2::KeywordKind::Transmute => lower_named_counter_kind("transmute"),
+        v2::KeywordKind::Increment => lower_named_counter_kind("increment"),
+        v2::KeywordKind::Paradigm => lower_named_counter_kind("paradigm"),
+        v2::KeywordKind::Offering => lower_named_counter_kind("offering"),
+        v2::KeywordKind::Haunt => lower_named_counter_kind("haunt"),
+        v2::KeywordKind::Storied => lower_named_counter_kind("storied"),
+        v2::KeywordKind::Tiered => lower_named_counter_kind("tiered"),
+        v2::KeywordKind::Epic => lower_named_counter_kind("epic"),
+        // Keep CR 122.1b / rules-granting keyword counters (Decayed, Ward, Toxic,
+        // Defender, Shroud, Flash, Protection, etc.) strictly fail-closed until
+        // supported by `EngineCounterKind`.
         _ => Err(LoweringError::Unsupported("v2:counter:unsupported-keyword")),
     }
 }
@@ -3548,6 +3681,55 @@ pub(crate) fn lower_object_filter_resolving_attached_target(
                     }
                     return Ok(lowered);
                 }
+            }
+        }
+
+        // Resolve an embedded single-target battlefield stat bound (e.g. Fell the Mighty:
+        // "all creatures with power greater than target creature's power") by registering
+        // the target on `acc` and rewriting the bound's subject to `SameTarget`.
+        let mut stat_target_idx: Option<usize> = None;
+        let mut multi_stat_targets = false;
+        for (idx, bound) in flt.stat_bounds.iter().enumerate() {
+            if let v2::ValueExpr::ObjectStat { subject, stat } = bound.value.as_ref()
+                && matches!(
+                    stat,
+                    ast::StatKind::Power | ast::StatKind::Toughness | ast::StatKind::ManaValue
+                )
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::TargetObject {
+                        count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                        ..
+                    }
+                )
+            {
+                if stat_target_idx.is_some() {
+                    multi_stat_targets = true;
+                    break;
+                }
+                stat_target_idx = Some(idx);
+            }
+        }
+        if !multi_stat_targets
+            && let Some(idx) = stat_target_idx
+            && let v2::ValueExpr::ObjectStat { subject, stat } = flt.stat_bounds[idx].value.as_ref()
+        {
+            let (bt, tc) = lower_subject_to_target(subject, ctx)?;
+            if matches!(
+                bt,
+                BodyTarget::Object {
+                    zone: TargetZone::Battlefield,
+                    ..
+                }
+            ) {
+                acc.register_target(bt, tc)?;
+                ctx.has_object_target = true;
+                let mut cleaned = flt.clone();
+                *cleaned.stat_bounds[idx].value = v2::ValueExpr::ObjectStat {
+                    subject: Box::new(v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget)),
+                    stat: *stat,
+                };
+                return lower_object_filter(&cleaned, ctx);
             }
         }
     }

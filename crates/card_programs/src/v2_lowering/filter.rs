@@ -234,6 +234,80 @@ pub(crate) fn is_no_abilities_predicate(pred: &v2::FilterPredicate) -> bool {
         && ex.predicates.is_empty()
 }
 
+/// Returns true when `pred` is the canonical v2 IR double-negation encoding of
+/// `with abilities` / `with one or more abilities`.
+#[must_use]
+pub(crate) fn is_has_abilities_predicate(pred: &v2::FilterPredicate) -> bool {
+    let v2::FilterPredicate::Exclude(subj) = pred else {
+        return false;
+    };
+    let v2::SubjectRef::Each(ex) = subj.as_ref() else {
+        return false;
+    };
+    let [inner] = ex.predicates.as_slice() else {
+        return false;
+    };
+    is_no_abilities_predicate(inner)
+        && !ex.is_ability
+        && !ex.any_permanent
+        && !ex.any_card
+        && !ex.any_spell
+        && ex.all_types.is_empty()
+        && ex.any_types.is_empty()
+        && ex.forbidden_types.is_empty()
+        && ex.required_supertypes.is_empty()
+        && ex.forbidden_supertypes.is_empty()
+        && ex.subtypes.is_empty()
+        && ex.forbidden_subtypes.is_empty()
+        && ex.any_colors.is_empty()
+        && ex.forbidden_colors.is_empty()
+        && ex.color_arity.is_none()
+        && ex.controller.is_none()
+        && ex.owner.is_none()
+        && ex.zones.is_empty()
+        && ex.combat.is_none()
+        && ex.tapped.is_none()
+        && ex.token.is_none()
+        && ex.required_keywords.is_empty()
+        && ex.forbidden_keywords.is_empty()
+        && ex.stat_bounds.is_empty()
+        && ex.flags.is_empty()
+}
+
+/// Returns true when `flt` matches precisely "creatures with abilities" (no extra constraints).
+#[must_use]
+pub(crate) fn is_creatures_with_abilities_filter(flt: &v2::ObjectFilter) -> bool {
+    let [pred] = flt.predicates.as_slice() else {
+        return false;
+    };
+    let creature_or_empty = (flt.all_types.is_empty() && flt.any_types.is_empty())
+        || (flt.all_types == ast::CardTypeMask::CREATURE && flt.any_types.is_empty())
+        || (flt.any_types == ast::CardTypeMask::CREATURE && flt.all_types.is_empty());
+    is_has_abilities_predicate(pred)
+        && creature_or_empty
+        && !flt.is_ability
+        && !flt.any_card
+        && !flt.any_spell
+        && flt.forbidden_types.is_empty()
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.color_arity.is_none()
+        && flt.controller.is_none()
+        && flt.owner.is_none()
+        && flt.zones.is_empty()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.stat_bounds.is_empty()
+        && flt.flags.is_empty()
+}
+
 fn is_plain_anchor_count_filter(f: &v2::ObjectFilter) -> bool {
     f.forbidden_types.is_empty()
         && f.required_supertypes.is_empty()
@@ -1151,6 +1225,33 @@ fn lower_power_filter(
             anchor,
         });
     }
+    if let v2::ValueExpr::Sub(lhs, rhs) = val
+        && matches!(
+            rhs.as_ref(),
+            v2::ValueExpr::ObjectStat {
+                subject,
+                stat: ast::StatKind::Toughness,
+            } if matches!(
+                subject.as_ref(),
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+            )
+        )
+        && let Some(n) = lower_value_const(lhs)
+    {
+        return match op {
+            ast::CompareOp::Le => u16::try_from(n)
+                .map(PowerFilter::TotalPtAtMost)
+                .map_err(|_| LoweringError::Unsupported("v2:filter:negative-power-max")),
+            ast::CompareOp::Lt => n
+                .checked_sub(1)
+                .and_then(|v| u16::try_from(v).ok())
+                .map(PowerFilter::TotalPtAtMost)
+                .ok_or(LoweringError::Unsupported("v2:filter:negative-power-max")),
+            ast::CompareOp::Ge | ast::CompareOp::Gt | ast::CompareOp::Eq => {
+                Err(LoweringError::Unsupported("v2:filter:dynamic-power-bound"))
+            }
+        };
+    }
     Err(LoweringError::Unsupported("v2:filter:dynamic-power-bound"))
 }
 
@@ -1609,6 +1710,21 @@ fn apply_predicates_to_clause(
             }
             v2::FilterPredicate::Exclude(subj) => match subj.as_ref() {
                 v2::SubjectRef::SelfObject => apply_exclude_self(clause, ctx.in_trigger)?,
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::EnchantedCreature
+                    | v2::AnaphoraRef::EnchantedPermanent
+                    | v2::AnaphoraRef::EquippedCreature,
+                ) => {
+                    if !matches!(
+                        clause.source_relation,
+                        SourceRelation::Any | SourceRelation::OtherThanAttachedHost
+                    ) {
+                        return Err(LoweringError::Unsupported(
+                            "v2:filter:conflicting-source-relation",
+                        ));
+                    }
+                    clause.source_relation = SourceRelation::OtherThanAttachedHost;
+                }
                 v2::SubjectRef::Group(ex_flt) => {
                     if is_basic_land_only_filter(ex_flt) {
                         deferred_exclude_basic_land = true;
@@ -2701,6 +2817,27 @@ fn apply_shares_property_with_target(
     }
 }
 
+fn card_type_mask_from_bits(bits: u16) -> EngineCardTypeMask {
+    const ALL: [EngineCardTypeMask; 9] = [
+        EngineCardTypeMask::BATTLE,
+        EngineCardTypeMask::PLANESWALKER,
+        EngineCardTypeMask::LAND,
+        EngineCardTypeMask::ARTIFACT,
+        EngineCardTypeMask::CREATURE,
+        EngineCardTypeMask::ENCHANTMENT,
+        EngineCardTypeMask::KINDRED,
+        EngineCardTypeMask::INSTANT,
+        EngineCardTypeMask::SORCERY,
+    ];
+    let mut out = EngineCardTypeMask::EMPTY;
+    for flag in ALL {
+        if (bits & flag.bits()) != 0 {
+            out = out.union(flag);
+        }
+    }
+    out
+}
+
 fn apply_excluded_group_filter(
     clause: &mut ObjectClause,
     ex: &v2::ObjectFilter,
@@ -2708,7 +2845,9 @@ fn apply_excluded_group_filter(
 ) -> LowerResult<()> {
     // Only fold simple single-axis exclusions (single forbidden card type, subtype, color,
     // counter kind, keyword, token, tapped, or self exclusion) so we never approximate
-    // complex negated conjunctions.
+    // complex negated conjunctions. When the outer `clause` already guarantees a factor
+    // of `ex` (e.g. `clause` requires Creature and `ex` is "black creatures"), stripping
+    // that guaranteed factor is exact by Boolean algebra: `P & !(A & B) == P & !B` when `P => A`.
     let no_extra = ex.forbidden_types.is_empty()
         && ex.forbidden_supertypes.is_empty()
         && ex.forbidden_subtypes.is_empty()
@@ -2720,17 +2859,58 @@ fn apply_excluded_group_filter(
     if !no_extra {
         return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
     }
-    let has_types = !ex.all_types.is_empty() || !ex.any_types.is_empty();
+    let guaranteed_type_bits = clause.required_types.bits()
+        | if clause.any_types.bits().count_ones() == 1 {
+            clause.any_types.bits()
+        } else {
+            0
+        };
+    // Guard against Aura/Equipment anaphora parsed as `ObjectFilter { any_types: CREATURE, flags: ENCHANTED | EQUIPPED }`.
+    let block_type_strip = ex.flags.contains(v2::FilterFlags::ENCHANTED)
+        || ex.flags.contains(v2::FilterFlags::EQUIPPED);
+    let mut eff_all_types = lower_engine_type_mask(ex.all_types);
+    let mut eff_any_types = lower_engine_type_mask(ex.any_types);
+    if !block_type_strip && guaranteed_type_bits != 0 {
+        if !eff_all_types.is_empty() && eff_any_types.is_empty() {
+            eff_all_types = card_type_mask_from_bits(eff_all_types.bits() & !guaranteed_type_bits);
+        } else if !eff_any_types.is_empty()
+            && eff_all_types.is_empty()
+            && (eff_any_types.bits() & guaranteed_type_bits) != 0
+        {
+            eff_any_types = EngineCardTypeMask::EMPTY;
+        }
+    }
+    let eff_controller = match (ex.controller, clause.controller) {
+        (Some(ast::ControllerRelation::You), ControllerFilter::You) => None,
+        (
+            Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents),
+            ControllerFilter::Opponent,
+        ) => None,
+        (Some(ast::ControllerRelation::NotYou), ControllerFilter::NotYou) => None,
+        (other, _) => other,
+    };
+    let eff_token = if ex.token.is_some() && ex.token == clause.token {
+        None
+    } else {
+        ex.token
+    };
+    let eff_tapped = if ex.tapped.is_some() && ex.tapped == clause.tapped {
+        None
+    } else {
+        ex.tapped
+    };
+
+    let has_types = !eff_all_types.is_empty() || !eff_any_types.is_empty();
     let has_supertypes = !ex.required_supertypes.is_empty();
     let has_subs = !ex.subtypes.is_empty();
     let has_colors = !ex.any_colors.is_empty();
     let has_color_arity = ex.color_arity.is_some();
-    let has_controller = ex.controller.is_some();
+    let has_controller = eff_controller.is_some();
     let has_combat = ex.combat.is_some();
     let has_preds = !ex.predicates.is_empty();
     let has_kws = !ex.required_keywords.is_empty();
-    let has_token = ex.token.is_some();
-    let has_tapped = ex.tapped.is_some();
+    let has_token = eff_token.is_some();
+    let has_tapped = eff_tapped.is_some();
     let has_flags = !ex.flags.is_empty();
     let active_axes = u8::from(has_types)
         + u8::from(has_supertypes)
@@ -2744,6 +2924,9 @@ fn apply_excluded_group_filter(
         + u8::from(has_token)
         + u8::from(has_tapped)
         + u8::from(has_flags);
+    if active_axes == 0 {
+        return Err(LoweringError::Unsupported("v2:filter:pred:empty-exclude"));
+    }
     if active_axes != 1 {
         return Err(LoweringError::Unsupported(
             "v2:filter:pred:multi-axis-exclude",
@@ -2763,7 +2946,7 @@ fn apply_excluded_group_filter(
         clause.color = inverted;
         return Ok(());
     }
-    if let Some(ctrl) = ex.controller {
+    if let Some(ctrl) = eff_controller {
         let inverted = match ctrl {
             ast::ControllerRelation::You => ControllerFilter::NotYou,
             ast::ControllerRelation::NotYou => ControllerFilter::You,
@@ -2871,7 +3054,7 @@ fn apply_excluded_group_filter(
         }
         return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
     }
-    if let Some(tok) = ex.token {
+    if let Some(tok) = eff_token {
         let want = !tok;
         if clause.token.is_some_and(|prev| prev != want) {
             return Err(LoweringError::Unsupported("v2:filter:pred:token-conflict"));
@@ -2879,7 +3062,7 @@ fn apply_excluded_group_filter(
         clause.token = Some(want);
         return Ok(());
     }
-    if let Some(tap) = ex.tapped {
+    if let Some(tap) = eff_tapped {
         let want = !tap;
         if clause.tapped.is_some_and(|prev| prev != want) {
             return Err(LoweringError::Unsupported("v2:filter:pred:tapped-conflict"));
@@ -2933,13 +3116,14 @@ fn apply_excluded_group_filter(
         return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
     }
     if has_types {
-        if ex.all_types.0.count_ones() + ex.any_types.0.count_ones() > 1 && !ex.all_types.is_empty()
+        if eff_all_types.bits().count_ones() + eff_any_types.bits().count_ones() > 1
+            && !eff_all_types.is_empty()
         {
             return Err(LoweringError::Unsupported(
                 "v2:filter:pred:conjunctive-type-exclude",
             ));
         }
-        let mask = lower_engine_type_mask(ex.all_types.union(ex.any_types));
+        let mask = eff_all_types.union(eff_any_types);
         clause.forbidden_types = clause.forbidden_types.union(mask);
         return Ok(());
     }
@@ -2958,12 +3142,38 @@ fn apply_excluded_group_filter(
             }
         }
         if !rem.is_empty() {
-            if clause.subtypes != SubtypeFilter::Any {
-                return Err(LoweringError::Unsupported(
-                    "v2:filter:pred:exclude-subtype-conflict",
-                ));
+            if let SubtypeFilter::NotLandMask(mask) = clause.subtypes
+                && rem.iter().all(|s| matches!(s, SingleSubtype::Land(_)))
+            {
+                let mut new_mask = mask;
+                for s in rem {
+                    if let SingleSubtype::Land(lt) = s {
+                        new_mask |= lt.bit();
+                    }
+                }
+                clause.subtypes = SubtypeFilter::NotLandMask(new_mask);
+                return Ok(());
             }
-            clause.subtypes = build_negative_subtype_filter(&rem)?;
+            let mut combined: Vec<SingleSubtype> = match clause.subtypes {
+                SubtypeFilter::Any => Vec::new(),
+                SubtypeFilter::Lacks(ct) => vec![SingleSubtype::Creature(ct)],
+                SubtypeFilter::NotLand(lt) => vec![SingleSubtype::Land(lt)],
+                SubtypeFilter::NoneOfList(list) => list.as_slice().to_vec(),
+                SubtypeFilter::NoneOf(arr) => {
+                    arr.into_iter().map(SingleSubtype::Creature).collect()
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:exclude-subtype-conflict",
+                    ));
+                }
+            };
+            for s in rem {
+                if !combined.contains(&s) {
+                    combined.push(s);
+                }
+            }
+            clause.subtypes = build_negative_subtype_filter(&combined)?;
         }
         return Ok(());
     }
@@ -3389,13 +3599,21 @@ fn apply_excluded_group_to_selector(
     ex: &v2::ObjectFilter,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<()> {
+    let eff_controller = match (ex.controller, sel.controller) {
+        (Some(ast::ControllerRelation::You), ControllerSelector::SourceController) => None,
+        (
+            Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents),
+            ControllerSelector::Opponents,
+        ) => None,
+        (other, _) => other,
+    };
     let no_extra = ex.forbidden_types.is_empty()
         && ex.forbidden_supertypes.is_empty()
         && ex.forbidden_subtypes.is_empty()
         && ex.any_colors.is_empty()
         && ex.forbidden_colors.is_empty()
         && ex.color_arity.is_none()
-        && ex.controller.is_none()
+        && eff_controller.is_none()
         && ex.owner.is_none()
         && ex.zones.is_empty()
         && ex.combat.is_none()
@@ -3406,13 +3624,41 @@ fn apply_excluded_group_to_selector(
             "v2:selector:unsupported-predicate",
         ));
     }
-    let has_types = !ex.all_types.is_empty() || !ex.any_types.is_empty();
+    let mut guaranteed_types = sel.required_types.clone();
+    if sel.any_types.len() == 1 {
+        guaranteed_types.extend(sel.any_types.iter().copied());
+    }
+    let block_type_strip = ex.flags.contains(v2::FilterFlags::ENCHANTED)
+        || ex.flags.contains(v2::FilterFlags::EQUIPPED);
+    let mut eff_all_types = lower_card_type_set(ex.all_types);
+    let mut eff_any_types = lower_card_type_set(ex.any_types);
+    if !block_type_strip && !guaranteed_types.is_empty() {
+        if !eff_all_types.is_empty() && eff_any_types.is_empty() {
+            eff_all_types.retain(|ct| !guaranteed_types.contains(ct));
+        } else if !eff_any_types.is_empty()
+            && eff_all_types.is_empty()
+            && eff_any_types.iter().any(|ct| guaranteed_types.contains(ct))
+        {
+            eff_any_types.clear();
+        }
+    }
+    let eff_token = if ex.token.is_some() && ex.token == sel.token {
+        None
+    } else {
+        ex.token
+    };
+    let eff_tapped = match ex.tapped {
+        Some(true) if sel.requires_tapped => None,
+        Some(false) if sel.requires_untapped => None,
+        other => other,
+    };
+    let has_types = !eff_all_types.is_empty() || !eff_any_types.is_empty();
     let has_supertypes = !ex.required_supertypes.is_empty();
     let has_subs = !ex.subtypes.is_empty();
     let has_preds = !ex.predicates.is_empty();
     let has_kws = !ex.required_keywords.is_empty();
-    let has_token = ex.token.is_some();
-    let has_tapped = ex.tapped.is_some();
+    let has_token = eff_token.is_some();
+    let has_tapped = eff_tapped.is_some();
     let has_flags = !ex.flags.is_empty();
     let active_axes = u8::from(has_types)
         + u8::from(has_supertypes)
@@ -3428,14 +3674,13 @@ fn apply_excluded_group_to_selector(
         ));
     }
     if has_types {
-        if ex.all_types.0.count_ones() + ex.any_types.0.count_ones() > 1 && !ex.all_types.is_empty()
-        {
+        if eff_all_types.len() + eff_any_types.len() > 1 && !eff_all_types.is_empty() {
             return Err(LoweringError::Unsupported(
                 "v2:selector:unsupported-predicate",
             ));
         }
-        sel.forbidden_types
-            .extend(lower_card_type_set(ex.all_types.union(ex.any_types)));
+        sel.forbidden_types.extend(eff_all_types);
+        sel.forbidden_types.extend(eff_any_types);
         return Ok(());
     }
     if has_supertypes {
@@ -3487,7 +3732,7 @@ fn apply_excluded_group_to_selector(
             "v2:selector:unsupported-predicate",
         ));
     }
-    if let Some(tok) = ex.token {
+    if let Some(tok) = eff_token {
         let want = !tok;
         if sel.token.is_some_and(|prev| prev != want) {
             return Err(LoweringError::Unsupported(
@@ -3497,7 +3742,7 @@ fn apply_excluded_group_to_selector(
         sel.token = Some(want);
         return Ok(());
     }
-    if let Some(tap) = ex.tapped {
+    if let Some(tap) = eff_tapped {
         if tap {
             if sel.requires_tapped {
                 return Err(LoweringError::Unsupported(

@@ -31,11 +31,11 @@ use spellwake_engine::{
         ObjectClause, ObjectFilter, PlayerRelation, Program, ProgramKind, ResolvingPlayer,
         SelfFlashPermission, SourceRelation, SpellModes, SpellSubtype, SplitCard,
         StatusTriggerKind, TriggerCondition, TriggerEvent, TriggerGrouping, TriggerSpec,
-        TriggerZone, TriggeredAbility, ValueExpr as EngineValueExpr,
+        TriggerZone, TriggeredAbility, TriggeredModes, ValueExpr as EngineValueExpr,
     },
     toolbox::{
-        ApplyContinuousSpec, CounterOp, MutateObjectSpec, ObjectMutation, ObjectQuery,
-        PlayerMutation, RandomEventOp, StackOpSpec,
+        ApplyContinuousSpec, ChoiceCategory, CounterOp, MutateObjectSpec, ObjectMutation,
+        ObjectQuery, PlayerMutation, PlayerSelector, PromptDomain, RandomEventOp, StackOpSpec,
     },
     turn::Step,
 };
@@ -48,7 +48,7 @@ use spellwake_oracle_compiler::{
 };
 
 use crate::v2_lowering::{
-    atoms::{lower_step, target_is_object_like},
+    atoms::{lower_step, lower_subject_to_target, target_is_object_like},
     card_meta::{FaceMetaOptions, build_base_program, parse_color_indicator, parse_type_line},
     condition::lower_resolution_condition,
     cost::{
@@ -138,7 +138,7 @@ fn lower_granted_face_inner(
                 lower_activated_ability(cost, &fused, restrictions, &mut scratch, ctx)?;
             }
             v2::Ability::Triggered { trigger, body } => {
-                let fused = fuse_create_token_grant_ability(body);
+                let fused = normalize_triggered_body_effects(trigger, body);
                 let lowered = lower_triggered_ability(trigger, &fused, ctx)?;
                 scratch.triggered.extend(lowered);
             }
@@ -152,6 +152,8 @@ fn lower_granted_face_inner(
             }
         }
     }
+
+    promote_modal_reflexive_triggers_in_program(&mut scratch);
 
     // Fail closed if any lowered keyword/ability/static relied on auxiliary Program maps that
     // the caller's granted-ability carrier does not support.
@@ -392,8 +394,28 @@ fn is_created_token_anaphora(subject: &v2::SubjectRef) -> bool {
 
 /// Fuse `[CreateToken(Creature), MutateObject(token_anaphora, GrantAbility(face), Permanent|Instant)]`
 /// into `TokenSpec::Creature.abilities` whenever `face` carries static abilities so the token's
-/// own `Program` hosts those static abilities natively (CR 707.2).
+/// own `Program` hosts those static abilities natively (CR 707.2), then apply typed `v2::Effect`
+/// normalizations (scoped duration push-down, delayed end-of-combat one-shots, dynamic `Unless`
+/// mana reduction fusion, temporary `ZoneCastPermission` to `GrantPlayPermission`, redundant
+/// face-down exile look-at elision, and counter-removal reflexive trigger fusion).
 fn fuse_create_token_grant_ability(effects: &[v2::Effect]) -> Vec<v2::Effect> {
+    let fused = fuse_create_token_grant_ability_inner(effects);
+    normalize_effects_v2(&fused, false, false)
+}
+
+fn normalize_triggered_body_effects(
+    trigger: &v2::TriggerSpec,
+    effects: &[v2::Effect],
+) -> Vec<v2::Effect> {
+    let fused = fuse_create_token_grant_ability_inner(effects);
+    let self_gy = trigger
+        .intervening_if
+        .as_ref()
+        .is_some_and(cond_requires_self_in_graveyard);
+    normalize_effects_v2(&fused, false, self_gy)
+}
+
+fn fuse_create_token_grant_ability_inner(effects: &[v2::Effect]) -> Vec<v2::Effect> {
     let mut out = Vec::with_capacity(effects.len());
     let mut i = 0;
     while i < effects.len() {
@@ -430,7 +452,7 @@ fn fuse_create_token_grant_ability_in_effect(eff: &v2::Effect) -> v2::Effect {
                     modes: modes
                         .iter()
                         .map(|m| v2::ModalMode {
-                            body: fuse_create_token_grant_ability(&m.body),
+                            body: fuse_create_token_grant_ability_inner(&m.body),
                         })
                         .collect(),
                 },
@@ -439,20 +461,20 @@ fn fuse_create_token_grant_ability_in_effect(eff: &v2::Effect) -> v2::Effect {
                         .iter()
                         .map(|m| v2::SpreeMode {
                             cost: m.cost.clone(),
-                            body: fuse_create_token_grant_ability(&m.body),
+                            body: fuse_create_token_grant_ability_inner(&m.body),
                         })
                         .collect(),
                 },
                 v2::ChoiceKind::VillainousChoice { options } => v2::ChoiceKind::VillainousChoice {
                     options: options
                         .iter()
-                        .map(|opt| fuse_create_token_grant_ability(opt))
+                        .map(|opt| fuse_create_token_grant_ability_inner(opt))
                         .collect(),
                 },
                 v2::ChoiceKind::ChooseBranch(branches) => v2::ChoiceKind::ChooseBranch(
                     branches
                         .iter()
-                        .map(|b| fuse_create_token_grant_ability(b))
+                        .map(|b| fuse_create_token_grant_ability_inner(b))
                         .collect(),
                 ),
                 other => other.clone(),
@@ -464,7 +486,7 @@ fn fuse_create_token_grant_ability_in_effect(eff: &v2::Effect) -> v2::Effect {
         }
         v2::Effect::Optional { actor, body } => v2::Effect::Optional {
             actor: *actor,
-            body: fuse_create_token_grant_ability(body),
+            body: fuse_create_token_grant_ability_inner(body),
         },
         v2::Effect::BranchCondition {
             condition,
@@ -472,18 +494,18 @@ fn fuse_create_token_grant_ability_in_effect(eff: &v2::Effect) -> v2::Effect {
             else_body,
         } => v2::Effect::BranchCondition {
             condition: condition.clone(),
-            then_body: fuse_create_token_grant_ability(then_body),
-            else_body: fuse_create_token_grant_ability(else_body),
+            then_body: fuse_create_token_grant_ability_inner(then_body),
+            else_body: fuse_create_token_grant_ability_inner(else_body),
         },
         v2::Effect::IfPrevious { succeeded, body } => v2::Effect::IfPrevious {
             succeeded: *succeeded,
-            body: fuse_create_token_grant_ability(body),
+            body: fuse_create_token_grant_ability_inner(body),
         },
         v2::Effect::ReflexiveTrigger(body) => {
-            v2::Effect::ReflexiveTrigger(fuse_create_token_grant_ability(body))
+            v2::Effect::ReflexiveTrigger(fuse_create_token_grant_ability_inner(body))
         }
         v2::Effect::ReplacePrevious(body) => {
-            v2::Effect::ReplacePrevious(fuse_create_token_grant_ability(body))
+            v2::Effect::ReplacePrevious(fuse_create_token_grant_ability_inner(body))
         }
         v2::Effect::Unless {
             body,
@@ -491,27 +513,27 @@ fn fuse_create_token_grant_ability_in_effect(eff: &v2::Effect) -> v2::Effect {
             cost,
             condition,
         } => v2::Effect::Unless {
-            body: fuse_create_token_grant_ability(body),
+            body: fuse_create_token_grant_ability_inner(body),
             payer: *payer,
             cost: cost.clone(),
             condition: condition.clone(),
         },
         v2::Effect::UnlessEffect { body, unless } => v2::Effect::UnlessEffect {
-            body: fuse_create_token_grant_ability(body),
-            unless: fuse_create_token_grant_ability(unless),
+            body: fuse_create_token_grant_ability_inner(body),
+            unless: fuse_create_token_grant_ability_inner(unless),
         },
         v2::Effect::ForEach { over, body } => v2::Effect::ForEach {
             over: over.clone(),
-            body: fuse_create_token_grant_ability(body),
+            body: fuse_create_token_grant_ability_inner(body),
         },
         v2::Effect::BindVariable { var, expr, body } => v2::Effect::BindVariable {
             var: *var,
             expr: expr.clone(),
-            body: fuse_create_token_grant_ability(body),
+            body: fuse_create_token_grant_ability_inner(body),
         },
         v2::Effect::DelayedTrigger { trigger, body } => v2::Effect::DelayedTrigger {
             trigger: trigger.clone(),
-            body: fuse_create_token_grant_ability(body),
+            body: fuse_create_token_grant_ability_inner(body),
         },
         v2::Effect::ScopedDuration { duration, body } => v2::Effect::ScopedDuration {
             duration: duration.clone(),
@@ -519,17 +541,735 @@ fn fuse_create_token_grant_ability_in_effect(eff: &v2::Effect) -> v2::Effect {
                 duration,
                 v2::Duration::Permanent | v2::Duration::ForTheRestOfTheGame
             ) {
-                fuse_create_token_grant_ability(body)
+                fuse_create_token_grant_ability_inner(body)
             } else {
                 body.clone()
             },
         },
         v2::Effect::StartingWith { player, body } => v2::Effect::StartingWith {
             player: *player,
-            body: fuse_create_token_grant_ability(body),
+            body: fuse_create_token_grant_ability_inner(body),
         },
         other => other.clone(),
     }
+}
+
+fn pure_generic_mana_i32(mc: &v2::ManaCost) -> Option<i32> {
+    if mc.symbols.is_empty() {
+        return None;
+    }
+    let mut total: i32 = 0;
+    for sym in &mc.symbols {
+        match sym {
+            v2::ManaSymbol::Generic(n) => {
+                total = total.checked_add(i32::from(*n))?;
+            }
+            _ => return None,
+        }
+    }
+    (total > 0).then_some(total)
+}
+
+fn is_face_down_exile_effect(eff: &v2::Effect) -> bool {
+    match eff {
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Exile { face_down, .. },
+            modifiers,
+            ..
+        } => *face_down || modifiers.face_down,
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::SearchLibrary { .. },
+            to: Some(dest),
+            modifiers,
+            ..
+        } => dest.zone == v2::ZoneKind::Exile && modifiers.face_down,
+        _ => false,
+    }
+}
+
+fn is_while_exiled_duration(dur: &v2::Duration) -> bool {
+    matches!(dur, v2::Duration::ForAsLongAsExiled)
+        || matches!(
+            dur,
+            v2::Duration::ForAsLongAs(cond)
+                if matches!(
+                    cond.as_ref(),
+                    v2::ConditionExpr::SubjectCheck {
+                        kind: v2::SubjectConditionKind::RemainsExiled,
+                        ..
+                    } | v2::ConditionExpr::InZone {
+                        zone: v2::ZoneRef {
+                            zone: v2::ZoneKind::Exile,
+                            ..
+                        },
+                        ..
+                    }
+                )
+        )
+}
+
+fn is_redundant_face_down_look_at(eff: &v2::Effect) -> bool {
+    let v2::Effect::ScopedDuration { duration, body } = eff else {
+        return false;
+    };
+    if !is_while_exiled_duration(duration) {
+        return false;
+    }
+    matches!(
+        body.as_slice(),
+        [v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::You,
+            op: v2::ZoneOpKind::LookAt,
+            subject: v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::Them
+                    | v2::AnaphoraRef::ThatCard
+                    | v2::AnaphoraRef::ThoseCards
+                    | v2::AnaphoraRef::TheExiledCard
+            ),
+            from,
+            to: None,
+            count: None,
+            ..
+        }] if from.is_empty()
+    )
+}
+
+fn try_rewrite_temp_zone_cast_permission(
+    eff: &v2::Effect,
+    in_scoped_duration: bool,
+    self_graveyard_antecedent: bool,
+) -> Option<v2::Effect> {
+    let v2::Effect::ApplyContinuous { effect, duration } = eff else {
+        return None;
+    };
+    let v2::StaticAbility::ZoneCastPermission {
+        player,
+        filter: None,
+        subject: Some(subj),
+        zone: Some(zone_ref),
+        mode,
+        condition: None,
+    } = effect.as_ref()
+    else {
+        return None;
+    };
+    if !matches!(
+        zone_ref.zone,
+        v2::ZoneKind::Exile | v2::ZoneKind::Graveyard | v2::ZoneKind::Hand
+    ) {
+        return None;
+    }
+    let valid_duration = matches!(
+        duration,
+        v2::Duration::UntilEndOfTurn
+            | v2::Duration::UntilEndOfNextTurn
+            | v2::Duration::UntilYourNextEndStep
+            | v2::Duration::UntilYourNextUpkeep
+            | v2::Duration::ForAsLongAsExiled
+            | v2::Duration::ForAsLongAs(_)
+            | v2::Duration::Permanent
+            | v2::Duration::ForTheRestOfTheGame
+    ) || (in_scoped_duration && *duration == v2::Duration::Instant);
+    if !valid_duration {
+        return None;
+    }
+    let (cast_only, free) = match mode {
+        v2::CastPermissionMode::CastFromZone => (true, false),
+        v2::CastPermissionMode::WithoutPaying => (true, true),
+        v2::CastPermissionMode::PlayFromZone {
+            top_only: false,
+            lands: true,
+            spells: true,
+        } => (false, false),
+        v2::CastPermissionMode::PlayFromZone {
+            top_only: false,
+            lands: false,
+            spells: true,
+        } => (true, false),
+        _ => return None,
+    };
+    let rewritten_subj = if self_graveyard_antecedent
+        && zone_ref.zone == v2::ZoneKind::Graveyard
+        && matches!(subj, v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+    {
+        v2::SubjectRef::SelfObject
+    } else {
+        subj.clone()
+    };
+    Some(v2::Effect::MutatePlayer {
+        player: *player,
+        mutation: v2::PlayerMutation::GrantPlayPermission {
+            cast_only,
+            subject: Box::new(rewritten_subj),
+            free,
+        },
+        duration: duration.clone(),
+    })
+}
+
+fn try_fuse_unless_cost_reduction(current: &mut v2::Effect, next: &v2::Effect) -> bool {
+    let v2::Effect::Unless {
+        cost: cost_slot,
+        condition: None,
+        ..
+    } = current
+    else {
+        return false;
+    };
+    let Some(v2::Cost::Mana(base_mc)) = cost_slot.as_ref() else {
+        return false;
+    };
+    let Some(base_generic) = pure_generic_mana_i32(base_mc) else {
+        return false;
+    };
+    let v2::Effect::ApplyContinuous {
+        effect: static_eff,
+        duration: v2::Duration::Permanent | v2::Duration::Instant,
+    } = next
+    else {
+        return false;
+    };
+    let v2::StaticAbility::CostModifier {
+        subject,
+        delta,
+        less: true,
+        scale,
+        min_mana: None,
+        condition: None,
+    } = static_eff.as_ref()
+    else {
+        return false;
+    };
+    if *subject != v2::ObjectFilter::default() {
+        return false;
+    }
+    let Some(delta_generic) = pure_generic_mana_i32(delta) else {
+        return false;
+    };
+    let reduction = match scale {
+        None => v2::ValueExpr::Const(delta_generic),
+        Some(s) if delta_generic == 1 => s.clone(),
+        Some(s) => v2::ValueExpr::Mul(
+            Box::new(v2::ValueExpr::Const(delta_generic)),
+            Box::new(s.clone()),
+        ),
+    };
+    let net_expr = v2::ValueExpr::Sub(
+        Box::new(v2::ValueExpr::Const(base_generic)),
+        Box::new(reduction),
+    );
+    *cost_slot = Some(v2::Cost::ScaledMana {
+        base: v2::ManaCost {
+            symbols: vec![v2::ManaSymbol::Generic(1)],
+        },
+        scale: net_expr,
+    });
+    true
+}
+
+fn extract_self_counter_removed_delayed(
+    eff: &v2::Effect,
+) -> Option<(&v2::CounterKind, &[v2::Effect])> {
+    let v2::Effect::DelayedTrigger {
+        trigger: v2::DelayedTriggerKind::Event(trig),
+        body,
+    } = eff
+    else {
+        return None;
+    };
+    if trig.intervening_if.is_some() {
+        return None;
+    }
+    let [
+        v2::TriggerEvent::CounterEvent {
+            subject: v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+            kind,
+            event:
+                v2::CounterTriggerKind::Removed {
+                    while_exiled: false,
+                },
+        },
+    ] = trig.events.as_slice()
+    else {
+        return None;
+    };
+    Some((kind, body.as_slice()))
+}
+
+fn self_remove_counter_kind(eff: &v2::Effect) -> Option<&v2::CounterKind> {
+    match eff {
+        v2::Effect::MutateObject {
+            subject: v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+            mutation: v2::ObjectMutation::RemoveCounters { kind, .. },
+            duration: v2::Duration::Instant,
+        } => Some(kind),
+        v2::Effect::Optional {
+            actor: v2::PlayerRef::You,
+            body,
+        } => body.last().and_then(self_remove_counter_kind),
+        _ => None,
+    }
+}
+
+fn normalize_effects_v2(
+    effects: &[v2::Effect],
+    in_scoped_duration: bool,
+    self_graveyard_antecedent: bool,
+) -> Vec<v2::Effect> {
+    let mut out = Vec::with_capacity(effects.len());
+    let mut saw_face_down_exile = false;
+    let mut i = 0;
+    while i < effects.len() {
+        let raw = &effects[i];
+        if saw_face_down_exile {
+            if is_redundant_face_down_look_at(raw) {
+                i += 1;
+                continue;
+            }
+            if let v2::Effect::Optional {
+                actor: v2::PlayerRef::You,
+                body,
+            } = raw
+                && body.iter().any(is_redundant_face_down_look_at)
+            {
+                let remaining: Vec<v2::Effect> = body
+                    .iter()
+                    .filter(|e| !is_redundant_face_down_look_at(e))
+                    .cloned()
+                    .collect();
+                if !remaining.is_empty() {
+                    let norm_rem = normalize_effects_v2(
+                        &remaining,
+                        in_scoped_duration,
+                        self_graveyard_antecedent,
+                    );
+                    if !norm_rem.is_empty() {
+                        out.push(v2::Effect::Optional {
+                            actor: v2::PlayerRef::You,
+                            body: norm_rem,
+                        });
+                    }
+                }
+                i += 1;
+                continue;
+            }
+        }
+
+        let mut current =
+            normalize_single_effect_v2(raw, in_scoped_duration, self_graveyard_antecedent);
+        if is_face_down_exile_effect(&current) {
+            saw_face_down_exile = true;
+        }
+
+        if let Some(next) = effects.get(i + 1)
+            && try_fuse_unless_cost_reduction(&mut current, next)
+        {
+            i += 1;
+        }
+
+        if let Some((ev_kind, follow_body)) = effects
+            .get(i + 1)
+            .and_then(extract_self_counter_removed_delayed)
+        {
+            if let v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind: v2::ChoiceKind::ChooseBranch(branches),
+            } = &mut current
+                && branches.len() >= 2
+            {
+                let mut matching_idx: Option<usize> = None;
+                let mut multiple = false;
+                for (b_idx, branch) in branches.iter().enumerate() {
+                    if let Some(rem_kind) = branch.last().and_then(self_remove_counter_kind)
+                        && (matches!(ev_kind, v2::CounterKind::Any) || ev_kind == rem_kind)
+                        && matching_idx.replace(b_idx).is_some()
+                    {
+                        multiple = true;
+                        break;
+                    }
+                }
+                if !multiple && let Some(rem_idx) = matching_idx {
+                    branches[rem_idx].push(v2::Effect::ReflexiveTrigger(normalize_effects_v2(
+                        follow_body,
+                        false,
+                        false,
+                    )));
+                    out.push(current);
+                    i += 2;
+                    continue;
+                }
+            } else if let Some(rem_kind) = self_remove_counter_kind(&current)
+                && (matches!(ev_kind, v2::CounterKind::Any) || ev_kind == rem_kind)
+            {
+                out.push(current);
+                out.push(v2::Effect::ReflexiveTrigger(normalize_effects_v2(
+                    follow_body,
+                    false,
+                    false,
+                )));
+                i += 2;
+                continue;
+            }
+        }
+
+        out.push(current);
+        i += 1;
+    }
+    out
+}
+
+fn normalize_single_effect_v2(
+    eff: &v2::Effect,
+    in_scoped_duration: bool,
+    self_graveyard_antecedent: bool,
+) -> v2::Effect {
+    if let Some(rewritten) =
+        try_rewrite_temp_zone_cast_permission(eff, in_scoped_duration, self_graveyard_antecedent)
+    {
+        return rewritten;
+    }
+    match eff {
+        v2::Effect::ScopedDuration { duration, body } => {
+            if let [
+                v2::Effect::PromptChoice {
+                    chooser,
+                    kind: v2::ChoiceKind::ChooseBranch(branches),
+                },
+            ] = body.as_slice()
+                && !branches.is_empty()
+                && branches.iter().all(|b| !b.is_empty())
+            {
+                return v2::Effect::PromptChoice {
+                    chooser: *chooser,
+                    kind: v2::ChoiceKind::ChooseBranch(
+                        branches
+                            .iter()
+                            .map(|b| {
+                                vec![v2::Effect::ScopedDuration {
+                                    duration: duration.clone(),
+                                    body: normalize_effects_v2(b, true, self_graveyard_antecedent),
+                                }]
+                            })
+                            .collect(),
+                    ),
+                };
+            }
+            if let [
+                v2::Effect::PromptChoice {
+                    chooser,
+                    kind: v2::ChoiceKind::VillainousChoice { options },
+                },
+            ] = body.as_slice()
+                && !options.is_empty()
+                && options.iter().all(|b| !b.is_empty())
+            {
+                return v2::Effect::PromptChoice {
+                    chooser: *chooser,
+                    kind: v2::ChoiceKind::VillainousChoice {
+                        options: options
+                            .iter()
+                            .map(|b| {
+                                vec![v2::Effect::ScopedDuration {
+                                    duration: duration.clone(),
+                                    body: normalize_effects_v2(b, true, self_graveyard_antecedent),
+                                }]
+                            })
+                            .collect(),
+                    },
+                };
+            }
+            if *duration == v2::Duration::UntilEndOfCombat
+                && !body.is_empty()
+                && body.iter().all(|e| {
+                    matches!(
+                        e,
+                        v2::Effect::DealDamage { .. } | v2::Effect::AdjustLife { .. }
+                    )
+                })
+            {
+                return v2::Effect::DelayedTrigger {
+                    trigger: v2::DelayedTriggerKind::Step {
+                        step: spellwake_oracle_compiler::ast::TurnStepAst::EndOfCombat,
+                        owner: v2::StepOwner::Next,
+                    },
+                    body: normalize_effects_v2(body, false, false),
+                };
+            }
+            v2::Effect::ScopedDuration {
+                duration: duration.clone(),
+                body: normalize_effects_v2(body, true, self_graveyard_antecedent),
+            }
+        }
+        v2::Effect::PromptChoice { chooser, kind } => {
+            let new_kind = match kind {
+                v2::ChoiceKind::Modal { count, modes } => v2::ChoiceKind::Modal {
+                    count: *count,
+                    modes: modes
+                        .iter()
+                        .map(|m| v2::ModalMode {
+                            body: normalize_effects_v2(
+                                &m.body,
+                                in_scoped_duration,
+                                self_graveyard_antecedent,
+                            ),
+                        })
+                        .collect(),
+                },
+                v2::ChoiceKind::Spree { modes } => v2::ChoiceKind::Spree {
+                    modes: modes
+                        .iter()
+                        .map(|m| v2::SpreeMode {
+                            cost: m.cost.clone(),
+                            body: normalize_effects_v2(
+                                &m.body,
+                                in_scoped_duration,
+                                self_graveyard_antecedent,
+                            ),
+                        })
+                        .collect(),
+                },
+                v2::ChoiceKind::VillainousChoice { options } => v2::ChoiceKind::VillainousChoice {
+                    options: options
+                        .iter()
+                        .map(|opt| {
+                            normalize_effects_v2(opt, in_scoped_duration, self_graveyard_antecedent)
+                        })
+                        .collect(),
+                },
+                v2::ChoiceKind::ChooseBranch(branches) => v2::ChoiceKind::ChooseBranch(
+                    branches
+                        .iter()
+                        .map(|b| {
+                            normalize_effects_v2(b, in_scoped_duration, self_graveyard_antecedent)
+                        })
+                        .collect(),
+                ),
+                other => other.clone(),
+            };
+            v2::Effect::PromptChoice {
+                chooser: *chooser,
+                kind: new_kind,
+            }
+        }
+        v2::Effect::Optional { actor, body } => v2::Effect::Optional {
+            actor: *actor,
+            body: normalize_effects_v2(body, in_scoped_duration, self_graveyard_antecedent),
+        },
+        v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } => v2::Effect::BranchCondition {
+            condition: condition.clone(),
+            then_body: normalize_effects_v2(
+                then_body,
+                in_scoped_duration,
+                self_graveyard_antecedent,
+            ),
+            else_body: normalize_effects_v2(
+                else_body,
+                in_scoped_duration,
+                self_graveyard_antecedent,
+            ),
+        },
+        v2::Effect::IfPrevious { succeeded, body } => v2::Effect::IfPrevious {
+            succeeded: *succeeded,
+            body: normalize_effects_v2(body, in_scoped_duration, self_graveyard_antecedent),
+        },
+        v2::Effect::ReflexiveTrigger(body) => {
+            v2::Effect::ReflexiveTrigger(normalize_effects_v2(body, false, false))
+        }
+        v2::Effect::ReplacePrevious(body) => v2::Effect::ReplacePrevious(normalize_effects_v2(
+            body,
+            in_scoped_duration,
+            self_graveyard_antecedent,
+        )),
+        v2::Effect::Unless {
+            body,
+            payer,
+            cost,
+            condition,
+        } => v2::Effect::Unless {
+            body: normalize_effects_v2(body, in_scoped_duration, self_graveyard_antecedent),
+            payer: *payer,
+            cost: cost.clone(),
+            condition: condition.clone(),
+        },
+        v2::Effect::UnlessEffect { body, unless } => v2::Effect::UnlessEffect {
+            body: normalize_effects_v2(body, in_scoped_duration, self_graveyard_antecedent),
+            unless: normalize_effects_v2(unless, in_scoped_duration, self_graveyard_antecedent),
+        },
+        v2::Effect::ForEach { over, body } => v2::Effect::ForEach {
+            over: over.clone(),
+            body: normalize_effects_v2(body, in_scoped_duration, self_graveyard_antecedent),
+        },
+        v2::Effect::BindVariable { var, expr, body } => v2::Effect::BindVariable {
+            var: *var,
+            expr: expr.clone(),
+            body: normalize_effects_v2(body, in_scoped_duration, self_graveyard_antecedent),
+        },
+        v2::Effect::DelayedTrigger { trigger, body } => v2::Effect::DelayedTrigger {
+            trigger: trigger.clone(),
+            body: normalize_effects_v2(body, false, false),
+        },
+        v2::Effect::StartingWith { player, body } => v2::Effect::StartingWith {
+            player: *player,
+            body: normalize_effects_v2(body, in_scoped_duration, self_graveyard_antecedent),
+        },
+        other => other.clone(),
+    }
+}
+
+fn promote_modal_reflexive_triggers_in_program(program: &mut Program) {
+    if let ProgramKind::Spell(spell) = &mut program.kind {
+        promote_modal_reflexive_triggers_in_body(&mut spell.body);
+        if let Some(modes) = &mut spell.modes {
+            if let Some(p) = &mut modes.prefix {
+                promote_modal_reflexive_triggers_in_body(p);
+            }
+            if let Some(s) = &mut modes.suffix {
+                promote_modal_reflexive_triggers_in_body(s);
+            }
+            for m in &mut modes.additional {
+                promote_modal_reflexive_triggers_in_body(m);
+            }
+        }
+    }
+    for ab in &mut program.activated {
+        promote_modal_reflexive_triggers_in_body(&mut ab.body);
+    }
+    for modes in program.activation_modes.values_mut() {
+        if let Some(p) = &mut modes.prefix {
+            promote_modal_reflexive_triggers_in_body(p);
+        }
+        if let Some(s) = &mut modes.suffix {
+            promote_modal_reflexive_triggers_in_body(s);
+        }
+        for m in &mut modes.additional {
+            promote_modal_reflexive_triggers_in_body(m);
+        }
+    }
+    for tr in &mut program.triggered {
+        promote_modal_reflexive_triggers_in_body(&mut tr.body);
+    }
+}
+
+fn promote_modal_reflexive_triggers_in_body(body: &mut ExecutableBody) {
+    if let Some(modes) = body.triggered_modes_mut() {
+        if let Some(prefix) = &mut modes.prefix {
+            promote_modal_reflexive_triggers_in_body(prefix);
+        }
+        if let Some(suffix) = &mut modes.suffix {
+            promote_modal_reflexive_triggers_in_body(suffix);
+        }
+        for opt in &mut modes.options {
+            promote_modal_reflexive_triggers_in_body(opt);
+        }
+    }
+    for ins in &mut body.instructions {
+        match ins {
+            Instruction::EmitReflexiveTrigger { body: ref_body } => {
+                promote_modal_reflexive_triggers_in_body(ref_body);
+                try_promote_modal_reflexive_body(ref_body);
+            }
+            Instruction::PromptChoice(spec) => {
+                for branch in &mut spec.option_branches {
+                    promote_modal_reflexive_triggers_in_body(branch);
+                }
+            }
+            Instruction::ForEach { body: sub, .. }
+            | Instruction::ForEachPlayerQuery { body: sub, .. }
+            | Instruction::RepeatLoop { body: sub, .. }
+            | Instruction::ScheduleDelayedStepTrigger { body: sub, .. }
+            | Instruction::ScheduleDelayedEventTrigger { body: sub, .. }
+            | Instruction::FixedTargetClause(sub) => {
+                promote_modal_reflexive_triggers_in_body(sub);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
+    let has_incompatible_bounds = ref_body
+        .permanent_target_bounds()
+        .is_some_and(|b| !(b == (0, 1) && ref_body.is_up_to_one_target()));
+    if ref_body.triggered_modes().is_some()
+        || has_incompatible_bounds
+        || ref_body.has_x_target_count()
+        || ref_body.has_up_to_x_target_count()
+        || ref_body.instructions.len() != 1
+    {
+        return;
+    }
+    let can_promote = matches!(
+        &ref_body.instructions[0],
+        Instruction::PromptChoice(spec)
+            if spec.category == ChoiceCategory::Modal
+                && spec.chooser == PlayerSelector::Resolving(ResolvingPlayer::Controller)
+                && matches!(
+                    spec.domain,
+                    PromptDomain::Options {
+                        min,
+                        max,
+                        allow_repeat,
+                        ..
+                    } if min >= 1
+                        && max >= min
+                        && spec.option_branches.len() >= 2
+                        && (allow_repeat || usize::from(max) <= spec.option_branches.len())
+                )
+                && spec
+                    .option_branches
+                    .iter()
+                    .all(|b| !b.instructions.is_empty() && b.triggered_modes().is_none())
+                && (ref_body.target == BodyTarget::None
+                    || spec
+                        .option_branches
+                        .iter()
+                        .any(|b| b.instructions.iter().any(Instruction::uses_mode_target)))
+    );
+    if !can_promote {
+        return;
+    }
+    let inherited_target = ref_body.target;
+    let up_to_one = ref_body.is_up_to_one_target();
+    let Instruction::PromptChoice(spec_box) = ref_body.instructions.remove(0) else {
+        return;
+    };
+    let spec = *spec_box;
+    let PromptDomain::Options {
+        min,
+        max,
+        allow_repeat,
+        ..
+    } = spec.domain
+    else {
+        return;
+    };
+    let mut options = Vec::with_capacity(spec.option_branches.len());
+    for mut opt in spec.option_branches {
+        if inherited_target != BodyTarget::None
+            && opt.instructions.iter().any(Instruction::uses_mode_target)
+        {
+            opt.target = inherited_target;
+            if up_to_one {
+                opt = opt.with_up_to_one_target();
+            }
+        }
+        options.push(opt);
+    }
+    *ref_body = ExecutableBody::with_triggered_modes(TriggeredModes {
+        minimum: min,
+        maximum: max,
+        distinct_targets: false,
+        allow_repeat,
+        uniqueness: ModalUniqueness::None,
+        prefix: None,
+        suffix: None,
+        options,
+    });
 }
 
 fn clear_ctx_body_state(ctx: &mut LowerCtx<'_>) {
@@ -579,12 +1319,37 @@ fn is_spell_delayed_event(ev: &v2::TriggerEvent) -> bool {
         v2::TriggerEvent::DealsDamage { source, .. } => {
             !matches!(source, Some(v2::SubjectRef::SelfObject))
         }
+        v2::TriggerEvent::SpellCast { caster, spell, .. } => {
+            *caster != v2::PlayerRef::You || spell.is_some()
+        }
+        v2::TriggerEvent::ZoneChange {
+            to: Some(v2::ZoneKind::Battlefield),
+            subject,
+            ..
+        } => !matches!(subject, v2::SubjectRef::SelfObject),
+        v2::TriggerEvent::Dies { subject } => !matches!(subject, v2::SubjectRef::SelfObject),
+        v2::TriggerEvent::ForcedDiscard { subject, .. } => {
+            !matches!(subject, v2::SubjectRef::SelfObject)
+        }
         v2::TriggerEvent::StepBegins {
             step: spellwake_oracle_compiler::ast::TurnStepAst::BeginningOfCombat,
             owner: v2::StepOwner::Each,
         } => true,
         _ => false,
     }
+}
+
+fn body_moves_self_from_graveyard(body: &[v2::Effect]) -> bool {
+    body.iter().any(|eff| match eff {
+        v2::Effect::ZoneOp { subject, from, .. } => {
+            matches!(subject, v2::SubjectRef::SelfObject)
+                && from.iter().any(|z| z.zone == v2::ZoneKind::Graveyard)
+        }
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::DelayedTrigger { body, .. } => body_moves_self_from_graveyard(body),
+        _ => false,
+    })
 }
 
 fn is_spell_delayed_event_trigger(trigger: &v2::TriggerSpec) -> bool {
@@ -596,9 +1361,37 @@ fn is_spell_delayed_event_trigger(trigger: &v2::TriggerSpec) -> bool {
 fn is_spell_delayed_trigger_ability(ab: &v2::Ability) -> bool {
     matches!(
         ab,
+        v2::Ability::Triggered { trigger, body }
+            if !body_moves_self_from_graveyard(body)
+                && (extract_spell_delayed_step(trigger).is_some()
+                    || is_spell_delayed_event_trigger(trigger))
+    )
+}
+
+fn is_spell_cast_trigger_keyword(kw: &v2::KeywordSpec) -> bool {
+    matches!(
+        kw.kind,
+        v2::KeywordKind::Cascade
+            | v2::KeywordKind::Storm
+            | v2::KeywordKind::Gravestorm
+            | v2::KeywordKind::Replicate
+            | v2::KeywordKind::Demonstrate
+    )
+}
+
+fn is_spell_self_cast_trigger_ability(ab: &v2::Ability) -> bool {
+    matches!(
+        ab,
         v2::Ability::Triggered { trigger, .. }
-            if extract_spell_delayed_step(trigger).is_some()
-                || is_spell_delayed_event_trigger(trigger)
+            if !trigger.events.is_empty()
+                && trigger.events.iter().all(|ev| matches!(
+                    ev,
+                    v2::TriggerEvent::SpellCast {
+                        caster: v2::PlayerRef::You,
+                        spell: None,
+                        ..
+                    }
+                ))
     )
 }
 
@@ -734,12 +1527,25 @@ fn lower_face_v2_inner(
                 spell_exec_effects.push(eff.clone());
             }
         }
+        for st in &compiled.statics {
+            if matches!(st, v2::StaticAbility::NextSpellModifier { .. }) {
+                spell_exec_effects.push(v2::Effect::ApplyContinuous {
+                    effect: Box::new(st.clone()),
+                    duration: v2::Duration::UntilEndOfTurn,
+                });
+            }
+        }
         spell_exec_effects = fuse_create_token_grant_ability(&spell_exec_effects);
         let has_spell_delayed_trigger = compiled
             .abilities
             .iter()
             .any(is_spell_delayed_trigger_ability);
-        if spell_exec_effects.is_empty() && !has_spell_delayed_trigger {
+        let has_cast_trigger = compiled.keywords.iter().any(is_spell_cast_trigger_keyword)
+            || compiled
+                .abilities
+                .iter()
+                .any(is_spell_self_cast_trigger_ability);
+        if spell_exec_effects.is_empty() && !has_spell_delayed_trigger && !has_cast_trigger {
             return Err(LoweringError::Unsupported("v2:spell:empty-effects"));
         }
         if !spell_restrictions.is_empty() {
@@ -983,6 +1789,9 @@ fn lower_face_v2_inner(
         lower_leveler_statics(compiled, &mut program, &mut ctx)?;
     } else {
         for st in &compiled.statics {
+            if is_spell && matches!(st, v2::StaticAbility::NextSpellModifier { .. }) {
+                continue;
+            }
             lower_static_into_program(st, &mut program, &mut ctx)?;
         }
     }
@@ -1031,7 +1840,7 @@ fn lower_face_v2_inner(
                 }
             }
             v2::Ability::Triggered { trigger, body } => {
-                let fused_body = fuse_create_token_grant_ability(body);
+                let fused_body = normalize_triggered_body_effects(trigger, body);
                 if is_spell && let Some((step, own_step_only)) = extract_spell_delayed_step(trigger)
                 {
                     clear_ctx_body_state(&mut ctx);
@@ -1047,17 +1856,58 @@ fn lower_face_v2_inner(
                     )?;
                     continue;
                 }
-                if is_spell && is_spell_delayed_event_trigger(trigger) {
+                if is_spell
+                    && is_spell_delayed_event_trigger(trigger)
+                    && !body_moves_self_from_graveyard(&fused_body)
+                {
                     clear_ctx_body_state(&mut ctx);
-                    let lowered = lower_triggered_ability(trigger, &fused_body, &mut ctx)?;
+                    let mut effective_trigger = trigger.clone();
+                    let mut bind_target = false;
+                    let mut once = false;
+                    if let [v2::TriggerEvent::Dies { subject }] =
+                        effective_trigger.events.as_mut_slice()
+                        && let v2::SubjectRef::TargetObject {
+                            filter,
+                            count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                            another: false,
+                        } = &*subject
+                    {
+                        let replacement_filter = filter.clone();
+                        let (bt, tc) = lower_subject_to_target(subject, &mut ctx)?;
+                        if !target_is_object_like(bt) {
+                            return Err(LoweringError::Unsupported(
+                                "v2:spell:delayed-bind-target-kind",
+                            ));
+                        }
+                        let ProgramKind::Spell(spell) = &mut program.kind else {
+                            return Err(LoweringError::Unsupported("v2:spell:delayed-not-spell"));
+                        };
+                        if spell.modes.is_some()
+                            || spell.body.target != BodyTarget::None
+                            || program.conditional_cost.is_some()
+                        {
+                            return Err(LoweringError::Unsupported(
+                                "v2:spell:delayed-bind-target-conflict",
+                            ));
+                        }
+                        spell.body.target = bt;
+                        if tc == v2::TargetCount::UpTo(1) {
+                            spell.body = spell.body.clone().with_up_to_one_target();
+                        }
+                        *subject = v2::SubjectRef::Each(replacement_filter);
+                        bind_target = true;
+                        once = true;
+                    }
+                    let lowered =
+                        lower_triggered_ability(&effective_trigger, &fused_body, &mut ctx)?;
                     let instrs = lowered
                         .into_iter()
                         .map(|ta| Instruction::ScheduleDelayedEventTrigger {
                             trigger: Box::new(ta.condition),
                             body: Box::new(ta.body),
                             expires: ResolvedDuration::UntilEndOfTurn,
-                            once: false,
-                            bind_target: false,
+                            once,
+                            bind_target,
                         })
                         .collect();
                     append_spell_delayed_instructions(&mut program, instrs)?;
@@ -1129,11 +1979,25 @@ fn lower_face_v2_inner(
         }
     }
 
-    if let ProgramKind::Spell(spell) = &program.kind
+    if let ProgramKind::Spell(spell) = &mut program.kind
         && spell.modes.is_none()
         && spell.body.instructions.is_empty()
     {
-        return Err(LoweringError::Unsupported("v2:spell:empty-effects"));
+        let has_self_cast_trigger = program.triggered.iter().any(|t| {
+            matches!(
+                t.condition.event,
+                TriggerEvent::SpellCast {
+                    self_cast: true,
+                    ..
+                }
+            )
+        });
+        if has_self_cast_trigger {
+            spell.body =
+                ExecutableBody::new(BodyTarget::None, vec![Instruction::Jump { destination: 1 }]);
+        } else {
+            return Err(LoweringError::Unsupported("v2:spell:empty-effects"));
+        }
     }
 
     if !table_rows.is_empty() {
@@ -1218,6 +2082,8 @@ fn lower_face_v2_inner(
             });
         }
     }
+
+    promote_modal_reflexive_triggers_in_program(&mut program);
 
     if let Some((proto_cost, proto_x, proto_hybrids, proto_pt)) = prototype_spec {
         let mut proto = program.clone();
@@ -2405,7 +3271,7 @@ fn lower_case_solved(
                 lower_activated_ability(cost, &fused, restrictions, program, ctx)?;
             }
             v2::Ability::Triggered { trigger, body } => {
-                let fused = fuse_create_token_grant_ability(body);
+                let fused = normalize_triggered_body_effects(trigger, body);
                 let lowered = lower_triggered_ability(trigger, &fused, ctx)?;
                 program.triggered.extend(lowered);
             }

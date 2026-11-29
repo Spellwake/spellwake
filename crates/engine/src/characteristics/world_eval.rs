@@ -424,6 +424,9 @@ fn matches_world_clause(
         SourceRelation::AttachedToSelf => {
             ctx.state.attachments.get(&ctx.source) == Some(&TargetRef::Object(id))
         }
+        SourceRelation::OtherThanAttachedHost => {
+            ctx.state.attachments.get(&ctx.source) != Some(&TargetRef::Object(id))
+        }
         SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
             id != ctx.source
         }
@@ -2785,6 +2788,18 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 .trigger_subject
                 .and_then(|id| ctx.state.cast_summaries.get(&id))
                 .map_or_else(|| 0.into(), |s| s.total_mana.clone()),
+            EventValueKind::TriggeringSpellTreasureManaSpent => ctx
+                .trigger_subject
+                .and_then(|id| ctx.state.cast_summaries.get(&id))
+                .map_or_else(|| 0.into(), |s| s.treasure_mana.clone()),
+            EventValueKind::TriggeringSpellSnowManaSpent => ctx
+                .trigger_subject
+                .and_then(|id| ctx.state.cast_summaries.get(&id))
+                .map_or_else(|| 0.into(), |s| s.snow_mana.clone()),
+            EventValueKind::TriggeringSpellCreatureManaSpent => ctx
+                .trigger_subject
+                .and_then(|id| ctx.state.cast_summaries.get(&id))
+                .map_or_else(|| 0.into(), |s| s.creature_mana.clone()),
             EventValueKind::AdditionalCostPaid => i64::from(
                 ctx.state
                     .cast_summaries
@@ -2986,6 +3001,20 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 .iter()
                 .filter(|(p, _)| **p != ctx.controller)
                 .fold(0.into(), |acc: RulesInteger, (_, v)| acc.plus(v)),
+            PlayerStatExpr::OpponentLostLifeLastTurn => ctx
+                .state
+                .life_lost_last_turn
+                .iter()
+                .filter(|(p, _)| **p != ctx.controller)
+                .fold(0.into(), |acc: RulesInteger, (_, v)| acc.plus(v)),
+            PlayerStatExpr::OpponentsCardsDrawnThisTurn => ctx
+                .state
+                .cards_drawn_this_turn_counts
+                .iter()
+                .filter(|(p, _)| **p != ctx.controller)
+                .fold(0.into(), |acc: RulesInteger, (_, v)| {
+                    acc.plus(&i64::from(*v).into())
+                }),
             PlayerStatExpr::CardsDrawnThisTurn => i64::from(
                 ctx.state
                     .cards_drawn_this_turn_counts

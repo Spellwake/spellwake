@@ -795,6 +795,8 @@ pub enum SourceRelation {
     SelfObject,
     /// Matches only the permanent currently enchanted, equipped, or fortified by the source.
     AttachedToSelf,
+    /// Excludes the permanent currently enchanted, equipped, or fortified by the source.
+    OtherThanAttachedHost,
     /// Excludes the ability's own source permanent (checked against the ability source).
     OtherThanAbilitySource,
     /// Unbound trigger/ability source exclusion, materialized via [`ObjectFilter::with_ability_source`].
@@ -835,6 +837,8 @@ pub enum PowerFilter {
     AtMostControlledCreatureCount,
     /// Power OR toughness is at most `maximum`.
     PowerOrToughnessAtMost(u16),
+    /// Total power plus toughness is at most `maximum` (e.g. Cut Down).
+    TotalPtAtMost(u16),
 }
 
 /// Toughness bound on a creature.
@@ -1865,6 +1869,9 @@ impl ObjectClause {
                         || pt.derived.toughness <= i64::from(max).into()
                 })
             }
+            PowerFilter::TotalPtAtMost(max) => p.power_toughness.as_ref().is_some_and(|pt| {
+                pt.derived.power.plus(&pt.derived.toughness) <= i64::from(max).into()
+            }),
             PowerFilter::AtMostX | PowerFilter::EqualX | PowerFilter::AtLeastX => false,
             PowerFilter::AtMostControlledCreatureCount | PowerFilter::CompareAnchor { .. } => true,
         };
@@ -3412,6 +3419,10 @@ impl ObjectFilter {
                     source.attached_to
                         == Some(crate::targets::TargetRef::Object(object.object.id()))
                 }
+                SourceRelation::OtherThanAttachedHost => {
+                    source.attached_to
+                        != Some(crate::targets::TargetRef::Object(object.object.id()))
+                }
                 SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
                     !same
                 }
@@ -3682,6 +3693,10 @@ impl ObjectFilter {
                         pt.power <= i64::from(max).into() || pt.toughness <= i64::from(max).into()
                     })
                 }
+                PowerFilter::TotalPtAtMost(max) => object
+                    .current_power_toughness
+                    .as_ref()
+                    .is_some_and(|pt| pt.power.plus(&pt.toughness) <= i64::from(max).into()),
                 PowerFilter::AtMostX
                 | PowerFilter::EqualX
                 | PowerFilter::AtLeastX

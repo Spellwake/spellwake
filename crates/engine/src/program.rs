@@ -1991,6 +1991,10 @@ pub enum AttackCostSymbol {
     OneGeneric,
     Generic(u8),
     WhitePhyrexian,
+    /// `{X}` where X is the number of enchantments the defending player controls (Sphere of Safety).
+    EnchantmentsControlled,
+    /// `{X}` where X is the number of basic land types among lands the defending player controls (Collective Restraint).
+    DomainCount,
 }
 /// Which permanent deals damage using its own power at resolution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -3565,6 +3569,15 @@ fn validate_toolbox_filter(
             && filter.target_compatible_with_spell()
         {
             OperandFamily::Spell
+        } else if matches!(
+            target,
+            BodyTarget::Object {
+                zone: TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. },
+                ..
+            }
+        ) && filter.target_compatible_with_spell()
+        {
+            OperandFamily::GraveyardCard
         } else {
             OperandFamily::Permanent
         };
@@ -8475,6 +8488,7 @@ impl ExecutableBody {
                         StaticUntapRule::UntapMatchingDuringOtherPlayersUntap(selector) => {
                             selector_allowed(selector)
                         }
+                        StaticUntapRule::UntapCap { .. } => true,
                         _ => false,
                     },
                     StaticContinuousAbility::Restriction { rule, .. } => !matches!(
@@ -8506,6 +8520,7 @@ impl ExecutableBody {
                             | StaticModifierRule::RetainMana(_)
                             | StaticModifierRule::TwiceLoyaltyPerTurn
                             | StaticModifierRule::AdditionalCreatureDeathTrigger
+                            | StaticModifierRule::SpendManaAsAnyColor { .. }
                     ),
                     StaticContinuousAbility::CostModifier { modifier, .. } => matches!(
                         modifier,
@@ -8518,6 +8533,7 @@ impl ExecutableBody {
                         } | SpellCostModifier::IncreaseExceptType { .. }
                             | SpellCostModifier::Increase { .. }
                             | SpellCostModifier::IncreaseMana { .. }
+                            | SpellCostModifier::DiscountMana { .. }
                             | SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { .. }
                             | SpellCostModifier::FreeSubtypeCreatureSpells(_)
                             | SpellCostModifier::FreeColorlessHandSpellOnce
@@ -12190,6 +12206,10 @@ impl TriggeredAbility {
             return Err(DefinitionError::InvalidInstruction);
         }
         if let TriggerEvent::PlayerAction {
+            action: PlayerTriggerAction::Sacrificed(ObjectFilter::Clause(c)),
+            ..
+        }
+        | TriggerEvent::ScopedPlayerAction {
             action: PlayerTriggerAction::Sacrificed(ObjectFilter::Clause(c)),
             ..
         } = self.condition.event

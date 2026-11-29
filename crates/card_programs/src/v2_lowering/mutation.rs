@@ -6,7 +6,7 @@
 //! `Instruction::AdjustLife`, `Instruction::DealDamage`, `Instruction::StackOp`,
 //! `Instruction::SideDeckOp`, `Instruction::CreateTokens`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU16;
 
 use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeId};
@@ -25,12 +25,13 @@ use spellwake_engine::{
     effects::CounterKind as EngineCounterKind,
     emblem::EmblemDefinition,
     land::LandType,
+    mana::{ManaOutputRestriction, ManaRestriction},
     program::{
         AffectedPlayers, ArtifactSubtype, BodyTarget, CoinFlipMode, ColorMask as EngineColorMask,
         CombatUntapGroup, Comparison, CounterSubjectRef, CreatureTypeSlot, DieRollMode,
-        EnchantmentSubtype, ExecutableBody, Instruction, ObjectFilter as EngineObjectFilter,
-        PlayerStatExpr, Program, ProtectionRecipients, ResolvingPlayer, TargetZone,
-        TemporaryRuleKind, ValueExpr as EngineValueExpr,
+        EffectManaYield, EnchantmentSubtype, ExecutableBody, Instruction,
+        ObjectFilter as EngineObjectFilter, PlayerStatExpr, Program, ProtectionRecipients,
+        ResolvingPlayer, TargetZone, TemporaryRuleKind, ValueExpr as EngineValueExpr,
     },
     token::{TokenCreation, TokenDefinition, TokenName, TokenRecipients, TokenSize, TokenSubtype},
     toolbox::{
@@ -47,7 +48,7 @@ use spellwake_engine::{
 use spellwake_oracle_compiler::v2::ir as v2;
 
 use crate::v2_lowering::{
-    atoms, card,
+    atoms, card, cost,
     ctx::{BodyAcc, LowerCtx},
     effect,
     error::{LowerResult, LoweringError},
@@ -129,10 +130,20 @@ pub(crate) fn lower_object_mutation(
         } => {
             let dur = atoms::lower_duration(duration)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
-            effect::register_value_expr_player_targets(power, acc, ctx)?;
-            effect::register_value_expr_player_targets(toughness, acc, ctx)?;
-            let p_expr = value::lower_value_expr(power, ctx)?;
-            let t_expr = value::lower_value_expr(toughness, ctx)?;
+            let keep_power = matches!(
+                power,
+                v2::ValueExpr::ObjectStat {
+                    subject: stat_subj,
+                    stat: spellwake_oracle_compiler::ast::StatKind::Power,
+                } if matches!(stat_subj.as_ref(), v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+            );
+            let keep_toughness = matches!(
+                toughness,
+                v2::ValueExpr::ObjectStat {
+                    subject: stat_subj,
+                    stat: spellwake_oracle_compiler::ast::StatKind::Toughness,
+                } if matches!(stat_subj.as_ref(), v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+            );
             let mut parts = Vec::new();
             if !add_types.is_empty() {
                 let types_set = atoms::lower_card_type_set(*add_types);
@@ -148,17 +159,31 @@ pub(crate) fn lower_object_mutation(
                     subtypes: SubtypeOperation::Keep,
                 }));
             }
-            let pt_part = match (&p_expr, &t_expr) {
-                (EngineValueExpr::Literal(p), EngineValueExpr::Literal(t)) => {
-                    ResolvedPartSpec::SetPT(PowerToughness {
-                        power: p.clone(),
-                        toughness: t.clone(),
-                    })
+            let pt_part = if keep_toughness && !keep_power {
+                effect::register_value_expr_player_targets(power, acc, ctx)?;
+                let p_expr = value::lower_value_expr(power, ctx)?;
+                ResolvedPartSpec::SetPower(Box::new(p_expr))
+            } else if keep_power && !keep_toughness {
+                effect::register_value_expr_player_targets(toughness, acc, ctx)?;
+                let t_expr = value::lower_value_expr(toughness, ctx)?;
+                ResolvedPartSpec::SetToughness(Box::new(t_expr))
+            } else {
+                effect::register_value_expr_player_targets(power, acc, ctx)?;
+                effect::register_value_expr_player_targets(toughness, acc, ctx)?;
+                let p_expr = value::lower_value_expr(power, ctx)?;
+                let t_expr = value::lower_value_expr(toughness, ctx)?;
+                match (&p_expr, &t_expr) {
+                    (EngineValueExpr::Literal(p), EngineValueExpr::Literal(t)) => {
+                        ResolvedPartSpec::SetPT(PowerToughness {
+                            power: p.clone(),
+                            toughness: t.clone(),
+                        })
+                    }
+                    _ => ResolvedPartSpec::SetPTExpr {
+                        power: Box::new(p_expr),
+                        toughness: Box::new(t_expr),
+                    },
                 }
-                _ => ResolvedPartSpec::SetPTExpr {
-                    power: Box::new(p_expr),
-                    toughness: Box::new(t_expr),
-                },
             };
             parts.push(pt_part);
             acc.push(Instruction::ApplyContinuous(Box::new(
@@ -1175,7 +1200,17 @@ fn lower_player_mutation_inner(
             )));
             Ok(())
         }
-        v2::PlayerMutation::ManaRule(_) => {
+        v2::PlayerMutation::ManaRule(rule) => {
+            if player == v2::PlayerRef::You
+                && let Some(Instruction::MutatePlayer(spec)) = acc.instructions.last_mut()
+                && spec.players == PlayerSelector::Resolving(ResolvingPlayer::Controller)
+                && let EnginePlayerMutation::AddMana(yield_kind) = &mut spec.op
+                && let Some(ManaOutputRestriction::Fixed(restriction)) =
+                    cost::try_lower_mana_spend_rule(rule, ctx)
+                && try_apply_mana_restriction_to_yield(yield_kind, restriction)
+            {
+                return Ok(());
+            }
             Err(LoweringError::Unsupported("v2:player-mutation-mana-rule"))
         }
         v2::PlayerMutation::AddManaSpendRider { .. } => Err(LoweringError::Unsupported(
@@ -4652,6 +4687,47 @@ fn all_five_mana_colors_set() -> BTreeSet<spellwake_engine::mana::ManaType> {
         ManaType::Red,
         ManaType::Green,
     ])
+}
+
+fn try_apply_mana_restriction_to_yield(
+    yield_kind: &mut EffectManaYield,
+    restriction: ManaRestriction,
+) -> bool {
+    let current = std::mem::replace(yield_kind, EffectManaYield::Fixed(BTreeMap::new()));
+    match current {
+        EffectManaYield::Fixed(bundle) => {
+            *yield_kind = EffectManaYield::RestrictedFixed {
+                bundle,
+                restriction,
+            };
+            true
+        }
+        EffectManaYield::Choice { colors, amount } => {
+            *yield_kind = EffectManaYield::RestrictedChoice {
+                colors,
+                amount,
+                restriction,
+            };
+            true
+        }
+        EffectManaYield::Counted { kind, amount } => {
+            *yield_kind = EffectManaYield::RestrictedCounted {
+                kind,
+                amount,
+                restriction,
+            };
+            true
+        }
+        EffectManaYield::RetainedUntilCleanup(mut inner) => {
+            let applied = try_apply_mana_restriction_to_yield(&mut inner, restriction);
+            *yield_kind = EffectManaYield::RetainedUntilCleanup(inner);
+            applied
+        }
+        other => {
+            *yield_kind = other;
+            false
+        }
+    }
 }
 
 fn extract_any_combination_mana_count(

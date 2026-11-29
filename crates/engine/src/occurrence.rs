@@ -4078,6 +4078,9 @@ fn additional_trigger_count(
         TriggerEvent::PlayerAction {
             action: PlayerTriggerAction::Sacrificed(_),
             ..
+        } | TriggerEvent::ScopedPlayerAction {
+            action: PlayerTriggerAction::Sacrificed(_),
+            ..
         }
     );
     let is_creature_death = !is_sacrifice_trigger

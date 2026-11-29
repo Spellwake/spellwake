@@ -324,12 +324,33 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
         let Some(host) = host else { return false };
+        let exempt_from_protection = matches!(
+            host,
+            TargetRef::Object(host_id)
+                if evaluated
+                    .get(host_id)
+                    .is_some_and(|view| view.protection_exempt_attachments.contains(&attachment.object))
+        );
+        let blocked_other_aura = matches!(
+            self.attachment_kind(attachment.object),
+            Some(AttachmentKind::Aura(_))
+        ) && matches!(
+            host,
+            TargetRef::Object(host_id)
+                if evaluated.get(host_id).is_some_and(|view| {
+                    view.cannot_be_enchanted_by_other_auras
+                        .iter()
+                        .any(|&exempt_src| exempt_src != attachment.object)
+                })
+        );
         if attachment.has_type(CardType::Battle)
-            || Self::protected_target(
-                host,
-                &super::protection::ProtectionSource::from(attachment),
-                evaluated,
-            )
+            || blocked_other_aura
+            || (!exempt_from_protection
+                && Self::protected_target(
+                    host,
+                    &super::protection::ProtectionSource::from(attachment),
+                    evaluated,
+                ))
         {
             return false;
         }

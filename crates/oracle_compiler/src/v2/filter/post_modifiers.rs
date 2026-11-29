@@ -450,22 +450,22 @@ pub(super) fn parse_filter_post_modifiers(
         {
             let exc_cp = ts.checkpoint();
             if ts.eat_phrase(&["except", "for"]) {
-                let mut ex_flt = ObjectFilter::default();
-                let mut saw_any = false;
+                let mut items: Vec<ObjectFilter> = Vec::new();
                 loop {
                     let _ = ts.eat_any_word(&["a", "an"]);
+                    let mut item = ObjectFilter::default();
                     if ts.eat_any_word(&["tokens", "token"]) {
-                        ex_flt.token = Some(true);
-                        saw_any = true;
+                        item.token = Some(true);
+                        items.push(item);
                     } else if let Some(sub) = try_eat_subtype(ts) {
-                        ex_flt.subtypes.push(sub);
-                        saw_any = true;
+                        item.subtypes.push(sub);
+                        items.push(item);
                     } else if let Some(w) = ts.peek_word() {
                         let low = w.to_ascii_lowercase();
                         if let Some(ct) = lookup_card_type(&low) {
                             ts.next_word();
-                            ex_flt.any_types = ex_flt.any_types.union(ct);
-                            saw_any = true;
+                            item.any_types = ct;
+                            items.push(item);
                         } else {
                             break;
                         }
@@ -480,8 +480,10 @@ pub(super) fn parse_filter_post_modifiers(
                         break;
                     }
                 }
-                if saw_any {
-                    push_exclude_filter(flt, ex_flt);
+                if !items.is_empty() {
+                    for ex_flt in items {
+                        push_exclude_filter(flt, ex_flt);
+                    }
                     continue;
                 }
             }
@@ -951,6 +953,21 @@ pub(super) fn parse_filter_post_modifiers(
                         .peek_word()
                         .is_some_and(|w| w.eq_ignore_ascii_case("exile"));
                 if !blocked_zone_or_ordinal {
+                    let attached_anaphora = if ts.eat_phrase(&["enchanted", "creature"]) {
+                        Some(crate::v2::ir::AnaphoraRef::EnchantedCreature)
+                    } else if ts.eat_phrase(&["enchanted", "permanent"]) {
+                        Some(crate::v2::ir::AnaphoraRef::EnchantedPermanent)
+                    } else if ts.eat_phrase(&["equipped", "creature"]) {
+                        Some(crate::v2::ir::AnaphoraRef::EquippedCreature)
+                    } else {
+                        None
+                    };
+                    if let Some(ana) = attached_anaphora {
+                        flt.predicates.push(FilterPredicate::Exclude(Box::new(
+                            SubjectRef::Anaphora(ana),
+                        )));
+                        continue;
+                    }
                     if let Ok(excl) = try_parse(ts, parse_object_filter) {
                         push_exclude_filter(flt, excl);
                         let or_cp = ts.checkpoint();

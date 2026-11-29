@@ -632,6 +632,11 @@ pub enum TriggerEvent {
         player: PlayerRelation,
         action: PlayerTriggerAction,
     },
+    /// Player-action trigger scoped by [`TriggerPlayerScope`] (e.g. enchanted player, monarch, attached host controller).
+    ScopedPlayerAction {
+        player: TriggerPlayerScope,
+        action: PlayerTriggerAction,
+    },
     StatusChanged {
         subject: ObjectFilter,
         kind: StatusTriggerKind,
@@ -641,6 +646,8 @@ pub enum TriggerEvent {
         player: PlayerRelation,
     },
     PlayerLosesGame(PlayerRelation),
+    /// Player-loses-game trigger scoped by [`TriggerPlayerScope`] (e.g. Curse of Vengeance: enchanted player loses the game).
+    ScopedPlayerLosesGame(TriggerPlayerScope),
     Keyword(TriggerKeywordEvent),
     /// Disjunction of events ("When ~ enters or attacks", compound Planechase headers, etc.).
     AnyOf(Vec<TriggerEvent>),
@@ -691,7 +698,8 @@ impl TriggerEvent {
                 from_zone: TriggerFromZone::Battlefield,
                 ..
             }
-            | Self::PlayerLosesGame(_) => true,
+            | Self::PlayerLosesGame(_)
+            | Self::ScopedPlayerLosesGame(_) => true,
             Self::StatusChanged {
                 kind: StatusTriggerKind::Phased { out: true },
                 ..
@@ -704,6 +712,11 @@ impl TriggerEvent {
                 ..
             } => true,
             Self::PlayerAction {
+                action:
+                    PlayerTriggerAction::Sacrificed(_) | PlayerTriggerAction::SagaFinalChapterResolved,
+                ..
+            }
+            | Self::ScopedPlayerAction {
                 action:
                     PlayerTriggerAction::Sacrificed(_) | PlayerTriggerAction::SagaFinalChapterResolved,
                 ..
@@ -793,6 +806,15 @@ impl TriggerEvent {
                     | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
                     | PlayerTriggerAction::LandPlayedFiltered(filter),
                 ..
+            }
+            | Self::ScopedPlayerAction {
+                action:
+                    PlayerTriggerAction::Sacrificed(filter)
+                    | PlayerTriggerAction::PermanentTappedForMana(filter)
+                    | PlayerTriggerAction::DiscardedMatching(filter)
+                    | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
+                    | PlayerTriggerAction::LandPlayedFiltered(filter),
+                ..
             } => filter.rewrite_creature_type(from, to),
             Self::AnyOf(events) => {
                 for event in events {
@@ -802,9 +824,11 @@ impl TriggerEvent {
             Self::StepBegan { .. }
             | Self::StateThreshold(StateThresholdKind::SourceCounters { .. })
             | Self::PlayerAction { .. }
+            | Self::ScopedPlayerAction { .. }
             | Self::PlayerTargeted { .. }
             | Self::LifeChanged { .. }
             | Self::PlayerLosesGame(_)
+            | Self::ScopedPlayerLosesGame(_)
             | Self::Keyword(_)
             | Self::Planar(_)
             | Self::DayNightChanged
@@ -890,6 +914,15 @@ impl TriggerEvent {
                     | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
                     | PlayerTriggerAction::LandPlayedFiltered(filter),
                 ..
+            }
+            | Self::ScopedPlayerAction {
+                action:
+                    PlayerTriggerAction::Sacrificed(filter)
+                    | PlayerTriggerAction::PermanentTappedForMana(filter)
+                    | PlayerTriggerAction::DiscardedMatching(filter)
+                    | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
+                    | PlayerTriggerAction::LandPlayedFiltered(filter),
+                ..
             } => filter.validate_vocabulary(vocabulary),
             Self::AnyOf(events) => {
                 if events.is_empty() {
@@ -903,9 +936,11 @@ impl TriggerEvent {
             Self::StepBegan { .. }
             | Self::StateThreshold(StateThresholdKind::SourceCounters { .. })
             | Self::PlayerAction { .. }
+            | Self::ScopedPlayerAction { .. }
             | Self::PlayerTargeted { .. }
             | Self::LifeChanged { .. }
             | Self::PlayerLosesGame(_)
+            | Self::ScopedPlayerLosesGame(_)
             | Self::Keyword(_)
             | Self::Planar(_)
             | Self::DayNightChanged

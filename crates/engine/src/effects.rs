@@ -721,6 +721,9 @@ pub struct UntapKeepTappedFrame {
     pub(crate) revision: u64,
     pub(crate) chooser: SeatId,
     pub(crate) objects: Vec<ObjectId>,
+    /// Active untap-cap constraints (`(candidates, max_allowed_to_untap)`): for each pair, at most
+    /// `max_allowed_to_untap` of `candidates` may be omitted from the kept-tapped selection.
+    pub(crate) untap_caps: Vec<(Vec<ObjectId>, usize)>,
 }
 
 impl UntapKeepTappedFrame {
@@ -732,6 +735,9 @@ impl UntapKeepTappedFrame {
     }
     pub fn objects(&self) -> &[ObjectId] {
         &self.objects
+    }
+    pub fn untap_caps(&self) -> &[(Vec<ObjectId>, usize)] {
+        &self.untap_caps
     }
 }
 
@@ -8838,6 +8844,10 @@ impl EffectWindow {
             SourceRelation::AttachedToSelf => ability_source.is_some_and(|src| {
                 self.characteristics.attachments.get(&src)
                     == Some(&crate::targets::TargetRef::Object(id))
+            }),
+            SourceRelation::OtherThanAttachedHost => ability_source.is_none_or(|src| {
+                self.characteristics.attachments.get(&src)
+                    != Some(&crate::targets::TargetRef::Object(id))
             }),
             SourceRelation::OtherThanAbilitySource => ability_source.is_none_or(|src| id != src),
             SourceRelation::OtherThanTriggerSource => false,

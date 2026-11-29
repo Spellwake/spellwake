@@ -936,6 +936,7 @@ impl EffectWindow {
                     .eval_object_query_at(controller, Some(entry), to, self.resolution_cursor())?
                     .into_iter()
                     .next();
+                let mut total_moved = RulesInteger::from(0);
                 if let Some(to_id) = to_opt {
                     let cap = match amount {
                         Some(expr) => Some(self.resolve_value_expr_with_source(
@@ -971,6 +972,7 @@ impl EffectWindow {
                                 ctx.append,
                             )?;
                             if removed.is_positive() {
+                                total_moved = total_moved.plus(&removed);
                                 moved_map.insert(k, removed);
                             }
                         }
@@ -986,6 +988,10 @@ impl EffectWindow {
                             succeeded = true;
                         }
                     }
+                }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_action_succeeded = succeeded;
+                    cur.results.last_action_count = Some(total_moved);
                 }
             }
             ObjectMutation::Counters(CounterOp::AddOneOfEach) => {
@@ -1137,7 +1143,10 @@ impl EffectWindow {
             if let Some(bind) = spec.bind_succeeded {
                 cur.env.bind(bind, ExecValue::Bool(succeeded));
             }
-            if !matches!(spec.op, ObjectMutation::Counters(CounterOp::Remove { .. })) {
+            if !matches!(
+                spec.op,
+                ObjectMutation::Counters(CounterOp::Remove { .. } | CounterOp::Move { .. })
+            ) {
                 cur.results.last_action_succeeded = succeeded;
                 cur.results.last_action_count = Some(RulesInteger::from_usize(mutated.len()));
             }

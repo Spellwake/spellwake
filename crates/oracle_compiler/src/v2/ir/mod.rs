@@ -974,6 +974,12 @@ pub enum SubjectStaticRule {
     IgnoreKeywordForBlocking(KeywordKind),
     CopyActivatedAbilities(ObjectFilter),
     RemoveTypes(CardTypeMask),
+    SetSupertypes {
+        supertypes: SupertypeMask,
+        keep_existing: bool,
+    },
+    LoseAllLandTypes,
+    LoseAllCreatureTypes,
     SetColors {
         colors: ColorMask,
         keep_existing: bool,

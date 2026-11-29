@@ -694,6 +694,12 @@ impl EffectWindow {
         if chosen.len() != objects.len() || !chosen.iter().all(|id| frame.objects.contains(id)) {
             return Err(EffectError::IllegalTarget);
         }
+        for (candidates, max_untap) in &frame.untap_caps {
+            let untapping = candidates.iter().filter(|id| !chosen.contains(id)).count();
+            if untapping > *max_untap {
+                return Err(EffectError::IllegalTarget);
+            }
+        }
         self.untap_keep_tapped = Some(chosen);
         Ok(())
     }
@@ -836,9 +842,10 @@ impl EffectWindow {
                     .then_some(target)
                 }),
         );
-        // Check CR 502.3 "you may choose not to untap" before consuming skip_next_controller_untap or stun counters.
+        // Check CR 502.3 "you may choose not to untap" and UntapCap rules (Static Orb, Winter Orb, Smoke, Imi Statue, Dovin Baan)
+        // before consuming skip_next_controller_untap or stun counters.
         if turn.is_some() && next.untap_keep_tapped.is_none() {
-            let mut optional_keep_tapped: Vec<ObjectId> = evaluated
+            let mut optional_keep_tapped: BTreeSet<ObjectId> = evaluated
                 .objects
                 .values()
                 .filter(|source| {
@@ -864,12 +871,100 @@ impl EffectWindow {
                 })
                 .map(|source| source.object)
                 .collect();
-            optional_keep_tapped.sort();
+            let mut untap_caps: Vec<(Vec<ObjectId>, usize)> = Vec::new();
+            let cap_rules: Vec<(
+                ObjectId,
+                SeatId,
+                crate::program::PlayerRelation,
+                u8,
+                crate::program::ObjectFilter,
+            )> =
+                evaluated
+                    .objects
+                    .values()
+                    .filter(|source| source.zone == ObjectZone::Battlefield)
+                    .filter_map(|source| {
+                        let ctrl = source.controller?;
+                        Some(source.active_battlefield_rules().filter_map(move |ability| {
+                            if let crate::characteristics::StaticContinuousAbility::UntapRule {
+                                rule:
+                                    crate::characteristics::StaticUntapRule::UntapCap {
+                                        player,
+                                        max,
+                                        filter,
+                                    },
+                                ..
+                            } = ability
+                            {
+                                Some((source.object, ctrl, *player, *max, **filter))
+                            } else {
+                                None
+                            }
+                        }))
+                    })
+                    .flatten()
+                    .chain(evaluated.emblem_rules.iter().filter_map(|(seat, ability)| {
+                        if let crate::characteristics::StaticContinuousAbility::UntapRule {
+                            rule:
+                                crate::characteristics::StaticUntapRule::UntapCap {
+                                    player,
+                                    max,
+                                    filter,
+                                },
+                            ..
+                        } = ability
+                        {
+                            Some((ObjectId::SENTINEL, *seat, *player, *max, **filter))
+                        } else {
+                            None
+                        }
+                    }))
+                    .collect();
+            for (_src_id, src_ctrl, player_rel, max, filter) in cap_rules {
+                let player_ok = match player_rel {
+                    crate::program::PlayerRelation::Controller => src_ctrl == active,
+                    crate::program::PlayerRelation::Opponent => src_ctrl != active,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                if !player_ok {
+                    continue;
+                }
+                let empty_excluded = BTreeSet::new();
+                let mut matching: Vec<ObjectId> = evaluated
+                    .objects
+                    .values()
+                    .filter(|cand| {
+                        cand.zone == ObjectZone::Battlefield
+                            && cand.controller == Some(active)
+                            && !excluded.contains(&cand.object)
+                            && !next.skip_next_controller_untap.contains(&cand.object)
+                            && next
+                                .window
+                                .cards()
+                                .get(cand.object)
+                                .and_then(GameObject::tapped)
+                                == Some(true)
+                            && filter.matches_static_characteristics(cand, &empty_excluded, || {
+                                Some(cand.defined.mana_value.clone())
+                            })
+                    })
+                    .map(|cand| cand.object)
+                    .collect();
+                matching.sort();
+                let cap = usize::from(max);
+                if cap == 0 {
+                    excluded.extend(matching);
+                } else if matching.len() > cap {
+                    optional_keep_tapped.extend(matching.iter().copied());
+                    untap_caps.push((matching, cap));
+                }
+            }
             if !optional_keep_tapped.is_empty() {
                 let frame = UntapKeepTappedFrame {
                     revision: next.revision,
                     chooser: active,
-                    objects: optional_keep_tapped,
+                    objects: optional_keep_tapped.into_iter().collect(),
+                    untap_caps,
                 };
                 return Ok(RulesTransition::new(next, Some(frame), append));
             }

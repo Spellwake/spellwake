@@ -506,6 +506,29 @@ fn lower_compare_condition(
     if let Some(rc) = try_lower_most_player_stat_compare(lhs, op, rhs, ctx)? {
         return Ok(rc);
     }
+    if let (
+        v2::ValueExpr::EventCountThisTurn {
+            event: v2::TurnEventKind::CardDrawn,
+            player: Some(v2::PlayerRef::AnyOpponent),
+            exclude_first: false,
+        },
+        ast::CompareOp::Ge | ast::CompareOp::Gt,
+        v2::ValueExpr::Const(n),
+    ) = (lhs, op, rhs)
+    {
+        let min_cards = if op == ast::CompareOp::Gt {
+            n.saturating_add(1)
+        } else {
+            *n
+        };
+        if min_cards >= 1
+            && let Ok(min_u8) = u8::try_from(min_cards)
+        {
+            return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::OpponentsDrewAtLeastThisTurn(min_u8),
+            )));
+        }
+    }
     let lhs_opp = opponent_expr_existential(lhs);
     let rhs_opp = opponent_expr_existential(rhs);
     if let (Some(existential), None) = (lhs_opp, rhs_opp) {
@@ -705,6 +728,14 @@ fn lower_match_object_ref(
         v2::SubjectRef::TargetObject { .. } if ctx.has_object_target => {
             Ok(MatchObjectRef::TargetObject)
         }
+        v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+            if ctx.self_antecedent
+                && !ctx.trigger_has_participant
+                && !ctx.has_object_target
+                && ctx.last_moved_binding.is_none() =>
+        {
+            Ok(MatchObjectRef::AbilitySource)
+        }
         v2::SubjectRef::Anaphora(anaph) => match anaph {
             v2::AnaphoraRef::EquippedCreature
             | v2::AnaphoraRef::EnchantedCreature
@@ -718,6 +749,14 @@ fn lower_match_object_ref(
             }
             v2::AnaphoraRef::SameTarget => Ok(MatchObjectRef::TargetObject),
             v2::AnaphoraRef::ThatSource => Ok(MatchObjectRef::AbilitySource),
+            v2::AnaphoraRef::Them
+                if ctx.self_antecedent
+                    && !ctx.trigger_has_participant
+                    && !ctx.has_object_target
+                    && ctx.last_moved_binding.is_none() =>
+            {
+                Ok(MatchObjectRef::AbilitySource)
+            }
             v2::AnaphoraRef::It
             | v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThatPermanent
@@ -2895,7 +2934,20 @@ fn lower_player_turn_event_condition(
                         PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::DrewCards),
                     )))
                 }
-                _ => Err(LoweringError::Unsupported("v2:cond:card-drawn-player")),
+                v2::PlayerRef::AnyOpponent => {
+                    let n = u8::try_from(min_count)
+                        .map_err(|_| LoweringError::Unsupported("v2:cond:card-drawn-player"))?;
+                    Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                        PlayerStatExpr::OpponentsDrewAtLeastThisTurn(n),
+                    )))
+                }
+                other => {
+                    let rp = lower_world_resolving_player(other, ctx)?;
+                    Ok(rc_ge_u16(
+                        EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerCardsDrawnThisTurn(rp)),
+                        min_count,
+                    ))
+                }
             }
         }
         v2::TurnEventKind::CardDiscarded => {
@@ -2958,6 +3010,17 @@ fn lower_player_turn_event_condition(
         }
         v2::TurnEventKind::CreatureDied => {
             if let Some(f) = filter {
+                if player == v2::PlayerRef::AnyOpponent && min_count == 1 && f.controller.is_none()
+                {
+                    let obj_filter = lower_object_filter(f, ctx)?.opposing();
+                    return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                        PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                            filter: Box::new(obj_filter),
+                            from_battlefield_only: true,
+                            controller: None,
+                        },
+                    )));
+                }
                 let controller = match player {
                     v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => None,
                     other => Some(lower_world_resolving_player(other, ctx)?),
@@ -2983,6 +3046,15 @@ fn lower_player_turn_event_condition(
                     EngineValueExpr::PlayerStat(PlayerStatExpr::CreaturesDiedThisTurn),
                     min_count,
                 )),
+                v2::PlayerRef::AnyOpponent if min_count == 1 => {
+                    Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                        PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                            filter: Box::new(EngineObjectFilter::creature().opposing()),
+                            from_battlefield_only: true,
+                            controller: None,
+                        },
+                    )))
+                }
                 other => {
                     let rp = lower_world_resolving_player(other, ctx)?;
                     Ok(rc_ge_u16(
@@ -3204,6 +3276,14 @@ fn lower_permanent_entered_this_turn_condition(
             || (filter.any_types == ast::CardTypeMask::CREATURE && filter.all_types.is_empty());
 
         if is_land {
+            if !exclude_self
+                && effective_controller == v2::PlayerRef::AnyOpponent
+                && let Ok(n) = u8::try_from(min_count)
+            {
+                return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(n),
+                )));
+            }
             let rp = lower_world_resolving_player(effective_controller, ctx)?;
             let base = EngineValueExpr::PlayerStat(PlayerStatExpr::LandsEnteredThisTurn(rp));
             if exclude_self {
@@ -3274,14 +3354,30 @@ fn lower_permanent_entered_this_turn_condition(
         || (effective_controller == v2::PlayerRef::You
             && (ctx.self_antecedent || ctx.trigger_has_participant));
     if normalized.zones.is_empty() && trigger_exclude_self_ok {
-        let rp = match effective_controller {
-            v2::PlayerRef::You => ResolvingPlayer::Controller,
-            other => lower_world_resolving_player(other, ctx)?,
-        };
         let mut entered_filter = normalized.clone();
         if exclude_self {
             entered_filter.flags.0 |= v2::FilterFlags::EXCLUDE_SELF.0;
         }
+        if effective_controller == v2::PlayerRef::AnyOpponent && !exclude_self {
+            if matches!(
+                entered_filter.controller,
+                Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents)
+            ) {
+                entered_filter.controller = None;
+            }
+            let ef = lower_object_filter(&entered_filter, ctx)?.entered_this_turn();
+            return Ok(rc_ge_u16(
+                EngineValueExpr::OpponentMaxCount {
+                    zone: ValueZone::Battlefield,
+                    filter: Box::new(ef),
+                },
+                min_count,
+            ));
+        }
+        let rp = match effective_controller {
+            v2::PlayerRef::You => ResolvingPlayer::Controller,
+            other => lower_world_resolving_player(other, ctx)?,
+        };
         if (effective_controller == v2::PlayerRef::You
             && entered_filter.controller == Some(ast::ControllerRelation::You))
             || (effective_controller == v2::PlayerRef::ThatPlayer
@@ -3539,12 +3635,17 @@ fn lower_player_check_condition(
                 PlayerStatExpr::CardsLeftGraveyardThisTurn,
             )))
         }
-        v2::PlayerConditionKind::LandEnteredThisTurn => {
-            let rp = lower_world_resolving_player(player, ctx)?;
-            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::LandsEnteredThisTurn(rp),
-            )))
-        }
+        v2::PlayerConditionKind::LandEnteredThisTurn => match player {
+            v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(1),
+            ))),
+            other => {
+                let rp = lower_world_resolving_player(other, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::LandsEnteredThisTurn(rp),
+                )))
+            }
+        },
         v2::PlayerConditionKind::CompletedDungeon => {
             if player != v2::PlayerRef::You {
                 return Err(LoweringError::Unsupported(
@@ -3601,12 +3702,17 @@ fn lower_player_check_condition(
                 PlayerStatExpr::CommittedCrimeThisTurn,
             )))
         }
-        v2::PlayerConditionKind::LostLifeLastTurn => {
-            let rp = lower_world_resolving_player(player, ctx)?;
-            Ok(rc_ge_one(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::PlayerLifeLostLastTurn(rp),
-            )))
-        }
+        v2::PlayerConditionKind::LostLifeLastTurn => match player {
+            v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::OpponentLostLifeLastTurn,
+            ))),
+            other => {
+                let rp = lower_world_resolving_player(other, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::PlayerLifeLostLastTurn(rp),
+                )))
+            }
+        },
         v2::PlayerConditionKind::LostLifeThisTurn => match player {
             v2::PlayerRef::You => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::ControllerLifeLostThisTurn,
@@ -3651,22 +3757,19 @@ fn lower_player_check_condition(
                 },
             )))
         }
-        v2::PlayerConditionKind::DealtDamageThisTurn { combat_only } => {
-            if !combat_only
-                && matches!(
-                    player,
-                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
-                )
-            {
+        v2::PlayerConditionKind::DealtDamageThisTurn { combat_only } => match player {
+            v2::PlayerRef::AnyOpponent if combat_only => Ok(rc_ge_one(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentsDealtCombatDamageThisTurn),
+            )),
+            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent if !combat_only => {
                 Ok(rc_ge_one(EngineValueExpr::PlayerStat(
                     PlayerStatExpr::OpponentDealtDamageThisTurn {
                         noncombat_only: false,
                     },
                 )))
-            } else {
-                Err(LoweringError::Unsupported("v2:cond:player:dealt-damage"))
             }
-        }
+            _ => Err(LoweringError::Unsupported("v2:cond:player:dealt-damage")),
+        },
         v2::PlayerConditionKind::LifeAboveStarting { margin } => {
             if player != v2::PlayerRef::You {
                 return Err(LoweringError::Unsupported(
@@ -3994,13 +4097,6 @@ fn lower_filter_check_condition(
             })
         }
         v2::FilterConditionKind::ManaSpentFrom => {
-            // `EventValueKind::*ManaSpentToCast` reads the resolving spell's or trigger source's
-            // own cast summary, not the triggering spell in a `SpellCast` trigger.
-            if ctx.trigger_is_spell_cast {
-                return Err(LoweringError::Unsupported(
-                    "v2:cond:filter-check:mana-spent-from",
-                ));
-            }
             let clean_others = filter.forbidden_types.is_empty()
                 && filter.forbidden_supertypes.is_empty()
                 && filter.forbidden_subtypes.is_empty()
@@ -4033,28 +4129,34 @@ fn lower_filter_check_condition(
                 && filter.required_supertypes.is_empty()
                 && (types.is_empty() || types == ast::CardTypeMask::ARTIFACT)
             {
-                return Ok(rc_ge_u16(
-                    EngineValueExpr::EventValue(EventValueKind::TreasureManaSpentToCast),
-                    threshold,
-                ));
+                let kind = if ctx.trigger_is_spell_cast {
+                    EventValueKind::TriggeringSpellTreasureManaSpent
+                } else {
+                    EventValueKind::TreasureManaSpentToCast
+                };
+                return Ok(rc_ge_u16(EngineValueExpr::EventValue(kind), threshold));
             }
             if filter.subtypes.is_empty()
                 && filter.required_supertypes == ast::SupertypeMask::SNOW
                 && types.is_empty()
             {
-                return Ok(rc_ge_u16(
-                    EngineValueExpr::EventValue(EventValueKind::SnowManaSpentToCast),
-                    threshold,
-                ));
+                let kind = if ctx.trigger_is_spell_cast {
+                    EventValueKind::TriggeringSpellSnowManaSpent
+                } else {
+                    EventValueKind::SnowManaSpentToCast
+                };
+                return Ok(rc_ge_u16(EngineValueExpr::EventValue(kind), threshold));
             }
             if filter.subtypes.is_empty()
                 && filter.required_supertypes.is_empty()
                 && types == ast::CardTypeMask::CREATURE
             {
-                return Ok(rc_ge_u16(
-                    EngineValueExpr::EventValue(EventValueKind::CreatureManaSpentToCast),
-                    threshold,
-                ));
+                let kind = if ctx.trigger_is_spell_cast {
+                    EventValueKind::TriggeringSpellCreatureManaSpent
+                } else {
+                    EventValueKind::CreatureManaSpentToCast
+                };
+                return Ok(rc_ge_u16(EngineValueExpr::EventValue(kind), threshold));
             }
             Err(LoweringError::Unsupported(
                 "v2:cond:filter-check:mana-spent-from",
@@ -4080,7 +4182,11 @@ fn lower_event_check_condition(
             | v2::PriorActionKind::ReturnedThisWay
             | v2::PriorActionKind::MilledThisWay
             | v2::PriorActionKind::SearchedThisWay
-            | v2::PriorActionKind::CreatedThisWay => Ok(rc_ge_one(EngineValueExpr::EventValue(
+            | v2::PriorActionKind::CreatedThisWay
+            | v2::PriorActionKind::TappedThisWay
+            | v2::PriorActionKind::ChosenThisWay
+            | v2::PriorActionKind::CountersRemovedThisWay
+            | v2::PriorActionKind::ThatMany => Ok(rc_ge_one(EngineValueExpr::EventValue(
                 EventValueKind::LastActionSucceeded,
             ))),
             v2::PriorActionKind::DamagePreventedThisWay => Ok(rc_ge_one(
@@ -4089,6 +4195,13 @@ fn lower_event_check_condition(
             v2::PriorActionKind::DealtDamageThisWay => Ok(rc_ge_one(EngineValueExpr::EventValue(
                 EventValueKind::DealtDamageThisWay { combat_only: false },
             ))),
+            v2::PriorActionKind::ExcessDamageThisWay
+                if ctx.last_damage_was_self || !ctx.in_trigger =>
+            {
+                Ok(rc_ge_one(EngineValueExpr::EventValue(
+                    EventValueKind::ExcessDamageDealtThisResolution,
+                )))
+            }
             _ => Err(LoweringError::Unsupported("v2:cond:event:prior-object")),
         },
         v2::EventCheckKind::ResolutionCountThisTurn(n) => Ok(ResolutionCondition {
@@ -4158,6 +4271,7 @@ fn lower_event_check_condition(
                 }
             }
             let mut checks = Vec::with_capacity(by_type.len() + usize::from(snow_count > 0));
+            let has_non_snow = !by_type.is_empty();
             for (mana_type, needed) in by_type {
                 checks.push(rc_ge_u16(
                     EngineValueExpr::SourceState(SourceStateExpr::ManaTypeSpentToCast(mana_type)),
@@ -4165,10 +4279,12 @@ fn lower_event_check_condition(
                 ));
             }
             if snow_count > 0 {
-                checks.push(rc_ge_u16(
-                    EngineValueExpr::SourceState(SourceStateExpr::SnowManaSpentToCast),
-                    snow_count,
-                ));
+                let expr = if ctx.trigger_is_spell_cast && !has_non_snow {
+                    EngineValueExpr::EventValue(EventValueKind::TriggeringSpellSnowManaSpent)
+                } else {
+                    EngineValueExpr::SourceState(SourceStateExpr::SnowManaSpentToCast)
+                };
+                checks.push(rc_ge_u16(expr, snow_count));
             }
             checks
                 .into_iter()

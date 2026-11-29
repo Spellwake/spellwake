@@ -1496,7 +1496,7 @@ fn wave4_kodamas_reach_split_search_and_scaled_energy_cost_and_restricted_mana()
         "Basic Land \u{2014} Forest",
         None,
         None,
-        "",
+        "{T}: Add {G}.",
     );
     let plains = compile_card(
         &vocab,
@@ -2661,7 +2661,7 @@ fn wave7_search_any_number_optional_if_previous_and_prevent_damage_compound() {
         "Basic Land \u{2014} Forest",
         None,
         None,
-        "",
+        "{T}: Add {G}.",
     );
     let optional_draw = compile_card(
         &vocab,
@@ -3131,7 +3131,7 @@ fn wave8_werewolf_spells_cast_last_turn_and_didnt_put_in_zone() {
         "Basic Land \u{2014} Forest",
         None,
         None,
-        "",
+        "{T}: Add {G}.",
     );
 
     // Part A: Pass Turn 1 with ZERO spells cast -> at Turn 2 Upkeep, Moon Watch triggers (20 -> 22)!
@@ -3823,7 +3823,7 @@ fn wave10_celebration_graveyard_activated_spell_and_retained_mana() {
         "Basic Land \u{2014} Forest",
         None,
         None,
-        "",
+        "{T}: Add {G}.",
     );
     let trinket = compile_card(&vocab, "Bauble Test", "Artifact", Some("{0}"), None, "");
     let recurring_burn = compile_card(
@@ -4441,7 +4441,7 @@ fn gate4_engine_e1_e2_and_b1_b4_live_gameplay() {
         "Basic Land \u{2014} Forest",
         None,
         None,
-        "",
+        "{T}: Add {G}.",
     );
     let mut game_e1 = start_game_with_padding(
         Arc::clone(&vocab),
@@ -9343,4 +9343,512 @@ fn stage4a_mega_wave_a4_10_free_cast_doubler_any_number_pay_life_and_counters_li
         0.into(),
         "Each opponent loses all counters must clear Bob's poison counters to 0"
     );
+}
+
+#[test]
+fn stage4a_mega_wave_a4_11_cut_down_ward_retention_discount_mana_spend_any_color_and_untap_cap_live_gameplay()
+ {
+    let vocab = test_vocab();
+
+    // 1. Cut Down: PowerFilter::TotalPtAtMost(5)
+    let cut_down = compile_card(
+        &vocab,
+        "Cut Down Test",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Destroy target creature with total power and toughness 5 or less.",
+    );
+    let small_bear = compile_card(
+        &vocab,
+        "Small Goblin",
+        "Creature \u{2014} Goblin",
+        Some("{1}{R}"),
+        Some(("2", "3")),
+        "",
+    );
+    let big_beast = compile_card(
+        &vocab,
+        "Big Goblin",
+        "Creature \u{2014} Goblin",
+        Some("{2}{G}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    // 2. White Ward: StaticPart::RetainSourceAttachmentOnProtection
+    let white_ward = compile_card(
+        &vocab,
+        "White Ward Test",
+        "Enchantment \u{2014} Aura",
+        Some("{W}"),
+        None,
+        "Enchant creature\nEnchanted creature has protection from white. This effect doesn't remove this Aura.",
+    );
+    let white_removal = compile_card(
+        &vocab,
+        "White Exile Test",
+        "Instant",
+        Some("{W}"),
+        None,
+        "Exile target creature.",
+    );
+
+    // 3. Colored-only spell cost reduction (Ragemonger-style: DiscountMana { colored_only: true })
+    let goblin_discount = compile_card(
+        &vocab,
+        "Goblin Discount Test",
+        "Creature \u{2014} Goblin",
+        Some("{1}{B}{R}"),
+        Some(("2", "3")),
+        "Goblin spells you cast cost {B}{R} less to cast. This effect reduces only the amount of colored mana you pay.",
+    );
+    let costly_goblin = compile_card(
+        &vocab,
+        "Costly Goblin",
+        "Creature \u{2014} Goblin",
+        Some("{2}{B}{R}"),
+        Some(("4", "4")),
+        "",
+    );
+
+    // 4. Chromatic Orrery: StaticModifierRule::SpendManaAsAnyColor
+    let chromatic_orrery = compile_card(
+        &vocab,
+        "Chromatic Orrery Test",
+        "Artifact",
+        Some("{7}"),
+        None,
+        "You may spend mana as though it were mana of any color.",
+    );
+    let double_blue = compile_card(
+        &vocab,
+        "Double Blue Test",
+        "Instant",
+        Some("{U}{U}"),
+        None,
+        "You gain 2 life.",
+    );
+
+    // 5. Gaea's Revenge: StaticRestriction::CantBeTargetedByExtended (non-green)
+    let gaeas_revenge = compile_card(
+        &vocab,
+        "Gaea Revenge Test",
+        "Creature \u{2014} Elemental",
+        Some("{5}{G}{G}"),
+        Some(("8", "5")),
+        "This creature can't be the target of nongreen spells or abilities from nongreen sources.",
+    );
+    let black_kill = compile_card(
+        &vocab,
+        "Black Kill Test",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let green_pump = compile_card(
+        &vocab,
+        "Green Pump Test",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Target creature gets +1/+1 until end of turn.",
+    );
+
+    // 6. Winter Orb: StaticUntapRule::UntapCap (max 1 land per untap step)
+    let winter_orb = compile_card(
+        &vocab,
+        "Winter Orb Test",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "Players can't untap more than one land during their untap steps.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cut_down,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: small_bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: big_beast,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: white_ward,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: white_removal,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: goblin_discount,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: costly_goblin,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: chromatic_orrery,
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: double_blue,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: gaeas_revenge,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: black_kill,
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: green_pump,
+            },
+            SeedCard {
+                card: CardId(13),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: winter_orb,
+            },
+            SeedCard {
+                card: CardId(14),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(15),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(16),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: forest,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 2),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Colourless, 4),
+            (BOB, ManaType::White, 1),
+        ],
+    );
+
+    // (a) Cut Down rejects 3/3 (total P+T 6 > 5) and destroys 2/3 (total P+T 5 <= 5).
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&game, 1).id(),
+                target: Some(TargetRef::Object(object(&game, 3).id())),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Black, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Cut Down must reject targeting a 3/3 creature (total P+T = 6 > 5)"
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Object(object(&game, 2).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Cut Down must destroy the 2/3 creature (total P+T = 5)"
+    );
+
+    // (b) Colored-only spell discount: Costly Goblin (2BR) discounted by BR colored-only
+    //     costs exactly 2 generic (cannot be cast for 1, succeeds for 2 colorless).
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&game, 7).id(),
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Colourless, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Colored-only BR discount must still require 2 generic mana"
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 7).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 7).zone(),
+        ObjectZone::Battlefield,
+        "Costly Goblin (2BR) must resolve for 2 colorless with Goblin Discount active"
+    );
+
+    // (c) Chromatic Orrery: cast Double Blue (UU) using CC colorless mana!
+    let alice_life_before = life(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 9).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        alice_life_before.plus(&2.into()),
+        "Chromatic Orrery must allow casting UU with CC mana"
+    );
+
+    // (d) Gaea's Revenge: rejects black spell, accepts green spell!
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&game, 11).id(),
+                target: Some(TargetRef::Object(object(&game, 10).id())),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Black, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Gaea's Revenge must reject nongreen spells"
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 12).id(),
+            target: Some(TargetRef::Object(object(&game, 10).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let gaea_chars = game
+        .execution()
+        .current_characteristics(object(&game, 10).id())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        gaea_chars
+            .power_toughness
+            .as_ref()
+            .map(|pt| pt.derived.power.clone()),
+        Some(9.into()),
+        "Green spell must legally target and pump Gaea's Revenge to 9/6"
+    );
+
+    // (e) White Ward attaches to Alice's Goblin Discount (#6), stays attached despite granting
+    //     protection from white, and blocks Bob's white removal spell!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: Some(TargetRef::Object(object(&game, 6).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Battlefield,
+        "White Ward must remain on the battlefield via RetainSourceAttachmentOnProtection"
+    );
+    game = pass(&game); // Pass priority to Bob
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: BOB,
+            command: GameCommand::CastWithResources {
+                spell: object(&game, 5).id(),
+                target: Some(TargetRef::Object(object(&game, 6).id())),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::White, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "White removal spell must be unable to target creature protected by White Ward"
+    );
+
+    // (f) Winter Orb UntapCap: tap all 3 of Bob's Forests, advance to Bob's untap step,
+    //     verify UntapKeepTapped rejects untapping > 1 land and accepts keeping 2 tapped!
+    let f1 = object(&game, 14).id();
+    let f2 = object(&game, 15).id();
+    let f3 = object(&game, 16).id();
+    while !(game.execution().window().active_player() == BOB
+        && game.turn().expect("turn").position().step == Step::PrecombatMain
+        && matches!(
+            game.execution().window().phase(),
+            WindowPhase::Priority(PriorityPhase::Ready { holder }) if holder == BOB
+        ))
+    {
+        if matches!(
+            game.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            game = pass(&game);
+        }
+    }
+    for land_id in [f1, f2, f3] {
+        let land_chars = game
+            .execution()
+            .current_characteristics(land_id)
+            .unwrap()
+            .unwrap();
+        let mana_id = land_chars
+            .printed_text
+            .mana
+            .first()
+            .expect("Forest mana ability")
+            .id;
+        game = advance(
+            &game,
+            BOB,
+            GameCommand::ActivateMana {
+                source: land_id,
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_id),
+            },
+        )
+        .into_state();
+    }
+    let mut saw_untap_cap = false;
+    for _ in 0..80 {
+        if let Some(pending) = game.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Combat(_) => {
+                    game = reply(&game, DecisionReply::DeclareAttackers(vec![]));
+                    continue;
+                }
+                RuleFrame::UntapKeepTapped(frame) => {
+                    saw_untap_cap = true;
+                    assert_eq!(frame.chooser(), BOB);
+                    assert_eq!(frame.untap_caps().len(), 1);
+                    assert_eq!(frame.untap_caps()[0].1, 1);
+                    // Reject keeping only 1 land tapped (would untap 2 > cap 1).
+                    assert!(
+                        game.advance(GameInput {
+                            basis: game.basis().clone(),
+                            actor: BOB,
+                            command: GameCommand::Reply {
+                                decision: pending.id(),
+                                choice: DecisionReply::UntapKeepTapped(vec![f1]),
+                            },
+                        })
+                        .is_err(),
+                        "Winter Orb UntapCap(1) must reject untapping 2 of 3 tapped lands"
+                    );
+                    // Accept keeping f1 and f2 tapped -> only f3 untaps!
+                    game = reply(&game, DecisionReply::UntapKeepTapped(vec![f1, f2]));
+                    break;
+                }
+                other => {
+                    panic!("unexpected pending decision while advancing to Bob's untap: {other:?}")
+                }
+            }
+        }
+        game = pass(&game);
+    }
+    assert!(
+        saw_untap_cap,
+        "Winter Orb must emit UntapKeepTapped frame when Bob has 3 tapped lands"
+    );
+    assert_eq!(object(&game, 14).tapped(), Some(true));
+    assert_eq!(object(&game, 15).tapped(), Some(true));
+    assert_eq!(object(&game, 16).tapped(), Some(false));
 }

@@ -144,7 +144,16 @@ fn lower_copy_object_inner(
         return Err(LoweringError::Unsupported("v2:token-copy-attached"));
     }
 
-    let source = atoms::lower_subject_to_query(subject, acc, ctx)?;
+    let raw_source = atoms::lower_subject_to_query(subject, acc, ctx)?;
+    let source = if raw_source.to_move_subject().is_some() {
+        raw_source
+    } else {
+        acc.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+            raw_source,
+            EngineZoneDest::None,
+        ))));
+        ObjectQuery::LastMoved
+    };
     effect::register_value_expr_player_targets(count, acc, ctx)?;
     let amount = value::lower_value_expr(count, ctx)?;
 

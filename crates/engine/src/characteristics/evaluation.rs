@@ -347,6 +347,11 @@ pub(crate) fn evaluate(
             cannot_be_targeted_by_auras: false,
             cannot_be_targeted_by_colors: crate::program::ColorMask::EMPTY,
             cannot_be_targeted_by_spells_of_colors: crate::program::ColorMask::EMPTY,
+            cannot_be_targeted_by_spells: false,
+            cannot_be_targeted_by_non_colors: crate::program::ColorMask::EMPTY,
+            cannot_be_targeted_by_opponent_spells_of_colors: crate::program::ColorMask::EMPTY,
+            cannot_be_enchanted_by_other_auras: BTreeSet::new(),
+            protection_exempt_attachments: BTreeSet::new(),
             hexproof_ignored_by: BTreeSet::new(),
             power_toughness,
         };
@@ -765,6 +770,13 @@ pub(crate) fn evaluate(
                 auras_only: bool,
                 colors: crate::program::ColorMask,
             },
+            CantBeTargetedByExtended {
+                source_id: ObjectId,
+                any_spell: bool,
+                non_colors: crate::program::ColorMask,
+                opponent_spells_of_colors: crate::program::ColorMask,
+                other_auras: bool,
+            },
         }
         let mut stamped: Vec<(ObjectId, RestrictionFlag)> = Vec::new();
         let collect_restriction =
@@ -796,6 +808,22 @@ pub(crate) fn evaluate(
                             colors: *colors,
                         },
                     ),
+                    StaticRestriction::CantBeTargetedByExtended {
+                        selector: sel,
+                        any_spell,
+                        non_colors,
+                        opponent_spells_of_colors,
+                        other_auras,
+                    } => (
+                        sel.as_ref(),
+                        RestrictionFlag::CantBeTargetedByExtended {
+                            source_id,
+                            any_spell: *any_spell,
+                            non_colors: *non_colors,
+                            opponent_spells_of_colors: *opponent_spells_of_colors,
+                            other_auras: *other_auras,
+                        },
+                    ),
                     _ => return,
                 };
                 let affected = select_affected(
@@ -817,6 +845,19 @@ pub(crate) fn evaluate(
                         RestrictionFlag::CantBeTargetedBy { auras_only, colors } => {
                             RestrictionFlag::CantBeTargetedBy { auras_only, colors }
                         }
+                        RestrictionFlag::CantBeTargetedByExtended {
+                            source_id,
+                            any_spell,
+                            non_colors,
+                            opponent_spells_of_colors,
+                            other_auras,
+                        } => RestrictionFlag::CantBeTargetedByExtended {
+                            source_id,
+                            any_spell,
+                            non_colors,
+                            opponent_spells_of_colors,
+                            other_auras,
+                        },
                     };
                     stamped.push((target_id, flag));
                 }
@@ -877,6 +918,25 @@ pub(crate) fn evaluate(
                         }
                         target.cannot_be_targeted_by_colors =
                             target.cannot_be_targeted_by_colors.union(colors);
+                    }
+                    RestrictionFlag::CantBeTargetedByExtended {
+                        source_id,
+                        any_spell,
+                        non_colors,
+                        opponent_spells_of_colors,
+                        other_auras,
+                    } => {
+                        if any_spell {
+                            target.cannot_be_targeted_by_spells = true;
+                        }
+                        target.cannot_be_targeted_by_non_colors =
+                            target.cannot_be_targeted_by_non_colors.union(non_colors);
+                        target.cannot_be_targeted_by_opponent_spells_of_colors = target
+                            .cannot_be_targeted_by_opponent_spells_of_colors
+                            .union(opponent_spells_of_colors);
+                        if other_auras {
+                            target.cannot_be_enchanted_by_other_auras.insert(source_id);
+                        }
                     }
                 }
             }
@@ -2954,6 +3014,9 @@ fn generate(
                             });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
+                        StaticPart::RetainSourceAttachmentOnProtection => {
+                            ResolvedPart::RetainSourceAttachmentOnProtection(sentinel)
+                        }
                         StaticPart::GrantFixedColorMana(color) => {
                             ResolvedPart::GrantFixedColorMana(*color)
                         }
@@ -3471,6 +3534,9 @@ fn generate(
                             });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
+                        StaticPart::RetainSourceAttachmentOnProtection => {
+                            ResolvedPart::RetainSourceAttachmentOnProtection(source)
+                        }
                         StaticPart::GrantFixedColorMana(color) => {
                             ResolvedPart::GrantFixedColorMana(*color)
                         }
@@ -3676,6 +3742,9 @@ fn apply_part(
         }
         ResolvedPart::GrantRestriction(restriction) => {
             object.granted_restrictions.push((**restriction).clone());
+        }
+        ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
+            object.protection_exempt_attachments.insert(*source_id);
         }
         ResolvedPart::Abilities(change) => {
             if change.removal == Some(AbilityRemoval::Flying) {

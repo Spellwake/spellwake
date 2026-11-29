@@ -969,6 +969,7 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::TypeWithSubtypes { .. }
         | ResolvedPart::BlockingRestriction(_)
         | ResolvedPart::GrantRestriction(_)
+        | ResolvedPart::RetainSourceAttachmentOnProtection(_)
         | ResolvedPart::CompoundAbilities(_) => Err(ApplicabilityError),
         ResolvedPart::Abilities(change) => change.check_current10(),
         ResolvedPart::Control(_)

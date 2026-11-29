@@ -93,6 +93,7 @@ impl EffectWindow {
                     .is_some_and(|ctrl| object.hexproof_ignored_by.contains(&ctrl));
                 let restricted_by_static =
                     (object.cannot_be_targeted_by_auras && source.is_aura && !source.is_ability)
+                        || (object.cannot_be_targeted_by_spells && !source.is_ability)
                         || (!object.cannot_be_targeted_by_colors.is_empty()
                             && object
                                 .cannot_be_targeted_by_colors
@@ -101,6 +102,20 @@ impl EffectWindow {
                             && !object.cannot_be_targeted_by_spells_of_colors.is_empty()
                             && object
                                 .cannot_be_targeted_by_spells_of_colors
+                                .matches_any(&source.colors))
+                        || (!object.cannot_be_targeted_by_non_colors.is_empty()
+                            && !object
+                                .cannot_be_targeted_by_non_colors
+                                .matches_any(&source.colors))
+                        || (!source.is_ability
+                            && !object
+                                .cannot_be_targeted_by_opponent_spells_of_colors
+                                .is_empty()
+                            && source
+                                .controller
+                                .is_some_and(|ctrl| object.controller.is_some_and(|o| o != ctrl))
+                            && object
+                                .cannot_be_targeted_by_opponent_spells_of_colors
                                 .matches_any(&source.colors));
                 object.zone == ObjectZone::Battlefield
                     && (restricted_by_static

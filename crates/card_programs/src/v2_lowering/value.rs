@@ -477,7 +477,7 @@ pub(crate) fn lower_value_expr(
             player,
             exclude_first,
         } => lower_event_count_this_turn(*event, *player, *exclude_first, ctx),
-        v2::ValueExpr::ManaSpentFromFilter(filter) => lower_mana_spent_from_filter(filter),
+        v2::ValueExpr::ManaSpentFromFilter(filter) => lower_mana_spent_from_filter(filter, ctx),
         v2::ValueExpr::Speed(player) => {
             if *player == v2::PlayerRef::You {
                 Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerSpeed))
@@ -485,9 +485,13 @@ pub(crate) fn lower_value_expr(
                 Err(LoweringError::Unsupported("v2:value:speed-other-player"))
             }
         }
-        v2::ValueExpr::SnowManaSpent => Ok(EngineValueExpr::EventValue(
-            EventValueKind::SnowManaSpentToCast,
-        )),
+        v2::ValueExpr::SnowManaSpent => {
+            Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
+                EventValueKind::TriggeringSpellSnowManaSpent
+            } else {
+                EventValueKind::SnowManaSpentToCast
+            }))
+        }
         v2::ValueExpr::DistinctManaValues(zone) => {
             if zone.zone == v2::ZoneKind::Graveyard {
                 let single_player = match zone.owner {
@@ -517,7 +521,11 @@ pub(crate) fn lower_value_expr(
             ))
         }
         v2::ValueExpr::ManaPaidThisWay => {
-            Ok(EngineValueExpr::EventValue(EventValueKind::ManaSpentToCast))
+            Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
+                EventValueKind::TriggeringSpellManaSpent
+            } else {
+                EventValueKind::ManaSpentToCast
+            }))
         }
         v2::ValueExpr::ColorsOfManaSpent => Ok(EngineValueExpr::EventValue(
             EventValueKind::ColorsSpentToCast,
@@ -541,6 +549,12 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::DistinctCardTypesAmong(filter) => {
             lower_distinct_card_types_among(filter, ctx)
         }
+        v2::ValueExpr::PlayersWhoDidThisTurn {
+            event: v2::TurnEventKind::CardDrawn,
+            opponents_only: true,
+        } => Ok(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::OpponentsDrewAtLeastThisTurn(1),
+        )),
         v2::ValueExpr::PlayersWhoDidThisTurn { .. } => Err(LoweringError::Unsupported(
             "v2:value:players-who-did-this-turn",
         )),
@@ -1976,6 +1990,11 @@ fn try_lower_drawn_this_turn_count(
         Some(ast::ControllerRelation::You | ast::ControllerRelation::OwnerYou) => {
             PlayerStatExpr::CardsDrawnThisTurn
         }
+        Some(
+            ast::ControllerRelation::Opponent
+            | ast::ControllerRelation::Opponents
+            | ast::ControllerRelation::OwnerOpponent,
+        ) => PlayerStatExpr::OpponentsCardsDrawnThisTurn,
         Some(ast::ControllerRelation::ThatPlayer | ast::ControllerRelation::OwnerThatPlayer) => {
             let rp = lower_world_resolving_player(v2::PlayerRef::ThatPlayer, ctx)?;
             PlayerStatExpr::PlayerCardsDrawnThisTurn(rp)
@@ -2045,6 +2064,10 @@ fn lower_event_count_this_turn(
         (v2::TurnEventKind::CardDrawn, None | Some(v2::PlayerRef::You)) => {
             EngineValueExpr::PlayerStat(PlayerStatExpr::CardsDrawnThisTurn)
         }
+        (
+            v2::TurnEventKind::CardDrawn,
+            Some(v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent),
+        ) => EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentsCardsDrawnThisTurn),
         (v2::TurnEventKind::CardDrawn, Some(p)) => {
             let rp = lower_world_resolving_player(p, ctx)?;
             EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerCardsDrawnThisTurn(rp))
@@ -2089,11 +2112,16 @@ fn lower_event_count_this_turn(
     }
 }
 
-fn lower_mana_spent_from_filter(filter: &v2::ObjectFilter) -> LowerResult<EngineValueExpr> {
+fn lower_mana_spent_from_filter(
+    filter: &v2::ObjectFilter,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<EngineValueExpr> {
     if filter.is_empty() {
-        return Ok(EngineValueExpr::SourceState(
-            SourceStateExpr::ManaSpentToCast,
-        ));
+        return Ok(if ctx.trigger_is_spell_cast {
+            EngineValueExpr::EventValue(EventValueKind::TriggeringSpellManaSpent)
+        } else {
+            EngineValueExpr::SourceState(SourceStateExpr::ManaSpentToCast)
+        });
     }
     let clean_others = filter.forbidden_types.is_empty()
         && filter.forbidden_supertypes.is_empty()
@@ -2111,38 +2139,47 @@ fn lower_mana_spent_from_filter(filter: &v2::ObjectFilter) -> LowerResult<Engine
         && filter.forbidden_keywords.is_empty()
         && filter.stat_bounds.is_empty()
         && filter.flags.is_empty()
-        && filter.predicates.is_empty();
+        && filter.predicates.is_empty()
+        && !filter.any_card
+        && !filter.any_spell
+        && !filter.is_ability;
     if !clean_others {
         return Err(LoweringError::Unsupported(
             "v2:value:mana-spent-from-filter",
         ));
     }
 
+    let types = filter.all_types.union(filter.any_types);
     if filter.subtypes.len() == 1
         && filter.subtypes[0].eq_ignore_ascii_case("treasure")
         && filter.required_supertypes.is_empty()
+        && (types.is_empty() || types == ast::CardTypeMask::ARTIFACT)
     {
-        return Ok(EngineValueExpr::EventValue(
-            EventValueKind::TreasureManaSpentToCast,
-        ));
+        return Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
+            EventValueKind::TriggeringSpellTreasureManaSpent
+        } else {
+            EventValueKind::TreasureManaSpentToCast
+        }));
     }
     if filter.subtypes.is_empty()
         && filter.required_supertypes == ast::SupertypeMask::SNOW
-        && filter.all_types.is_empty()
-        && filter.any_types.is_empty()
+        && types.is_empty()
     {
-        return Ok(EngineValueExpr::EventValue(
-            EventValueKind::SnowManaSpentToCast,
-        ));
+        return Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
+            EventValueKind::TriggeringSpellSnowManaSpent
+        } else {
+            EventValueKind::SnowManaSpentToCast
+        }));
     }
     if filter.subtypes.is_empty()
         && filter.required_supertypes.is_empty()
-        && ((filter.all_types == ast::CardTypeMask::CREATURE && filter.any_types.is_empty())
-            || (filter.any_types == ast::CardTypeMask::CREATURE && filter.all_types.is_empty()))
+        && types == ast::CardTypeMask::CREATURE
     {
-        return Ok(EngineValueExpr::EventValue(
-            EventValueKind::CreatureManaSpentToCast,
-        ));
+        return Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
+            EventValueKind::TriggeringSpellCreatureManaSpent
+        } else {
+            EventValueKind::CreatureManaSpentToCast
+        }));
     }
 
     Err(LoweringError::Unsupported(

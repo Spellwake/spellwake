@@ -248,10 +248,10 @@ pub(super) fn parse_static_subject_tail(
             let lose_ct_cp = ts.checkpoint();
             let _ = ts.eat_any_word(&["it", "they"]);
             if ts.eat_any_word(&["loses", "lose"]) && ts.eat_phrase(&["all", "creature", "types"]) {
-                parts.push(StaticAbility::SetSubtypes {
+                parts.push(StaticAbility::SubjectRule {
                     subject: subject.clone(),
-                    subtypes: Vec::new(),
-                    keep_existing: false,
+                    rule: SubjectStaticRule::LoseAllCreatureTypes,
+                    condition: condition.clone(),
                 });
                 continue;
             }

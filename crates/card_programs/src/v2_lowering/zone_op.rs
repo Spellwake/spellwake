@@ -13,18 +13,18 @@ use spellwake_engine::{
     land::LandType,
     mana::{HybridAlternative, ManaCost},
     program::{
-        BodyTarget, CardType, DelayedReturnTiming, ExecutableBody, Instruction, LibrarySearch,
-        MoveSubjectRef, ObjectFilter as EngineObjectFilter, PlayerStatExpr, ResolvingPlayer,
-        SearchBattlefieldPostEntry, SearchCardMatcher, SearchCount, SearchDestination,
-        SearchExileLink, SearchPairConstraint, SearchSource, TargetZone,
-        ValueExpr as EngineValueExpr,
+        AuraSearchHost, BodyTarget, CardType, DelayedReturnTiming, ExecutableBody, Instruction,
+        LibrarySearch, MoveSubjectRef, ObjectFilter as EngineObjectFilter, PlayerStatExpr,
+        ResolvingPlayer, SearchBattlefieldPostEntry, SearchCardMatcher, SearchCount,
+        SearchDestination, SearchExileLink, SearchPairConstraint, SearchSource, SpellFilter,
+        TargetZone, ValueExpr as EngineValueExpr,
     },
     toolbox::{
         BindingId, ChoiceCategory, ConditionExpr as EngineConditionExpr, CounterDestination,
         CounterOp, DrawCardsSpec, ExecValue, GraveyardSemantics, LibraryOrderPos, MutateObjectSpec,
         ObjectMutation, ObjectQuery, PlayerSelector, PromptChoiceSpec, PromptDomain, QuerySlice,
         QueryZone, SelectionConstraint, StackOpKind, StackOpSpec, StackTargetSelector, TagKey,
-        ZoneDest as EngineZoneDest, ZoneOpSpec, ZoneSelection,
+        ZoneController, ZoneDest as EngineZoneDest, ZoneOpSpec, ZoneSelection,
     },
 };
 use spellwake_oracle_compiler::{ast, v2::ir as v2};
@@ -195,7 +195,6 @@ pub(crate) fn lower_zone_op(
     }
     if ctx.in_loop_object.is_none()
         && except.is_none()
-        && count.is_none()
         && matches!(
             op,
             v2::ZoneOpKind::Exile { .. }
@@ -208,61 +207,89 @@ pub(crate) fn lower_zone_op(
             && parts.len() == 2
             && let Some(attached_part) = rewrite_attached_subject_for_loop(&parts[1], false)
         {
-            let host_query = match &parts[0] {
-                v2::SubjectRef::TargetObject { .. } => {
-                    let (bt, tc) = atoms::lower_subject_to_target(&parts[0], ctx)?;
-                    acc.register_target(bt, tc)?;
-                    ctx.has_object_target = true;
-                    Some(ObjectQuery::Targets)
-                }
-                v2::SubjectRef::Each(_) | v2::SubjectRef::All(_) | v2::SubjectRef::Group(_) => {
-                    Some(atoms::lower_subject_to_query(&parts[0], acc, ctx)?)
-                }
+            let host_override: Option<v2::SubjectRef> = match (count, &parts[0]) {
+                (None, _) => Some(parts[0].clone()),
+                (
+                    Some(cs),
+                    v2::SubjectRef::TargetObject {
+                        filter,
+                        count: v2::TargetCount::Exact(1),
+                        another,
+                    },
+                ) => count_spec_to_target_count(cs).map(|merged_tc| v2::SubjectRef::TargetObject {
+                    filter: filter.clone(),
+                    count: merged_tc,
+                    another: *another,
+                }),
                 _ => None,
             };
-            if let Some(hq) = host_query {
-                let prev_obj = ctx.in_loop_object;
-                let prev_has_obj = ctx.has_object_target;
-                let prev_moved = ctx.last_moved_binding;
-                ctx.in_loop_object = Some(BindingId::LOOP_OBJECT);
-                ctx.has_object_target = false;
-                ctx.last_moved_binding = None;
-                let attached_res = (|| {
-                    let mut sub_acc = BodyAcc::new();
-                    lower_zone_op(
+            if let Some(effective_host) = host_override {
+                let host_query = match &effective_host {
+                    v2::SubjectRef::TargetObject { .. } => {
+                        let (bt, tc) = atoms::lower_subject_to_target(&effective_host, ctx)?;
+                        acc.register_target(bt, tc)?;
+                        ctx.has_object_target = true;
+                        Some(ObjectQuery::Targets)
+                    }
+                    v2::SubjectRef::Each(_) | v2::SubjectRef::All(_) | v2::SubjectRef::Group(_) => {
+                        Some(atoms::lower_subject_to_query(&effective_host, acc, ctx)?)
+                    }
+                    _ => None,
+                };
+                if let Some(hq) = host_query {
+                    let prev_obj = ctx.in_loop_object;
+                    let prev_has_obj = ctx.has_object_target;
+                    let prev_moved = ctx.last_moved_binding;
+                    ctx.in_loop_object = Some(BindingId::LOOP_OBJECT);
+                    ctx.has_object_target = false;
+                    ctx.last_moved_binding = None;
+                    let attached_res = (|| {
+                        let mut sub_acc = BodyAcc::new();
+                        lower_zone_op(
+                            actor,
+                            op,
+                            &attached_part,
+                            from,
+                            to,
+                            modifiers,
+                            None,
+                            None,
+                            &mut sub_acc,
+                            ctx,
+                        )?;
+                        sub_acc.into_body()
+                    })();
+                    ctx.in_loop_object = prev_obj;
+                    ctx.has_object_target = prev_has_obj;
+                    ctx.last_moved_binding = prev_moved;
+                    let attached_body = attached_res?;
+                    if attached_body.target != BodyTarget::None {
+                        return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
+                    }
+                    acc.push(Instruction::ForEach {
+                        query: Box::new(hq),
+                        bind_item: BindingId::LOOP_OBJECT,
+                        body: Box::new(attached_body),
+                    });
+                    return lower_zone_op(
                         actor,
                         op,
-                        &attached_part,
+                        &effective_host,
                         from,
                         to,
                         modifiers,
                         None,
                         None,
-                        &mut sub_acc,
+                        acc,
                         ctx,
-                    )?;
-                    sub_acc.into_body()
-                })();
-                ctx.in_loop_object = prev_obj;
-                ctx.has_object_target = prev_has_obj;
-                ctx.last_moved_binding = prev_moved;
-                let attached_body = attached_res?;
-                if attached_body.target != BodyTarget::None {
-                    return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
+                    );
                 }
-                acc.push(Instruction::ForEach {
-                    query: Box::new(hq),
-                    bind_item: BindingId::LOOP_OBJECT,
-                    body: Box::new(attached_body),
-                });
-                return lower_zone_op(
-                    actor, op, &parts[0], from, to, modifiers, None, None, acc, ctx,
-                );
             }
         }
         let multi_target =
             acc.target_bounds.is_some() || acc.x_target_count || acc.up_to_x_target_count;
-        if acc.target_set
+        if count.is_none()
+            && acc.target_set
             && atoms::target_is_object_like(acc.target)
             && let Some(attached_subj) = rewrite_attached_subject_for_loop(subject, !multi_target)
         {
@@ -1135,8 +1162,19 @@ fn lower_search_library(
         return Err(LoweringError::Unsupported("v2:search-library-with-except"));
     }
 
+    if try_lower_curse_attach_search(
+        actor, reveal, exact, subject, from, to, modifiers, count, acc, ctx,
+    )? {
+        return Ok(());
+    }
+
     let source = lower_search_source(actor, from, acc, ctx)?;
-    let destination = lower_search_destination(to, modifiers)?;
+    if search_needs_zone_op_pipeline(to, modifiers, actor, source) {
+        return lower_extended_library_search_zone_op(
+            actor, reveal, exact, subject, from, to, modifiers, count, acc, ctx,
+        );
+    }
+    let destination = lower_search_destination(to, modifiers, actor, source)?;
 
     // Multi-clause library searches ("a white card, a blue card, ... and a green card") whose
     // filter is a pure `AnyOf` with >2 branches lower to sequential `SearchLibrary` instructions
@@ -1702,6 +1740,16 @@ fn lower_counter_spell(
                 Some(ResolvingPlayer::UniqueRelatedPlayer),
             )
         }
+        v2::SubjectRef::SelfObject
+            if ctx.in_trigger
+                && ctx.trigger_is_spell_cast
+                && destination == CounterDestination::Graveyard =>
+        {
+            (
+                StackTargetSelector::Triggering,
+                Some(ResolvingPlayer::UniqueRelatedPlayer),
+            )
+        }
         v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
             let sf = filter::lower_spell_filter(f, ctx)?;
             let opponents_only = matches!(
@@ -1710,15 +1758,31 @@ fn lower_counter_spell(
             );
             let include_abilities = f.is_ability;
             let include_spells = !f.is_ability || f.any_spell;
+            let filter_opt = (sf != SpellFilter::any()).then(|| Box::new(sf));
             (
                 StackTargetSelector::Matching {
-                    filter: Some(Box::new(sf)),
+                    filter: filter_opt,
                     include_spells,
                     include_abilities,
                     opponents_only,
                 },
                 None,
             )
+        }
+        v2::SubjectRef::Compound(parts) if parts.len() >= 2 => {
+            if let Some(sel) = try_lower_compound_matching_counter(parts, ctx)? {
+                (sel, None)
+            } else if destination == CounterDestination::Graveyard
+                && let Some((target, t_count)) = try_lower_compound_target_counter(parts, ctx)?
+            {
+                acc.register_target(target, t_count)?;
+                (
+                    StackTargetSelector::Targeted,
+                    Some(ResolvingPlayer::TargetSpellController),
+                )
+            } else {
+                return Err(LoweringError::Unsupported("v2:counter-spell-subject"));
+            }
         }
         _ => return Err(LoweringError::Unsupported("v2:counter-spell-subject")),
     };
@@ -2985,6 +3049,28 @@ pub(crate) fn rewrite_attached_subject_for_loop(
     }
 }
 
+fn count_spec_to_target_count(cs: &v2::CountSpec) -> Option<v2::TargetCount> {
+    if cs.any_number {
+        Some(v2::TargetCount::AnyNumber)
+    } else if matches!(cs.count, v2::ValueExpr::Var(v2::VarName::X)) {
+        Some(if cs.up_to {
+            v2::TargetCount::UpToX
+        } else {
+            v2::TargetCount::VariableX
+        })
+    } else if let Some(n) = value::lower_value_const(&cs.count).and_then(|v| u16::try_from(v).ok())
+        && n > 0
+    {
+        Some(if cs.up_to {
+            v2::TargetCount::UpTo(n)
+        } else {
+            v2::TargetCount::Exact(n)
+        })
+    } else {
+        None
+    }
+}
+
 fn should_loop_zone_op_per_player(
     actor: v2::PlayerRef,
     op: &v2::ZoneOpKind,
@@ -3594,9 +3680,582 @@ fn lower_search_count(
     Ok(SearchCount::UpToExpr(Box::new(expr)))
 }
 
+fn searcher_matches_under_control(
+    actor: v2::PlayerRef,
+    source: SearchSource,
+    under_control: v2::ZoneOwner,
+) -> bool {
+    match under_control {
+        v2::ZoneOwner::Default => true,
+        v2::ZoneOwner::You => actor == v2::PlayerRef::You,
+        v2::ZoneOwner::ThatPlayer => {
+            actor == v2::PlayerRef::ThatPlayer || is_multi_player_ref(actor)
+        }
+        v2::ZoneOwner::TargetPlayer => actor == v2::PlayerRef::TargetPlayer,
+        v2::ZoneOwner::TargetOpponent => actor == v2::PlayerRef::TargetOpponent,
+        v2::ZoneOwner::DefendingPlayer => actor == v2::PlayerRef::DefendingPlayer,
+        v2::ZoneOwner::ItsOwner | v2::ZoneOwner::TheirOwners => source == SearchSource::OwnLibrary,
+        _ => false,
+    }
+}
+
+fn search_needs_zone_op_pipeline(
+    to: Option<&v2::ZoneDest>,
+    modifiers: &v2::EntryModifiers,
+    actor: v2::PlayerRef,
+    source: SearchSource,
+) -> bool {
+    let Some(dest) = to else {
+        return false;
+    };
+    match dest.zone {
+        v2::ZoneKind::Battlefield => {
+            let custom_ctrl = dest
+                .under_control
+                .is_some_and(|uc| !searcher_matches_under_control(actor, source, uc));
+            custom_ctrl
+                || modifiers.with_counter.is_some()
+                || modifiers.attached_to.is_some()
+                || modifiers.attacking
+                || modifiers.transformed
+        }
+        v2::ZoneKind::Exile => modifiers.face_down,
+        _ => false,
+    }
+}
+
+fn is_pure_curse_filter(f: &v2::ObjectFilter) -> bool {
+    let has_curse = f.subtypes.len() == 1 && f.subtypes[0].eq_ignore_ascii_case("curse");
+    if !has_curse
+        || !f.forbidden_types.is_empty()
+        || !f.required_supertypes.is_empty()
+        || !f.forbidden_supertypes.is_empty()
+        || !f.forbidden_subtypes.is_empty()
+        || !f.any_colors.is_empty()
+        || !f.forbidden_colors.is_empty()
+        || f.color_arity.is_some()
+        || f.controller.is_some()
+        || f.owner.is_some()
+        || !f.zones.is_empty()
+        || f.combat.is_some()
+        || f.tapped.is_some()
+        || f.token.is_some()
+        || !f.required_keywords.is_empty()
+        || !f.forbidden_keywords.is_empty()
+        || !f.stat_bounds.is_empty()
+        || !f.flags.is_empty()
+        || !f.predicates.is_empty()
+    {
+        return false;
+    }
+    let types = atoms::lower_card_type_set(f.all_types.union(f.any_types));
+    types.is_empty() || (types.len() == 1 && types.contains(&CardType::Enchantment))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn try_lower_curse_attach_search(
+    actor: v2::PlayerRef,
+    reveal: bool,
+    exact: bool,
+    subject: &v2::SubjectRef,
+    from: &[v2::ZoneRef],
+    to: Option<&v2::ZoneDest>,
+    modifiers: &v2::EntryModifiers,
+    count: Option<&v2::CountSpec>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    if is_multi_player_ref(actor)
+        || modifiers.tapped
+        || modifiers.face_down
+        || modifiers.transformed
+        || modifiers.attacking
+        || modifiers.with_counter.is_some()
+    {
+        return Ok(false);
+    }
+    let Some(dest) = to else {
+        return Ok(false);
+    };
+    if dest.zone != v2::ZoneKind::Battlefield {
+        return Ok(false);
+    }
+    let Some(attach_host) = &modifiers.attached_to else {
+        return Ok(false);
+    };
+    let is_target_player_host = matches!(
+        attach_host.as_ref(),
+        v2::SubjectRef::TargetPlayer {
+            opponent_only: false,
+            count: v2::TargetCount::Exact(1),
+        } | v2::SubjectRef::Player(v2::PlayerRef::TargetPlayer)
+    );
+    if !is_target_player_host {
+        return Ok(false);
+    }
+    let own_library = from.is_empty()
+        || (from.len() == 1
+            && from[0].zone == v2::ZoneKind::Library
+            && matches!(
+                from[0].owner,
+                v2::ZoneOwner::Default | v2::ZoneOwner::You | v2::ZoneOwner::ThatPlayer
+            ));
+    if !own_library {
+        return Ok(false);
+    }
+    if dest
+        .under_control
+        .is_some_and(|uc| !searcher_matches_under_control(actor, SearchSource::OwnLibrary, uc))
+    {
+        return Ok(false);
+    }
+    let (filter_ref, subj_count) = match subject {
+        v2::SubjectRef::Counted { filter: f, count } => (f.as_ref(), Some(count)),
+        v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Group(f) => {
+            (f.as_ref(), None)
+        }
+        _ => return Ok(false),
+    };
+    if !is_pure_curse_filter(filter_ref) {
+        return Ok(false);
+    }
+
+    let searcher = atoms::lower_resolving_player(actor, acc, ctx)?;
+    acc.register_target(BodyTarget::SINGLE_PLAYER, v2::TargetCount::Exact(1))?;
+    ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+    let eff_count = count.or(subj_count);
+    let search_count = lower_search_count(
+        eff_count,
+        exact,
+        SearchSource::OwnLibrary,
+        searcher,
+        acc,
+        ctx,
+    )?;
+    let host = AuraSearchHost::TargetPlayer;
+    acc.push(Instruction::SearchLibrary {
+        filter: Box::new(LibrarySearch {
+            searcher,
+            source: SearchSource::OwnLibrary,
+            matcher: SearchCardMatcher::CurseForHost(host),
+            mana_value: None,
+            count: search_count,
+            pair_constraint: None,
+            destination: SearchDestination::Battlefield {
+                tapped: false,
+                post_entry: SearchBattlefieldPostEntry::AttachToCurseHost(host),
+            },
+            reveal,
+        }),
+    });
+    ctx.last_zone_put = Some((
+        v2::ZoneKind::Battlefield,
+        crate::v2_lowering::ctx::ZonePutTracker::LastActionSucceeded,
+    ));
+    Ok(true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lower_extended_library_search_zone_op(
+    actor: v2::PlayerRef,
+    reveal: bool,
+    exact: bool,
+    subject: &v2::SubjectRef,
+    from: &[v2::ZoneRef],
+    to: Option<&v2::ZoneDest>,
+    modifiers: &v2::EntryModifiers,
+    count: Option<&v2::CountSpec>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let Some(dest) = to else {
+        return Err(LoweringError::Unsupported(
+            "v2:search-library-unsupported-modifiers",
+        ));
+    };
+    if from.len() > 1 || from.iter().any(|z| z.zone != v2::ZoneKind::Library) {
+        return Err(LoweringError::Unsupported(
+            "v2:search-library-unsupported-modifiers",
+        ));
+    }
+
+    let (raw_filter, subj_count) = match subject {
+        v2::SubjectRef::Counted { filter: f, count } => (f.as_ref(), Some(count)),
+        v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Group(f) => {
+            (f.as_ref(), None)
+        }
+        _ => return Err(LoweringError::Unsupported("v2:search-matcher-subject")),
+    };
+    let mut cleaned = raw_filter.clone();
+    let constraint = if cleaned.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+        cleaned.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+        Some(SelectionConstraint::DistinctNames)
+    } else {
+        None
+    };
+
+    let build_for_searcher = |searcher_sel: PlayerSelector,
+                              acc: &mut BodyAcc,
+                              ctx: &mut LowerCtx<'_>|
+     -> LowerResult<ZoneOpSpec> {
+        let lib_owner_sel = match from.first().map(|z| z.owner) {
+            None | Some(v2::ZoneOwner::Default) => searcher_sel.clone(),
+            Some(v2::ZoneOwner::You) => PlayerSelector::Resolving(ResolvingPlayer::Controller),
+            Some(v2::ZoneOwner::TargetOpponent) => {
+                acc.register_target(BodyTarget::SINGLE_OPPONENT, v2::TargetCount::Exact(1))?;
+                ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer)
+            }
+            Some(v2::ZoneOwner::TargetPlayer) => {
+                acc.register_target(BodyTarget::SINGLE_PLAYER, v2::TargetCount::Exact(1))?;
+                ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer)
+            }
+            Some(v2::ZoneOwner::ThatPlayer) => {
+                if ctx.in_loop_player {
+                    PlayerSelector::Bound(BindingId::LOOP_PLAYER)
+                } else if actor == v2::PlayerRef::ItsController
+                    || actor == v2::PlayerRef::ThatObjectController
+                    || actor == v2::PlayerRef::ItsOwner
+                    || actor == v2::PlayerRef::ThatSpellController
+                    || actor == v2::PlayerRef::TargetPlayer
+                    || actor == v2::PlayerRef::TargetOpponent
+                {
+                    searcher_sel.clone()
+                } else {
+                    atoms::lower_player_ref(v2::PlayerRef::ThatPlayer, acc, ctx)?
+                }
+            }
+            Some(_) => return Err(LoweringError::Unsupported("v2:search-library-owner")),
+        };
+
+        effect::register_filter_player_targets(&cleaned, acc, ctx)?;
+        let engine_filter = if cleaned.is_empty() || is_any_card_only_filter(&cleaned) {
+            EngineObjectFilter::any()
+        } else {
+            filter::lower_object_filter(&cleaned, ctx)?
+        };
+        let eff_count = count.or(subj_count);
+        let max_expr = match eff_count {
+            None => EngineValueExpr::literal(1),
+            Some(cs) if cs.any_number => match &lib_owner_sel {
+                PlayerSelector::Resolving(rp) => {
+                    EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerLibrarySize(*rp))
+                }
+                PlayerSelector::Bound(b) if *b == BindingId::LOOP_PLAYER => {
+                    EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerLibrarySize(
+                        ResolvingPlayer::LoopPlayer,
+                    ))
+                }
+                _ => EngineValueExpr::literal(i64::from(u8::MAX)),
+            },
+            Some(cs) => {
+                effect::register_value_expr_player_targets(&cs.count, acc, ctx)?;
+                value::lower_value_expr(&cs.count, ctx)?
+            }
+        };
+        let is_unrestricted_exact = exact
+            && eff_count.is_none_or(|cs| !cs.up_to && !cs.any_number)
+            && engine_filter == EngineObjectFilter::any();
+        let min_expr = if is_unrestricted_exact {
+            max_expr.clone()
+        } else {
+            EngineValueExpr::literal(0)
+        };
+
+        let engine_dest = match dest.zone {
+            v2::ZoneKind::Battlefield => {
+                if modifiers.face_down {
+                    return Err(LoweringError::Unsupported(
+                        "v2:search-library-unsupported-modifiers",
+                    ));
+                }
+                let ctrl_owner = dest.under_control.unwrap_or(dest.owner);
+                let controller = match ctrl_owner {
+                    v2::ZoneOwner::Default => {
+                        ZoneController::Player(Box::new(searcher_sel.clone()))
+                    }
+                    v2::ZoneOwner::You => ZoneController::Player(Box::new(
+                        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    )),
+                    v2::ZoneOwner::ItsOwner
+                    | v2::ZoneOwner::TheirOwners
+                    | v2::ZoneOwner::ThatCreatureOwner => ZoneController::Owner,
+                    v2::ZoneOwner::TargetPlayer => {
+                        acc.register_target(BodyTarget::SINGLE_PLAYER, v2::TargetCount::Exact(1))?;
+                        ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                        ZoneController::Player(Box::new(PlayerSelector::Resolving(
+                            ResolvingPlayer::TargetPlayer,
+                        )))
+                    }
+                    v2::ZoneOwner::TargetOpponent => {
+                        acc.register_target(
+                            BodyTarget::SINGLE_OPPONENT,
+                            v2::TargetCount::Exact(1),
+                        )?;
+                        ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+                        ZoneController::Player(Box::new(PlayerSelector::Resolving(
+                            ResolvingPlayer::TargetPlayer,
+                        )))
+                    }
+                    v2::ZoneOwner::ThatPlayer => {
+                        if ctx.in_loop_player {
+                            ZoneController::Player(Box::new(PlayerSelector::Bound(
+                                BindingId::LOOP_PLAYER,
+                            )))
+                        } else {
+                            ZoneController::Player(Box::new(atoms::lower_player_ref(
+                                v2::PlayerRef::ThatPlayer,
+                                acc,
+                                ctx,
+                            )?))
+                        }
+                    }
+                    v2::ZoneOwner::DefendingPlayer => ZoneController::Player(Box::new(
+                        PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer),
+                    )),
+                    _ => return Err(LoweringError::Unsupported("v2:search-custom-controller")),
+                };
+                let mut entering_counters = Vec::new();
+                if let Some((ref ck, n)) = modifiers.with_counter {
+                    if n == 0 {
+                        return Err(LoweringError::Unsupported(
+                            "v2:search-library-unsupported-modifiers",
+                        ));
+                    }
+                    let kind = atoms::lower_counter_kind(ck)?;
+                    entering_counters
+                        .push((kind, Box::new(EngineValueExpr::literal(i64::from(n)))));
+                }
+                let attach_to = if let Some(ref host) = modifiers.attached_to {
+                    Some(Box::new(atoms::lower_subject_to_query(host, acc, ctx)?))
+                } else {
+                    None
+                };
+                EngineZoneDest::Battlefield {
+                    controller,
+                    tapped: modifiers.tapped,
+                    attacking: modifiers.attacking,
+                    transformed: modifiers.transformed,
+                    face_down: None,
+                    entering_counters,
+                    attach_to,
+                }
+            }
+            v2::ZoneKind::Exile => {
+                if modifiers.tapped
+                    || modifiers.attacking
+                    || modifiers.transformed
+                    || modifiers.with_counter.is_some()
+                    || modifiers.attached_to.is_some()
+                    || dest.under_control.is_some()
+                {
+                    return Err(LoweringError::Unsupported(
+                        "v2:search-library-unsupported-modifiers",
+                    ));
+                }
+                EngineZoneDest::Exile {
+                    face_down: modifiers.face_down,
+                    viewer: modifiers.face_down.then(|| searcher_sel.clone()),
+                    link_to_source: ctx.link_exiles_to_source,
+                    delayed_return: None,
+                    link_group: None,
+                }
+            }
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:search-library-unsupported-modifiers",
+                ));
+            }
+        };
+
+        let src_query = ObjectQuery::zone(
+            QueryZone::Library(Box::new(lib_owner_sel.clone())),
+            engine_filter,
+        );
+        let selection = ZoneSelection::Prompt {
+            chooser: searcher_sel,
+            min: Box::new(min_expr),
+            max: Box::new(max_expr),
+            constraint,
+            category: ChoiceCategory::Generic,
+            hidden: !reveal,
+        };
+        let mut spec = ZoneOpSpec::simple(src_query, selection, engine_dest);
+        spec.shuffle_library = Some(lib_owner_sel);
+        Ok(spec)
+    };
+
+    if is_multi_player_ref(actor) {
+        let group_sel = atoms::lower_player_ref(actor, acc, ctx)?;
+        let prev_loop = ctx.in_loop_player;
+        ctx.in_loop_player = true;
+        let inner_res = (|| {
+            let mut sub_acc = BodyAcc::new();
+            let mut spec = build_for_searcher(
+                PlayerSelector::Bound(BindingId::LOOP_PLAYER),
+                &mut sub_acc,
+                ctx,
+            )?;
+            let moved = ctx.alloc_binding()?;
+            let ok = ctx.alloc_binding()?;
+            spec.bind_moved = Some(moved);
+            spec.bind_succeeded = Some(ok);
+            ctx.last_moved_binding = Some(moved);
+            ctx.last_succeeded_binding = Some(ok);
+            ctx.last_zone_put = Some((
+                dest.zone,
+                crate::v2_lowering::ctx::ZonePutTracker::BoundBool(ok),
+            ));
+            sub_acc.push(Instruction::ZoneOp(Box::new(spec)));
+            sub_acc.into_body()
+        })();
+        ctx.in_loop_player = prev_loop;
+        let sub_body = inner_res?;
+        acc.push(Instruction::ForEachPlayerQuery {
+            selector: Box::new(group_sel),
+            bind_player: BindingId::LOOP_PLAYER,
+            body: Box::new(sub_body),
+        });
+        return Ok(());
+    }
+
+    let searcher_sel = atoms::lower_player_ref(actor, acc, ctx)?;
+    let mut spec = build_for_searcher(searcher_sel, acc, ctx)?;
+    let moved = ctx.alloc_binding()?;
+    let ok = ctx.alloc_binding()?;
+    spec.bind_moved = Some(moved);
+    spec.bind_succeeded = Some(ok);
+    ctx.last_moved_binding = Some(moved);
+    ctx.last_succeeded_binding = Some(ok);
+    ctx.last_zone_put = Some((
+        dest.zone,
+        crate::v2_lowering::ctx::ZonePutTracker::BoundBool(ok),
+    ));
+    acc.push(Instruction::ZoneOp(Box::new(spec)));
+    Ok(())
+}
+
+fn try_lower_compound_matching_counter(
+    parts: &[v2::SubjectRef],
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<StackTargetSelector>> {
+    let mut include_spells = false;
+    let mut include_abilities = false;
+    let mut common_opponents_only: Option<bool> = None;
+    let mut common_filter: Option<SpellFilter> = None;
+    for part in parts {
+        let (v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)) = part
+        else {
+            return Ok(None);
+        };
+        let sf = filter::lower_spell_filter(f, ctx)?;
+        let opp = matches!(
+            f.controller,
+            Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents)
+        );
+        match common_opponents_only {
+            None => common_opponents_only = Some(opp),
+            Some(prev) if prev == opp => {}
+            Some(_) => return Ok(None),
+        }
+        match &common_filter {
+            None => common_filter = Some(sf),
+            Some(prev) if *prev == sf => {}
+            Some(_) => return Ok(None),
+        }
+        include_abilities |= f.is_ability;
+        include_spells |= !f.is_ability || f.any_spell;
+    }
+    let (Some(opponents_only), Some(sf)) = (common_opponents_only, common_filter) else {
+        return Ok(None);
+    };
+    let filter_opt = (sf != SpellFilter::any()).then(|| Box::new(sf));
+    Ok(Some(StackTargetSelector::Matching {
+        filter: filter_opt,
+        include_spells,
+        include_abilities,
+        opponents_only,
+    }))
+}
+
+fn is_unrestricted_ability_filter(f: &v2::ObjectFilter) -> bool {
+    f.is_ability
+        && !f.any_spell
+        && !f.any_permanent
+        && !f.any_card
+        && f.all_types.is_empty()
+        && f.any_types.is_empty()
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.controller.is_none()
+        && f.owner.is_none()
+        && f.zones.is_empty()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+}
+
+fn try_lower_compound_target_counter(
+    parts: &[v2::SubjectRef],
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<(BodyTarget, v2::TargetCount)>> {
+    let mut ability_count = 0usize;
+    let mut spell_filter: Option<&v2::ObjectFilter> = None;
+    for part in parts {
+        let v2::SubjectRef::TargetObject {
+            filter,
+            count: v2::TargetCount::Exact(1),
+            another: false,
+        } = part
+        else {
+            return Ok(None);
+        };
+        if is_unrestricted_ability_filter(filter) {
+            ability_count += 1;
+        } else if filter.any_spell && !filter.is_ability {
+            if spell_filter.is_some() {
+                return Ok(None);
+            }
+            spell_filter = Some(filter.as_ref());
+        } else {
+            return Ok(None);
+        }
+    }
+    // Require at least two ability clauses (e.g. "activated ability, triggered ability, or <spell>")
+    // so activated-only counters remain fail-closed rather than broadening to triggered abilities.
+    if ability_count < 2 {
+        return Ok(None);
+    }
+    let Some(sf_ir) = spell_filter else {
+        return Ok(None);
+    };
+    let sf = filter::lower_spell_filter(sf_ir, ctx)?;
+    Ok(Some((
+        BodyTarget::Spell {
+            filter: sf,
+            include_abilities: true,
+        },
+        v2::TargetCount::Exact(1),
+    )))
+}
+
 fn lower_search_destination(
     to: Option<&v2::ZoneDest>,
     modifiers: &v2::EntryModifiers,
+    actor: v2::PlayerRef,
+    source: SearchSource,
 ) -> LowerResult<SearchDestination> {
     if modifiers.face_down
         || modifiers.transformed
@@ -3614,7 +4273,10 @@ fn lower_search_destination(
         }
         return Ok(SearchDestination::Hand);
     };
-    if dest.under_control.is_some() {
+    if let Some(uc) = dest.under_control
+        && (dest.zone != v2::ZoneKind::Battlefield
+            || !searcher_matches_under_control(actor, source, uc))
+    {
         return Err(LoweringError::Unsupported("v2:search-custom-controller"));
     }
     match dest.zone {

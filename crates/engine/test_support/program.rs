@@ -8905,6 +8905,9 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 ResolvedPart::GrantLoyalty { ability, loyalty, variable_loyalty } => {
                     json!({"tag":"GrantLoyalty","ability":format!("{ability:?}"),"loyalty":loyalty,"variable_loyalty":variable_loyalty})
                 }
+                ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
+                    json!({"tag":"RetainSourceAttachmentOnProtection","source_id":format!("{source_id:?}")})
+                }
             })
             .collect::<Vec<_>>()
     )
@@ -9475,6 +9478,14 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"KeywordCastCost","id":id.0,"keyword":format!("{keyword:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less})
                 }
+                SpellCostModifier::DiscountMana {
+                    any_player,
+                    matching,
+                    mana,
+                    colored_only,
+                } => {
+                    json!({"tag":"DiscountMana","id":id.0,"any_player":any_player,"matching":format!("{matching:?}"),"mana":cost(mana),"colored_only":colored_only})
+                }
             };
         }
         StaticContinuousAbility::DamageRule { id, rule } => {
@@ -9630,6 +9641,13 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticUntapRule::MayChooseNotToUntapSource => {
                     json!({"tag":"MayChooseNotToUntapSource","id":id.0})
                 }
+                StaticUntapRule::UntapCap {
+                    player,
+                    max,
+                    filter,
+                } => {
+                    json!({"tag":"UntapCap","id":id.0,"player":format!("{player:?}"),"max":max,"filter":format!("{filter:?}")})
+                }
             };
         }
         StaticContinuousAbility::Restriction { id, rule } => {
@@ -9752,6 +9770,15 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     colors,
                 } => {
                     json!({"tag":"CantBeTargetedBy","id":id.0,"selector":format!("{selector:?}"),"auras_only":auras_only,"colors":format!("{colors:?}")})
+                }
+                StaticRestriction::CantBeTargetedByExtended {
+                    selector,
+                    any_spell,
+                    non_colors,
+                    opponent_spells_of_colors,
+                    other_auras,
+                } => {
+                    json!({"tag":"CantBeTargetedByExtended","id":id.0,"selector":format!("{selector:?}"),"any_spell":any_spell,"non_colors":format!("{non_colors:?}"),"opponent_spells_of_colors":format!("{opponent_spells_of_colors:?}"),"other_auras":other_auras})
                 }
                 StaticRestriction::ControllerOneSpellPerTurn => {
                     json!({"tag":"ControllerOneSpellPerTurn","id":id.0})
@@ -9929,6 +9956,13 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"ActivatedAbilityCost","id":id.0,"scope":format!("{scope:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less,"scale":scale.as_deref().map(instruction_amount),"minimum_total_mana":minimum_total_mana})
                 }
+                StaticModifierRule::SpendManaAsAnyColor {
+                    player,
+                    filter,
+                    any_type,
+                } => {
+                    json!({"tag":"SpendManaAsAnyColor","id":id.0,"player":format!("{player:?}"),"filter":filter.as_ref().map(|f| format!("{f:?}")),"any_type":any_type})
+                }
             };
         }
         StaticContinuousAbility::CommandZoneActive { id, agenda } => {
@@ -10015,6 +10049,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticPart::GrantFixedColorMana(color) => json!({"tag":"GrantFixedColorMana","color":format!("{color:?}")}),
                 StaticPart::GrantProtectionChosenColor => json!({"tag":"GrantProtectionChosenColor"}),
                 StaticPart::GrantProtectionChosenPlayer => json!({"tag":"GrantProtectionChosenPlayer"}),
+                StaticPart::RetainSourceAttachmentOnProtection => json!({"tag":"RetainSourceAttachmentOnProtection"}),
                 StaticPart::BlockingRestriction(value) => blocking_restriction(value),
                 StaticPart::GrantMana(output) => {
                     json!({"tag":"GrantMana","output":format!("{output:?}")})
@@ -13604,6 +13639,8 @@ pub fn view(value: &Program) -> Value {
                 match symbol {
                     AttackCostSymbol::OneGeneric | AttackCostSymbol::Generic(_) => "Generic",
                     AttackCostSymbol::WhitePhyrexian => "WhitePhyrexian",
+                    AttackCostSymbol::EnchantmentsControlled => "EnchantmentsControlled",
+                    AttackCostSymbol::DomainCount => "DomainCount",
                 }
             ),
             rule => format!("{rule:?}"),

@@ -474,6 +474,10 @@ pub enum PlayerStatExpr {
     },
     /// Maximum number of cards in any active opponent's graveyard (0 if no opponents).
     OpponentMaxGraveyardSize,
+    /// Total life lost by all active opponents during the previous turn (e.g. Feast on the Fallen).
+    OpponentLostLifeLastTurn,
+    /// Total cards drawn by all active opponents this turn (e.g. Heliod, the Radiant Dawn).
+    OpponentsCardsDrawnThisTurn,
     /// Number of cards `ResolvingPlayer` has drawn this turn.
     PlayerCardsDrawnThisTurn(ResolvingPlayer),
     /// Total number of times `ResolvingPlayer` has cast a commander from the command zone this game.
@@ -567,6 +571,12 @@ pub enum EventValueKind {
     LastNonlandDiscarded,
     /// Total mana spent to cast the spell that caused this triggered ability to trigger.
     TriggeringSpellManaSpent,
+    /// Amount of mana produced by a Treasure spent to cast the triggering spell.
+    TriggeringSpellTreasureManaSpent,
+    /// Amount of snow mana spent to cast the triggering spell.
+    TriggeringSpellSnowManaSpent,
+    /// Amount of mana produced by a creature spent to cast the triggering spell.
+    TriggeringSpellCreatureManaSpent,
     /// `1` if an optional additional cost (kicker, bargain, buyback, entwine, etc.) was paid when casting this spell.
     AdditionalCostPaid,
     /// Total damage prevented during the current resolution (e.g. "if damage is prevented this way").
@@ -1051,7 +1061,9 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentsBelowHalfStartingLife
                 | PlayerStatExpr::PlayersWithAtLeastTwoMoreLandsThanController
                 | PlayerStatExpr::OpponentsWithMoreCreaturesThanController
-                | PlayerStatExpr::OpponentMaxGraveyardSize => true,
+                | PlayerStatExpr::OpponentMaxGraveyardSize
+                | PlayerStatExpr::OpponentLostLifeLastTurn
+                | PlayerStatExpr::OpponentsCardsDrawnThisTurn => true,
                 PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
@@ -1299,7 +1311,9 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentsBelowHalfStartingLife
                 | PlayerStatExpr::PlayersWithAtLeastTwoMoreLandsThanController
                 | PlayerStatExpr::OpponentsWithMoreCreaturesThanController
-                | PlayerStatExpr::OpponentMaxGraveyardSize => true,
+                | PlayerStatExpr::OpponentMaxGraveyardSize
+                | PlayerStatExpr::OpponentLostLifeLastTurn
+                | PlayerStatExpr::OpponentsCardsDrawnThisTurn => true,
                 PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
                     super::AffectedPlayers::EachPlayer
                     | super::AffectedPlayers::EachOpponent
@@ -1406,6 +1420,11 @@ impl ValueExpr {
                 | EventValueKind::PaidAlternative
                 | EventValueKind::KickerCount(_)
                 | EventValueKind::TriggeringSpellManaSpent
+                | EventValueKind::TriggeringSpellTreasureManaSpent
+                | EventValueKind::TriggeringSpellSnowManaSpent
+                | EventValueKind::TriggeringSpellCreatureManaSpent
+                | EventValueKind::DistinctCardTypesCastThisTurn
+                | EventValueKind::DistinctCardTypesSacrificedThisTurn
                 | EventValueKind::AdditionalCostPaid => true,
                 EventValueKind::SharesCardTypeWithLinkedExile(subject) => match subject {
                     MatchObjectRef::AbilitySource
@@ -2742,7 +2761,9 @@ impl ValueExpr {
                 | PlayerStatExpr::PlayersWithAtLeastTwoMoreLandsThanController
                 | PlayerStatExpr::OpponentsWithMoreCreaturesThanController
                 | PlayerStatExpr::PlayerCounterTotal { .. }
-                | PlayerStatExpr::OpponentMaxGraveyardSize => Ok(()),
+                | PlayerStatExpr::OpponentMaxGraveyardSize
+                | PlayerStatExpr::OpponentLostLifeLastTurn
+                | PlayerStatExpr::OpponentsCardsDrawnThisTurn => Ok(()),
                 PlayerStatExpr::FilteredCounterTotal { filter, .. }
                 | PlayerStatExpr::DistinctManaValuesMatching { filter, .. }
                 | PlayerStatExpr::DistinctCardTypesMatching { filter, .. } => filter
@@ -3109,6 +3130,9 @@ impl ValueExpr {
                 | EventValueKind::WinningVoteOption
                 | EventValueKind::LastNonlandDiscarded
                 | EventValueKind::TriggeringSpellManaSpent
+                | EventValueKind::TriggeringSpellTreasureManaSpent
+                | EventValueKind::TriggeringSpellSnowManaSpent
+                | EventValueKind::TriggeringSpellCreatureManaSpent
                 | EventValueKind::AdditionalCostPaid
                 | EventValueKind::DamagePreventedThisWay
                 | EventValueKind::DamageDealtThisResolution
@@ -3404,6 +3428,9 @@ impl ValueExpr {
                 | EventValueKind::WinningVoteOption
                 | EventValueKind::LastNonlandDiscarded
                 | EventValueKind::TriggeringSpellManaSpent
+                | EventValueKind::TriggeringSpellTreasureManaSpent
+                | EventValueKind::TriggeringSpellSnowManaSpent
+                | EventValueKind::TriggeringSpellCreatureManaSpent
                 | EventValueKind::AdditionalCostPaid
                 | EventValueKind::DamagePreventedThisWay
                 | EventValueKind::DamageDealtThisResolution

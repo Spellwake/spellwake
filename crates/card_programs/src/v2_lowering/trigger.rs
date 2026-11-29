@@ -628,7 +628,8 @@ fn trigger_event_establishes_self_antecedent(ev: &v2::TriggerEvent) -> bool {
         | v2::TriggerEvent::CounterPlaced { subject, .. }
         | v2::TriggerEvent::CounterEvent { subject, .. }
         | v2::TriggerEvent::LastCounterRemoved { subject, .. }
-        | v2::TriggerEvent::BecomesTarget { subject, .. } => {
+        | v2::TriggerEvent::BecomesTarget { subject, .. }
+        | v2::TriggerEvent::ForcedDiscard { subject, .. } => {
             matches!(subject, v2::SubjectRef::SelfObject)
         }
         _ => false,
@@ -686,9 +687,11 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
         }
         EngineTriggerEvent::SpellCast { .. }
         | EngineTriggerEvent::PlayerAction { .. }
+        | EngineTriggerEvent::ScopedPlayerAction { .. }
         | EngineTriggerEvent::LifeChanged { .. }
         | EngineTriggerEvent::PlayerTargeted { .. }
         | EngineTriggerEvent::PlayerLosesGame(_)
+        | EngineTriggerEvent::ScopedPlayerLosesGame(_)
         | EngineTriggerEvent::AbilityActivated { .. }
         | EngineTriggerEvent::StepBegan { .. }
         | EngineTriggerEvent::PutIntoGraveyard { .. }
@@ -1245,10 +1248,10 @@ fn lower_single_trigger_event(
                     "v2:trigger-spell-copied-filtered",
                 ));
             }
-            let rel = lower_trigger_player_relation(*caster)?;
+            let scope = lower_trigger_player_scope(*caster)?;
             Ok((
-                vec![EngineTriggerSpec::player_action(
-                    rel,
+                vec![player_action_spec(
+                    scope,
                     PlayerTriggerAction::CopiedSpellOrAbility,
                 )],
                 TriggerGrouping::EachOccurrence,
@@ -1318,7 +1321,7 @@ fn lower_single_trigger_event(
             _ => Err(LoweringError::Unsupported("v2:trigger-step-ends")),
         },
         v2::TriggerEvent::PermanentSacrificed { player, subject } => {
-            let rel = lower_trigger_player_relation(*player)?;
+            let scope = lower_trigger_player_scope(*player)?;
             let (filters, raw_grouping) = lower_trigger_subject_list(subject, ctx)?;
             let grouping = if raw_grouping == TriggerGrouping::OneOrMoreTogether {
                 TriggerGrouping::OneOrMoreByPlayer
@@ -1327,7 +1330,7 @@ fn lower_single_trigger_event(
             };
             let specs = filters
                 .into_iter()
-                .map(|f| EngineTriggerSpec::player_action(rel, PlayerTriggerAction::Sacrificed(f)))
+                .map(|f| player_action_spec(scope, PlayerTriggerAction::Sacrificed(f)))
                 .collect();
             Ok((specs, grouping))
         }
@@ -1347,12 +1350,9 @@ fn lower_single_trigger_event(
             if let v2::SubjectRef::Player(player) = subject
                 && matches!(kind, Some(v2::CounterKind::Energy))
             {
-                let rel = lower_trigger_player_relation(*player)?;
+                let scope = lower_trigger_player_scope(*player)?;
                 return Ok((
-                    vec![EngineTriggerSpec::player_action(
-                        rel,
-                        PlayerTriggerAction::GainedEnergy,
-                    )],
+                    vec![player_action_spec(scope, PlayerTriggerAction::GainedEnergy)],
                     TriggerGrouping::EachOccurrence,
                 ));
             }
@@ -1491,9 +1491,9 @@ fn lower_single_trigger_event(
             ctx,
         ),
         v2::TriggerEvent::Cycled { player, self_card } => {
-            let rel = lower_trigger_player_relation(*player)?;
-            let mut spec = EngineTriggerSpec::player_action(
-                rel,
+            let scope = lower_trigger_player_scope(*player)?;
+            let mut spec = player_action_spec(
+                scope,
                 PlayerTriggerAction::Cycled {
                     self_only: *self_card,
                 },
@@ -1504,12 +1504,12 @@ fn lower_single_trigger_event(
             Ok((vec![spec], TriggerGrouping::EachOccurrence))
         }
         v2::TriggerEvent::NthCardDrawn { player, nth } => {
-            let rel = lower_trigger_player_relation(*player)?;
+            let scope = lower_trigger_player_scope(*player)?;
             let nz = NonZeroU16::new(u16::from(*nth))
                 .ok_or(LoweringError::Unsupported("v2:trigger-nth-draw-zero"))?;
             Ok((
-                vec![EngineTriggerSpec::player_action(
-                    rel,
+                vec![player_action_spec(
+                    scope,
                     PlayerTriggerAction::DrewCard {
                         nth_each_turn: Some(nz),
                     },
@@ -1550,6 +1550,7 @@ fn lower_single_trigger_event(
             non_mana_only,
         } => {
             let rel = lower_trigger_player_relation(*player)?;
+            let mut filter_had_not_mana = false;
             let source_filter = if extracted.ability_source_attached_host {
                 ObjectFilter::creature().attached_to_self()
             } else if let Some(ref f) = extracted.ability_source_filter {
@@ -1559,6 +1560,16 @@ fn lower_single_trigger_event(
                 }) {
                     cleaned.zones.clear();
                 }
+                // `RulesOccurrence::ActivatedAbility` is never emitted for mana abilities
+                // (CR 605.3b; mana abilities emit `RulesOccurrence::ManaAbility`), and
+                // `TriggerCondition::TriggeringAbilityNotMana` enforces the same guard.
+                let before_len = cleaned.predicates.len();
+                cleaned
+                    .predicates
+                    .retain(|p| !matches!(p, v2::FilterPredicate::NotManaAbility));
+                if cleaned.predicates.len() != before_len {
+                    filter_had_not_mana = true;
+                }
                 lower_object_filter(&cleaned, ctx)?
             } else {
                 ObjectFilter::any()
@@ -1567,7 +1578,7 @@ fn lower_single_trigger_event(
                 player: rel,
                 source_filter,
             });
-            if *non_mana_only || extracted.ability_non_mana_only {
+            if *non_mana_only || extracted.ability_non_mana_only || filter_had_not_mana {
                 spec = spec.only_if(TriggerCondition::TriggeringAbilityNotMana);
             }
             Ok((vec![spec], TriggerGrouping::EachOccurrence))
@@ -1646,11 +1657,11 @@ fn lower_single_trigger_event(
             ))
         }
         v2::TriggerEvent::RolledDie { player, value } => {
-            let rel = lower_trigger_player_relation(*player)?;
+            let scope = lower_trigger_player_scope(*player)?;
             let exact = (*value > 0).then_some(u16::from(*value));
             Ok((
-                vec![EngineTriggerSpec::player_action(
-                    rel,
+                vec![player_action_spec(
+                    scope,
                     PlayerTriggerAction::RolledDie { exact },
                 )],
                 TriggerGrouping::EachOccurrence,
@@ -1667,10 +1678,10 @@ fn lower_single_trigger_event(
             Err(LoweringError::Unsupported("v2:trigger-lose-control"))
         }
         v2::TriggerEvent::Expend { player, amount } => {
-            let rel = lower_trigger_player_relation(*player)?;
+            let scope = lower_trigger_player_scope(*player)?;
             Ok((
-                vec![EngineTriggerSpec::player_action(
-                    rel,
+                vec![player_action_spec(
+                    scope,
                     PlayerTriggerAction::Expend(u16::from(*amount)),
                 )],
                 TriggerGrouping::EachOccurrence,
@@ -1690,8 +1701,10 @@ fn lower_single_trigger_event(
             Ok((specs, grouping))
         }
         v2::TriggerEvent::ForcedDiscard { player, subject } => {
-            let rel = lower_trigger_player_relation(*player)?;
+            let scope = lower_trigger_player_scope(*player)?;
+            let is_self = matches!(subject, v2::SubjectRef::SelfObject);
             let card_filter = match subject {
+                v2::SubjectRef::SelfObject => Some(ObjectFilter::self_object()),
                 v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)
                     if is_any_card_filter(f) =>
                 {
@@ -1706,13 +1719,12 @@ fn lower_single_trigger_event(
                     ));
                 }
             };
-            Ok((
-                vec![EngineTriggerSpec::player_action(
-                    rel,
-                    PlayerTriggerAction::DiscardedByOpponent(card_filter),
-                )],
-                TriggerGrouping::EachOccurrence,
-            ))
+            let mut spec =
+                player_action_spec(scope, PlayerTriggerAction::DiscardedByOpponent(card_filter));
+            if is_self {
+                spec = spec.in_zone(TriggerZone::Any);
+            }
+            Ok((vec![spec], TriggerGrouping::EachOccurrence))
         }
         v2::TriggerEvent::PlayerAction { player, action } => {
             lower_player_action_trigger(*player, *action, extracted.except_first_draw_step)
@@ -1765,10 +1777,10 @@ fn lower_single_trigger_event(
             _ => Err(LoweringError::Unsupported("v2:trigger-keyword-cost-paid")),
         },
         v2::TriggerEvent::PlayerShufflesLibrary { player } => {
-            let rel = lower_trigger_player_relation(*player)?;
+            let scope = lower_trigger_player_scope(*player)?;
             Ok((
-                vec![EngineTriggerSpec::player_action(
-                    rel,
+                vec![player_action_spec(
+                    scope,
                     PlayerTriggerAction::ShuffledLibrary,
                 )],
                 TriggerGrouping::EachOccurrence,
@@ -2810,7 +2822,22 @@ fn lower_player_action_trigger(
     action: v2::PlayerTriggerKind,
     except_first_draw_step: bool,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
-    let rel = lower_trigger_player_relation(player)?;
+    if matches!(action, v2::PlayerTriggerKind::IsAttacked) {
+        let mode = match player {
+            v2::PlayerRef::You => AttackTriggerMode::AtController,
+            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                AttackTriggerMode::AtOpponent
+            }
+            v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => AttackTriggerMode::AtPlayer,
+            v2::PlayerRef::EnchantedPlayer => AttackTriggerMode::AtEnchantedPlayer,
+            _ => return Err(LoweringError::Unsupported("v2:trigger-player-relation")),
+        };
+        return Ok((
+            vec![EngineTriggerSpec::attacks(ObjectFilter::creature(), mode)],
+            TriggerGrouping::OneOrMoreByPlayer,
+        ));
+    }
+    let scope = lower_trigger_player_scope(player)?;
     let spec = match action {
         v2::PlayerTriggerKind::CardDrawn => {
             let engine_action = if except_first_draw_step {
@@ -2820,81 +2847,58 @@ fn lower_player_action_trigger(
                     nth_each_turn: None,
                 }
             };
-            EngineTriggerSpec::player_action(rel, engine_action)
+            player_action_spec(scope, engine_action)
         }
         v2::PlayerTriggerKind::CardDiscarded => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::Discarded)
+            player_action_spec(scope, PlayerTriggerAction::Discarded)
         }
         v2::PlayerTriggerKind::LandPlayed => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::LandPlayed)
+            player_action_spec(scope, PlayerTriggerAction::LandPlayed)
         }
         v2::PlayerTriggerKind::CommitCrime => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::CommittedCrime)
+            player_action_spec(scope, PlayerTriggerAction::CommittedCrime)
         }
         v2::PlayerTriggerKind::ScryOrSurveil => EngineTriggerSpec::any_of(vec![
-            EngineTriggerEvent::PlayerAction {
-                player: rel,
-                action: PlayerTriggerAction::Scried,
-            },
-            EngineTriggerEvent::PlayerAction {
-                player: rel,
-                action: PlayerTriggerAction::Surveilled,
-            },
+            player_action_event(scope, PlayerTriggerAction::Scried),
+            player_action_event(scope, PlayerTriggerAction::Surveilled),
         ]),
-        v2::PlayerTriggerKind::Scry => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::Scried)
-        }
+        v2::PlayerTriggerKind::Scry => player_action_spec(scope, PlayerTriggerAction::Scried),
         v2::PlayerTriggerKind::Surveil => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::Surveilled)
+            player_action_spec(scope, PlayerTriggerAction::Surveilled)
         }
         v2::PlayerTriggerKind::ActivateExhaust => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::Exhausted)
+            player_action_spec(scope, PlayerTriggerAction::Exhausted)
         }
         v2::PlayerTriggerKind::CreateOrSacrificeToken => EngineTriggerSpec::any_of(vec![
-            EngineTriggerEvent::PlayerAction {
-                player: rel,
-                action: PlayerTriggerAction::TokenCreated,
-            },
-            EngineTriggerEvent::PlayerAction {
-                player: rel,
-                action: PlayerTriggerAction::Sacrificed(ObjectFilter::any().token()),
-            },
+            player_action_event(scope, PlayerTriggerAction::TokenCreated),
+            player_action_event(
+                scope,
+                PlayerTriggerAction::Sacrificed(ObjectFilter::any().token()),
+            ),
         ]),
         v2::PlayerTriggerKind::SearchesLibrary => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::SearchedLibrary)
+            player_action_spec(scope, PlayerTriggerAction::SearchedLibrary)
         }
         v2::PlayerTriggerKind::ExertsCreature => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::Exerted)
+            player_action_spec(scope, PlayerTriggerAction::Exerted)
         }
         v2::PlayerTriggerKind::CompletesDungeon => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::CompletedDungeon)
+            player_action_spec(scope, PlayerTriggerAction::CompletedDungeon)
         }
         v2::PlayerTriggerKind::ShufflesLibrary => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::ShuffledLibrary)
+            player_action_spec(scope, PlayerTriggerAction::ShuffledLibrary)
         }
-        v2::PlayerTriggerKind::LosesGame => {
-            EngineTriggerSpec::new(EngineTriggerEvent::PlayerLosesGame(rel))
-        }
+        v2::PlayerTriggerKind::LosesGame => player_loses_game_spec(scope),
         v2::PlayerTriggerKind::BecomesMonarch => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::BecameMonarch)
+            player_action_spec(scope, PlayerTriggerAction::BecameMonarch)
         }
-        v2::PlayerTriggerKind::IsAttacked => {
-            let mode = match rel {
-                PlayerRelation::Controller => AttackTriggerMode::AtController,
-                PlayerRelation::Opponent => AttackTriggerMode::AtOpponent,
-                PlayerRelation::AnyParticipant => AttackTriggerMode::AtPlayer,
-            };
-            EngineTriggerSpec::attacks(ObjectFilter::creature(), mode)
+        v2::PlayerTriggerKind::IsAttacked => unreachable!("handled above"),
+        v2::PlayerTriggerKind::WinClash => player_action_spec(scope, PlayerTriggerAction::WonClash),
+        v2::PlayerTriggerKind::WinCoinFlip => {
+            player_action_spec(scope, PlayerTriggerAction::FlippedCoin { won: Some(true) })
         }
-        v2::PlayerTriggerKind::WinClash => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::WonClash)
-        }
-        v2::PlayerTriggerKind::WinCoinFlip => EngineTriggerSpec::player_action(
-            rel,
-            PlayerTriggerAction::FlippedCoin { won: Some(true) },
-        ),
         v2::PlayerTriggerKind::CountersSpell => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::SpellCountered)
+            player_action_spec(scope, PlayerTriggerAction::SpellCountered)
         }
         v2::PlayerTriggerKind::LoyaltyAbilityActivated => {
             return Err(LoweringError::Unsupported(
@@ -2905,20 +2909,18 @@ fn lower_player_action_trigger(
             return Err(LoweringError::Unsupported("v2:trigger-saddles-or-crews"));
         }
         v2::PlayerTriggerKind::SagaFinalChapterResolved => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::SagaFinalChapterResolved)
+            player_action_spec(scope, PlayerTriggerAction::SagaFinalChapterResolved)
         }
         v2::PlayerTriggerKind::Proliferates => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::Proliferated)
+            player_action_spec(scope, PlayerTriggerAction::Proliferated)
         }
         v2::PlayerTriggerKind::ForetellsCard => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::Foretold)
+            player_action_spec(scope, PlayerTriggerAction::Foretold)
         }
         v2::PlayerTriggerKind::Discovers => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::Discovered)
+            player_action_spec(scope, PlayerTriggerAction::Discovered)
         }
-        v2::PlayerTriggerKind::Clashes => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::Clashed)
-        }
+        v2::PlayerTriggerKind::Clashes => player_action_spec(scope, PlayerTriggerAction::Clashed),
         v2::PlayerTriggerKind::ActivatesBoast => {
             return Err(LoweringError::Unsupported("v2:trigger-activates-boast"));
         }
@@ -2928,7 +2930,7 @@ fn lower_player_action_trigger(
             ));
         }
         v2::PlayerTriggerKind::FinishesVoting => {
-            EngineTriggerSpec::player_action(rel, PlayerTriggerAction::FinishedVoting)
+            player_action_spec(scope, PlayerTriggerAction::FinishedVoting)
         }
         v2::PlayerTriggerKind::Forages => {
             return Err(LoweringError::Unsupported("v2:trigger-forages"));
@@ -3107,10 +3109,10 @@ fn lower_player_object_trigger(
     filter: Option<&v2::ObjectFilter>,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
-    let rel = lower_trigger_player_relation(player)?;
+    let scope = lower_trigger_player_scope(player)?;
     match kind {
         v2::PlayerObjectTriggerKind::ControlNo => {
-            if rel != PlayerRelation::Controller {
+            if scope != TriggerPlayerScope::Relation(PlayerRelation::Controller) {
                 return Err(LoweringError::Unsupported(
                     "v2:trigger-control-no-non-controller",
                 ));
@@ -3143,8 +3145,8 @@ fn lower_player_object_trigger(
                 None => ObjectFilter::any(),
             };
             Ok((
-                vec![EngineTriggerSpec::player_action(
-                    rel,
+                vec![player_action_spec(
+                    scope,
                     PlayerTriggerAction::PermanentTappedForMana(ef),
                 )],
                 TriggerGrouping::EachOccurrence,
@@ -3158,7 +3160,7 @@ fn lower_player_object_trigger(
                 _ => PlayerTriggerAction::Discarded,
             };
             Ok((
-                vec![EngineTriggerSpec::player_action(rel, action)],
+                vec![player_action_spec(scope, action)],
                 TriggerGrouping::EachOccurrence,
             ))
         }
@@ -3179,8 +3181,8 @@ fn lower_player_object_trigger(
             if (types == AstCardTypeMask::LAND && f.zones.is_empty()) || is_land_subtype_only {
                 let ef = lower_object_filter(f, ctx)?;
                 Ok((
-                    vec![EngineTriggerSpec::player_action(
-                        rel,
+                    vec![player_action_spec(
+                        scope,
                         PlayerTriggerAction::LandPlayedFiltered(ef),
                     )],
                     TriggerGrouping::EachOccurrence,
@@ -3193,14 +3195,13 @@ fn lower_player_object_trigger(
                 Ok((vec![spell_spec], TriggerGrouping::EachOccurrence))
             } else if is_any_card_filter(f) {
                 let spell_spec = EngineTriggerSpec::new(EngineTriggerEvent::SpellCast {
-                    caster: TriggerPlayerScope::Relation(rel),
+                    caster: scope,
                     filter: SpellFilter::any(),
                     self_cast: false,
                     include_copy: false,
                     min_mana_value: None,
                 });
-                let land_spec =
-                    EngineTriggerSpec::player_action(rel, PlayerTriggerAction::LandPlayed);
+                let land_spec = player_action_spec(scope, PlayerTriggerAction::LandPlayed);
                 Ok((vec![spell_spec, land_spec], TriggerGrouping::EachOccurrence))
             } else if f.zones.is_empty()
                 && f.flags.is_empty()
@@ -3215,16 +3216,14 @@ fn lower_player_object_trigger(
                 let sf = lower_spell_filter(f, ctx)?;
                 let ef = lower_object_filter(f, ctx)?;
                 let spell_spec = EngineTriggerSpec::new(EngineTriggerEvent::SpellCast {
-                    caster: TriggerPlayerScope::Relation(rel),
+                    caster: scope,
                     filter: sf,
                     self_cast: false,
                     include_copy: false,
                     min_mana_value: None,
                 });
-                let land_spec = EngineTriggerSpec::player_action(
-                    rel,
-                    PlayerTriggerAction::LandPlayedFiltered(ef),
-                );
+                let land_spec =
+                    player_action_spec(scope, PlayerTriggerAction::LandPlayedFiltered(ef));
                 Ok((vec![spell_spec, land_spec], TriggerGrouping::EachOccurrence))
             } else {
                 Err(LoweringError::Unsupported("v2:trigger-card-played-nonland"))
@@ -3240,14 +3239,14 @@ fn lower_player_object_trigger(
                 ));
             }
             Ok((
-                vec![EngineTriggerSpec::player_action(
-                    rel,
-                    PlayerTriggerAction::TokenCreated,
-                )],
+                vec![player_action_spec(scope, PlayerTriggerAction::TokenCreated)],
                 TriggerGrouping::EachOccurrence,
             ))
         }
         v2::PlayerObjectTriggerKind::MillsCard => {
+            let TriggerPlayerScope::Relation(rel) = scope else {
+                return Err(LoweringError::Unsupported("v2:trigger-player-relation"));
+            };
             let ef = match filter {
                 Some(f) => lower_object_filter(f, ctx)?,
                 None => ObjectFilter::any(),
@@ -3335,6 +3334,32 @@ fn lower_trigger_player_scope(player: v2::PlayerRef) -> LowerResult<TriggerPlaye
             Ok(TriggerPlayerScope::AttachedHostController)
         }
         _ => Err(LoweringError::Unsupported("v2:trigger-player-scope")),
+    }
+}
+
+fn player_action_event(
+    scope: TriggerPlayerScope,
+    action: PlayerTriggerAction,
+) -> EngineTriggerEvent {
+    match scope {
+        TriggerPlayerScope::Relation(player) => EngineTriggerEvent::PlayerAction { player, action },
+        other => EngineTriggerEvent::ScopedPlayerAction {
+            player: other,
+            action,
+        },
+    }
+}
+
+fn player_action_spec(scope: TriggerPlayerScope, action: PlayerTriggerAction) -> EngineTriggerSpec {
+    EngineTriggerSpec::new(player_action_event(scope, action))
+}
+
+fn player_loses_game_spec(scope: TriggerPlayerScope) -> EngineTriggerSpec {
+    match scope {
+        TriggerPlayerScope::Relation(rel) => {
+            EngineTriggerSpec::new(EngineTriggerEvent::PlayerLosesGame(rel))
+        }
+        other => EngineTriggerSpec::new(EngineTriggerEvent::ScopedPlayerLosesGame(other)),
     }
 }
 

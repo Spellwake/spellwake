@@ -2850,6 +2850,50 @@ impl EffectWindow {
                 if let StaticContinuousAbility::CostModifier {
                     id,
                     modifier:
+                        SpellCostModifier::DiscountMana {
+                            any_player,
+                            matching,
+                            mana,
+                            colored_only,
+                        },
+                } = rule
+                    && active_rule(id)
+                    && (*any_player || permanent.controller == Some(actor))
+                    && self.spell_filter_matches_cast(
+                        *matching,
+                        current_spell,
+                        source,
+                        actor,
+                        aura_or_equipment,
+                        permanent.entry_creature_type,
+                    )
+                {
+                    let mut generic_reduction = mana.generic.clone();
+                    for (mana_type, red_qty) in &mana.required {
+                        let mut rem = red_qty.clone();
+                        if let Some(req_qty) = cost.required.get_mut(mana_type) {
+                            let used = if *req_qty <= rem {
+                                req_qty.clone()
+                            } else {
+                                rem.clone()
+                            };
+                            *req_qty = req_qty.minus(&used);
+                            rem = rem.minus(&used);
+                            if !req_qty.is_positive() {
+                                cost.required.remove(mana_type);
+                            }
+                        }
+                        if !*colored_only && rem.is_positive() {
+                            generic_reduction = generic_reduction.plus(&rem);
+                        }
+                    }
+                    if generic_reduction.is_positive() {
+                        cost.generic = cost.generic.minus(&generic_reduction).max(0.into());
+                    }
+                }
+                if let StaticContinuousAbility::CostModifier {
+                    id,
+                    modifier:
                         SpellCostModifier::KeywordCastCost {
                             keyword,
                             controller,
@@ -3090,8 +3134,88 @@ impl EffectWindow {
             current_spell,
             actor,
         )?;
+        let static_spend_any_color = current
+            .objects
+            .values()
+            .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
+            .find_map(|permanent| {
+                let perm_ctrl = permanent.controller?;
+                permanent.active_battlefield_rules().find_map(|rule| {
+                    let crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule:
+                            crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                                player,
+                                filter,
+                                any_type,
+                            },
+                        ..
+                    } = rule
+                    else {
+                        return None;
+                    };
+                    let player_ok = match player {
+                        crate::program::PlayerRelation::Controller => perm_ctrl == actor,
+                        crate::program::PlayerRelation::Opponent => perm_ctrl != actor,
+                        crate::program::PlayerRelation::AnyParticipant => true,
+                    };
+                    if !player_ok {
+                        return None;
+                    }
+                    if let Some(f) = filter
+                        && !self.spell_filter_matches_cast(
+                            **f,
+                            current_spell,
+                            source,
+                            actor,
+                            aura_or_equipment,
+                            permanent.entry_creature_type,
+                        )
+                    {
+                        return None;
+                    }
+                    Some(*any_type)
+                })
+            })
+            .or_else(|| {
+                current.emblem_rules.iter().find_map(|(seat, rule)| {
+                    let crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule:
+                            crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                                player,
+                                filter,
+                                any_type,
+                            },
+                        ..
+                    } = rule
+                    else {
+                        return None;
+                    };
+                    let player_ok = match player {
+                        crate::program::PlayerRelation::Controller => *seat == actor,
+                        crate::program::PlayerRelation::Opponent => *seat != actor,
+                        crate::program::PlayerRelation::AnyParticipant => true,
+                    };
+                    if !player_ok {
+                        return None;
+                    }
+                    if let Some(f) = filter
+                        && !self.spell_filter_matches_cast(
+                            **f,
+                            current_spell,
+                            source,
+                            actor,
+                            aura_or_equipment,
+                            None,
+                        )
+                    {
+                        return None;
+                    }
+                    Some(*any_type)
+                })
+            });
         if let Some(any_type) = self
             .flexible_exile_mana(spell, actor)
+            .or(static_spend_any_color)
             .or_else(|| (temp_zone_any_color || static_exile_grant.any_color).then_some(false))
         {
             // Only mana, after object-based payments and discount calculation, is flexible.
