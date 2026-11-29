@@ -737,8 +737,10 @@ fn nullable_object_fields_preserve_required_null_unknown_and_duplicate_contracts
         exchange["acceptedTrade"].clone(),
         &["/trade/settlement"],
     );
+    let mut sold_listing = exchange["soldListing"].clone();
+    sold_listing["listing"]["seller"] = exchange["offeredTrade"]["trade"]["sender"].clone();
     nullable_objects::<crate::exchange_reads::OwnedListing>(
-        exchange["soldListing"].clone(),
+        sold_listing,
         &[
             "/listing/seller",
             "/listing/participant",
