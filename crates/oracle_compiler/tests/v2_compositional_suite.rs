@@ -7060,6 +7060,93 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         &vocab,
     );
 
+    // 18. Second-remediation deep-IR checks: Inspire Awe, Kwain, Rampaging Cyclops
+    let inspire = compile_v2_strict(
+        "Inspire Awe",
+        "Instant",
+        "Prevent all combat damage that would be dealt this turn except combat damage that would be dealt by enchanted creatures and enchantment creatures. Scry 2.",
+        &vocab,
+    );
+    assert!(
+        matches!(
+            inspire.faces[0].spell_effects.first(),
+            Some(Effect::PreventDamage {
+                combat_only: true,
+                source: Some(SubjectRef::All(f)),
+                ..
+            }) if f.predicates.len() == 2
+                && matches!(
+                    &f.predicates[0],
+                    FilterPredicate::Exclude(s)
+                        if matches!(
+                            s.as_ref(),
+                            SubjectRef::Group(g) if g.flags.contains(FilterFlags::ENCHANTED)
+                        )
+                )
+                && matches!(
+                    &f.predicates[1],
+                    FilterPredicate::Exclude(s)
+                        if matches!(
+                            s.as_ref(),
+                            SubjectRef::Group(g) if !g.flags.contains(FilterFlags::ENCHANTED)
+                        )
+                )
+        ),
+        "Inspire Awe must keep ENCHANTED scoped strictly to branch 1 (not enchantment creatures), got: {:#?}",
+        inspire.faces[0].spell_effects
+    );
+
+    let kwain = compile_v2_strict(
+        "Kwain, Itinerant Meddler",
+        "Legendary Creature — Rabbit Wizard",
+        "{T}: Each player may draw a card, then each player who drew a card this way gains 1 life.",
+        &vocab,
+    );
+    assert!(
+        matches!(
+            kwain.faces[0].abilities.as_slice(),
+            [Ability::Activated { body, .. }]
+                if body.iter().any(|e| matches!(
+                    e,
+                    Effect::ForEach {
+                        over: ForEachDomain::EachPlayerWhoDoes(PlayerRef::EachPlayer),
+                        body: inner,
+                    } if matches!(
+                        inner.as_slice(),
+                        [Effect::AdjustLife {
+                            player: PlayerRef::ThatPlayer,
+                            amount: ValueExpr::Const(1),
+                            op: LifeOp::Gain,
+                        }]
+                    )
+                ))
+        ),
+        "Kwain must bind ThatPlayer (not EachPlayer) inside EachPlayerWhoDoes loop, got: {:#?}",
+        kwain.faces[0].abilities
+    );
+
+    let cyclops = compile_v2_strict(
+        "Rampaging Cyclops",
+        "Creature — Cyclops",
+        "This creature gets -2/-0 as long as two or more creatures are blocking it.",
+        &vocab,
+    );
+    assert!(
+        matches!(
+            cyclops.faces[0].statics.as_slice(),
+            [StaticAbility::ContinuousModifyPT {
+                condition: Some(ConditionExpr::Compare { lhs, .. }),
+                ..
+            }] if matches!(
+                lhs.as_ref(),
+                ValueExpr::Count(f)
+                    if f.combat == Some(CombatState::BlockingSelf) && f.predicates.is_empty()
+            )
+        ),
+        "Rampaging Cyclops must use CombatState::BlockingSelf with zero TargetsSubject proxy, got: {:#?}",
+        cyclops.faces[0].statics
+    );
+
     // --- PART B: Explicit fail-closed guards for ALL purged / IR-blocked cards ---
     let must_fail_closed: &[(&str, &str, &str)] = &[
         (
@@ -7261,6 +7348,66 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Tales of the Ancestors",
             "Sorcery",
             "Each player with fewer cards in hand than the player with the most cards in hand draws cards equal to the difference.\nForetell {1}{U}",
+        ),
+        (
+            "Werewolf Pack Leader",
+            "Creature — Human Werewolf",
+            "Pack tactics — Whenever this creature attacks, if you attacked with creatures with total power 6 or greater this combat, draw a card.\n{3}{G}: Until end of turn, this creature has base power and toughness 5/3, gains trample, and isn't a Human.",
+        ),
+        (
+            "Oracle en-Vec",
+            "Creature — Human Wizard",
+            "{T}: Target opponent chooses any number of creatures they control. During that player's next turn, the chosen creatures attack if able, and other creatures can't attack. At the beginning of that turn's end step, destroy each of the chosen creatures that didn't attack this turn. Activate only during your turn.",
+        ),
+        (
+            "Dance with Calamity",
+            "Sorcery",
+            "Shuffle your library. As many times as you choose, you may exile the top card of your library. If the total mana value of the cards exiled this way is 13 or less, you may cast any number of spells from among those cards without paying their mana costs.",
+        ),
+        (
+            "Teferi's Reproach",
+            "Instant",
+            "Choose target opponent. Until that player's next turn, they gain protection from everything and their life total can't change. All nonland permanents they control phase out.\nExile Teferi's Reproach.",
+        ),
+        (
+            "Casey & Raph, Hotheads",
+            "Legendary Creature — Mutant Ninja Human Turtle",
+            "When Casey & Raph enter, choose one or both. Each mode must target a different player.\n• Target player exiles the top card of their library. Until that player's next end step, they may play that card without paying its mana cost.\n• Target player creates two Treasure tokens.",
+        ),
+        (
+            "Torment of Hailfire",
+            "Sorcery",
+            "Repeat the following process X times. Each opponent loses 3 life unless that player sacrifices a nonland permanent of their choice or discards a card.",
+        ),
+        (
+            "Splinter, Aging Champion",
+            "Legendary Creature — Mutant Ninja Rat",
+            "When Splinter enters, destroy up to one target tapped creature.\nWhen Splinter leaves the battlefield, you and another target player each draw a card.",
+        ),
+        (
+            "Curse of Bounty",
+            "Enchantment — Aura Curse",
+            "Enchant player\nWhenever enchanted player is attacked, untap all nonland permanents you control. Each opponent attacking that player untaps all nonland permanents they control.",
+        ),
+        (
+            "Blitzball",
+            "Artifact",
+            "{T}: Add one mana of any color.\nGOOOOAAAALLL! — {T}, Sacrifice this artifact: Draw two cards. Activate only if an opponent was dealt combat damage by a legendary creature this turn.",
+        ),
+        (
+            "Archangel of Tithes",
+            "Creature — Angel",
+            "Flying\nAs long as this creature is untapped, creatures can't attack you or planeswalkers you control unless their controller pays {1} for each of those creatures.\nAs long as this creature is attacking, creatures can't block unless their controller pays {1} for each of those creatures.",
+        ),
+        (
+            "Cruel Calculations",
+            "Sorcery",
+            "Draw X cards, where X is the number of cards that were put into target player's graveyard from their library this turn.",
+        ),
+        (
+            "Fraying Sanity",
+            "Enchantment — Aura Curse",
+            "Enchant player\nAt the beginning of each end step, enchanted player mills X cards, where X is the number of cards put into their graveyard from anywhere this turn.",
         ),
     ];
 

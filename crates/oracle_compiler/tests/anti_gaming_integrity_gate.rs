@@ -455,19 +455,26 @@ fn find_bridged_or_split_phrase_chains(
             let mut scan = cursor;
             loop {
                 let trimmed = content[scan..].trim_start();
-                let Some(after_and) = trimmed.strip_prefix("&&") else {
+                let after_op = if let Some(rest) = trimmed.strip_prefix("&&") {
+                    rest.trim_start()
+                } else if let Some(rest) = trimmed.strip_prefix("||") {
+                    let rest = rest.trim_start();
+                    let Some(neg) = rest.strip_prefix('!') else {
+                        break;
+                    };
+                    neg.trim_start()
+                } else {
                     break;
                 };
-                let after_and_ws = after_and.trim_start();
-                let ident_len = after_and_ws
+                let ident_len = after_op
                     .bytes()
                     .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
                     .count();
                 if ident_len == 0 {
                     break;
                 }
-                let method_part = &after_and_ws[ident_len..];
-                let offset = (after_and_ws.as_ptr() as usize) - (content.as_ptr() as usize);
+                let method_part = &after_op[ident_len..];
+                let offset = (after_op.as_ptr() as usize) - (content.as_ptr() as usize);
                 if method_part.starts_with(".eat_phrase(") {
                     next_phrase_cursor = Some(offset + ident_len);
                     break;
@@ -684,7 +691,9 @@ fn has_let_parse_discard(trimmed: &str) -> bool {
 }
 
 fn has_bool_parse_discard(trimmed: &str) -> bool {
-    let has_call = trimmed.contains("try_parse(") || trimmed.contains("opt(");
+    let has_call = trimmed.contains("try_parse(")
+        || trimmed.contains("opt(")
+        || (trimmed.contains("parse_") && (trimmed.contains("(ts") || trimmed.contains("(&mut")));
     let has_bool_check = trimmed.contains(".is_ok()")
         || trimmed.contains(".is_err()")
         || trimmed.contains(".is_some()")
@@ -729,6 +738,9 @@ fn gate_detects_silent_parse_discard_patterns() {
     assert!(has_bool_parse_discard(
         "&& opt(ts, parse_subject_ref).is_some()"
     ));
+    assert!(has_bool_parse_discard(
+        "let per = crate::v2::value::parse_for_each_expr(ts).is_ok();"
+    ));
     assert!(!has_bool_parse_discard(
         "if let Ok(p) = try_parse(ts, parse_player_ref) {"
     ));
@@ -746,6 +758,18 @@ fn gate_detects_bridged_and_split_let_phrase_evasions() {
     assert!(
         !bridged_hits.is_empty(),
         "expected comma-bridged 11-word phrase chain to be flagged"
+    );
+
+    let demorgan = r#"
+        if !ts.eat_phrase(&["has", "that", "base", "power", "and", "toughness"])
+            || !ts.eat_comma()
+            || !ts.eat_phrase(&["becomes", "that", "creature", "type"])
+        {}
+    "#;
+    let demorgan_hits = find_bridged_or_split_phrase_chains(demorgan, 10);
+    assert!(
+        !demorgan_hits.is_empty(),
+        "expected De Morgan || !-bridged 10-word phrase chain to be flagged"
     );
 
     let split_let = r#"

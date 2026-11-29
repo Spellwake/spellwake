@@ -1300,17 +1300,8 @@ fn try_parse_extended_with_body(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter
 fn try_parse_thats_predicate(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> PResult<bool> {
     {
         let ccp = ts.checkpoint();
-        if let Some(combat) = eat_phrase_table(
-            ts,
-            &[
-                (&["attacking"], CombatState::Attacking),
-                (&["blocking"], CombatState::Blocking),
-            ],
-        ) && let Ok(tgt) = try_parse(ts, parse_subject_ref)
-        {
-            flt.combat = Some(combat);
-            flt.predicates
-                .push(FilterPredicate::TargetsSubject(Box::new(tgt)));
+        if ts.eat_word("blocking") && (ts.eat_tilde() || ts.eat_word("it")) {
+            flt.combat = Some(CombatState::BlockingSelf);
             return Ok(true);
         }
         ts.restore(ccp);

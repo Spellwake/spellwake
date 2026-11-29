@@ -45,9 +45,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             &[
                 "when", "you", "pay", "this", "cost", "one", "or", "more", "times",
             ],
-        ]) || (ts.eat_phrase(&["when", "excess", "damage", "is", "dealt", "to"])
-            && try_parse(ts, parse_subject_ref).is_ok()
-            && ts.eat_phrase(&["this", "way"]));
+        ]);
         if matched
             && ts.eat_comma()
             && let Ok(body) = try_parse(ts, parse_sentence_top)
@@ -891,26 +889,14 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                 }
             }
             ts.restore(cp);
-            if ts.eat_word("during") {
-                let dur = if ts.eat_any_phrase(&[
-                    &["target", "player's", "next", "turn"],
-                    &["target", "opponent's", "next", "turn"],
-                    &["that", "player's", "next", "turn"],
-                    &["their", "next", "turn"],
-                    &["your", "next", "turn"],
-                ]) {
-                    Some(Duration::UntilEndOfNextTurn)
-                } else if ts.eat_phrase(&["that", "turn"]) {
-                    Some(Duration::UntilEndOfTurn)
-                } else {
-                    None
-                };
-                if let Some(duration) = dur
-                    && ts.eat_comma()
-                    && let Ok(body) = try_parse(ts, parse_sentence_top)
-                {
-                    return Ok(vec![Effect::ScopedDuration { duration, body }]);
-                }
+            if ts.eat_phrase(&["during", "that", "turn"])
+                && ts.eat_comma()
+                && let Ok(body) = try_parse(ts, parse_sentence_top)
+            {
+                return Ok(vec![Effect::ScopedDuration {
+                    duration: Duration::UntilEndOfTurn,
+                    body,
+                }]);
             }
             ts.restore(cp);
             if ts.eat_phrase(&["during", "any", "turn", "you", "attacked", "with"]) {
@@ -948,97 +934,13 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     }]);
                 }
             }
-            ts.restore(cp);
-            if ts.eat_phrase(&["during", "any", "turn", "you", "put"])
-                && ts.eat_any_word(&["a", "an"])
-                && let Ok(kind) = try_parse(ts, parse_counter_kind)
-                && ts.eat_phrase(&["counter", "on"])
-                && ts.eat_tilde()
-                && ts.eat_comma()
-                && let Ok(body) = try_parse(ts, parse_sentence_top)
-            {
-                return Ok(vec![Effect::ScopedDuration {
-                    duration: Duration::ForTheRestOfTheGame,
-                    body: vec![Effect::BranchCondition {
-                        condition: ConditionExpr::SubjectCheck {
-                            subject: Box::new(SubjectRef::SelfObject),
-                            kind: crate::v2::ir::SubjectConditionKind::HasCounters(Some(kind)),
-                        },
-                        then_body: body,
-                        else_body: Vec::new(),
-                    }],
-                }]);
-            }
         }
         ts.restore(cp);
     }
 
-    // 4b. `After that turn, <body>`, `For one spell this turn, <body>`,
-    //     `Until (that player's next end step | that player's next turn | the end of defending player's next turn), <body>`,
-    //     `As many times as you choose, <body>`, `Repeat the following process <val> times`,
-    //     `Only <subj> can attack during that combat phase`, `power-up abilities can't be activated`
+    // 4b. `Only creatures in the pile of ... can attack this turn`, `power-up abilities can't be activated`
     {
         let cp = ts.checkpoint();
-        const EXTRA_SCOPED_UNTIL: &[(&[&str], Duration)] = &[
-            (
-                &["until", "that", "player's", "next", "end", "step"],
-                Duration::UntilYourNextEndStep,
-            ),
-            (
-                &["until", "that", "player's", "next", "turn"],
-                Duration::UntilYourNextTurn,
-            ),
-            (
-                &[
-                    "until",
-                    "the",
-                    "end",
-                    "of",
-                    "defending",
-                    "player's",
-                    "next",
-                    "turn",
-                ],
-                Duration::UntilEndOfNextTurn,
-            ),
-        ];
-        for (phrase, duration) in EXTRA_SCOPED_UNTIL {
-            if ts.eat_phrase(phrase)
-                && ts.eat_comma()
-                && let Ok(body) = try_parse(ts, parse_sentence_top)
-            {
-                return Ok(vec![Effect::ScopedDuration {
-                    duration: duration.clone(),
-                    body,
-                }]);
-            }
-            ts.restore(cp);
-        }
-        if ts.eat_phrase(&["as", "many", "times", "as", "you", "choose"])
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
-        {
-            return Ok(vec![Effect::Optional {
-                actor: PlayerRef::You,
-                body,
-            }]);
-        }
-        ts.restore(cp);
-        if ts.eat_phrase(&["repeat", "the", "following", "process"])
-            && let Ok(val) = try_parse(ts, parse_value_expr)
-            && ts.eat_any_word(&["times", "time"])
-            && ts.is_eof()
-        {
-            return Ok(vec![Effect::ForEach {
-                over: ForEachDomain::Count(val),
-                body: vec![player_action(
-                    PlayerRef::You,
-                    PlayerActionKind::RepeatProcessOnce,
-                    Duration::Instant,
-                )],
-            }]);
-        }
-        ts.restore(cp);
         if ts.eat_phrase(&["only", "creatures", "in", "the", "pile", "of"])
             && ts.eat_any_phrase(&[
                 &["their", "choice"],
@@ -2964,34 +2866,9 @@ pub(super) fn parse_player_relative_clause(
     }
     ts.restore(cp);
 
-    // 1. `<player> who does/do <verb>` and `<player> attacking that player (does the same | <verb>)`
-    if ts.eat_phrase(&["attacking", "that", "player"]) {
-        if ts.eat_phrase(&["does", "the", "same"]) {
-            return Ok((
-                vec![Effect::ForEach {
-                    over: ForEachDomain::Player(player),
-                    body: vec![player_action(
-                        PlayerRef::ThatPlayer,
-                        PlayerActionKind::RepeatProcessOnce,
-                        Duration::Instant,
-                    )],
-                }],
-                Some(player),
-            ));
-        }
-        if let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, player)) {
-            return Ok((
-                vec![Effect::ForEach {
-                    over: ForEachDomain::Player(player),
-                    body,
-                }],
-                Some(player),
-            ));
-        }
-    }
-    ts.restore(cp);
+    // 1. `<player> who does/do <verb>`
     if (ts.eat_phrase(&["who", "does"]) || ts.eat_phrase(&["who", "do"]))
-        && let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, player))
+        && let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
     {
         return Ok((
             vec![Effect::ForEach {
@@ -3003,37 +2880,36 @@ pub(super) fn parse_player_relative_clause(
     }
     ts.restore(cp);
 
-    // 2. `<player> who (sacrificed | discarded | drew) <flt> [this way] [may] <verb>`
+    // 2. `<player> who (sacrificed | discarded | drew) (a card | one or more cards | a permanent | one or more permanents) this way [may] <verb>`
     if ts.eat_any_phrase(&[
         &["who", "sacrificed"],
         &["who", "discarded"],
         &["who", "drew"],
-    ]) && let Some(tw_idx) = find_phrase_index(ts.tokens, ts.pos, &["this", "way"])
-        && tw_idx > ts.pos
-        && tw_idx + 2 < ts.tokens.len()
+    ]) && ts.eat_any_phrase(&[
+        &["a", "card"],
+        &["one", "or", "more", "cards"],
+        &["a", "permanent"],
+        &["one", "or", "more", "permanents"],
+    ]) && ts.eat_phrase(&["this", "way"])
     {
-        let obj_slice = &ts.tokens[ts.pos..tw_idx];
-        let mut obj_ts = ts.sub_stream(obj_slice, ParseStage::Effect);
-        if parse_subject_ref(&mut obj_ts).is_ok() && obj_ts.is_eof() {
-            ts.commit_substream_eof(tw_idx + 2, &obj_ts);
-            let is_may = ts.eat_word("may");
-            if let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, player)) {
-                let inner = if is_may {
-                    vec![Effect::Optional {
-                        actor: PlayerRef::ThatPlayer,
-                        body,
-                    }]
-                } else {
-                    body
-                };
-                return Ok((
-                    vec![Effect::ForEach {
-                        over: ForEachDomain::EachPlayerWhoDoes(player),
-                        body: inner,
-                    }],
-                    Some(player),
-                ));
-            }
+        let is_may = ts.eat_word("may");
+        if let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
+        {
+            let inner = if is_may {
+                vec![Effect::Optional {
+                    actor: PlayerRef::ThatPlayer,
+                    body,
+                }]
+            } else {
+                body
+            };
+            return Ok((
+                vec![Effect::ForEach {
+                    over: ForEachDomain::EachPlayerWhoDoes(player),
+                    body: inner,
+                }],
+                Some(player),
+            ));
         }
     }
     ts.restore(cp);

@@ -419,12 +419,13 @@ pub(super) fn parse_prevent_damage(ts: &mut TokenStream<'_>) -> PResult<Effect> 
             }
             continue;
         }
-        // `except [combat] damage [that would be] dealt by <flt1> [(and|or) <fltN>]*` (`Inspire Awe`)
+        // `except [combat] damage [that would be] dealt by <flt1> [(and|or) <fltN>]*`
         {
             let ecp = ts.checkpoint();
             if ts.eat_word("except") {
-                let _ = ts.eat_word("combat");
-                if ts.eat_word("damage")
+                let exc_combat = ts.eat_word("combat");
+                if exc_combat == combat_only
+                    && ts.eat_word("damage")
                     && (ts.eat_phrase(&["that", "would", "be", "dealt", "by"])
                         || ts.eat_phrase(&["dealt", "by"]))
                     && let Ok(flt1) = try_parse(ts, parse_object_filter)

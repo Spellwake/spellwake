@@ -1905,10 +1905,6 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             &["until", "your", "next", "turn"],
             Duration::UntilYourNextTurn,
         ),
-        (
-            &["until", "that", "player's", "next", "turn"],
-            Duration::UntilYourNextTurn,
-        ),
         (&["until", "end", "of", "turn"], Duration::UntilEndOfTurn),
         (&["this", "turn"], Duration::UntilEndOfTurn),
     ];
@@ -3502,21 +3498,25 @@ fn parse_single_clause(
         ));
     }
 
-    // Explicit `You and [another] <player2> [each] <verb>` (`You and target opponent each create a Treasure token`)
+    // Explicit `You and <player2> [each] <verb>` (`You and target opponent each create a Treasure token`)
+    // Emits the verb frame for BOTH `You` and `<player2>` (never drops `You`, and rejects `another`).
     {
         let p2_cp = ts.checkpoint();
-        if ts.eat_phrase(&["you", "and"]) {
-            let _ = ts.eat_word("another");
-            if let Ok(other) = try_parse(ts, parse_player_ref) {
-                let _ = ts.eat_word("each");
-                if let Ok((body, _)) = try_parse(ts, |s| parse_player_verb_frame(s, other)) {
-                    return Ok((
-                        vec![Effect::ForEach {
-                            over: ForEachDomain::Player(other),
-                            body,
-                        }],
-                        Some(other),
-                    ));
+        if ts.eat_phrase(&["you", "and"])
+            && let Ok(other) = try_parse(ts, parse_player_ref)
+        {
+            let _ = ts.eat_word("each");
+            let verb_cp = ts.checkpoint();
+            if let Ok((you_body, _)) = try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::You))
+            {
+                let end_pos = ts.pos;
+                ts.restore(verb_cp);
+                if let Ok((other_body, _)) = try_parse(ts, |s| parse_player_verb_frame(s, other))
+                    && ts.pos == end_pos
+                {
+                    let mut combined = you_body;
+                    combined.extend(other_body);
+                    return Ok((combined, Some(other)));
                 }
             }
         }

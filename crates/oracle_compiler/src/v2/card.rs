@@ -16,12 +16,11 @@ use crate::v2::filter::{parse_keyword_list, parse_subject_ref};
 use crate::v2::ir::{
     Ability, ActivationRestriction, AnaphoraRef, CastPermissionMode, ChoiceCount, ChoiceKind,
     CompiledCardV2, CompiledFaceV2, ConditionExpr, ConditionFlag, Cost, DelayedTriggerKind,
-    Duration, Effect, EntryModifiers, FilterFlags, FilterPredicate, KeywordKind, KeywordParam,
-    LoyaltyDelta, ManaCost, ManaSymbol, ModalMode, ObjectFilter, ObjectMutation, ObjectStateKind,
-    ParseError, ParseStage, PlayerObjectTriggerKind, PlayerRef, Replacement, Span, SpreeMode,
-    StaticAbility, StaticFlagKind, StickerPayload, SubjectRef, SubjectTriggerKind, TableRowPayload,
-    TargetCount, TokenSpec, TriggerEvent, TriggerSpec, ValueExpr, VarName, ZoneKind, ZoneOwner,
-    ZoneRef,
+    Duration, Effect, EntryModifiers, FilterPredicate, KeywordKind, KeywordParam, LoyaltyDelta,
+    ManaCost, ManaSymbol, ModalMode, ObjectFilter, ObjectMutation, ParseError, ParseStage,
+    PlayerObjectTriggerKind, PlayerRef, Replacement, Span, SpreeMode, StaticAbility,
+    StaticFlagKind, StickerPayload, SubjectRef, SubjectTriggerKind, TableRowPayload, TargetCount,
+    TokenSpec, TriggerEvent, TriggerSpec, ValueExpr, VarName, ZoneKind, ZoneOwner, ZoneRef,
 };
 use crate::v2::lexer::{TokenKind, tokenize};
 use crate::v2::parser::{TokenStream, try_parse};
@@ -1212,10 +1211,8 @@ struct ModalHeaderInfo {
     count: ChoiceCount,
     optional: bool,
     extra_effects: Option<ExtraModalEffects>,
-    distinct_target_players: bool,
-    at_random: bool,
     bind_x: Option<ValueExpr>,
-    conditional_alt: Option<(ConditionExpr, ChoiceCount, bool)>,
+    conditional_alt: Option<(ConditionExpr, ChoiceCount)>,
     bullet_transform: Option<BulletTransform>,
 }
 
@@ -1259,22 +1256,15 @@ const MODAL_COUNT_TABLE: &[(&str, ChoiceCount)] = &[
     ),
 ];
 
-fn parse_simple_modal_core(clause_low: &str) -> Option<(PlayerRef, bool, ChoiceCount, bool)> {
+fn parse_simple_modal_core(clause_low: &str) -> Option<(PlayerRef, bool, ChoiceCount)> {
     let (chooser, optional, prefix_len) = MODAL_CHOOSER_PREFIXES
         .iter()
         .find_map(|&(pfx, p, opt)| clause_low.starts_with(pfx).then_some((p, opt, pfx.len())))?;
     let core = clause_low[prefix_len..].trim();
-    if let Some(core_base) = core.strip_suffix(" at random") {
-        let c = MODAL_COUNT_TABLE
-            .iter()
-            .find_map(|(k, c)| (*k == core_base.trim()).then_some(*c))?;
-        Some((chooser, optional, c, true))
-    } else {
-        let c = MODAL_COUNT_TABLE
-            .iter()
-            .find_map(|(k, c)| (*k == core).then_some(*c))?;
-        Some((chooser, optional, c, false))
-    }
+    let c = MODAL_COUNT_TABLE
+        .iter()
+        .find_map(|(k, c)| (*k == core).then_some(*c))?;
+    Some((chooser, optional, c))
 }
 
 fn parse_modal_value_expr(raw: &str, vocab: &Vocabulary) -> Option<ValueExpr> {
@@ -1309,12 +1299,21 @@ fn parse_modal_bullet_transform(raw: &str, vocab: &Vocabulary) -> Option<BulletT
         duration = Some(Duration::UntilEndOfTurn);
     }
     let subject = parse_subject_ref(&mut ts).ok()?;
-    if !ts.eat_phrase(&["has", "that", "base", "power", "and", "toughness"])
-        || !ts.eat_comma()
-        || !ts.eat_phrase(&["becomes", "that", "creature", "type"])
-        || !ts.eat_comma()
-        || !ts.eat_phrase(&["and", "gains", "that", "ability"])
-    {
+    let (mut has_pt, mut has_type, mut has_ability) = (false, false, false);
+    loop {
+        if !has_pt && ts.eat_phrase(&["has", "that", "base", "power", "and", "toughness"]) {
+            has_pt = true;
+        } else if !has_type && ts.eat_phrase(&["becomes", "that", "creature", "type"]) {
+            has_type = true;
+        } else if !has_ability && ts.eat_phrase(&["gains", "that", "ability"]) {
+            has_ability = true;
+        } else {
+            break;
+        }
+        let _ = ts.eat_comma();
+        let _ = ts.eat_word("and");
+    }
+    if !(has_pt && has_type && has_ability) {
         return None;
     }
     if duration.is_none() && ts.eat_phrase(&["until", "end", "of", "turn"]) {
@@ -1382,23 +1381,6 @@ fn parse_modal_header(
                     count,
                     optional: false,
                     extra_effects: None,
-                    distinct_target_players: false,
-                    at_random: false,
-                    bind_x: None,
-                    conditional_alt: None,
-                    bullet_transform: None,
-                });
-            }
-            if let Some((chooser, optional, count, at_random)) = parse_simple_modal_core(&first_low)
-                && matches!(count, ChoiceCount::UpTo(_) | ChoiceCount::VariableX)
-            {
-                return Some(ModalHeaderInfo {
-                    chooser,
-                    count,
-                    optional,
-                    extra_effects: Some(ExtraModalEffects::Raw(second_trimmed.to_string())),
-                    distinct_target_players: false,
-                    at_random,
                     bind_x: None,
                     conditional_alt: None,
                     bullet_transform: None,
@@ -1417,45 +1399,25 @@ fn parse_modal_header(
                 count: ChoiceCount::OneOrBothWithCommander,
                 optional: false,
                 extra_effects: None,
-                distinct_target_players: false,
-                at_random: false,
-                bind_x: None,
-                conditional_alt: None,
-                bullet_transform: None,
-            });
-        }
-        if second_low == "each mode must target a different player"
-            || second_low == "each mode must target a different opponent"
-        {
-            let (chooser, optional, count, at_random) = parse_simple_modal_core(&first_low)?;
-            return Some(ModalHeaderInfo {
-                chooser,
-                count,
-                optional,
-                extra_effects: None,
-                distinct_target_players: true,
-                at_random,
                 bind_x: None,
                 conditional_alt: None,
                 bullet_transform: None,
             });
         }
         if second_low.starts_with("activate only") {
-            let (chooser, optional, count, at_random) = parse_simple_modal_core(&first_low)?;
+            let (chooser, optional, count) = parse_simple_modal_core(&first_low)?;
             return Some(ModalHeaderInfo {
                 chooser,
                 count,
                 optional,
                 extra_effects: Some(ExtraModalEffects::Raw(second_sent.trim().to_string())),
-                distinct_target_players: false,
-                at_random,
                 bind_x: None,
                 conditional_alt: None,
                 bullet_transform: None,
             });
         }
         if second_low.starts_with("x is ")
-            && let Some((chooser, optional, count, at_random)) = parse_simple_modal_core(&first_low)
+            && let Some((chooser, optional, count)) = parse_simple_modal_core(&first_low)
             && let Some(val) = parse_modal_value_expr(&second_trimmed[5..], vocab)
         {
             return Some(ModalHeaderInfo {
@@ -1463,32 +1425,30 @@ fn parse_modal_header(
                 count,
                 optional,
                 extra_effects: None,
-                distinct_target_players: false,
-                at_random,
                 bind_x: Some(val),
                 conditional_alt: None,
                 bullet_transform: None,
             });
         }
         if second_low.starts_with("if ")
-            && let Some((chooser, optional, count, at_random)) = parse_simple_modal_core(&first_low)
+            && let Some((chooser, optional, count)) = parse_simple_modal_core(&first_low)
         {
             let alt_spec = if let Some(cond_low_end) = second_low
                 .strip_suffix(", you may choose both instead")
                 .or_else(|| second_low.strip_suffix(", you may choose two instead"))
             {
-                Some((cond_low_end.len(), ChoiceCount::OneOrBoth, false))
+                Some((cond_low_end.len(), ChoiceCount::OneOrBoth))
             } else if let Some(cond_low_end) = second_low
                 .strip_suffix(", choose both instead")
                 .or_else(|| second_low.strip_suffix(", choose two instead"))
             {
-                Some((cond_low_end.len(), ChoiceCount::Exact(2), false))
+                Some((cond_low_end.len(), ChoiceCount::Exact(2)))
             } else {
                 second_low
                     .strip_suffix(", you choose one instead")
-                    .map(|cond_low_end| (cond_low_end.len(), ChoiceCount::Exact(1), false))
+                    .map(|cond_low_end| (cond_low_end.len(), ChoiceCount::Exact(1)))
             };
-            if let Some((cond_end, alt_count, alt_random)) = alt_spec
+            if let Some((cond_end, alt_count)) = alt_spec
                 && cond_end > 3
                 && let Some(cond) = parse_modal_condition(&second_trimmed[3..cond_end], vocab)
             {
@@ -1497,16 +1457,14 @@ fn parse_modal_header(
                     count,
                     optional,
                     extra_effects: None,
-                    distinct_target_players: false,
-                    at_random,
                     bind_x: None,
-                    conditional_alt: Some((cond, alt_count, alt_random)),
+                    conditional_alt: Some((cond, alt_count)),
                     bullet_transform: None,
                 });
             }
         }
         if allow_no_dash
-            && let Some((chooser, optional, count, at_random)) = parse_simple_modal_core(&first_low)
+            && let Some((chooser, optional, count)) = parse_simple_modal_core(&first_low)
         {
             if second_low == "create a creature token with those characteristics" {
                 return Some(ModalHeaderInfo {
@@ -1514,8 +1472,6 @@ fn parse_modal_header(
                     count,
                     optional,
                     extra_effects: None,
-                    distinct_target_players: false,
-                    at_random,
                     bind_x: None,
                     conditional_alt: None,
                     bullet_transform: None,
@@ -1527,8 +1483,6 @@ fn parse_modal_header(
                     count,
                     optional,
                     extra_effects: None,
-                    distinct_target_players: false,
-                    at_random,
                     bind_x: None,
                     conditional_alt: None,
                     bullet_transform: Some(bt),
@@ -1542,8 +1496,6 @@ fn parse_modal_header(
                     count,
                     optional,
                     extra_effects: Some(ExtraModalEffects::Parsed(effs)),
-                    distinct_target_players: false,
-                    at_random,
                     bind_x: None,
                     conditional_alt: None,
                     bullet_transform: None,
@@ -1573,8 +1525,6 @@ fn parse_modal_header(
             count,
             optional,
             extra_effects: None,
-            distinct_target_players: false,
-            at_random: false,
             bind_x: Some(val),
             conditional_alt: None,
             bullet_transform: None,
@@ -1587,24 +1537,14 @@ fn parse_modal_header(
     } else {
         (rest_low.as_str(), None)
     };
-    let (count, at_random) = if let Some(core_base) = core.strip_suffix(" at random") {
-        let c = MODAL_COUNT_TABLE
-            .iter()
-            .find_map(|(k, c)| (*k == core_base.trim()).then_some(*c))?;
-        (c, true)
-    } else {
-        let c = MODAL_COUNT_TABLE
-            .iter()
-            .find_map(|(k, c)| (*k == core).then_some(*c))?;
-        (c, false)
-    };
+    let count = MODAL_COUNT_TABLE
+        .iter()
+        .find_map(|(k, c)| (*k == core).then_some(*c))?;
     Some(ModalHeaderInfo {
         chooser,
         count,
         optional,
         extra_effects,
-        distinct_target_players: false,
-        at_random,
         bind_x: None,
         conditional_alt: None,
         bullet_transform: None,
@@ -2077,33 +2017,20 @@ fn build_modal_choice_branch(
     chooser: PlayerRef,
     count: ChoiceCount,
     optional: bool,
-    at_random: bool,
     modes: Vec<ModalMode>,
 ) -> Vec<Effect> {
     let prompt = Effect::PromptChoice {
         chooser,
         kind: ChoiceKind::Modal { count, modes },
     };
-    let mut branch = vec![if optional {
+    vec![if optional {
         Effect::Optional {
             actor: chooser,
             body: vec![prompt],
         }
     } else {
         prompt
-    }];
-    if at_random {
-        branch.push(Effect::Restriction(vec![ActivationRestriction::OnlyIf(
-            Box::new(ConditionExpr::SubjectMatches {
-                subject: Box::new(SubjectRef::SelfObject),
-                filter: Box::new(ObjectFilter {
-                    flags: FilterFlags::AT_RANDOM,
-                    ..Default::default()
-                }),
-            }),
-        )]));
-    }
-    branch
+    }]
 }
 
 fn build_modal_effects(
@@ -2112,27 +2039,17 @@ fn build_modal_effects(
     vocab: &Vocabulary,
     errors: &mut Vec<ParseError>,
 ) -> Vec<Effect> {
-    let mut body = if let Some((cond, alt_count, alt_random)) = hdr.conditional_alt {
-        let then_body =
-            build_modal_choice_branch(hdr.chooser, alt_count, false, alt_random, modes.clone());
-        let else_body =
-            build_modal_choice_branch(hdr.chooser, hdr.count, hdr.optional, hdr.at_random, modes);
+    let mut body = if let Some((cond, alt_count)) = hdr.conditional_alt {
+        let then_body = build_modal_choice_branch(hdr.chooser, alt_count, false, modes.clone());
+        let else_body = build_modal_choice_branch(hdr.chooser, hdr.count, hdr.optional, modes);
         vec![Effect::BranchCondition {
             condition: cond,
             then_body,
             else_body,
         }]
     } else {
-        build_modal_choice_branch(hdr.chooser, hdr.count, hdr.optional, hdr.at_random, modes)
+        build_modal_choice_branch(hdr.chooser, hdr.count, hdr.optional, modes)
     };
-    if hdr.distinct_target_players {
-        body.push(Effect::Restriction(vec![ActivationRestriction::OnlyIf(
-            Box::new(ConditionExpr::SubjectState {
-                subject: Box::new(SubjectRef::Player(PlayerRef::EachOtherPlayer)),
-                state: ObjectStateKind::Paired,
-            }),
-        )]));
-    }
     if let Some(extra) = hdr.extra_effects {
         match extra {
             ExtraModalEffects::Parsed(effs) => body.extend(effs),

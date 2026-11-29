@@ -957,37 +957,6 @@ pub(super) fn eat_counted_filter_tails(ts: &mut TokenStream<'_>, flt: &mut Objec
             }
         }
     }
-    {
-        let pcp = ts.checkpoint();
-        let _ = ts.eat_phrase(&["that", "were"]);
-        if ts.eat_phrase(&["put", "into"])
-            && let Ok(z1) = try_parse(ts, parse_zone_ref)
-        {
-            let fcp = ts.checkpoint();
-            if ts.eat_phrase(&["from", "anywhere"]) {
-                // `from anywhere` accepted
-            } else if ts.eat_word("from") {
-                if let Ok(_fz1) = try_parse(ts, parse_zone_ref) {
-                    let ocp = ts.checkpoint();
-                    if ts.eat_word("or")
-                        && try_parse(ts, parse_zone_ref).is_err()
-                        && !ts.eat_any_word(&["library", "hand", "graveyard", "battlefield"])
-                    {
-                        ts.restore(ocp);
-                    }
-                } else {
-                    ts.restore(fcp);
-                }
-            }
-            if ts.eat_phrase(&["this", "turn"]) {
-                flt.zones.push(z1);
-            } else {
-                ts.restore(pcp);
-            }
-        } else {
-            ts.restore(pcp);
-        }
-    }
 }
 
 /// Parse `<player> [have/has]` before a past-participle turn-event verb (`drawn`, `discarded`, `cast`).

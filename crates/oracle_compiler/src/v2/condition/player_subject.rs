@@ -579,26 +579,16 @@ pub(super) fn parse_player_or_subject_condition(
             }
             if ts.eat_word("attacked")
                 && let Ok(defender) = try_parse(ts, parse_player_ref)
+                && !ts.peek_word().is_some_and(|w| {
+                    w.eq_ignore_ascii_case("and/or") || w.eq_ignore_ascii_case("or")
+                })
             {
-                let mut flt = ObjectFilter {
+                let flt = ObjectFilter {
                     any_types: CardTypeMask::CREATURE,
                     flags: FilterFlags::ATTACKED_THIS_TURN,
+                    predicates: vec![FilterPredicate::AttackedPlayerThisTurn(defender)],
                     ..Default::default()
                 };
-                if ts.eat_any_word(&["and/or", "or"])
-                    && let Ok(extra_target) = try_parse(ts, parse_object_filter)
-                {
-                    flt.predicates
-                        .push(FilterPredicate::TargetsSubject(Box::new(
-                            SubjectRef::Compound(vec![
-                                SubjectRef::Player(defender),
-                                SubjectRef::Group(Box::new(extra_target)),
-                            ]),
-                        )));
-                } else {
-                    flt.predicates
-                        .push(FilterPredicate::AttackedPlayerThisTurn(defender));
-                }
                 let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
                 return Ok(ConditionExpr::Controls {
                     player,
@@ -646,40 +636,24 @@ pub(super) fn parse_player_or_subject_condition(
                     ]);
                 if neg_dealt || pos_dealt {
                     let by_cp = ts.checkpoint();
-                    if !neg_dealt {
-                        let by_combat = ts.eat_word("combat");
-                        if ts.eat_phrase(&["damage", "by"]) {
-                            let _ = ts.eat_phrase(&["at", "least"]);
-                            let min_n = if let Some(n) = ts.next_number(false) {
-                                let _ = ts.eat_phrase(&["or", "more"]);
-                                n
-                            } else {
-                                1
-                            };
-                            if let Ok(mut flt) = try_parse(ts, parse_object_filter)
-                                && ts.eat_phrase(&["this", "turn"])
-                            {
-                                flt.predicates
-                                    .push(FilterPredicate::DealtDamageToPlayerThisTurn(player));
-                                let count_cond = cmp_cond(
-                                    ValueExpr::Count(Box::new(flt)),
-                                    CompareOp::Ge,
-                                    ValueExpr::Const(min_n),
-                                );
-                                return Ok(if by_combat {
-                                    ConditionExpr::And(
-                                        Box::new(player_check(
-                                            player,
-                                            PlayerConditionKind::DealtDamageThisTurn {
-                                                combat_only: true,
-                                            },
-                                        )),
-                                        Box::new(count_cond),
-                                    )
-                                } else {
-                                    count_cond
-                                });
-                            }
+                    if !neg_dealt && ts.eat_phrase(&["damage", "by"]) {
+                        let _ = ts.eat_phrase(&["at", "least"]);
+                        let min_n = if let Some(n) = ts.next_number(false) {
+                            let _ = ts.eat_phrase(&["or", "more"]);
+                            n
+                        } else {
+                            1
+                        };
+                        if let Ok(mut flt) = try_parse(ts, parse_object_filter)
+                            && ts.eat_phrase(&["this", "turn"])
+                        {
+                            flt.predicates
+                                .push(FilterPredicate::DealtDamageToPlayerThisTurn(player));
+                            return Ok(cmp_cond(
+                                ValueExpr::Count(Box::new(flt)),
+                                CompareOp::Ge,
+                                ValueExpr::Const(min_n),
+                            ));
                         }
                     }
                     ts.restore(by_cp);
@@ -2077,7 +2051,6 @@ fn parse_subject_copula_tail(
     }
     ts.restore(bcp);
     if ts.eat_word("attacking") {
-        let acp = ts.checkpoint();
         if let Ok(defender) = try_parse(ts, parse_player_ref)
             && at_cond_boundary(ts)
         {
@@ -2086,22 +2059,6 @@ fn parse_subject_copula_tail(
                 filter: Box::new(ObjectFilter {
                     combat: Some(CombatState::Attacking),
                     predicates: vec![FilterPredicate::AttackedPlayerThisTurn(defender)],
-                    ..Default::default()
-                }),
-            };
-            return Some(if negated { not_cond(base) } else { base });
-        }
-        ts.restore(acp);
-        if let Ok(target_flt) = try_parse(ts, parse_object_filter)
-            && at_cond_boundary(ts)
-        {
-            let base = ConditionExpr::SubjectMatches {
-                subject: Box::new(subj.clone()),
-                filter: Box::new(ObjectFilter {
-                    combat: Some(CombatState::Attacking),
-                    predicates: vec![FilterPredicate::TargetsSubject(Box::new(
-                        SubjectRef::Group(Box::new(target_flt)),
-                    ))],
                     ..Default::default()
                 }),
             };

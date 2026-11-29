@@ -1633,11 +1633,9 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                     if ts.eat_any_phrase(&[&["and", "isn't"], &["and", "aren't"]]) {
                         let _ = ts.eat_any_word(&["a", "an"]);
                         if let Some(w) = ts.peek_word()
-                            && (lookup_card_type(&w.to_ascii_lowercase()).is_some()
-                                || ts.vocab.lookup_subtype(&w.to_ascii_lowercase()).is_some())
+                            && let Some(ct) = lookup_card_type(&w.to_ascii_lowercase())
+                            && ct != CardTypeMask::EMPTY
                         {
-                            let ct = lookup_card_type(&w.to_ascii_lowercase())
-                                .unwrap_or(CardTypeMask::EMPTY);
                             ts.next_word();
                             let ndur =
                                 parse_trailing_duration(ts).unwrap_or_else(|| duration.clone());

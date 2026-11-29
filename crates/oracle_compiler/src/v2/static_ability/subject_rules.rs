@@ -2063,19 +2063,10 @@ pub(super) fn parse_subject_static_ability(
         );
     }
 
-    // `<subj> can't attack [or block] unless <payer> <cost> [for each <expr>]`
+    // `<subj> can't attack unless <payer> <cost> [for each attacking creature]`
     {
         let ucp = ts.checkpoint();
-        let attack_only = if ts.eat_phrase(&["can't", "attack", "or", "block", "unless"]) {
-            Some(false)
-        } else if ts.eat_phrase(&["can't", "attack", "unless"]) {
-            Some(true)
-        } else if ts.eat_phrase(&["can't", "block", "unless"]) {
-            Some(false)
-        } else {
-            None
-        };
-        if let Some(attack_only) = attack_only {
+        if ts.eat_phrase(&["can't", "attack", "unless"]) {
             let mut parsed_cost: Option<crate::v2::ir::Cost> = None;
             let pcp = ts.checkpoint();
             if ts.eat_any_phrase(&[
@@ -2084,20 +2075,16 @@ pub(super) fn parse_subject_static_ability(
                 &["you", "pay"],
             ]) || ts.eat_word("you")
             {
-                if attack_only {
-                    let lcp = ts.checkpoint();
-                    if let Ok(amt) = try_parse(ts, parse_value_expr)
-                        && ts.eat_word("life")
-                    {
-                        parsed_cost = Some(crate::v2::ir::Cost::PayLife(amt));
-                    } else {
-                        ts.restore(lcp);
-                        parsed_cost = try_parse(ts, crate::v2::cost::parse_cost_atom).ok();
-                    }
+                let lcp = ts.checkpoint();
+                if let Ok(amt) = try_parse(ts, parse_value_expr)
+                    && ts.eat_word("life")
+                {
+                    parsed_cost = Some(crate::v2::ir::Cost::PayLife(amt));
                 } else {
+                    ts.restore(lcp);
                     parsed_cost = try_parse(ts, crate::v2::cost::parse_cost_atom).ok();
                 }
-            } else if attack_only {
+            } else {
                 ts.restore(pcp);
                 if ts.eat_any_phrase(&[
                     &["their", "controller", "sacrifices"],
@@ -2112,7 +2099,19 @@ pub(super) fn parse_subject_static_ability(
                 }
             }
             if let Some(cost) = parsed_cost {
-                let per_creature = crate::v2::value::parse_for_each_expr(ts).is_ok();
+                let per_creature = ts.eat_any_phrase(&[
+                    &["for", "each", "of", "those", "creatures"],
+                    &["for", "each", "attacking", "creature", "they", "control"],
+                    &[
+                        "for",
+                        "each",
+                        "creature",
+                        "they",
+                        "control",
+                        "that's",
+                        "attacking",
+                    ],
+                ]);
                 return Ok(StaticAbility::AttackTax {
                     target: subject,
                     cost,
@@ -2123,17 +2122,10 @@ pub(super) fn parse_subject_static_ability(
         ts.restore(ucp);
     }
 
-    // `<subj> can't attack/block <tgt> unless their/its controller pays <cost> [for each <expr>]`
+    // `<subj> can't attack <tgt> unless their/its controller pays <cost> [for each attacking creature]`
     {
         let acp = ts.checkpoint();
-        let is_attack = if ts.eat_phrase(&["can't", "attack"]) {
-            Some(true)
-        } else if ts.eat_phrase(&["can't", "block"]) {
-            Some(false)
-        } else {
-            None
-        };
-        if let Some(is_attack) = is_attack
+        if ts.eat_phrase(&["can't", "attack"])
             && let Ok(target) = try_parse(ts, parse_subject_ref)
             && ts.eat_word("unless")
             && ts.eat_any_phrase(&[
@@ -2141,17 +2133,13 @@ pub(super) fn parse_subject_static_ability(
                 &["its", "controller", "pays"],
             ])
         {
-            let cost_opt = if is_attack {
-                let lcp = ts.checkpoint();
-                if let Ok(amt) = try_parse(ts, parse_value_expr)
-                    && ts.eat_word("life")
-                {
-                    Some(crate::v2::ir::Cost::PayLife(amt))
-                } else {
-                    ts.restore(lcp);
-                    try_parse(ts, crate::v2::cost::parse_cost_atom).ok()
-                }
+            let lcp = ts.checkpoint();
+            let cost_opt = if let Ok(amt) = try_parse(ts, parse_value_expr)
+                && ts.eat_word("life")
+            {
+                Some(crate::v2::ir::Cost::PayLife(amt))
             } else {
+                ts.restore(lcp);
                 try_parse(ts, crate::v2::cost::parse_cost_atom).ok()
             };
             if let Some(cost) = cost_opt {
@@ -2168,7 +2156,6 @@ pub(super) fn parse_subject_static_ability(
                 let per_creature = scaled_per
                     || ts.eat_any_phrase(&[
                         &["for", "each", "of", "those", "creatures"],
-                        &["for", "each", "blocking", "creature", "they", "control"],
                         &["for", "each", "attacking", "creature", "they", "control"],
                     ])
                     || (ts.eat_phrase(&[
@@ -2196,8 +2183,7 @@ pub(super) fn parse_subject_static_ability(
                             ts.eat_any_word(&["planeswalker", "planeswalkers"])
                                 && ts.eat_phrase(&["you", "control"])
                         }
-                    })
-                    || opt(ts, parse_static_scale_expr).is_some();
+                    });
                 return Ok(StaticAbility::AttackTax {
                     target,
                     cost,

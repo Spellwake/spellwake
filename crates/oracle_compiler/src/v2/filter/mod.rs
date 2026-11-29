@@ -1367,10 +1367,13 @@ fn parse_object_filter_opts(
                     }
                     _ => false,
                 });
-            // Guard against `"spells and ..."` where `and` joins two clauses/objects rather than two adjectives
+            // Guard against `"spells and ..."` or `"enchanted creatures and enchantment creatures"`
+            // where `and` joins two distinct noun phrases rather than sharing branch flags/types.
             let already_has_head =
                 flt.any_permanent || flt.any_card || flt.any_spell || flt.is_ability;
-            if next_ok && !already_has_head {
+            let has_scoped_flag_head =
+                !cur_branch.card_types.is_empty() && flt.flags.contains(FilterFlags::ENCHANTED);
+            if next_ok && !already_has_head && !has_scoped_flag_head {
                 ts.next_word();
                 flush_branch(&mut ts_branches, &mut cur_branch);
                 continue;

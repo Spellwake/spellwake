@@ -838,16 +838,16 @@ pub(super) fn parse_extra_subject_predicates(
         ts.restore(cp);
     }
 
-    // 3. `<subj> isn't/aren't [a/an] <card_type|subtype> [dur]` (`RemoveTypes`)
+    // 3. `<subj> isn't/aren't [a/an] <card_type> [dur]` (`RemoveTypes` — card types only, never subtypes)
     {
         let cp = ts.checkpoint();
         if ts.eat_any_word(&["isn't", "aren't"]) {
             let _ = ts.eat_any_word(&["a", "an"]);
             if let Some(w) = ts.peek_word() {
                 let low = w.to_ascii_lowercase();
-                let ct_opt = crate::vocab::lookup_card_type(&low)
-                    .or_else(|| ts.vocab.lookup_subtype(&low).map(|_| CardTypeMask::EMPTY));
-                if let Some(ct) = ct_opt {
+                if let Some(ct) = crate::vocab::lookup_card_type(&low)
+                    && ct != CardTypeMask::EMPTY
+                {
                     ts.next_word();
                     let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
                     return Ok(vec![apply_continuous(

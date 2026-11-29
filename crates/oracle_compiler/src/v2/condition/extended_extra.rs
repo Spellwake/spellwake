@@ -1521,11 +1521,9 @@ fn parse_combat_and_source_damage_condition(ts: &mut TokenStream<'_>) -> Option<
         if let Ok(mut flt) = try_parse(ts, parse_object_filter)
             && ts.eat_any_word(&["is", "are"])
             && ts.eat_word("blocking")
-            && let Ok(blocked_subj) = try_parse(ts, parse_subject_ref)
+            && (ts.eat_tilde() || ts.eat_word("it"))
         {
-            flt.combat = Some(CombatState::Blocking);
-            flt.predicates
-                .push(FilterPredicate::TargetsSubject(Box::new(blocked_subj)));
+            flt.combat = Some(CombatState::BlockingSelf);
             let base = cmp_cond(ValueExpr::Count(Box::new(flt)), op, ValueExpr::Const(n));
             return Some(if neg { not_cond(base) } else { base });
         }

@@ -24,15 +24,11 @@ fn try_parse_player_relative_subject(ts: &mut TokenStream<'_>, p: PlayerRef) -> 
                         min_count: 0,
                     });
                 }
-            } else if ts.eat_phrase(&["the", "fewest"]) || ts.eat_word("fewest") {
-                if let Ok(flt) = try_parse(ts, parse_object_filter) {
-                    return Some(SubjectRef::PlayerWhoControls {
-                        player: PlayerRef::MostObjectsPlayer,
-                        filter: Box::new(flt),
-                        min_count: u16::MAX,
-                    });
-                }
-            } else {
+            } else if !ts.peek_phrase(&["the", "fewest"])
+                && !ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("fewest"))
+            {
                 let min_count = ts
                     .next_number(false)
                     .and_then(|n| u16::try_from(n).ok())

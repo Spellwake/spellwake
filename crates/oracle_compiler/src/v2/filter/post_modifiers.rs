@@ -848,19 +848,11 @@ pub(super) fn parse_filter_post_modifiers(
             if ts.eat_any_phrase(&[
                 &["that", "blocked", "or", "was", "blocked", "by"],
                 &["that", "blocked", "or", "were", "blocked", "by"],
-            ]) {
-                if ts.eat_tilde() || ts.eat_word("it") {
-                    let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
-                    flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
-                    continue;
-                }
-                if let Ok(ref_subj) = try_parse(ts, parse_subject_ref) {
-                    let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
-                    flt.combat = Some(CombatState::Blocking);
-                    flt.predicates
-                        .push(FilterPredicate::TargetsSubject(Box::new(ref_subj)));
-                    continue;
-                }
+            ]) && (ts.eat_tilde() || ts.eat_word("it"))
+            {
+                let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
+                flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
+                continue;
             }
             ts.restore(bcp);
         }
