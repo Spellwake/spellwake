@@ -7851,6 +7851,26 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Legendary Planeswalker — Ral",
             "+1: Tap target permanent, then untap another target permanent.\n−2: Ral Zarek deals 3 damage to any target.\n−7: Flip five coins. Take an extra turn after this one for each coin that comes up heads.",
         ),
+        (
+            "Nahiri, Forged in Fury",
+            "Legendary Creature — Kor Artificer",
+            "Affinity for Equipment\nWhenever an equipped creature you control attacks, exile the top card of your library. You may play that card this turn. You may cast Equipment spells this way without paying their mana costs.",
+        ),
+        (
+            "Ignite the Future",
+            "Sorcery",
+            "Exile the top three cards of your library. Until the end of your next turn, you may play those cards. If this spell was cast from a graveyard, you may play cards this way without paying their mana costs.\nFlashback {7}{R}",
+        ),
+        (
+            "Lae'zel, Vlaakith's Champion",
+            "Legendary Creature — Gith Warrior",
+            "If you would put one or more counters on a creature or planeswalker you control or on yourself, put that many plus one of each of those kinds of counters on that permanent or player instead.\nChoose a Background",
+        ),
+        (
+            "Mishra, Claimed by Gix",
+            "Legendary Creature — Phyrexian Human Artificer",
+            "Whenever you attack, each opponent loses X life and you gain X life, where X is the number of attacking creatures. If Mishra, Claimed by Gix and a creature named Phyrexian Dragon Engine are attacking, and you both own and control them, exile them, then meld them into Mishra, Lost to Phyrexia. It enters tapped and attacking.",
+        ),
     ];
 
     for &(name, type_line, oracle_text) in must_fail_closed {
@@ -8269,5 +8289,33 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
     assert!(
         scuttling_json.contains("\"keep_existing_colors\":false"),
         "Scuttling Sentinel must set keep_existing_colors:false (CR 205.1b): {scuttling_json}"
+    );
+
+    // 12. `Sparkshaper Visionary` resolves `"they"` in object mutations to `Anaphora(Them)`, NOT `Player(ThatPlayer)`
+    let sparkshaper = compile_v2_strict(
+        "Sparkshaper Visionary",
+        "Creature — Bird Wizard",
+        "At the beginning of combat on your turn, choose any number of target planeswalkers you control. Until end of turn, they become 3/3 blue Bird creatures with flying, hexproof, and \"Whenever this creature deals combat damage to a player, scry 1.\" (They're no longer planeswalkers. Loyalty abilities can still be activated.)",
+        &vocab,
+    );
+    let spark_json = serde_json::to_string(&sparkshaper.faces[0].abilities).unwrap();
+    assert!(
+        spark_json.contains("\"Anaphora\":\"Them\"")
+            && !spark_json.contains("\"Player\":\"ThatPlayer\""),
+        "Sparkshaper Visionary must mutate Anaphora(Them), never Player(ThatPlayer): {spark_json}"
+    );
+
+    // 13. `Ransack` uses `ZoneOwner::ItsOwner` for `"on top of the library"` (not `Default`)
+    let ransack = compile_v2_strict(
+        "Ransack",
+        "Sorcery",
+        "Look at the top five cards of target player's library. Put any number of them on the bottom of that library in any order and the rest on top of the library in any order.",
+        &vocab,
+    );
+    let ransack_json = serde_json::to_string(&ransack.faces[0].spell_effects).unwrap();
+    assert!(
+        ransack_json.contains("\"owner\":\"ItsOwner\"")
+            && !ransack_json.contains("\"owner\":\"Default\""),
+        "Ransack must use ZoneOwner::ItsOwner for `on top of the library`: {ransack_json}"
     );
 }

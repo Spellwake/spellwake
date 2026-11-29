@@ -972,10 +972,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                         )
                     } else {
                         let f = try_parse(ts, parse_object_filter).ok();
-                        let inc_p = f.is_some()
-                            && (ts.eat_phrase(&["or", "on", "yourself"])
-                                || ts.eat_phrase(&["or", "yourself"]));
-                        (f, inc_p)
+                        (f, false)
                     };
                 if let Some(flt) = flt_opt
                     && ts.eat_comma()

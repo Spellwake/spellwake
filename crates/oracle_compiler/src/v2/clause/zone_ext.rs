@@ -1229,7 +1229,7 @@ pub(super) fn append_optional_and_the_rest(
                 Vec::new(),
                 ZoneDest {
                     zone: ZoneKind::Library,
-                    owner: ZoneOwner::Default,
+                    owner: ZoneOwner::ItsOwner,
                     library_position: Some(pos),
                     library_order: order,
                     under_control: None,

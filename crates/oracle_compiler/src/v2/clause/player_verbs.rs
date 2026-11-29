@@ -403,7 +403,6 @@ pub(super) fn parse_player_verb_frame(
                 }
             }
         }
-        let _ = ts.eat_phrase(&["this", "way"]);
         let eat_free = |s: &mut TokenStream<'_>| {
             s.eat_any_phrase(&[
                 &["without", "paying", "its", "mana", "cost"],
@@ -735,7 +734,6 @@ pub(super) fn parse_player_verb_frame(
                 }
             }
             let as_adventure = ts.eat_phrase(&["as", "an", "adventure"]);
-            let _ = ts.eat_phrase(&["this", "way"]);
             let _ = ts.eat_phrase(&["if", "able"]);
             let timing_cond = if ts.eat_phrase(&["during", "your", "turn"]) {
                 Some(crate::v2::ir::ConditionExpr::Flag(

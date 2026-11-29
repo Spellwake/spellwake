@@ -256,7 +256,8 @@ pub(super) fn parse_subject_verb_frame(ts: &mut TokenStream<'_>) -> PResult<Vec<
                 }
             }
             if !subtypes.is_empty() || !add_types.is_empty() || base_pt.is_some() {
-                let keep_existing_types = ts.eat_in_addition_to_other_types();
+                let (keep_existing_types, keep_existing_colors) =
+                    super::eat_in_addition_to_other_types_any(ts);
                 let duration = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
                 let loses_other_abilities = {
                     let lcp = ts.checkpoint();
@@ -285,7 +286,7 @@ pub(super) fn parse_subject_verb_frame(ts: &mut TokenStream<'_>) -> PResult<Vec<
                             subj.clone(),
                             ObjectMutation::BecomeColors {
                                 colors,
-                                keep_existing_colors: keep_existing_types,
+                                keep_existing_colors,
                             },
                             duration.clone(),
                         ));
@@ -325,6 +326,9 @@ pub(super) fn parse_subject_verb_frame(ts: &mut TokenStream<'_>) -> PResult<Vec<
             duration,
         )]);
     }
+    let started_with_they = ts
+        .peek_word()
+        .is_some_and(|w| w.eq_ignore_ascii_case("they"));
     let first_subject = if ts.eat_phrase(&["the", "army", "you", "amassed"]) {
         SubjectRef::Anaphora(AnaphoraRef::ThatCreature)
     } else if ts.eat_phrase(&["those", "spells"]) {
@@ -335,6 +339,8 @@ pub(super) fn parse_subject_verb_frame(ts: &mut TokenStream<'_>) -> PResult<Vec<
     } else {
         parse_subject_ref(ts)?
     };
+    let they_was_player =
+        started_with_they && first_subject == SubjectRef::Player(PlayerRef::ThatPlayer);
     // Support compound subjects: `<subj1> and <subj2> [both | each] <pred>` (`Alandra`, `Ballroom Brawlers`, `Dream Fighter`, `Spore Cloud`, `Guardian Archon`)
     let (subject, mut out) = {
         let ccp = ts.checkpoint();
@@ -394,7 +400,38 @@ pub(super) fn parse_subject_verb_frame(ts: &mut TokenStream<'_>) -> PResult<Vec<
         ts.restore(ccp);
         break;
     }
+    if they_was_player {
+        rewrite_they_object_mutations(&mut out);
+    }
     Ok(out)
+}
+
+fn rewrite_they_object_mutations(effects: &mut [Effect]) {
+    for eff in effects {
+        match eff {
+            Effect::MutateObject { subject, .. }
+                if *subject == SubjectRef::Player(PlayerRef::ThatPlayer) =>
+            {
+                *subject = SubjectRef::Anaphora(AnaphoraRef::Them);
+            }
+            Effect::BranchCondition {
+                then_body,
+                else_body,
+                ..
+            } => {
+                rewrite_they_object_mutations(then_body);
+                rewrite_they_object_mutations(else_body);
+            }
+            Effect::Optional { body, .. }
+            | Effect::IfPrevious { body, .. }
+            | Effect::ScopedDuration { body, .. }
+            | Effect::ForEach { body, .. }
+            | Effect::BindVariable { body, .. } => {
+                rewrite_they_object_mutations(body);
+            }
+            _ => {}
+        }
+    }
 }
 
 fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PResult<Vec<Effect>> {
@@ -1315,15 +1352,11 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
         return Ok(out);
     }
 
-    // 4. `<subj> enters tapped [and attacking [that player/opponent]] [dur]` / `<subj> enters with <N> [additional] <kind> counters on it`
+    // 4. `<subj> enters tapped [dur]` / `<subj> enters with <N> [additional] <kind> counters on it`
+    //    Fail closed on `enters tapped and attacking` since `Replacement::EntersTapped` cannot encode `and attacking`.
     if ts.eat_any_phrase(&[&["enters", "tapped"], &["enter", "tapped"]]) {
-        if ts.eat_phrase(&["and", "attacking"]) {
-            let _ = ts.eat_any_phrase(&[
-                &["that", "opponent"],
-                &["that", "player"],
-                &["the", "defending", "player"],
-                &["defending", "player"],
-            ]);
+        if ts.peek_phrase(&["and", "attacking"]) {
+            return Err(ts.err("`enters tapped and attacking` cannot be lowered to `EntersTapped`"));
         }
         let duration = parse_trailing_duration(ts).unwrap_or(Duration::Instant);
         return Ok(vec![apply_replacement(
