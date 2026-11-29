@@ -286,10 +286,26 @@ async fn seed_auth_authority(
     Ok(session)
 }
 
+async fn in_open_transaction(client: &Client) -> Result<bool, tokio_postgres::Error> {
+    if client
+        .batch_execute("SAVEPOINT fixture_tx_probe")
+        .await
+        .is_ok()
+    {
+        client
+            .batch_execute("RELEASE SAVEPOINT fixture_tx_probe")
+            .await?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
 /// Seed 7+ days account age and 25 real matchmade Collection Play games against 10 distinct
 /// human opponents (each with a committed `match_result` so no open obligations linger) so
 /// `app.account_trade_restricted(actor)` evaluates to `false`.
 async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
+    let in_tx = in_open_transaction(client).await?;
     let was_blocked_before: bool = client
         .query_one("SELECT app.account_game_retirement_blocked($1)", &[&actor])
         .await?
@@ -302,16 +318,37 @@ async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
         .await?
         .get(0);
     if needs_age {
-        client
-            .batch_execute("BEGIN; SET LOCAL session_replication_role = 'replica';")
-            .await?;
-        client
-            .execute(
-                "UPDATE app.account SET created_at = clock_timestamp() - interval '8 days' WHERE id = $1",
-                &[&actor],
-            )
-            .await?;
-        client.batch_execute("COMMIT").await?;
+        if in_tx {
+            let prev_role: String = client
+                .query_one("SHOW session_replication_role", &[])
+                .await?
+                .get(0);
+            client
+                .batch_execute("SET LOCAL session_replication_role = 'replica'")
+                .await?;
+            client
+                .execute(
+                    "UPDATE app.account SET created_at = clock_timestamp() - interval '8 days' WHERE id = $1",
+                    &[&actor],
+                )
+                .await?;
+            client
+                .batch_execute(&format!(
+                    "SET LOCAL session_replication_role = '{prev_role}'"
+                ))
+                .await?;
+        } else {
+            client
+                .batch_execute("BEGIN; SET LOCAL session_replication_role = 'replica';")
+                .await?;
+            client
+                .execute(
+                    "UPDATE app.account SET created_at = clock_timestamp() - interval '8 days' WHERE id = $1",
+                    &[&actor],
+                )
+                .await?;
+            client.batch_execute("COMMIT").await?;
+        }
     }
     let format: Uuid = client
         .query_one(
@@ -439,7 +476,9 @@ async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
         let room_id: Uuid = claimed["data"]["resourceId"].as_str().unwrap().parse()?;
         let match_id = Uuid::new_v4();
         let games = if idx < 5 { 3_i64 } else { 2_i64 };
-        client.batch_execute("BEGIN").await?;
+        if !in_tx {
+            client.batch_execute("BEGIN").await?;
+        }
         client
             .execute(
                 "INSERT INTO app.command_receipt(principal_key, request_ref, scope, target_ref, payload_hash, state, result_ref, response_payload) VALUES('room-start:' || $1::uuid::text, $2::uuid::text, 'room_start_v1', $1::uuid::text, app.auth_json_hash('{}'::jsonb), 'accepted', $2::uuid::text, jsonb_build_object('status', 'success', 'data', jsonb_build_object('resourceId', $2::uuid::text)))",
@@ -570,7 +609,9 @@ async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
                 )
                 .await?;
         }
-        client.batch_execute("COMMIT").await?;
+        if !in_tx {
+            client.batch_execute("COMMIT").await?;
+        }
     }
     assert!(
         !client

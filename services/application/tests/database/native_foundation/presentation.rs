@@ -328,7 +328,24 @@ async fn presentation_pool_ai_uses_sponsor_entitlements_not_the_viewing_human() 
 #[ignore = "requires isolated migrated Postgres"]
 async fn presentation_sponsored_account_deck_resolves_against_its_actual_owner() -> TestResult {
     let c = connection().await?;
-    let f = native_with_roster(&c, "bo1", false).await?;
+    let room = rooms::room(&c, false).await?;
+    assert_eq!(
+        rooms::ready(&c, &room, room.source.actor, room.source.revision, true).await?["status"],
+        "success"
+    );
+    c.execute(
+        "UPDATE app.room SET countdown_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+        &[&room.id],
+    )
+    .await?;
+    let started = rooms::start(&c, &room, Uuid::new_v4()).await?;
+    assert_eq!(started["status"], "success", "{started}");
+    let matched: Uuid = started["data"]["resourceId"].as_str().unwrap().parse()?;
+    let f = reserved_native_match(&c, "bo1", &room, matched).await?;
+    assert_eq!(
+        accept_opening_fixture(&c, &f, &f.opening).await?["status"],
+        "success"
+    );
     let free = free_selection(&c, &f).await?;
     let (owner, deck) = owner_deck(&c, &f).await?;
     let ai: Uuid = c
