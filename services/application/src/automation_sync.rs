@@ -628,6 +628,20 @@ mod tests {
                     <li>Demonic Tutor - 4</li>
                     <li>Thassa&#8217;s Oracle - 2</li>
                     <li>Minsc &amp; Boo, Timeless Heroes - 1</li>
+                    <li>Mox Pearl - 3</li>
+                    <li>Mox Sapphire - 3</li>
+                    <li>Mox Jet - 3</li>
+                    <li>Mox Ruby - 3</li>
+                    <li>Mox Emerald - 3</li>
+                    <li>Mana Crypt - 4</li>
+                    <li>Vampiric Tutor - 2</li>
+                    <li>Imperial Seal - 1</li>
+                    <li>Mystical Tutor - 2</li>
+                    <li>Tinker - 3</li>
+                    <li>Flash - 6</li>
+                    <li>Time Vault - 7</li>
+                    <li>Tolarian Academy - 1</li>
+                    <li>Yawgmoth&#39;s Will - 2</li>
                 </ul>
             </div>
         "#;
@@ -652,6 +666,6 @@ mod tests {
             true,
         )
         .expect("sanity anchors must validate");
-        assert_eq!(manifest.entries.len(), 7);
+        assert_eq!(manifest.entries.len(), 21);
     }
 }
