@@ -11778,7 +11778,9 @@ impl Program {
                 matches!(
                     cost,
                     crate::activated::ExtraActivationCost::ExileObjects {
-                        zone: crate::activated::CostExileZone::Graveyard,
+                        zone:
+                            crate::activated::CostExileZone::Graveyard
+                            | crate::activated::CostExileZone::Battlefield,
                         count: Some(n),
                         ..
                     } if n.get() == 1

@@ -212,7 +212,7 @@ pub(crate) fn lower_value_object_ref(
             v2::AnaphoraRef::ThatSpell => {
                 if ctx.trigger_is_spell_cast {
                     Ok(ValueObjectRef::TriggeringSpell)
-                } else if ctx.has_object_target {
+                } else if ctx.has_object_target || (ctx.is_spell_body && !ctx.in_trigger) {
                     Ok(ValueObjectRef::TargetObject)
                 } else {
                     Ok(ValueObjectRef::TriggeringSpell)
@@ -233,6 +233,8 @@ pub(crate) fn lower_value_object_ref(
                     Ok(ValueObjectRef::AttachedHost)
                 } else if ctx.in_trigger {
                     Ok(ValueObjectRef::TriggerSubject)
+                } else if ctx.is_spell_body {
+                    Ok(ValueObjectRef::TargetObject)
                 } else {
                     Ok(ValueObjectRef::AbilitySource)
                 }

@@ -9852,3 +9852,386 @@ fn stage4a_mega_wave_a4_11_cut_down_ward_retention_discount_mana_spend_any_color
     assert_eq!(object(&game, 15).tapped(), Some(true));
     assert_eq!(object(&game, 16).tapped(), Some(false));
 }
+
+#[test]
+fn stage4a_mega_wave_a4_12_protection_qualities_noncombat_draw_rethink_and_exile_on_death_live_gameplay()
+ {
+    let vocab = test_vocab();
+
+    // 1. Protection from mana value 3 or less (Reaver Titan-style)
+    let mv_protected = compile_card(
+        &vocab,
+        "MV Shield Goblin",
+        "Creature \u{2014} Goblin",
+        Some("{4}"),
+        Some(("4", "4")),
+        "Protection from mana value 3 or less",
+    );
+    let mv1_kill = compile_card(
+        &vocab,
+        "Small Kill Test",
+        "Instant",
+        Some("{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let mv4_kill = compile_card(
+        &vocab,
+        "Big Kill Test",
+        "Instant",
+        Some("{3}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+
+    // 2. Protection from each color among permanents you control (Empty-Shrine Kannushi-style)
+    let kannushi = compile_card(
+        &vocab,
+        "Kannushi Test",
+        "Creature \u{2014} Human Cleric",
+        Some("{W}"),
+        Some(("1", "1")),
+        "This creature has protection from each color among permanents you control.",
+    );
+    let green_bear = compile_card(
+        &vocab,
+        "Green Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let green_pump = compile_card(
+        &vocab,
+        "Green Pump",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Target creature gets +1/+1 until end of turn.",
+    );
+
+    // 3. Noncombat damage to opponent draws that many cards (Niv-Mizzet, Visionary-style)
+    let niv_mizzet = compile_card(
+        &vocab,
+        "Visionary Test",
+        "Creature \u{2014} Wizard",
+        Some("{4}{U}{R}"),
+        Some(("5", "5")),
+        "Whenever a source you control deals noncombat damage to an opponent, you draw that many cards.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Bolt Test",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Bolt Test deals 3 damage to target opponent.",
+    );
+
+    // 4. Can't Stay Away-style graveyard return + granted self-exile replacement
+    let cant_stay_away = compile_card(
+        &vocab,
+        "Cant Stay Away Test",
+        "Sorcery",
+        Some("{W}{B}"),
+        None,
+        "Return target creature card with mana value 3 or less from your graveyard to the battlefield. It gains \"If this creature would die, exile it instead.\"",
+    );
+    let gy_goblin = compile_card(
+        &vocab,
+        "GY Goblin",
+        "Creature \u{2014} Goblin",
+        Some("{1}{R}"),
+        Some(("2", "2")),
+        "",
+    );
+
+    // 5. Rethink-style counter unless controller pays X where X is spell's mana value
+    let rethink = compile_card(
+        &vocab,
+        "Rethink Test",
+        "Instant",
+        Some("{2}{U}"),
+        None,
+        "Counter target spell unless its controller pays {X}, where X is its mana value.",
+    );
+    let bob_spell = compile_card(
+        &vocab,
+        "Bob Three Drop",
+        "Instant",
+        Some("{2}{W}"),
+        None,
+        "You gain 3 life.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: mv_protected,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mv1_kill.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mv4_kill,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: kannushi,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: green_bear,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: green_pump,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: niv_mizzet,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: cant_stay_away,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: gy_goblin,
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mv1_kill,
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rethink,
+            },
+            SeedCard {
+                card: CardId(13),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bob_spell,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 4),
+            (ALICE, ManaType::White, 1),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::Red, 1),
+            (ALICE, ManaType::Blue, 1),
+            (ALICE, ManaType::Colourless, 5),
+            (BOB, ManaType::White, 1),
+            (BOB, ManaType::Colourless, 2),
+        ],
+    );
+
+    // (a) Protection from MV <= 3 rejects MV-1 kill, accepts MV-4 kill!
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&game, 2).id(),
+                target: Some(TargetRef::Object(object(&game, 1).id())),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Black, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Protection from mana value 3 or less must reject MV-1 spell"
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Object(object(&game, 1).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1), (ManaType::Colourless, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Graveyard(BOB),
+        "MV-4 spell must legally target and destroy creature with protection from MV <= 3"
+    );
+
+    // (b) GrantProtectionControlledColors: Kannushi has protection from green while Alice controls Green Bear.
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&game, 6).id(),
+                target: Some(TargetRef::Object(object(&game, 4).id())),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Green, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Kannushi must have protection from green while Alice controls a green permanent"
+    );
+
+    // (c) Niv-Mizzet, Visionary: 3 noncombat damage to Bob draws 3 cards for Alice!
+    let alice_hand_before = hand_count(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 8).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Bolt deals 3 noncombat damage to Bob -> triggers Visionary!
+    assert_eq!(life(&game, BOB), 17.into());
+    assert_eq!(
+        game.execution().window().entries().len(),
+        1,
+        "Visionary must trigger on noncombat damage dealt to opponent"
+    );
+    game = resolve_top(&game); // Visionary trigger resolves -> Alice draws 3 cards!
+    assert_eq!(
+        hand_count(&game, ALICE),
+        alice_hand_before - 1 + 3,
+        "Visionary must draw exactly 3 cards matching the 3 noncombat damage dealt"
+    );
+
+    // (d) Can't Stay Away: returns GY Goblin (#10) to battlefield; killing it exiles it instead!
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 9).id(),
+            target: Some(TargetRef::Object(object(&game, 10).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(object(&game, 10).zone(), ObjectZone::Battlefield);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 11).id(),
+            target: Some(TargetRef::Object(object(&game, 10).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 10).zone(),
+        ObjectZone::Exile,
+        "Creature returned by Can't Stay Away must be exiled when it would die"
+    );
+
+    // (e) Rethink: Bob casts 3-MV spell, Alice casts Rethink targeting it; Bob has 0 mana left -> countered!
+    game = pass(&game); // Priority to Bob
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 13).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let bob_spell_entry = game
+        .execution()
+        .window()
+        .entries()
+        .last()
+        .expect("Bob spell on stack")
+        .id();
+    game = pass(&game); // Priority to Alice
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 12).id(),
+            target: Some(TargetRef::Stack(bob_spell_entry)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Rethink resolves -> counters Bob's 3-MV spell!
+    if matches!(
+        game.pending_decision().map(|d| d.frame()),
+        Some(RuleFrame::ResolutionPayment(_))
+    ) {
+        game = reply(
+            &game,
+            DecisionReply::ResolutionPayment(ResolutionPaymentReply::Decline),
+        );
+    }
+    assert_eq!(
+        object(&game, 13).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Rethink must counter Bob's 3-MV spell when Bob cannot pay 3"
+    );
+    assert_eq!(
+        life(&game, BOB),
+        17.into(),
+        "Countered Bob Three Drop must not gain Bob life"
+    );
+}

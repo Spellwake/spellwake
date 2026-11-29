@@ -19,8 +19,8 @@ use spellwake_engine::{
         HexproofQuality, KeywordAbility, PermanentSelector, PrintedStat, ProtectionFromQuality,
         ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec, StaticContinuousAbility,
         StaticDamageKind, StaticDamageOp, StaticDamageRecipient, StaticDamageRule,
-        StaticModifierRule, StaticPart, StaticParts, StaticSourceCondition, StaticTypeChange,
-        SubtypeOperation, SubtypeProtection, TypeOperation,
+        StaticModifierRule, StaticPart, StaticParts, StaticSourceCondition, StaticSubtypeOperand,
+        StaticTypeChange, SubtypeOperation, SubtypeProtection, TypeOperation,
     },
     combat::BandQuality,
     effects::CounterKind as EngineCounterKind,
@@ -53,7 +53,8 @@ use spellwake_engine::{
     turn::Step,
 };
 use spellwake_oracle_compiler::ast::{
-    CardTypeMask as AstCardTypeMask, ColorArity, ColorMask, SupertypeMask,
+    CardTypeMask as AstCardTypeMask, ColorArity, ColorMask, CompareOp, ControllerRelation,
+    StatKind, SupertypeMask,
 };
 use spellwake_oracle_compiler::v2::ir as v2;
 
@@ -1208,6 +1209,41 @@ pub(crate) fn apply_face_keyword(
                                 ..PermanentSelector::default()
                             },
                             parts: StaticParts(vec![StaticPart::GrantProtectionChosenPlayer]),
+                        },
+                    );
+                    Ok(())
+                }
+                v2::KeywordParam::Filter(flt)
+                    if is_controlled_permanents_color_protection_filter(flt) =>
+                {
+                    push_static(
+                        program,
+                        StaticContinuousAbility::Battlefield {
+                            id: ctx.alloc_static_id(),
+                            selector: PermanentSelector {
+                                controller: ControllerSelector::SourceItself,
+                                ..PermanentSelector::default()
+                            },
+                            parts: StaticParts(vec![StaticPart::GrantProtectionControlledColors]),
+                        },
+                    );
+                    Ok(())
+                }
+                v2::KeywordParam::Filter(flt)
+                    if is_chosen_creature_type_creatures_protection_filter(flt) =>
+                {
+                    push_static(
+                        program,
+                        StaticContinuousAbility::Battlefield {
+                            id: ctx.alloc_static_id(),
+                            selector: PermanentSelector {
+                                controller: ControllerSelector::SourceItself,
+                                ..PermanentSelector::default()
+                            },
+                            parts: StaticParts(vec![StaticPart::GrantSubtypeProtection {
+                                types: StaticSubtypeOperand::SourceEntryCreatureType,
+                                creatures_only: true,
+                            }]),
                         },
                     );
                     Ok(())
@@ -3683,6 +3719,68 @@ fn lower_color_mask_to_protections(mask: ColorMask) -> LowerResult<Vec<KeywordAb
     Ok(out)
 }
 
+pub(crate) fn is_controlled_permanents_color_protection_filter(flt: &v2::ObjectFilter) -> bool {
+    *flt == v2::ObjectFilter {
+        controller: Some(ControllerRelation::You),
+        any_permanent: true,
+        ..Default::default()
+    }
+}
+
+pub(crate) fn is_chosen_creature_type_creatures_protection_filter(flt: &v2::ObjectFilter) -> bool {
+    let types = flt.all_types.union(flt.any_types);
+    types == AstCardTypeMask::CREATURE
+        && matches!(
+            flt.predicates.as_slice(),
+            [v2::FilterPredicate::OfChosenCreatureType]
+        )
+        && flt.forbidden_types.is_empty()
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.color_arity.is_none()
+        && flt.controller.is_none()
+        && flt.owner.is_none()
+        && flt.zones.is_empty()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.stat_bounds.is_empty()
+        && flt.flags.is_empty()
+        && !flt.any_permanent
+        && !flt.any_card
+        && !flt.any_spell
+        && !flt.is_ability
+}
+
+fn is_plain_protection_filter_extras(flt: &v2::ObjectFilter) -> bool {
+    flt.forbidden_types.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.color_arity.is_none()
+        && flt.owner.is_none()
+        && flt.zones.is_empty()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.flags.is_empty()
+        && flt.predicates.is_empty()
+        && !flt.any_permanent
+        && !flt.any_card
+        && !flt.any_spell
+        && !flt.is_ability
+}
+
 fn lower_protection_filter(
     flt: &v2::ObjectFilter,
     ctx: &LowerCtx<'_>,
@@ -3703,6 +3801,71 @@ fn lower_protection_filter(
         } else {
             Ok(out)
         };
+    }
+
+    if is_plain_protection_filter_extras(flt) {
+        let types = flt.all_types.union(flt.any_types);
+        if types.is_empty()
+            && flt.required_supertypes.is_empty()
+            && flt.controller.is_none()
+            && let [bound] = flt.stat_bounds.as_slice()
+            && bound.stat == StatKind::ManaValue
+            && let v2::ValueExpr::Const(n) = bound.value.as_ref()
+            && let Ok(mv) = u8::try_from(*n)
+        {
+            match bound.op {
+                CompareOp::Le => {
+                    return Ok(vec![KeywordAbility::ProtectionFrom(
+                        ProtectionFromQuality::ManaValueAtMost(mv),
+                    )]);
+                }
+                CompareOp::Ge => {
+                    return Ok(vec![KeywordAbility::ProtectionFrom(
+                        ProtectionFromQuality::ManaValueAtLeast(mv),
+                    )]);
+                }
+                _ => {}
+            }
+        }
+        if types.is_empty()
+            && flt.controller.is_none()
+            && flt.stat_bounds.is_empty()
+            && flt.required_supertypes == SupertypeMask::SNOW
+        {
+            return Ok(vec![KeywordAbility::ProtectionFrom(
+                ProtectionFromQuality::Snow,
+            )]);
+        }
+        if types == AstCardTypeMask::CREATURE
+            && flt.controller.is_none()
+            && flt.stat_bounds.is_empty()
+            && flt.required_supertypes == SupertypeMask::LEGENDARY
+        {
+            return Ok(vec![KeywordAbility::ProtectionFrom(
+                ProtectionFromQuality::LegendaryCreatures,
+            )]);
+        }
+        if types.is_empty()
+            && flt.required_supertypes.is_empty()
+            && flt.stat_bounds.is_empty()
+            && flt.controller == Some(ControllerRelation::Opponents)
+        {
+            return Ok(vec![KeywordAbility::ProtectionFrom(
+                ProtectionFromQuality::Opponents,
+            )]);
+        }
+        if types == AstCardTypeMask::CREATURE
+            && flt.required_supertypes.is_empty()
+            && flt.stat_bounds.is_empty()
+            && matches!(
+                flt.controller,
+                Some(ControllerRelation::Opponents | ControllerRelation::Opponent)
+            )
+        {
+            return Ok(vec![KeywordAbility::ProtectionFrom(
+                ProtectionFromQuality::OpponentCreatures,
+            )]);
+        }
     }
 
     if !flt.forbidden_types.is_empty()

@@ -20,7 +20,7 @@ use spellwake_engine::{
         AbilityChange, ControllerSelector, KeywordAbility, NumericExpression, NumericPair,
         PermanentSelector, PrintedPowerToughness, PrintedStat, ResolvedDuration, ResolvedPartSpec,
         ResolvedPartsSpec, StaticContinuousAbility, StaticPart, StaticParts, StaticSourceCondition,
-        StaticTypeChange, SubtypeOperation, TypeOperation,
+        StaticTypeChange, StaticUntapRule, SubtypeOperation, TypeOperation,
     },
     effects::CounterKind as EngineCounterKind,
     land::EntryTap,
@@ -155,6 +155,13 @@ fn lower_granted_face_inner(
 
     promote_modal_reflexive_triggers_in_program(&mut scratch);
 
+    if let Some(primary) = &mut scratch.continuous {
+        fold_granted_static_condition(primary, &mut scratch.static_conditions);
+    }
+    for extra in &mut scratch.additional_battlefield_abilities {
+        fold_granted_static_condition(extra, &mut scratch.static_conditions);
+    }
+
     // Fail closed if any lowered keyword/ability/static relied on auxiliary Program maps that
     // the caller's granted-ability carrier does not support.
     if (!allow_activation_restrictions && !scratch.activation_restrictions.is_empty())
@@ -221,6 +228,70 @@ fn lower_granted_face_inner(
         },
         activated_restricted,
     ))
+}
+
+fn fold_granted_static_condition(
+    ability: &mut StaticContinuousAbility,
+    static_conditions: &mut std::collections::BTreeMap<
+        spellwake_engine::characteristics::StaticAbilityId,
+        StaticSourceCondition,
+    >,
+) {
+    let id = ability.id();
+    let Some(cond) = static_conditions.get(&id).cloned() else {
+        return;
+    };
+    match ability {
+        StaticContinuousAbility::Battlefield { selector, .. } => {
+            static_conditions.remove(&id);
+            selector.source_condition = match selector.source_condition.take() {
+                Some(existing) => Some(StaticSourceCondition::And(
+                    Box::new(existing),
+                    Box::new(cond),
+                )),
+                None => Some(cond),
+            };
+        }
+        StaticContinuousAbility::UntapRule {
+            rule: StaticUntapRule::SourceSkipsUntap,
+            ..
+        } => match cond {
+            StaticSourceCondition::SourceCounterAtLeast { kind, minimum: 1 }
+                if kind.is_permanent() =>
+            {
+                static_conditions.remove(&id);
+                *ability = StaticContinuousAbility::Battlefield {
+                    id,
+                    selector: PermanentSelector {
+                        controller: ControllerSelector::SourceItself,
+                        required_counter_kind: Some(kind),
+                        ..PermanentSelector::default()
+                    },
+                    parts: StaticParts(vec![StaticPart::Abilities(AbilityChange {
+                        doesnt_untap: true,
+                        ..AbilityChange::default()
+                    })]),
+                };
+            }
+            StaticSourceCondition::SourceAnyCounterAtLeast(1) => {
+                static_conditions.remove(&id);
+                *ability = StaticContinuousAbility::Battlefield {
+                    id,
+                    selector: PermanentSelector {
+                        controller: ControllerSelector::SourceItself,
+                        any_counter: true,
+                        ..PermanentSelector::default()
+                    },
+                    parts: StaticParts(vec![StaticPart::Abilities(AbilityChange {
+                        doesnt_untap: true,
+                        ..AbilityChange::default()
+                    })]),
+                };
+            }
+            _ => {}
+        },
+        _ => {}
+    }
 }
 
 /// Lower one strictly-compiled `CompiledFaceV2` together with its printed `CatalogFace` metadata
@@ -812,6 +883,161 @@ fn self_remove_counter_kind(eff: &v2::Effect) -> Option<&v2::CounterKind> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum SelfExileReplacementKind {
+    Dies,
+    LeavesBattlefield,
+}
+
+fn extract_self_exile_replacement(rep: &v2::Replacement) -> Option<SelfExileReplacementKind> {
+    match rep {
+        v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead) => {
+            Some(SelfExileReplacementKind::LeavesBattlefield)
+        }
+        v2::Replacement::EventInstead { event, instead } => {
+            let [
+                v2::Effect::ZoneOp {
+                    op:
+                        v2::ZoneOpKind::Exile {
+                            face_down: false,
+                            counters: None,
+                        },
+                    subject: dest_subj,
+                    from,
+                    to: None,
+                    modifiers,
+                    except: None,
+                    count: None,
+                    ..
+                },
+            ] = instead.as_slice()
+            else {
+                return None;
+            };
+            if !from.is_empty() || !crate::v2_lowering::effect::is_empty_entry_modifiers(modifiers)
+            {
+                return None;
+            }
+            if !matches!(
+                dest_subj,
+                v2::SubjectRef::SelfObject
+                    | v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatObject
+                            | v2::AnaphoraRef::ThatLand
+                            | v2::AnaphoraRef::ThatCard
+                    )
+            ) {
+                return None;
+            }
+            match event {
+                v2::TriggerEvent::Dies {
+                    subject:
+                        v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                } => Some(SelfExileReplacementKind::Dies),
+                v2::TriggerEvent::ZoneChange {
+                    from: Some(v2::ZoneKind::Battlefield),
+                    exclude_from: None,
+                    to: None,
+                    subject:
+                        v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                } => Some(SelfExileReplacementKind::LeavesBattlefield),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn build_exile_replacement_effect(
+    kind: SelfExileReplacementKind,
+    subject: v2::SubjectRef,
+    duration: v2::Duration,
+) -> v2::Effect {
+    let event = match kind {
+        SelfExileReplacementKind::Dies => v2::TriggerEvent::Dies { subject },
+        SelfExileReplacementKind::LeavesBattlefield => v2::TriggerEvent::ZoneChange {
+            from: Some(v2::ZoneKind::Battlefield),
+            exclude_from: None,
+            to: None,
+            subject,
+        },
+    };
+    let exile_op = v2::Effect::ZoneOp {
+        actor: v2::PlayerRef::You,
+        op: v2::ZoneOpKind::Exile {
+            face_down: false,
+            counters: None,
+        },
+        subject: v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+        from: Vec::new(),
+        to: None,
+        modifiers: v2::EntryModifiers::default(),
+        except: None,
+        count: None,
+    };
+    v2::Effect::ApplyReplacement {
+        replacement: Box::new(v2::Replacement::EventInstead {
+            event,
+            instead: vec![exile_op],
+        }),
+        duration,
+    }
+}
+
+fn try_rewrite_grant_self_exile_replacement(eff: &v2::Effect) -> Option<Vec<v2::Effect>> {
+    let v2::Effect::MutateObject {
+        subject,
+        mutation: v2::ObjectMutation::GrantAbility(face),
+        duration,
+    } = eff
+    else {
+        return None;
+    };
+    if !face.is_ok() || !face.spell_effects.is_empty() || face.replacements.len() != 1 {
+        return None;
+    }
+    let kind = extract_self_exile_replacement(&face.replacements[0])?;
+    let has_other =
+        !face.keywords.is_empty() || !face.abilities.is_empty() || !face.statics.is_empty();
+    let repl_subject = match subject {
+        v2::SubjectRef::SelfObject => v2::SubjectRef::SelfObject,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject
+            | v2::AnaphoraRef::ThatLand
+            | v2::AnaphoraRef::ThatToken
+            | v2::AnaphoraRef::ThatCard,
+        ) => v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+        v2::SubjectRef::All(_) | v2::SubjectRef::Each(_) | v2::SubjectRef::Group(_) => {
+            subject.clone()
+        }
+        v2::SubjectRef::TargetObject { .. } if has_other => {
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+        }
+        _ => return None,
+    };
+    let apply_repl = build_exile_replacement_effect(kind, repl_subject, duration.clone());
+    if has_other {
+        let mut rest_face = face.as_ref().clone();
+        rest_face.replacements.clear();
+        Some(vec![
+            v2::Effect::MutateObject {
+                subject: subject.clone(),
+                mutation: v2::ObjectMutation::GrantAbility(Box::new(rest_face)),
+                duration: duration.clone(),
+            },
+            apply_repl,
+        ])
+    } else {
+        Some(vec![apply_repl])
+    }
+}
+
 fn normalize_effects_v2(
     effects: &[v2::Effect],
     in_scoped_duration: bool,
@@ -854,6 +1080,12 @@ fn normalize_effects_v2(
                 i += 1;
                 continue;
             }
+        }
+
+        if let Some(rewritten) = try_rewrite_grant_self_exile_replacement(raw) {
+            out.extend(rewritten);
+            i += 1;
+            continue;
         }
 
         let mut current =
@@ -1117,6 +1349,86 @@ fn normalize_single_effect_v2(
             player: *player,
             body: normalize_effects_v2(body, in_scoped_duration, self_graveyard_antecedent),
         },
+        other => other.clone(),
+    }
+}
+
+fn normalize_static_ability_v2(st: &v2::StaticAbility) -> v2::StaticAbility {
+    match st {
+        v2::StaticAbility::Compound(items) => {
+            v2::StaticAbility::Compound(items.iter().map(normalize_static_ability_v2).collect())
+        }
+        v2::StaticAbility::Conditional { condition, inner } => v2::StaticAbility::Conditional {
+            condition: condition.clone(),
+            inner: Box::new(normalize_static_ability_v2(inner)),
+        },
+        v2::StaticAbility::GrantAbility {
+            subject,
+            ability: face,
+            condition: outer_cond,
+        } if matches!(
+            subject,
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::EquippedCreature
+                    | v2::AnaphoraRef::EnchantedCreature
+                    | v2::AnaphoraRef::EnchantedPermanent
+            )
+        ) && face.is_ok()
+            && face.keywords.is_empty()
+            && face.abilities.is_empty()
+            && face.spell_effects.is_empty()
+            && face.replacements.is_empty()
+            && face.statics.len() == 1 =>
+        {
+            let extracted = match &face.statics[0] {
+                v2::StaticAbility::GrantKeywords {
+                    subject: v2::SubjectRef::SelfObject,
+                    keywords,
+                    condition: Some(inner_cond),
+                } => Some((keywords, inner_cond)),
+                v2::StaticAbility::Conditional {
+                    condition: inner_cond,
+                    inner,
+                } => match inner.as_ref() {
+                    v2::StaticAbility::GrantKeywords {
+                        subject: v2::SubjectRef::SelfObject,
+                        keywords,
+                        condition: None,
+                    } => Some((keywords, inner_cond)),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some((
+                keywords,
+                v2::ConditionExpr::SubjectState {
+                    subject: inner_subj,
+                    state: state @ (v2::ObjectStateKind::Untapped | v2::ObjectStateKind::Tapped),
+                },
+            )) = extracted
+                && matches!(
+                    inner_subj.as_ref(),
+                    v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+                )
+            {
+                let rebound = v2::ConditionExpr::SubjectState {
+                    subject: Box::new(subject.clone()),
+                    state: *state,
+                };
+                let merged_cond = match outer_cond {
+                    Some(outer) => {
+                        v2::ConditionExpr::And(Box::new(outer.clone()), Box::new(rebound))
+                    }
+                    None => rebound,
+                };
+                return v2::StaticAbility::GrantKeywords {
+                    subject: subject.clone(),
+                    keywords: keywords.clone(),
+                    condition: Some(merged_cond),
+                };
+            }
+            st.clone()
+        }
         other => other.clone(),
     }
 }
@@ -1792,7 +2104,8 @@ fn lower_face_v2_inner(
             if is_spell && matches!(st, v2::StaticAbility::NextSpellModifier { .. }) {
                 continue;
             }
-            lower_static_into_program(st, &mut program, &mut ctx)?;
+            let normalized = normalize_static_ability_v2(st);
+            lower_static_into_program(&normalized, &mut program, &mut ctx)?;
         }
     }
 
@@ -3742,6 +4055,7 @@ fn lower_leveler_table_rows(
                 true
             }
         });
+        let row_replacements = std::mem::take(&mut clean_face.replacements);
 
         let (granted, activated_restricted) =
             lower_granted_face_with_restrictions(&clean_face, ctx)?;
@@ -3810,6 +4124,47 @@ fn lower_leveler_table_rows(
         }
         for st in granted.statics {
             push_static_ability(program, st, Some(band_cond.clone()))?;
+        }
+        if !row_replacements.is_empty() {
+            let mut rep_scratch = Program::artifact(None, Vec::new());
+            for rep in &row_replacements {
+                lower_replacement_into_program(rep, &mut rep_scratch, ctx)?;
+            }
+            if !rep_scratch.zone_replacements.is_empty()
+                || !rep_scratch.entry_counter_abilities.is_empty()
+                || rep_scratch.entry_copy.is_some()
+                || rep_scratch.entry_tap_unless.is_some()
+                || rep_scratch.permanent().and_then(|p| p.entry_tap).is_some()
+                || !rep_scratch.triggered.is_empty()
+                || !rep_scratch.activated.is_empty()
+                || !rep_scratch.mana.is_empty()
+                || !rep_scratch.printed_keywords.is_empty()
+                || !rep_scratch.cast_reductions.is_empty()
+                || !rep_scratch.additional_cast_costs.is_empty()
+                || rep_scratch.conditional_cost.is_some()
+            {
+                return Err(LoweringError::Unsupported("v2:granted:replacements"));
+            }
+            let rep_statics: Vec<_> = rep_scratch
+                .continuous
+                .into_iter()
+                .chain(rep_scratch.additional_battlefield_abilities)
+                .collect();
+            if rep_statics.is_empty() {
+                return Err(LoweringError::Unsupported("v2:granted:replacements"));
+            }
+            for st in rep_statics {
+                let effective_cond = match rep_scratch.static_conditions.remove(&st.id()) {
+                    Some(inner) => {
+                        StaticSourceCondition::And(Box::new(band_cond.clone()), Box::new(inner))
+                    }
+                    None => band_cond.clone(),
+                };
+                push_static_ability(program, st, Some(effective_cond))?;
+            }
+            if !rep_scratch.static_conditions.is_empty() {
+                return Err(LoweringError::Unsupported("v2:granted:replacements"));
+            }
         }
     }
     Ok(())

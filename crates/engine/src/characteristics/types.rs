@@ -327,6 +327,18 @@ pub enum ProtectionFromQuality {
     CardType(CardType),
     Everything,
     Player(crate::priority::SeatId),
+    /// Protection from sources with mana value `<= n` (Reaver Titan).
+    ManaValueAtMost(u8),
+    /// Protection from sources with mana value `>= n` (Mistmeadow Skulk).
+    ManaValueAtLeast(u8),
+    /// Protection from snow sources (Ronom Hulk).
+    Snow,
+    /// Protection from legendary creatures (Tsabo Tavoc).
+    LegendaryCreatures,
+    /// Protection from each of this permanent's controller's opponents (Cliffside Rescuer).
+    Opponents,
+    /// Protection from creatures controlled by this permanent's controller's opponents (Crypsis).
+    OpponentCreatures,
 }
 
 /// Implemented static keywords. Unsupported keywords cannot enter this enum as
@@ -1477,6 +1489,8 @@ pub enum StaticPart {
     GrantProtectionChosenPlayer,
     /// CR 702.16n: Protection granted by the source Aura does not remove that source Aura from the affected permanent (Green/Red/Black/White/Blue/Flickering/Pentarch Ward, Floating Shield).
     RetainSourceAttachmentOnProtection,
+    /// Grant layer-six protection from each color among permanents controlled by the source's controller (Empty-Shrine Kannushi, Pledge of Loyalty).
+    GrantProtectionControlledColors,
     Abilities(AbilityChange),
     BlockingRestriction(BlockingRestriction),
     /// Layer 6 effect granting a static restriction to affected permanents (for example The Book of Exalted Deeds).
@@ -1517,6 +1531,7 @@ impl StaticPart {
             | Self::GrantProtectionChosenColor
             | Self::GrantProtectionChosenPlayer
             | Self::RetainSourceAttachmentOnProtection
+            | Self::GrantProtectionControlledColors
             | Self::Abilities(_)
             | Self::BlockingRestriction(_)
             | Self::GrantRestriction(_) => CharacteristicBucket::Abilities,
@@ -3037,12 +3052,15 @@ impl ObjectCharacteristics {
             KeywordAbility::ProtectionFromSubtype(quality) if quality.matches(subtypes, is_creature)))
     }
     /// Unified CR 702.16 protection check covering colors, multicolored, subtypes, card types,
-    /// colorless, monocolored, everything, and player qualities.
+    /// colorless, monocolored, everything, player, mana value, snow, legendary creatures, and opponent qualities.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn protected_from_source(
         &self,
         colors: &BTreeSet<Color>,
         card_types: &BTreeSet<CardType>,
         subtypes: &BTreeSet<CreatureTypeId>,
+        supertypes: &BTreeSet<Supertype>,
+        mana_value: Option<&RulesInteger>,
         is_creature: bool,
         controller: Option<SeatId>,
     ) -> bool {
@@ -3059,6 +3077,26 @@ impl ObjectCharacteristics {
             KeywordAbility::ProtectionFrom(ProtectionFromQuality::Everything) => true,
             KeywordAbility::ProtectionFrom(ProtectionFromQuality::Player(seat)) => {
                 controller == Some(*seat)
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::ManaValueAtMost(max)) => {
+                mana_value.is_some_and(|mv| *mv <= i64::from(*max).into())
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::ManaValueAtLeast(min)) => {
+                mana_value.is_some_and(|mv| *mv >= i64::from(*min).into())
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::Snow) => {
+                supertypes.contains(&Supertype::Snow)
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::LegendaryCreatures) => {
+                is_creature && supertypes.contains(&Supertype::Legendary)
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::Opponents) => {
+                controller.is_some_and(|ctrl| self.controller.is_some_and(|owner| owner != ctrl))
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::OpponentCreatures) => {
+                is_creature
+                    && controller
+                        .is_some_and(|ctrl| self.controller.is_some_and(|owner| owner != ctrl))
             }
             _ => false,
         })

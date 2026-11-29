@@ -3017,6 +3017,30 @@ fn generate(
                         StaticPart::RetainSourceAttachmentOnProtection => {
                             ResolvedPart::RetainSourceAttachmentOnProtection(sentinel)
                         }
+                        StaticPart::GrantProtectionControlledColors => {
+                            let ctrl = objects.get(&sentinel).and_then(|o| o.controller);
+                            let mut kws = Vec::new();
+                            if let Some(seat) = ctrl {
+                                let mut colors = BTreeSet::new();
+                                for perm in objects.values() {
+                                    if perm.zone == ObjectZone::Battlefield
+                                        && perm.controller == Some(seat)
+                                    {
+                                        colors.extend(perm.current_colors.iter().copied());
+                                    }
+                                }
+                                for c in colors {
+                                    kws.push(match c {
+                                        Color::White => KeywordAbility::ProtectionFromWhite,
+                                        Color::Blue => KeywordAbility::ProtectionFromBlue,
+                                        Color::Black => KeywordAbility::ProtectionFromBlack,
+                                        Color::Red => KeywordAbility::ProtectionFromRed,
+                                        Color::Green => KeywordAbility::ProtectionFromGreen,
+                                    });
+                                }
+                            }
+                            ResolvedPart::Abilities(AbilityChange::grant_keywords(kws))
+                        }
                         StaticPart::GrantFixedColorMana(color) => {
                             ResolvedPart::GrantFixedColorMana(*color)
                         }
@@ -3536,6 +3560,30 @@ fn generate(
                         }
                         StaticPart::RetainSourceAttachmentOnProtection => {
                             ResolvedPart::RetainSourceAttachmentOnProtection(source)
+                        }
+                        StaticPart::GrantProtectionControlledColors => {
+                            let ctrl = objects.get(&source).and_then(|o| o.controller);
+                            let mut kws = Vec::new();
+                            if let Some(seat) = ctrl {
+                                let mut colors = BTreeSet::new();
+                                for perm in objects.values() {
+                                    if perm.zone == ObjectZone::Battlefield
+                                        && perm.controller == Some(seat)
+                                    {
+                                        colors.extend(perm.current_colors.iter().copied());
+                                    }
+                                }
+                                for c in colors {
+                                    kws.push(match c {
+                                        Color::White => KeywordAbility::ProtectionFromWhite,
+                                        Color::Blue => KeywordAbility::ProtectionFromBlue,
+                                        Color::Black => KeywordAbility::ProtectionFromBlack,
+                                        Color::Red => KeywordAbility::ProtectionFromRed,
+                                        Color::Green => KeywordAbility::ProtectionFromGreen,
+                                    });
+                                }
+                            }
+                            ResolvedPart::Abilities(AbilityChange::grant_keywords(kws))
                         }
                         StaticPart::GrantFixedColorMana(color) => {
                             ResolvedPart::GrantFixedColorMana(*color)

@@ -1386,7 +1386,7 @@ impl EffectWindow {
                                 self.face_down_exile.insert(movement.after.id(), actor);
                             }
                         }
-                    } else if *zone == CostExileZone::Graveyard
+                    } else if matches!(*zone, CostExileZone::Graveyard | CostExileZone::Battlefield)
                         && let [movement] = movements.as_slice()
                         && movement.after.zone() == ObjectZone::Exile
                     {

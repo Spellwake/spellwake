@@ -3073,7 +3073,12 @@ impl ValueExpr {
                                     | TriggerGrouping::OneOrMoreByPlayer
                             ))
                         && trigger_event_all(&condition.event, &|event| {
-                            matches!(event, TriggerEvent::DealsDamage { .. })
+                            matches!(
+                                event,
+                                TriggerEvent::DealsDamage { .. }
+                                    | TriggerEvent::DealsNoncombatDamage { .. }
+                                    | TriggerEvent::DealsAtLeastDamage { .. }
+                            )
                         })
                     {
                         Ok(())

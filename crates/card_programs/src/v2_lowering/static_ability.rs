@@ -67,7 +67,10 @@ use crate::v2_lowering::{
         is_creatures_with_abilities_filter, lower_object_filter, lower_permanent_selector,
         lower_spell_filter,
     },
-    keywords::{GrantedKeywordParts, lower_granted_keywords},
+    keywords::{
+        GrantedKeywordParts, is_chosen_creature_type_creatures_protection_filter,
+        is_controlled_permanents_color_protection_filter, lower_granted_keywords,
+    },
     replacement::{
         build_others_enter_with_counters_rule, build_self_entry_counter_ability,
         lower_conditional_replacement_into_program, lower_damage_recipient,
@@ -285,7 +288,63 @@ fn invertible_branch_for_exclude(
     is_invertible_selector_branch(&copy).then_some(copy)
 }
 
+fn try_split_trailing_token_any_of_filter(flt: &v2::ObjectFilter) -> Option<Vec<v2::ObjectFilter>> {
+    // Handle relative clauses parsed as `<head> that are <subtype(s)> and/or tokens`,
+    // which `v2::filter` encodes as `base` (carrying the subtype(s)) plus a 1-element
+    // trailing `FilterPredicate::AnyOf([ObjectFilter { token: Some(true), .. }])`.
+    // Split into strictly mutually exclusive selectors so a token with that subtype
+    // is never double-counted:
+    //   1. `<head>` with `<subtype(s)>`
+    //   2. `<head>` tokens without `<subtype(s)>`
+    let mut found_idx: Option<usize> = None;
+    for (i, pred) in flt.predicates.iter().enumerate() {
+        if matches!(pred, v2::FilterPredicate::AnyOf(_)) {
+            if found_idx.is_some() {
+                return None;
+            }
+            found_idx = Some(i);
+        }
+    }
+    let idx = found_idx?;
+    let v2::FilterPredicate::AnyOf(branches) = &flt.predicates[idx] else {
+        return None;
+    };
+    let [other] = branches.as_slice() else {
+        return None;
+    };
+    if *other
+        != (v2::ObjectFilter {
+            token: Some(true),
+            ..Default::default()
+        })
+    {
+        return None;
+    }
+    let mut f1 = flt.clone();
+    f1.predicates.remove(idx);
+    if f1.any_spell
+        || f1.is_ability
+        || f1.token.is_some()
+        || !f1.forbidden_subtypes.is_empty()
+        || f1.subtypes.is_empty()
+        || (f1.subtypes.len() > 1 && !f1.subtypes_match_any)
+        || f1.flags.contains(v2::FilterFlags::DIFFERENT_NAMES)
+        || f1.flags.contains(v2::FilterFlags::DIFFERENT_POWERS)
+    {
+        return None;
+    }
+    let mut f2 = f1.clone();
+    let excluded_subtypes = std::mem::take(&mut f2.subtypes);
+    f2.subtypes_match_any = false;
+    f2.forbidden_subtypes = excluded_subtypes;
+    f2.token = Some(true);
+    Some(vec![f1, f2])
+}
+
 fn try_split_disjoint_any_of_filter(flt: &v2::ObjectFilter) -> Option<Vec<v2::ObjectFilter>> {
+    if let Some(parts) = try_split_trailing_token_any_of_filter(flt) {
+        return Some(parts);
+    }
     let (base, branches) = extract_single_any_of(flt)?;
     if branches.len() != 2 {
         return None;
@@ -306,6 +365,9 @@ fn try_split_disjoint_any_of_filter(flt: &v2::ObjectFilter) -> Option<Vec<v2::Ob
 }
 
 fn try_split_any_of_filter_idempotent(flt: &v2::ObjectFilter) -> Option<Vec<v2::ObjectFilter>> {
+    if let Some(parts) = try_split_trailing_token_any_of_filter(flt) {
+        return Some(parts);
+    }
     let (base, branches) = extract_single_any_of(flt)?;
     let mut out = Vec::with_capacity(branches.len());
     for b in &branches {
@@ -727,8 +789,7 @@ pub(crate) fn lower_static_into_program(
                     });
                 }
                 if !grant_keywords.is_empty() {
-                    let granted = lower_granted_keywords(grant_keywords, ctx)?;
-                    append_granted_keywords_static(&mut parts, granted);
+                    append_battlefield_keyword_grants(grant_keywords, &mut parts, ctx)?;
                 }
                 let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
                 return push_static_ability(
@@ -777,8 +838,7 @@ pub(crate) fn lower_static_into_program(
                 parts.push(StaticPart::ModifyPT(pair));
             }
             if !grant_keywords.is_empty() {
-                let granted = lower_granted_keywords(grant_keywords, ctx)?;
-                append_granted_keywords_static(&mut parts, granted);
+                append_battlefield_keyword_grants(grant_keywords, &mut parts, ctx)?;
             }
             push_static_ability(
                 program,
@@ -2905,12 +2965,6 @@ fn lower_grant_keywords_into_program(
     let mut remaining_kws = Vec::with_capacity(keywords.len());
     for kw in keywords {
         match (kw.kind, &kw.param) {
-            (v2::KeywordKind::Protection, Some(v2::KeywordParam::ChosenColor)) => {
-                parts.push(StaticPart::GrantProtectionChosenColor);
-            }
-            (v2::KeywordKind::Protection, Some(v2::KeywordParam::ChosenPlayer)) => {
-                parts.push(StaticPart::GrantProtectionChosenPlayer);
-            }
             (v2::KeywordKind::Absorb, Some(v2::KeywordParam::Number(n))) if *n > 0 => {
                 let n_u8 = u8::try_from(*n)
                     .map_err(|_| LoweringError::Unsupported("v2:static-grant-absorb-overflow"))?;
@@ -2930,8 +2984,7 @@ fn lower_grant_keywords_into_program(
         }
     }
     if !remaining_kws.is_empty() {
-        let granted = lower_granted_keywords(&remaining_kws, ctx)?;
-        append_granted_keywords_static(&mut parts, granted);
+        append_battlefield_keyword_grants(&remaining_kws, &mut parts, ctx)?;
     }
     let cond = lower_opt_static_cond(condition, ctx)?;
     if !parts.is_empty() {
@@ -2947,6 +3000,43 @@ fn lower_grant_keywords_into_program(
     }
     for rule in extra_damage_rules {
         push_static_ability(program, rule, cond.clone())?;
+    }
+    Ok(())
+}
+
+fn append_battlefield_keyword_grants(
+    keywords: &[v2::KeywordSpec],
+    parts: &mut Vec<StaticPart>,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let mut remaining_kws = Vec::with_capacity(keywords.len());
+    for kw in keywords {
+        match (kw.kind, &kw.param) {
+            (v2::KeywordKind::Protection, Some(v2::KeywordParam::ChosenColor)) => {
+                parts.push(StaticPart::GrantProtectionChosenColor);
+            }
+            (v2::KeywordKind::Protection, Some(v2::KeywordParam::ChosenPlayer)) => {
+                parts.push(StaticPart::GrantProtectionChosenPlayer);
+            }
+            (v2::KeywordKind::Protection, Some(v2::KeywordParam::Filter(flt)))
+                if is_controlled_permanents_color_protection_filter(flt) =>
+            {
+                parts.push(StaticPart::GrantProtectionControlledColors);
+            }
+            (v2::KeywordKind::Protection, Some(v2::KeywordParam::Filter(flt)))
+                if is_chosen_creature_type_creatures_protection_filter(flt) =>
+            {
+                parts.push(StaticPart::GrantSubtypeProtection {
+                    types: StaticSubtypeOperand::SourceEntryCreatureType,
+                    creatures_only: true,
+                });
+            }
+            _ => remaining_kws.push(kw.clone()),
+        }
+    }
+    if !remaining_kws.is_empty() {
+        let granted = lower_granted_keywords(&remaining_kws, ctx)?;
+        append_granted_keywords_static(parts, granted);
     }
     Ok(())
 }
@@ -3782,6 +3872,443 @@ fn numeric_expr_is_transferable(expr: &NumericExpression, controller_matches_sou
     }
 }
 
+fn is_granted_self_ref(subj: &v2::SubjectRef) -> bool {
+    matches!(
+        subj,
+        v2::SubjectRef::SelfObject
+            | v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatObject
+            )
+    )
+}
+
+fn is_granted_self_static_body(st: &v2::StaticAbility) -> bool {
+    match st {
+        v2::StaticAbility::GrantKeywords { subject, .. }
+        | v2::StaticAbility::ContinuousModifyPT { subject, .. }
+        | v2::StaticAbility::SubjectRule { subject, .. }
+        | v2::StaticAbility::RemoveAllAbilities { subject, .. }
+        | v2::StaticAbility::SetBasePT { subject, .. }
+        | v2::StaticAbility::SetCardTypes { subject, .. }
+        | v2::StaticAbility::SetSubtypes { subject, .. } => is_granted_self_ref(subject),
+        v2::StaticAbility::RuleRestriction {
+            subject: Some(subject),
+            ..
+        } => is_granted_self_ref(subject),
+        v2::StaticAbility::Conditional { inner, .. } => is_granted_self_static_body(inner),
+        v2::StaticAbility::Compound(parts) => {
+            !parts.is_empty() && parts.iter().all(is_granted_self_static_body)
+        }
+        _ => false,
+    }
+}
+
+fn normalize_granted_self_static(st: v2::StaticAbility) -> v2::StaticAbility {
+    let norm = |s: v2::SubjectRef| {
+        if is_granted_self_ref(&s) {
+            v2::SubjectRef::SelfObject
+        } else {
+            s
+        }
+    };
+    match st {
+        v2::StaticAbility::GrantKeywords {
+            subject,
+            keywords,
+            condition,
+        } => v2::StaticAbility::GrantKeywords {
+            subject: norm(subject),
+            keywords,
+            condition,
+        },
+        v2::StaticAbility::ContinuousModifyPT {
+            subject,
+            power,
+            toughness,
+            grant_keywords,
+            scale,
+            condition,
+        } => v2::StaticAbility::ContinuousModifyPT {
+            subject: norm(subject),
+            power,
+            toughness,
+            grant_keywords,
+            scale,
+            condition,
+        },
+        v2::StaticAbility::SubjectRule {
+            subject,
+            rule,
+            condition,
+        } => v2::StaticAbility::SubjectRule {
+            subject: norm(subject),
+            rule,
+            condition,
+        },
+        v2::StaticAbility::RuleRestriction {
+            subject: Some(subject),
+            rule,
+            condition,
+        } => v2::StaticAbility::RuleRestriction {
+            subject: Some(norm(subject)),
+            rule,
+            condition,
+        },
+        v2::StaticAbility::RemoveAllAbilities {
+            subject,
+            except_mana,
+        } => v2::StaticAbility::RemoveAllAbilities {
+            subject: norm(subject),
+            except_mana,
+        },
+        v2::StaticAbility::SetBasePT {
+            subject,
+            power,
+            toughness,
+        } => v2::StaticAbility::SetBasePT {
+            subject: norm(subject),
+            power,
+            toughness,
+        },
+        v2::StaticAbility::SetCardTypes {
+            subject,
+            card_types,
+            keep_existing,
+        } => v2::StaticAbility::SetCardTypes {
+            subject: norm(subject),
+            card_types,
+            keep_existing,
+        },
+        v2::StaticAbility::SetSubtypes {
+            subject,
+            subtypes,
+            keep_existing,
+        } => v2::StaticAbility::SetSubtypes {
+            subject: norm(subject),
+            subtypes,
+            keep_existing,
+        },
+        v2::StaticAbility::Compound(parts) => v2::StaticAbility::Compound(
+            parts
+                .into_iter()
+                .map(normalize_granted_self_static)
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+fn peel_one_static_condition(
+    st: &v2::StaticAbility,
+) -> Option<(v2::ConditionExpr, v2::StaticAbility)> {
+    match st {
+        v2::StaticAbility::Conditional { condition, inner } => {
+            Some((condition.clone(), inner.as_ref().clone()))
+        }
+        v2::StaticAbility::GrantKeywords {
+            subject,
+            keywords,
+            condition: Some(cond),
+        } => Some((
+            cond.clone(),
+            v2::StaticAbility::GrantKeywords {
+                subject: subject.clone(),
+                keywords: keywords.clone(),
+                condition: None,
+            },
+        )),
+        v2::StaticAbility::ContinuousModifyPT {
+            subject,
+            power,
+            toughness,
+            grant_keywords,
+            scale,
+            condition: Some(cond),
+        } => Some((
+            cond.clone(),
+            v2::StaticAbility::ContinuousModifyPT {
+                subject: subject.clone(),
+                power: *power,
+                toughness: *toughness,
+                grant_keywords: grant_keywords.clone(),
+                scale: scale.clone(),
+                condition: None,
+            },
+        )),
+        v2::StaticAbility::RuleRestriction {
+            subject,
+            rule,
+            condition: Some(cond),
+        } => Some((
+            cond.clone(),
+            v2::StaticAbility::RuleRestriction {
+                subject: subject.clone(),
+                rule: rule.clone(),
+                condition: None,
+            },
+        )),
+        v2::StaticAbility::SubjectRule {
+            subject,
+            rule,
+            condition: Some(cond),
+        } => Some((
+            cond.clone(),
+            v2::StaticAbility::SubjectRule {
+                subject: subject.clone(),
+                rule: rule.clone(),
+                condition: None,
+            },
+        )),
+        _ => None,
+    }
+}
+
+fn refine_selector_with_recipient_condition(
+    sel: &mut PermanentSelector,
+    cond: &v2::ConditionExpr,
+) -> bool {
+    match cond {
+        v2::ConditionExpr::And(a, b) => {
+            refine_selector_with_recipient_condition(sel, a)
+                && refine_selector_with_recipient_condition(sel, b)
+        }
+        v2::ConditionExpr::SubjectState { subject, state } if is_granted_self_ref(subject) => {
+            match state {
+                v2::ObjectStateKind::Untapped => {
+                    if sel.requires_tapped {
+                        return false;
+                    }
+                    sel.requires_untapped = true;
+                    true
+                }
+                v2::ObjectStateKind::Tapped => {
+                    if sel.requires_untapped {
+                        return false;
+                    }
+                    sel.requires_tapped = true;
+                    true
+                }
+                v2::ObjectStateKind::Attacking => {
+                    if sel.combat_role.is_some()
+                        && sel.combat_role != Some(CombatSelector::Attacking)
+                    {
+                        return false;
+                    }
+                    sel.combat_role = Some(CombatSelector::Attacking);
+                    true
+                }
+                v2::ObjectStateKind::Blocking => {
+                    if sel.combat_role.is_some()
+                        && sel.combat_role != Some(CombatSelector::Blocking)
+                    {
+                        return false;
+                    }
+                    sel.combat_role = Some(CombatSelector::Blocking);
+                    true
+                }
+                v2::ObjectStateKind::Blocked => {
+                    if sel.combat_role.is_some() && sel.combat_role != Some(CombatSelector::Blocked)
+                    {
+                        return false;
+                    }
+                    sel.combat_role = Some(CombatSelector::Blocked);
+                    true
+                }
+                v2::ObjectStateKind::Unblocked => {
+                    if sel.combat_role.is_some()
+                        && sel.combat_role != Some(CombatSelector::Unblocked)
+                    {
+                        return false;
+                    }
+                    sel.combat_role = Some(CombatSelector::Unblocked);
+                    true
+                }
+                v2::ObjectStateKind::Enchanted => {
+                    if sel.forbids_enchanted {
+                        return false;
+                    }
+                    sel.requires_enchanted = true;
+                    true
+                }
+                v2::ObjectStateKind::Equipped => {
+                    if sel.forbids_equipped {
+                        return false;
+                    }
+                    sel.equipped_by_at_least = sel.equipped_by_at_least.max(1);
+                    true
+                }
+                v2::ObjectStateKind::Modified => {
+                    sel.requires_modified = true;
+                    true
+                }
+                v2::ObjectStateKind::FaceDown => {
+                    if sel.face_down == Some(false) {
+                        return false;
+                    }
+                    sel.face_down = Some(true);
+                    true
+                }
+                v2::ObjectStateKind::Monstrous => {
+                    sel.monstrous = true;
+                    true
+                }
+                v2::ObjectStateKind::Saddled => {
+                    sel.saddled = true;
+                    true
+                }
+                _ => false,
+            }
+        }
+        v2::ConditionExpr::Not(inner) => match inner.as_ref() {
+            v2::ConditionExpr::SubjectState { subject, state } if is_granted_self_ref(subject) => {
+                match state {
+                    v2::ObjectStateKind::Tapped => {
+                        if sel.requires_tapped {
+                            return false;
+                        }
+                        sel.requires_untapped = true;
+                        true
+                    }
+                    v2::ObjectStateKind::Untapped => {
+                        if sel.requires_untapped {
+                            return false;
+                        }
+                        sel.requires_tapped = true;
+                        true
+                    }
+                    v2::ObjectStateKind::Attacking => {
+                        if sel.combat_role.is_some()
+                            && sel.combat_role != Some(CombatSelector::NotAttacking)
+                        {
+                            return false;
+                        }
+                        sel.combat_role = Some(CombatSelector::NotAttacking);
+                        true
+                    }
+                    v2::ObjectStateKind::Enchanted => {
+                        if sel.requires_enchanted {
+                            return false;
+                        }
+                        sel.forbids_enchanted = true;
+                        true
+                    }
+                    v2::ObjectStateKind::Equipped => {
+                        if sel.equipped_by_at_least > 0 {
+                            return false;
+                        }
+                        sel.forbids_equipped = true;
+                        true
+                    }
+                    v2::ObjectStateKind::FaceDown => {
+                        if sel.face_down == Some(true) {
+                            return false;
+                        }
+                        sel.face_down = Some(false);
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            v2::ConditionExpr::SubjectCheck { subject, kind } if is_granted_self_ref(subject) => {
+                match kind {
+                    v2::SubjectConditionKind::HasCounters(None | Some(v2::CounterKind::Any)) => {
+                        if sel.any_counter {
+                            return false;
+                        }
+                        sel.without_counters = true;
+                        true
+                    }
+                    v2::SubjectConditionKind::HasCounters(Some(ck)) => {
+                        let Ok(ek) = lower_counter_kind(ck) else {
+                            return false;
+                        };
+                        if !ek.is_permanent()
+                            || sel.required_counter_kind == Some(ek)
+                            || (sel.forbidden_counter_kind.is_some()
+                                && sel.forbidden_counter_kind != Some(ek))
+                        {
+                            return false;
+                        }
+                        sel.forbidden_counter_kind = Some(ek);
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
+        },
+        v2::ConditionExpr::SubjectCheck { subject, kind } if is_granted_self_ref(subject) => {
+            match kind {
+                v2::SubjectConditionKind::EnteredThisTurn => {
+                    sel.entered_this_turn = true;
+                    true
+                }
+                v2::SubjectConditionKind::HasCounters(None | Some(v2::CounterKind::Any)) => {
+                    if sel.without_counters {
+                        return false;
+                    }
+                    sel.any_counter = true;
+                    true
+                }
+                v2::SubjectConditionKind::HasCounters(Some(v2::CounterKind::PlusOnePlusOne)) => {
+                    if sel.without_counters {
+                        return false;
+                    }
+                    sel.minimum_plus_one_counters = sel.minimum_plus_one_counters.max(1);
+                    true
+                }
+                v2::SubjectConditionKind::HasCounters(Some(v2::CounterKind::MinusOneMinusOne)) => {
+                    if sel.without_counters {
+                        return false;
+                    }
+                    sel.minus_one_counter = true;
+                    true
+                }
+                v2::SubjectConditionKind::HasCounters(Some(ck)) => {
+                    let Ok(ek) = lower_counter_kind(ck) else {
+                        return false;
+                    };
+                    if !ek.is_permanent()
+                        || sel.without_counters
+                        || sel.forbidden_counter_kind == Some(ek)
+                        || (sel.required_counter_kind.is_some()
+                            && sel.required_counter_kind != Some(ek))
+                    {
+                        return false;
+                    }
+                    sel.required_counter_kind = Some(ek);
+                    true
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+fn peel_recipient_conditional_static(
+    st: &v2::StaticAbility,
+    base_selector: &PermanentSelector,
+) -> Option<(PermanentSelector, v2::StaticAbility)> {
+    if !is_granted_self_static_body(st) {
+        return None;
+    }
+    let mut refined = base_selector.clone();
+    let mut current = st.clone();
+    let mut peeled_any = false;
+    while let Some((cond, next_inner)) = peel_one_static_condition(&current) {
+        if !refine_selector_with_recipient_condition(&mut refined, &cond) {
+            return None;
+        }
+        current = next_inner;
+        peeled_any = true;
+    }
+    peeled_any.then(|| (refined, normalize_granted_self_static(current)))
+}
+
 fn lower_grant_ability_into_program(
     subject: &v2::SubjectRef,
     face: &v2::CompiledFaceV2,
@@ -3790,6 +4317,69 @@ fn lower_grant_ability_into_program(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+    if face.is_ok()
+        && face.spell_effects.is_empty()
+        && face.replacements.is_empty()
+        && !face.statics.is_empty()
+    {
+        let mut peeled = Vec::new();
+        let mut remaining_statics = Vec::new();
+        for st in &face.statics {
+            if let Some(pair) = peel_recipient_conditional_static(st, &selector) {
+                peeled.push(pair);
+            } else {
+                remaining_statics.push(st.clone());
+            }
+        }
+        if !peeled.is_empty() {
+            for (refined_sel, inner_st) in peeled {
+                let sub_face = v2::CompiledFaceV2 {
+                    name: face.name.clone(),
+                    type_line: face.type_line.clone(),
+                    keywords: Vec::new(),
+                    abilities: Vec::new(),
+                    spell_effects: Vec::new(),
+                    statics: vec![inner_st],
+                    replacements: Vec::new(),
+                    errors: Vec::new(),
+                };
+                lower_granted_face_into_selector(refined_sel, &sub_face, condition, program, ctx)?;
+            }
+            if !face.keywords.is_empty()
+                || !face.abilities.is_empty()
+                || !remaining_statics.is_empty()
+            {
+                let remaining_face = v2::CompiledFaceV2 {
+                    name: face.name.clone(),
+                    type_line: face.type_line.clone(),
+                    keywords: face.keywords.clone(),
+                    abilities: face.abilities.clone(),
+                    spell_effects: Vec::new(),
+                    statics: remaining_statics,
+                    replacements: Vec::new(),
+                    errors: Vec::new(),
+                };
+                lower_granted_face_into_selector(
+                    selector,
+                    &remaining_face,
+                    condition,
+                    program,
+                    ctx,
+                )?;
+            }
+            return Ok(());
+        }
+    }
+    lower_granted_face_into_selector(selector, face, condition, program, ctx)
+}
+
+fn lower_granted_face_into_selector(
+    selector: PermanentSelector,
+    face: &v2::CompiledFaceV2,
+    condition: Option<&v2::ConditionExpr>,
+    program: &mut Program,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
     let (granted, activated_restricted) = lower_granted_face_with_restrictions(face, ctx)?;
     let mut parts = Vec::new();
     let mut used_buckets = BTreeSet::new();
@@ -7681,6 +8271,7 @@ fn static_part_grants_protection(part: &StaticPart) -> bool {
     match part {
         StaticPart::GrantProtectionChosenColor
         | StaticPart::GrantProtectionChosenPlayer
+        | StaticPart::GrantProtectionControlledColors
         | StaticPart::GrantSubtypeProtection { .. } => true,
         StaticPart::Abilities(change) => change.granted_keywords.iter().any(|kw| {
             matches!(

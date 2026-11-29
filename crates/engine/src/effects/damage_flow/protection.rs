@@ -223,6 +223,35 @@ impl EffectWindow {
                         .or_default()
                         .push(attempt.id);
                 } else if let KeywordAbility::ProtectionFrom(quality) = keyword {
+                    let (source_supertypes, source_mv): (
+                        BTreeSet<crate::program::Supertype>,
+                        Option<RulesInteger>,
+                    ) = match &attempt.source {
+                        DamageSource::Object { object, .. } => evaluated
+                            .get(object.id())
+                            .map(|s| {
+                                (
+                                    s.current_supertypes.clone(),
+                                    Some(s.defined.mana_value.clone()),
+                                )
+                            })
+                            .or_else(|| {
+                                object
+                                    .base_program(&self.programs)
+                                    .map(|p| (p.supertypes.clone(), Some(p.mana_value())))
+                            })
+                            .unwrap_or_default(),
+                        DamageSource::SpellCopy { entry, .. } => match self.payloads.get(entry) {
+                            Some(StackPayload::Instructions(p)) => p
+                                .copiable_traits
+                                .as_ref()
+                                .map(|t| (t.supertypes.clone(), None))
+                                .unwrap_or_default(),
+                            _ => (BTreeSet::new(), None),
+                        },
+                        DamageSource::Emblem { .. } => (BTreeSet::new(), None),
+                    };
+                    let source_is_creature = source_card_types.contains(&CardType::Creature);
                     let matched = match quality {
                         crate::characteristics::ProtectionFromQuality::Colorless => {
                             colors.is_empty()
@@ -236,6 +265,34 @@ impl EffectWindow {
                         crate::characteristics::ProtectionFromQuality::Everything => true,
                         crate::characteristics::ProtectionFromQuality::Player(seat) => {
                             source_controller == Some(*seat)
+                        }
+                        crate::characteristics::ProtectionFromQuality::ManaValueAtMost(max) => {
+                            source_mv
+                                .as_ref()
+                                .is_some_and(|mv| *mv <= i64::from(*max).into())
+                        }
+                        crate::characteristics::ProtectionFromQuality::ManaValueAtLeast(min) => {
+                            source_mv
+                                .as_ref()
+                                .is_some_and(|mv| *mv >= i64::from(*min).into())
+                        }
+                        crate::characteristics::ProtectionFromQuality::Snow => {
+                            source_supertypes.contains(&crate::program::Supertype::Snow)
+                        }
+                        crate::characteristics::ProtectionFromQuality::LegendaryCreatures => {
+                            source_is_creature
+                                && source_supertypes.contains(&crate::program::Supertype::Legendary)
+                        }
+                        crate::characteristics::ProtectionFromQuality::Opponents => {
+                            source_controller.is_some_and(|ctrl| {
+                                target.controller.is_some_and(|owner| owner != ctrl)
+                            })
+                        }
+                        crate::characteristics::ProtectionFromQuality::OpponentCreatures => {
+                            source_is_creature
+                                && source_controller.is_some_and(|ctrl| {
+                                    target.controller.is_some_and(|owner| owner != ctrl)
+                                })
                         }
                     };
                     if matched {

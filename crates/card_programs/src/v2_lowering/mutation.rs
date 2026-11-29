@@ -19,8 +19,8 @@ use spellwake_engine::{
         NumericExpression, NumericPair, PermanentSelector, PowerToughness, ResolvedDuration,
         ResolvedPartSpec, ResolvedPartsSpec, SpellCostModifier, SpellDiscount,
         StaticContinuousAbility, StaticDamageRule, StaticDrawRule, StaticModifierRule, StaticPart,
-        StaticParts, StaticRestriction, StaticUntapRule, StaticZone, SubtypeOperation,
-        TypeChangeSpec, TypeOperation,
+        StaticParts, StaticRestriction, StaticSourceCondition, StaticUntapRule, StaticZone,
+        SubtypeOperation, TypeChangeSpec, TypeOperation,
     },
     effects::CounterKind as EngineCounterKind,
     emblem::EmblemDefinition,
@@ -284,6 +284,21 @@ pub(crate) fn lower_object_mutation(
             Ok(())
         }
         v2::ObjectMutation::GrantAbility(face) => {
+            if let Some((grant_player, cast_only, free, zone_kind)) =
+                extract_self_zone_cast_permission(face)
+                && subject_matches_cast_zone(subject, zone_kind)
+            {
+                return lower_grant_play_permission(
+                    grant_player,
+                    cast_only,
+                    subject,
+                    free,
+                    false,
+                    duration,
+                    acc,
+                    ctx,
+                );
+            }
             let dur = atoms::lower_duration(duration)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let (granted, activated_restricted) =
@@ -1381,6 +1396,12 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::CreateEmblem(face) => {
             require_instant_duration(duration, "v2:create-emblem-unexpected-duration")?;
             let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            if is_prevent_all_but_one_emblem_face(face) {
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::emblem(ps, EmblemDefinition::PreventAllButOne),
+                )));
+                return Ok(());
+            }
             let granted = card::lower_granted_face(face, ctx)?;
             if !granted.keywords.is_empty()
                 || !granted.activated.is_empty()
@@ -1388,6 +1409,20 @@ fn lower_player_mutation_inner(
             {
                 return Err(LoweringError::Unsupported(
                     "v2:emblem-unsupported-ability-kind",
+                ));
+            }
+            if granted.statics.iter().any(|st| {
+                matches!(
+                    st,
+                    StaticContinuousAbility::Battlefield { selector, .. }
+                        if selector
+                            .source_condition
+                            .as_ref()
+                            .is_some_and(|c| !emblem_static_condition_is_safe(c))
+                )
+            }) {
+                return Err(LoweringError::Unsupported(
+                    "v2:granted:auxiliary-program-state",
                 ));
             }
             if granted.statics.is_empty() && granted.triggered.is_empty() {
@@ -4240,8 +4275,11 @@ fn lower_granted_static_continuous(
             id,
             selector,
             parts,
-        } if is_plain_source_self_selector(&selector)
-            && query_is_battlefield_only(query, acc, ctx)
+        } if is_recipient_self_selector(&selector)
+            && (query_is_battlefield_only(query, acc, ctx)
+                || (matches!(query, ObjectQuery::TriggerSubject)
+                    && ctx.in_trigger
+                    && !ctx.trigger_is_spell_cast))
             && !parts.0.is_empty()
             && parts.0.iter().all(static_part_is_source_independent) =>
         {
@@ -4260,6 +4298,217 @@ fn lower_granted_static_continuous(
         _ => Err(LoweringError::Unsupported(
             "v2:grant-ability-static-unsupported",
         )),
+    }
+}
+
+fn is_recipient_self_selector(sel: &PermanentSelector) -> bool {
+    if sel.controller != ControllerSelector::SourceItself {
+        return false;
+    }
+    let mut normalized = sel.clone();
+    normalized.controller = ControllerSelector::Any;
+    selector_is_source_independent(&normalized)
+}
+
+fn extract_self_zone_cast_permission(
+    face: &v2::CompiledFaceV2,
+) -> Option<(v2::PlayerRef, bool, bool, v2::ZoneKind)> {
+    if !face.is_ok()
+        || !face.keywords.is_empty()
+        || !face.abilities.is_empty()
+        || !face.spell_effects.is_empty()
+        || !face.replacements.is_empty()
+    {
+        return None;
+    }
+    let [
+        v2::StaticAbility::ZoneCastPermission {
+            player,
+            filter: None,
+            subject: Some(v2::SubjectRef::SelfObject),
+            zone: Some(zone_ref),
+            mode,
+            condition: None,
+        },
+    ] = face.statics.as_slice()
+    else {
+        return None;
+    };
+    if !matches!(
+        zone_ref.zone,
+        v2::ZoneKind::Graveyard | v2::ZoneKind::Exile | v2::ZoneKind::Hand
+    ) {
+        return None;
+    }
+    let (cast_only, free) = match mode {
+        v2::CastPermissionMode::CastFromZone => (true, false),
+        v2::CastPermissionMode::WithoutPaying => (true, true),
+        v2::CastPermissionMode::PlayFromZone {
+            top_only: false,
+            lands: true,
+            spells: true,
+        } => (false, false),
+        v2::CastPermissionMode::PlayFromZone {
+            top_only: false,
+            lands: false,
+            spells: true,
+        } => (true, false),
+        _ => return None,
+    };
+    Some((*player, cast_only, free, zone_ref.zone))
+}
+
+fn subject_matches_cast_zone(subject: &v2::SubjectRef, zone: v2::ZoneKind) -> bool {
+    match subject {
+        v2::SubjectRef::All(f)
+        | v2::SubjectRef::Each(f)
+        | v2::SubjectRef::Group(f)
+        | v2::SubjectRef::TargetObject { filter: f, .. }
+        | v2::SubjectRef::Counted { filter: f, .. } => {
+            f.zones.len() == 1 && f.zones[0].zone == zone
+        }
+        _ => false,
+    }
+}
+
+fn is_controlled_planeswalker_filter(f: &v2::ObjectFilter) -> bool {
+    let pw_mask = spellwake_oracle_compiler::ast::CardTypeMask::PLANESWALKER;
+    let ctrl = Some(spellwake_oracle_compiler::ast::ControllerRelation::You);
+    *f == v2::ObjectFilter {
+        any_types: pw_mask,
+        controller: ctrl,
+        ..v2::ObjectFilter::default()
+    } || *f
+        == v2::ObjectFilter {
+            all_types: pw_mask,
+            controller: ctrl,
+            ..v2::ObjectFilter::default()
+        }
+}
+
+fn is_prevent_all_but_one_emblem_face(face: &v2::CompiledFaceV2) -> bool {
+    if !face.is_ok()
+        || !face.keywords.is_empty()
+        || !face.abilities.is_empty()
+        || !face.spell_effects.is_empty()
+        || !face.statics.is_empty()
+    {
+        return false;
+    }
+    let [
+        v2::Replacement::DamageRule(v2::DamageReplacement::PreventAllBut {
+            source,
+            target: Some(v2::SubjectRef::Compound(targets)),
+            remaining: 1,
+        }),
+    ] = face.replacements.as_slice()
+    else {
+        return false;
+    };
+    let source_ok = source
+        .as_ref()
+        .is_none_or(|f| *f == v2::ObjectFilter::default());
+    if !source_ok || targets.len() != 2 {
+        return false;
+    }
+    let has_you = targets
+        .iter()
+        .any(|t| matches!(t, v2::SubjectRef::Player(v2::PlayerRef::You)));
+    let has_pw = targets.iter().any(|t| {
+        matches!(
+            t,
+            v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)
+                if is_controlled_planeswalker_filter(f)
+        )
+    });
+    has_you && has_pw
+}
+
+fn emblem_selector_is_source_free(sel: &PermanentSelector) -> bool {
+    !sel.attached_to_source
+        && !sel.exclude_source
+        && !sel.matches_source_entry_type
+        && !sel.matches_source_entry_color
+        && !sel.source_has_imprinted_creature
+        && !sel.attached_to_source_permanent
+        && !sel.attached_to_source_host
+        && !sel.paired_with_source
+        && sel.station_at.is_none()
+        && sel
+            .source_condition
+            .as_ref()
+            .is_none_or(emblem_static_condition_is_safe)
+        && !matches!(
+            sel.controller,
+            ControllerSelector::SourceItself
+                | ControllerSelector::SourcePair
+                | ControllerSelector::SelfAtMaxSpeed
+                | ControllerSelector::EnchantedPlayer
+        )
+        && !matches!(
+            sel.name,
+            NameFilter::SharesWithSource | NameFilter::DifferentFromSource
+        )
+}
+
+fn emblem_static_condition_is_safe(cond: &StaticSourceCondition) -> bool {
+    match cond {
+        StaticSourceCondition::ControllerLifeAtMost(_)
+        | StaticSourceCondition::ControllerLifeAtLeast(_)
+        | StaticSourceCondition::ControllerControlsSubtype(_)
+        | StaticSourceCondition::OpponentControlsSubtype(_)
+        | StaticSourceCondition::OpponentsTurn
+        | StaticSourceCondition::ControllersTurn
+        | StaticSourceCondition::Delirium
+        | StaticSourceCondition::Metalcraft
+        | StaticSourceCondition::Threshold
+        | StaticSourceCondition::ControlsCardType { .. }
+        | StaticSourceCondition::GraveyardCountAtLeast { .. }
+        | StaticSourceCondition::HandCountAtMost(_)
+        | StaticSourceCondition::HandCountAtLeast(_)
+        | StaticSourceCondition::NonlandPermanentsEnteredThisTurnAtLeast(_)
+        | StaticSourceCondition::AnyLibraryAtMost(_)
+        | StaticSourceCondition::AnyPlayerHandCountAtMost(_)
+        | StaticSourceCondition::MostCommonPermanentColor { .. }
+        | StaticSourceCondition::ControllerHasCityBlessing
+        | StaticSourceCondition::ControllerGainedLifeThisTurn
+        | StaticSourceCondition::ControllerLostLifeThisTurn
+        | StaticSourceCondition::OpponentLostLifeThisTurn
+        | StaticSourceCondition::ControllerAttackedThisTurn
+        | StaticSourceCondition::ControllerCastSpellsThisTurn(_)
+        | StaticSourceCondition::ControllerDiscardedThisTurn
+        | StaticSourceCondition::ControllerSacrificedThisTurn
+        | StaticSourceCondition::PermanentLeftBattlefieldThisTurn
+        | StaticSourceCondition::CreatureEnteredUnderControlThisTurn
+        | StaticSourceCondition::DescendedThisTurn
+        | StaticSourceCondition::CommittedCrimeThisTurn
+        | StaticSourceCondition::ControllerDrewCardsThisTurn(_) => true,
+        StaticSourceCondition::ControlsExactCount { selector, .. }
+        | StaticSourceCondition::ControlsMatching { selector, .. }
+        | StaticSourceCondition::OpponentControlsMatching { selector, .. } => {
+            emblem_selector_is_source_free(selector)
+        }
+        StaticSourceCondition::Not(inner) => emblem_static_condition_is_safe(inner),
+        StaticSourceCondition::And(a, b) | StaticSourceCondition::Or(a, b) => {
+            emblem_static_condition_is_safe(a) && emblem_static_condition_is_safe(b)
+        }
+        StaticSourceCondition::HasKeyword(_)
+        | StaticSourceCondition::SourceCounterAtLeast { .. }
+        | StaticSourceCondition::SourceAnyCounterAtLeast(_)
+        | StaticSourceCondition::SourceIsEquipped
+        | StaticSourceCondition::SourceIsEnchanted
+        | StaticSourceCondition::AttachedHostMatches(_)
+        | StaticSourceCondition::SourceIsTapped
+        | StaticSourceCondition::SourceIsUntapped
+        | StaticSourceCondition::SourceClassLevelAtLeast(_)
+        | StaticSourceCondition::SourceIsSolved
+        | StaticSourceCondition::SourceEnteredThisTurn
+        | StaticSourceCondition::SourcePaired
+        | StaticSourceCondition::SourceIsPrepared
+        | StaticSourceCondition::EntryOptionChosen(_)
+        | StaticSourceCondition::RoomDoorUnlocked(_)
+        | StaticSourceCondition::RoomFullyUnlocked
+        | StaticSourceCondition::Eval(_) => false,
     }
 }
 

@@ -6,6 +6,8 @@ pub(super) struct ProtectionSource {
     colors: BTreeSet<Color>,
     pub creature_subtypes: BTreeSet<CreatureTypeId>,
     pub card_types: BTreeSet<CardType>,
+    pub supertypes: BTreeSet<crate::program::Supertype>,
+    pub mana_value: Option<RulesInteger>,
     pub is_creature: bool,
     pub controller: Option<SeatId>,
     pub is_ability: bool,
@@ -29,6 +31,8 @@ impl From<&ObjectCharacteristics> for ProtectionSource {
             colors: source.current_colors.clone(),
             creature_subtypes: source.current_creature_subtypes.clone(),
             card_types: source.current_types.clone(),
+            supertypes: source.current_supertypes.clone(),
+            mana_value: Some(source.defined.mana_value.clone()),
             is_creature: source.is_creature(),
             controller: source.controller,
             is_ability: false,
@@ -45,6 +49,8 @@ impl From<&CopiableSpellTraits> for ProtectionSource {
             colors: source.colors.clone(),
             creature_subtypes: source.creature_subtypes.clone(),
             card_types: source.card_types.clone(),
+            supertypes: source.supertypes.clone(),
+            mana_value: None,
             is_creature: source.card_types.contains(&CardType::Creature),
             controller: None,
             is_ability: false,
@@ -62,6 +68,8 @@ impl From<&Program> for ProtectionSource {
             },
             creature_subtypes: source.creature_subtypes.clone(),
             card_types: source.card_types.clone(),
+            supertypes: source.supertypes.clone(),
+            mana_value: Some(source.mana_value()),
             is_creature: source.has_type(CardType::Creature),
             controller: None,
             is_ability: false,
@@ -123,6 +131,8 @@ impl EffectWindow {
                             &source.colors,
                             &source.card_types,
                             &source.creature_subtypes,
+                            &source.supertypes,
+                            source.mana_value.as_ref(),
                             source.is_creature,
                             source.controller,
                         )
@@ -210,6 +220,34 @@ impl EffectWindow {
                                     crate::characteristics::ProtectionFromQuality::Player(seat) => {
                                         source.controller == Some(*seat)
                                     }
+                                    crate::characteristics::ProtectionFromQuality::ManaValueAtMost(
+                                        max,
+                                    ) => source
+                                        .mana_value
+                                        .as_ref()
+                                        .is_some_and(|mv| *mv <= i64::from(*max).into()),
+                                    crate::characteristics::ProtectionFromQuality::ManaValueAtLeast(
+                                        min,
+                                    ) => source
+                                        .mana_value
+                                        .as_ref()
+                                        .is_some_and(|mv| *mv >= i64::from(*min).into()),
+                                    crate::characteristics::ProtectionFromQuality::Snow => source
+                                        .supertypes
+                                        .contains(&crate::program::Supertype::Snow),
+                                    crate::characteristics::ProtectionFromQuality::LegendaryCreatures => {
+                                        source.is_creature
+                                            && source
+                                                .supertypes
+                                                .contains(&crate::program::Supertype::Legendary)
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::Opponents => {
+                                        source.controller.is_some_and(|ctrl| ctrl != player)
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::OpponentCreatures => {
+                                        source.is_creature
+                                            && source.controller.is_some_and(|ctrl| ctrl != player)
+                                    }
                                 },
                                 _ => false,
                             })
@@ -239,6 +277,7 @@ impl EffectWindow {
                                 controller: None,
                                 is_ability: true,
                                 is_aura: false,
+                                ..Default::default()
                             })
                     })
                     .or_else(|| {
@@ -295,6 +334,7 @@ impl EffectWindow {
                         controller: None,
                         is_ability: false,
                         is_aura: false,
+                        ..Default::default()
                     })
             })
             .unwrap_or_else(|| ProtectionSource {
@@ -305,6 +345,7 @@ impl EffectWindow {
                 controller: source.object.controller(),
                 is_ability: false,
                 is_aura: false,
+                ..Default::default()
             })
     }
 
