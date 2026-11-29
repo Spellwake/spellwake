@@ -1689,16 +1689,7 @@ impl EffectWindow {
                             })
                             .ok_or(EffectError::InconsistentProgram),
                         TargetRef::Stack(sid) => self
-                            .window
-                            .entries()
-                            .iter()
-                            .find(|e| e.id() == sid)
-                            .and_then(|e| match e.kind() {
-                                StackKind::CardSpell(id) => {
-                                    self.copiable_program(*id).map(Program::mana_value)
-                                }
-                                _ => None,
-                            })
+                            .entry_spell_mana_value(sid)
                             .ok_or(EffectError::InconsistentProgram),
                         TargetRef::Player(_) => Err(EffectError::InconsistentProgram),
                     }
@@ -1894,14 +1885,10 @@ impl EffectWindow {
                     else {
                         return Err(EffectError::InconsistentProgram);
                     };
-                    let Some((object, last_power)) = &payload.exiled_cost_creature else {
+                    let Some((_object, last_power)) = &payload.exiled_cost_creature else {
                         return Ok(0.into());
                     };
-                    let power = self
-                        .current_characteristics(*object)?
-                        .and_then(|card| card.power_toughness.map(|stats| stats.derived.power))
-                        .unwrap_or_else(|| last_power.clone());
-                    Ok(power.max(0.into()))
+                    Ok(last_power.clone().max(0.into()))
                 }
                 (ValueObjectRef::ExiledCostCreature, ObjectStatKind::ManaValue) => {
                     let entry = cursor.ok_or(EffectError::WrongResolutionFrame)?.entry;
@@ -1912,9 +1899,10 @@ impl EffectWindow {
                     let Some((object, _)) = &payload.exiled_cost_creature else {
                         return Ok(0.into());
                     };
-                    let mv = self
-                        .copiable_program(*object)
-                        .map(Program::mana_value)
+                    let mv = payload
+                        .exiled_cost_mana_value
+                        .clone()
+                        .or_else(|| self.copiable_program(*object).map(Program::mana_value))
                         .unwrap_or_else(|| 0.into());
                     Ok(mv.max(0.into()))
                 }
@@ -4087,11 +4075,17 @@ impl EffectWindow {
                     let opponents = self
                         .combat_rules
                         .opponents(self.window.participants(), controller)?;
+                    let evaluated = self.evaluated_characteristics()?;
                     let defenders: BTreeSet<SeatId> = self
                         .combat()
                         .map(|c| {
                             c.attackers()
-                                .filter(|a| opponents.contains(&a.defender()))
+                                .filter(|a| {
+                                    opponents.contains(&a.defender())
+                                        && evaluated
+                                            .get(a.combatant().object())
+                                            .is_some_and(|o| o.controller == Some(controller))
+                                })
                                 .map(crate::combat::AttackingCreature::defender)
                                 .collect()
                         })

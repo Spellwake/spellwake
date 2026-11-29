@@ -4140,7 +4140,13 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .combat
                     .map(|c| {
                         c.attackers()
-                            .filter(|a| opp_set.contains(&a.defender()))
+                            .filter(|a| {
+                                opp_set.contains(&a.defender())
+                                    && ctx
+                                        .objects
+                                        .get(&a.combatant().object())
+                                        .is_some_and(|o| o.controller == Some(ctx.controller))
+                            })
                             .map(crate::combat::AttackingCreature::defender)
                             .collect()
                     })

@@ -2111,10 +2111,7 @@ pub(crate) fn lower_resolution_condition(
                 );
                 return Ok(rc_or(ctrl, opp));
             }
-            if matches!(
-                player,
-                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
-            ) {
+            if *player == v2::PlayerRef::AnyOpponent {
                 return Ok(rc_ge_u16(
                     EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentMaxCounter(ck)),
                     *min_count,
@@ -2139,6 +2136,15 @@ pub(crate) fn lower_resolution_condition(
             min_count,
         } => lower_permanent_entered_this_turn_condition(filter, *controller, *min_count, ctx),
         v2::ConditionExpr::SacrificedPermanentThisTurn { player, filter } => {
+            if matches!(
+                player,
+                v2::PlayerRef::EachOpponent
+                    | v2::PlayerRef::EachPlayer
+                    | v2::PlayerRef::EachOtherPlayer
+                    | v2::PlayerRef::EachOtherOpponent
+            ) {
+                return Err(LoweringError::Unsupported("v2:cond:sacrificed-quantifier"));
+            }
             let players = lower_world_affected_players(*player, ctx)?;
             let obj_filter = lower_object_filter(filter, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::PlayerStat(
@@ -2886,6 +2892,19 @@ fn lower_player_turn_event_condition(
                         return Err(LoweringError::Unsupported("v2:cond:spell-cast-multi-zone"));
                     }
                 };
+                if matches!(
+                    player,
+                    v2::PlayerRef::EachOpponent
+                        | v2::PlayerRef::EachPlayer
+                        | v2::PlayerRef::EachOtherPlayer
+                        | v2::PlayerRef::EachOtherOpponent
+                ) || (matches!(
+                    player,
+                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyPlayer
+                ) && min_count > 1)
+                {
+                    return Err(LoweringError::Unsupported("v2:cond:spell-cast-quantifier"));
+                }
                 let players = lower_world_affected_players(player, ctx)?;
                 let obj_filter = lower_object_filter(&cleaned, ctx)?;
                 return Ok(rc_ge_u16(
@@ -2907,11 +2926,26 @@ fn lower_player_turn_event_condition(
                         PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::CastSpells),
                     )))
                 }
+                v2::PlayerRef::AnyPlayer if min_count == 1 => Ok(rc_ge_one(
+                    EngineValueExpr::PlayerStat(PlayerStatExpr::SpellsCastMatchingThisTurn {
+                        players: AffectedPlayers::EachPlayer,
+                        filter: Box::new(EngineObjectFilter::any()),
+                        from_zone: None,
+                    }),
+                )),
+                v2::PlayerRef::AnyOpponent
+                | v2::PlayerRef::EachOpponent
+                | v2::PlayerRef::AnyPlayer
+                | v2::PlayerRef::EachPlayer
+                | v2::PlayerRef::EachOtherPlayer
+                | v2::PlayerRef::EachOtherOpponent => {
+                    Err(LoweringError::Unsupported("v2:cond:spell-cast-quantifier"))
+                }
                 other => {
-                    let players = lower_world_affected_players(other, ctx)?;
+                    let rp = lower_world_resolving_player(other, ctx)?;
                     Ok(rc_ge_u16(
                         EngineValueExpr::PlayerStat(PlayerStatExpr::SpellsCastMatchingThisTurn {
-                            players,
+                            players: AffectedPlayers::One(rp),
                             filter: Box::new(EngineObjectFilter::any()),
                             from_zone: None,
                         }),
@@ -2993,17 +3027,10 @@ fn lower_player_turn_event_condition(
                     EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLifeLostThisTurn),
                     min_count,
                 )),
-                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
-                    if min_count == 1 {
-                        Ok(rc_ge_one(EngineValueExpr::PlayerStat(
-                            PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::LostLife),
-                        )))
-                    } else {
-                        Ok(rc_ge_u16(
-                            EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentsLifeLostThisTurn),
-                            min_count,
-                        ))
-                    }
+                v2::PlayerRef::AnyOpponent if min_count == 1 => {
+                    Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                        PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::LostLife),
+                    )))
                 }
                 _ => Err(LoweringError::Unsupported("v2:cond:life-lost-player")),
             }
@@ -3580,11 +3607,23 @@ fn lower_player_check_condition(
             v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::Attacked),
             ))),
+            v2::PlayerRef::AnyPlayer => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::AttackedMatchingThisTurn {
+                    players: AffectedPlayers::EachPlayer,
+                    filter: Box::new(EngineObjectFilter::creature()),
+                },
+            ))),
+            v2::PlayerRef::EachOpponent
+            | v2::PlayerRef::EachPlayer
+            | v2::PlayerRef::EachOtherPlayer
+            | v2::PlayerRef::EachOtherOpponent => Err(LoweringError::Unsupported(
+                "v2:cond:player:attacked-this-turn-quantifier",
+            )),
             other => {
-                let players = lower_world_affected_players(other, ctx)?;
+                let rp = lower_world_resolving_player(other, ctx)?;
                 Ok(rc_ge_one(EngineValueExpr::PlayerStat(
                     PlayerStatExpr::AttackedMatchingThisTurn {
-                        players,
+                        players: AffectedPlayers::One(rp),
                         filter: Box::new(EngineObjectFilter::creature()),
                     },
                 )))
@@ -3594,9 +3633,9 @@ fn lower_player_check_condition(
             v2::PlayerRef::You => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::ControllerIsMonarch,
             ))),
-            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => Ok(rc_ge_one(
-                EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentIsMonarch),
-            )),
+            v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::OpponentIsMonarch,
+            ))),
             _ => Err(LoweringError::Unsupported("v2:cond:player:monarch")),
         },
         v2::PlayerConditionKind::HasFullParty => {
@@ -3717,11 +3756,9 @@ fn lower_player_check_condition(
             v2::PlayerRef::You => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
                 PlayerStatExpr::ControllerLifeLostThisTurn,
             ))),
-            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
-                Ok(rc_ge_one(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::LostLife),
-                )))
-            }
+            v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::LostLife),
+            ))),
             _ => Err(LoweringError::Unsupported(
                 "v2:cond:player:lost-life-this-turn-other",
             )),
@@ -3761,13 +3798,11 @@ fn lower_player_check_condition(
             v2::PlayerRef::AnyOpponent if combat_only => Ok(rc_ge_one(
                 EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentsDealtCombatDamageThisTurn),
             )),
-            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent if !combat_only => {
-                Ok(rc_ge_one(EngineValueExpr::PlayerStat(
-                    PlayerStatExpr::OpponentDealtDamageThisTurn {
-                        noncombat_only: false,
-                    },
-                )))
-            }
+            v2::PlayerRef::AnyOpponent if !combat_only => Ok(rc_ge_one(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentDealtDamageThisTurn {
+                    noncombat_only: false,
+                }),
+            )),
             _ => Err(LoweringError::Unsupported("v2:cond:player:dealt-damage")),
         },
         v2::PlayerConditionKind::LifeAboveStarting { margin } => {
@@ -3795,11 +3830,30 @@ fn lower_player_check_condition(
                 EngineValueExpr::PlayerStat(PlayerStatExpr::AttackingCreaturesThisTurn),
                 min_count,
             )),
+            v2::PlayerRef::AnyOpponent if min_count == 1 => {
+                Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::OpponentStatThisTurn(OpponentTurnStat::Attacked),
+                )))
+            }
+            v2::PlayerRef::AnyPlayer if min_count == 1 => Ok(rc_ge_one(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::AttackedMatchingThisTurn {
+                    players: AffectedPlayers::EachPlayer,
+                    filter: Box::new(EngineObjectFilter::creature()),
+                }),
+            )),
+            v2::PlayerRef::AnyOpponent
+            | v2::PlayerRef::EachOpponent
+            | v2::PlayerRef::AnyPlayer
+            | v2::PlayerRef::EachPlayer
+            | v2::PlayerRef::EachOtherPlayer
+            | v2::PlayerRef::EachOtherOpponent => Err(LoweringError::Unsupported(
+                "v2:cond:player:attacked-with-count-quantifier",
+            )),
             other => {
-                let players = lower_world_affected_players(other, ctx)?;
+                let rp = lower_world_resolving_player(other, ctx)?;
                 Ok(rc_ge_u16(
                     EngineValueExpr::PlayerStat(PlayerStatExpr::AttackedMatchingThisTurn {
-                        players,
+                        players: AffectedPlayers::One(rp),
                         filter: Box::new(EngineObjectFilter::creature()),
                     }),
                     min_count,

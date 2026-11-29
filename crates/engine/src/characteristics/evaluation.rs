@@ -348,7 +348,7 @@ pub(crate) fn evaluate(
             cannot_be_targeted_by_colors: crate::program::ColorMask::EMPTY,
             cannot_be_targeted_by_spells_of_colors: crate::program::ColorMask::EMPTY,
             cannot_be_targeted_by_spells: false,
-            cannot_be_targeted_by_non_colors: crate::program::ColorMask::EMPTY,
+            cannot_be_targeted_by_non_colors: Vec::new(),
             cannot_be_targeted_by_opponent_spells_of_colors: crate::program::ColorMask::EMPTY,
             cannot_be_enchanted_by_other_auras: BTreeSet::new(),
             protection_exempt_attachments: BTreeSet::new(),
@@ -929,8 +929,9 @@ pub(crate) fn evaluate(
                         if any_spell {
                             target.cannot_be_targeted_by_spells = true;
                         }
-                        target.cannot_be_targeted_by_non_colors =
-                            target.cannot_be_targeted_by_non_colors.union(non_colors);
+                        if !non_colors.is_empty() {
+                            target.cannot_be_targeted_by_non_colors.push(non_colors);
+                        }
                         target.cannot_be_targeted_by_opponent_spells_of_colors = target
                             .cannot_be_targeted_by_opponent_spells_of_colors
                             .union(opponent_spells_of_colors);
@@ -3018,7 +3019,7 @@ fn generate(
                             ResolvedPart::RetainSourceAttachmentOnProtection(sentinel)
                         }
                         StaticPart::GrantProtectionControlledColors => {
-                            let ctrl = objects.get(&sentinel).and_then(|o| o.controller);
+                            let ctrl = Some(controller);
                             let mut kws = Vec::new();
                             if let Some(seat) = ctrl {
                                 let mut colors = BTreeSet::new();
@@ -3845,6 +3846,11 @@ fn apply_part(
             object
                 .suppressed_keywords
                 .extend(&change.suppressed_keywords);
+            if !change.removed_keywords.is_empty() {
+                object
+                    .keywords
+                    .retain(|keyword| !change.removed_keywords.contains(keyword));
+            }
             object.keywords.extend(&change.granted_keywords);
             object
                 .keywords

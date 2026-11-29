@@ -2540,6 +2540,9 @@ impl ValueExpr {
                                 event: TriggerEvent::PlayerAction {
                                     action: PlayerTriggerAction::SagaFinalChapterResolved,
                                     ..
+                                } | TriggerEvent::ScopedPlayerAction {
+                                    action: PlayerTriggerAction::SagaFinalChapterResolved,
+                                    ..
                                 },
                                 ..
                             },
@@ -3194,7 +3197,8 @@ impl ValueExpr {
                 | PlayerStatExpr::ControlledDistinctNames { filter, .. }
                 | PlayerStatExpr::FilteredEnteredThisTurn { filter, .. }
                 | PlayerStatExpr::FilteredCounterTotal { filter, .. }
-                | PlayerStatExpr::DistinctManaValuesMatching { filter, .. } => filter
+                | PlayerStatExpr::DistinctManaValuesMatching { filter, .. }
+                | PlayerStatExpr::DistinctCardTypesMatching { filter, .. } => filter
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction),
                 _ => Ok(()),

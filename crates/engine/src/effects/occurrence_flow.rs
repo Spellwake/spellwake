@@ -1217,6 +1217,12 @@ impl EffectWindow {
                         .cards_drawn_this_turn
                         .get(&player)
                         .map_or_else(|| 1.into(), |count| count.plus(&1.into()));
+                    let draw_count = self
+                        .characteristics
+                        .cards_drawn_this_turn_counts
+                        .entry(player)
+                        .or_insert(0);
+                    *draw_count = draw_count.saturating_add(1);
                     let (after_evaluated, state, records) = {
                         let previous = context.view_with_evaluated(&before, before_evaluated);
                         let current = context.view_with_cards(next.cards())?;
@@ -1250,6 +1256,34 @@ impl EffectWindow {
                                                         }
                                                         crate::program::PlayerRelation::AnyParticipant => {
                                                             true
+                                                        }
+                                                    }
+                                                }
+                                                crate::program::TriggerEvent::ScopedPlayerAction {
+                                                    player: scope,
+                                                    action:
+                                                        crate::program::PlayerTriggerAction::DrewCard {
+                                                            nth_each_turn: Some(number),
+                                                        },
+                                                } if ordinal == i64::from(number.get()).into() => {
+                                                    match scope {
+                                                        crate::program::TriggerPlayerScope::Relation(rel) => match rel {
+                                                            crate::program::PlayerRelation::Controller => ctrl == player,
+                                                            crate::program::PlayerRelation::Opponent => ctrl != player,
+                                                            crate::program::PlayerRelation::AnyParticipant => true,
+                                                        },
+                                                        crate::program::TriggerPlayerScope::EnchantedPlayer => {
+                                                            source.attached_to == Some(TargetRef::Player(player))
+                                                        }
+                                                        crate::program::TriggerPlayerScope::AttachedHostController => {
+                                                            matches!(
+                                                                source.attached_to,
+                                                                Some(TargetRef::Object(host))
+                                                                    if current.evaluated.get(host).and_then(|v| v.controller) == Some(player)
+                                                            )
+                                                        }
+                                                        crate::program::TriggerPlayerScope::Monarch => {
+                                                            current.characteristics.monarch == Some(player)
                                                         }
                                                     }
                                                 }
@@ -2903,14 +2937,7 @@ impl EffectWindow {
                             .insert(pair.blocker);
                     }
                 }
-                RulesOccurrence::CardDrawOrdinal { player, .. } => {
-                    let count = self
-                        .characteristics
-                        .cards_drawn_this_turn_counts
-                        .entry(*player)
-                        .or_insert(0);
-                    *count = count.saturating_add(1);
-                }
+                RulesOccurrence::CardDrawOrdinal { .. } => {}
                 RulesOccurrence::PermanentTargeted {
                     object, controller, ..
                 } => {

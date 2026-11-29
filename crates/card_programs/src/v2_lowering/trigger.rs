@@ -53,6 +53,7 @@ use crate::v2_lowering::{
 pub(crate) fn lower_triggered_ability(
     spec: &v2::TriggerSpec,
     body: &[v2::Effect],
+    is_attachment: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Vec<TriggeredAbility>> {
     let mut inline_once_each_turn = false;
@@ -140,21 +141,31 @@ pub(crate) fn lower_triggered_ability(
                     events: other_events,
                     intervening_if: rest_cond,
                 };
-                split_out.extend(lower_triggered_ability(&other_spec, &exec_effects, ctx)?);
+                split_out.extend(lower_triggered_ability(
+                    &other_spec,
+                    &exec_effects,
+                    is_attachment,
+                    ctx,
+                )?);
             }
             for draw_ev in draw_events {
                 let draw_spec = v2::TriggerSpec {
                     events: vec![draw_ev],
                     intervening_if: effective_spec.intervening_if.clone(),
                 };
-                split_out.extend(lower_triggered_ability(&draw_spec, &exec_effects, ctx)?);
+                split_out.extend(lower_triggered_ability(
+                    &draw_spec,
+                    &exec_effects,
+                    is_attachment,
+                    ctx,
+                )?);
             }
             return Ok(split_out);
         }
     }
 
     let (specs, mut grouping, _world_cond) =
-        match lower_trigger_events_inner(effective_spec, true, ctx) {
+        match lower_trigger_events_inner(effective_spec, true, is_attachment, ctx) {
             Ok(ok) => ok,
             Err(LoweringError::Unsupported("v2:trigger-incompatible-grouping"))
                 if effective_spec.events.len() > 1
@@ -172,7 +183,12 @@ pub(crate) fn lower_triggered_ability(
                         events: vec![ev.clone()],
                         intervening_if: effective_spec.intervening_if.clone(),
                     };
-                    split_out.extend(lower_triggered_ability(&single_spec, &exec_effects, ctx)?);
+                    split_out.extend(lower_triggered_ability(
+                        &single_spec,
+                        &exec_effects,
+                        is_attachment,
+                        ctx,
+                    )?);
                 }
                 return Ok(split_out);
             }
@@ -456,12 +472,13 @@ pub(crate) fn lower_trigger_events(
     TriggerGrouping,
     Option<ResolutionCondition>,
 )> {
-    lower_trigger_events_inner(spec, false, ctx)
+    lower_trigger_events_inner(spec, false, false, ctx)
 }
 
 fn lower_trigger_events_inner(
     spec: &v2::TriggerSpec,
     allow_self_dies_had_counters: bool,
+    is_attachment: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(
     Vec<EngineTriggerSpec>,
@@ -511,6 +528,7 @@ fn lower_trigger_events_inner(
                 *from_outside_hand,
                 true,
                 &extracted.spell_cast_keywords,
+                is_attachment,
                 ctx,
             )?;
             lowered_specs.push(built);
@@ -518,8 +536,13 @@ fn lower_trigger_events_inner(
             continue;
         }
 
-        let (mut ev_specs, ev_grouping) =
-            lower_single_trigger_event(&spec.events[idx], attacking_alone, &extracted, ctx)?;
+        let (mut ev_specs, ev_grouping) = lower_single_trigger_event(
+            &spec.events[idx],
+            attacking_alone,
+            &extracted,
+            is_attachment,
+            ctx,
+        )?;
         grouping = merge_grouping(grouping, ev_grouping)?;
         lowered_specs.append(&mut ev_specs);
         idx += 1;
@@ -1204,6 +1227,7 @@ fn lower_single_trigger_event(
     event: &v2::TriggerEvent,
     attacking_alone: bool,
     extracted: &ExtractedTriggerHeaderConds,
+    is_attachment: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
     match event {
@@ -1238,6 +1262,7 @@ fn lower_single_trigger_event(
                 *from_outside_hand,
                 false,
                 &extracted.spell_cast_keywords,
+                is_attachment,
                 ctx,
             )?;
             Ok((vec![spec], TriggerGrouping::EachOccurrence))
@@ -1248,7 +1273,7 @@ fn lower_single_trigger_event(
                     "v2:trigger-spell-copied-filtered",
                 ));
             }
-            let scope = lower_trigger_player_scope(*caster)?;
+            let scope = lower_trigger_player_scope(*caster, is_attachment)?;
             Ok((
                 vec![player_action_spec(
                     scope,
@@ -1321,7 +1346,7 @@ fn lower_single_trigger_event(
             _ => Err(LoweringError::Unsupported("v2:trigger-step-ends")),
         },
         v2::TriggerEvent::PermanentSacrificed { player, subject } => {
-            let scope = lower_trigger_player_scope(*player)?;
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
             let (filters, raw_grouping) = lower_trigger_subject_list(subject, ctx)?;
             let grouping = if raw_grouping == TriggerGrouping::OneOrMoreTogether {
                 TriggerGrouping::OneOrMoreByPlayer
@@ -1350,7 +1375,7 @@ fn lower_single_trigger_event(
             if let v2::SubjectRef::Player(player) = subject
                 && matches!(kind, Some(v2::CounterKind::Energy))
             {
-                let scope = lower_trigger_player_scope(*player)?;
+                let scope = lower_trigger_player_scope(*player, is_attachment)?;
                 return Ok((
                     vec![player_action_spec(scope, PlayerTriggerAction::GainedEnergy)],
                     TriggerGrouping::EachOccurrence,
@@ -1491,7 +1516,7 @@ fn lower_single_trigger_event(
             ctx,
         ),
         v2::TriggerEvent::Cycled { player, self_card } => {
-            let scope = lower_trigger_player_scope(*player)?;
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
             let mut spec = player_action_spec(
                 scope,
                 PlayerTriggerAction::Cycled {
@@ -1504,7 +1529,7 @@ fn lower_single_trigger_event(
             Ok((vec![spec], TriggerGrouping::EachOccurrence))
         }
         v2::TriggerEvent::NthCardDrawn { player, nth } => {
-            let scope = lower_trigger_player_scope(*player)?;
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
             let nz = NonZeroU16::new(u16::from(*nth))
                 .ok_or(LoweringError::Unsupported("v2:trigger-nth-draw-zero"))?;
             Ok((
@@ -1657,7 +1682,7 @@ fn lower_single_trigger_event(
             ))
         }
         v2::TriggerEvent::RolledDie { player, value } => {
-            let scope = lower_trigger_player_scope(*player)?;
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
             let exact = (*value > 0).then_some(u16::from(*value));
             Ok((
                 vec![player_action_spec(
@@ -1678,7 +1703,7 @@ fn lower_single_trigger_event(
             Err(LoweringError::Unsupported("v2:trigger-lose-control"))
         }
         v2::TriggerEvent::Expend { player, amount } => {
-            let scope = lower_trigger_player_scope(*player)?;
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
             Ok((
                 vec![player_action_spec(
                     scope,
@@ -1701,7 +1726,7 @@ fn lower_single_trigger_event(
             Ok((specs, grouping))
         }
         v2::TriggerEvent::ForcedDiscard { player, subject } => {
-            let scope = lower_trigger_player_scope(*player)?;
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
             let is_self = matches!(subject, v2::SubjectRef::SelfObject);
             let card_filter = match subject {
                 v2::SubjectRef::SelfObject => Some(ObjectFilter::self_object()),
@@ -1726,9 +1751,12 @@ fn lower_single_trigger_event(
             }
             Ok((vec![spec], TriggerGrouping::EachOccurrence))
         }
-        v2::TriggerEvent::PlayerAction { player, action } => {
-            lower_player_action_trigger(*player, *action, extracted.except_first_draw_step)
-        }
+        v2::TriggerEvent::PlayerAction { player, action } => lower_player_action_trigger(
+            *player,
+            *action,
+            extracted.except_first_draw_step,
+            is_attachment,
+        ),
         v2::TriggerEvent::SubjectState { subject, event: ev } => {
             lower_subject_state_trigger(subject, *ev, ctx)
         }
@@ -1736,7 +1764,7 @@ fn lower_single_trigger_event(
             player,
             kind,
             filter,
-        } => lower_player_object_trigger(*player, *kind, filter.as_ref(), ctx),
+        } => lower_player_object_trigger(*player, *kind, filter.as_ref(), is_attachment, ctx),
         v2::TriggerEvent::LandAbilityAddsMana {
             chosen_color_only: true,
             ..
@@ -1777,7 +1805,7 @@ fn lower_single_trigger_event(
             _ => Err(LoweringError::Unsupported("v2:trigger-keyword-cost-paid")),
         },
         v2::TriggerEvent::PlayerShufflesLibrary { player } => {
-            let scope = lower_trigger_player_scope(*player)?;
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
             Ok((
                 vec![player_action_spec(
                     scope,
@@ -2222,9 +2250,10 @@ fn lower_spell_cast_event(
     from_outside_hand: bool,
     include_copy: bool,
     extra_keywords: &[v2::KeywordKind],
+    is_attachment: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<EngineTriggerSpec> {
-    let scope = lower_trigger_player_scope(caster)?;
+    let scope = lower_trigger_player_scope(caster, is_attachment)?;
     if spell.is_none() && caster == v2::PlayerRef::You {
         let mut sf = SpellFilter::any();
         if from_outside_hand {
@@ -2821,6 +2850,7 @@ fn lower_player_action_trigger(
     player: v2::PlayerRef,
     action: v2::PlayerTriggerKind,
     except_first_draw_step: bool,
+    is_attachment: bool,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
     if matches!(action, v2::PlayerTriggerKind::IsAttacked) {
         let mode = match player {
@@ -2837,7 +2867,7 @@ fn lower_player_action_trigger(
             TriggerGrouping::OneOrMoreByPlayer,
         ));
     }
-    let scope = lower_trigger_player_scope(player)?;
+    let scope = lower_trigger_player_scope(player, is_attachment)?;
     let spec = match action {
         v2::PlayerTriggerKind::CardDrawn => {
             let engine_action = if except_first_draw_step {
@@ -3107,9 +3137,10 @@ fn lower_player_object_trigger(
     player: v2::PlayerRef,
     kind: v2::PlayerObjectTriggerKind,
     filter: Option<&v2::ObjectFilter>,
+    is_attachment: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
-    let scope = lower_trigger_player_scope(player)?;
+    let scope = lower_trigger_player_scope(player, is_attachment)?;
     match kind {
         v2::PlayerObjectTriggerKind::ControlNo => {
             if scope != TriggerPlayerScope::Relation(PlayerRelation::Controller) {
@@ -3191,7 +3222,8 @@ fn lower_player_object_trigger(
                 || (!types.is_empty()
                     && (types.0 & !(AstCardTypeMask::INSTANT.0 | AstCardTypeMask::SORCERY.0)) == 0)
             {
-                let spell_spec = lower_spell_cast_event(player, Some(f), false, false, &[], ctx)?;
+                let spell_spec =
+                    lower_spell_cast_event(player, Some(f), false, false, &[], is_attachment, ctx)?;
                 Ok((vec![spell_spec], TriggerGrouping::EachOccurrence))
             } else if is_any_card_filter(f) {
                 let spell_spec = EngineTriggerSpec::new(EngineTriggerEvent::SpellCast {
@@ -3320,7 +3352,10 @@ fn lower_trigger_player_relation(player: v2::PlayerRef) -> LowerResult<PlayerRel
     }
 }
 
-fn lower_trigger_player_scope(player: v2::PlayerRef) -> LowerResult<TriggerPlayerScope> {
+fn lower_trigger_player_scope(
+    player: v2::PlayerRef,
+    is_attachment: bool,
+) -> LowerResult<TriggerPlayerScope> {
     match player {
         v2::PlayerRef::You => Ok(TriggerPlayerScope::Relation(PlayerRelation::Controller)),
         v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
@@ -3330,7 +3365,7 @@ fn lower_trigger_player_scope(player: v2::PlayerRef) -> LowerResult<TriggerPlaye
             Ok(TriggerPlayerScope::Relation(PlayerRelation::AnyParticipant))
         }
         v2::PlayerRef::EnchantedPlayer => Ok(TriggerPlayerScope::EnchantedPlayer),
-        v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController => {
+        v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController if is_attachment => {
             Ok(TriggerPlayerScope::AttachedHostController)
         }
         _ => Err(LoweringError::Unsupported("v2:trigger-player-scope")),

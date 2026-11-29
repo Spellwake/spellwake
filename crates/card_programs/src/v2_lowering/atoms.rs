@@ -14,11 +14,11 @@ use spellwake_engine::{
     mana::{HybridAlternative, HybridSymbol, ManaCost, ManaType},
     program::{
         AffectedPlayers, BodyTarget, CardType, CardTypeMask as EngineCardTypeMask,
-        ColorMask as EngineColorMask, CombatFilter, Comparison, ControllerFilter, EffectManaYield,
-        ImpulsePlayDuration, Instruction, ObjectClause, ObjectFilter as EngineObjectFilter,
-        ObjectFilterFlags, ObjectStatKind, ResolvingPlayer, SourceZoneFilter, SourceZoneKind,
-        StackTargetKind, Supertype, SupertypeMask as EngineSupertypeMask, TargetZone,
-        ValueExpr as EngineValueExpr, ValueZone,
+        ColorMask as EngineColorMask, Comparison, ControllerFilter, EffectManaYield,
+        ImpulsePlayDuration, Instruction, ObjectFilter as EngineObjectFilter, ObjectFilterFlags,
+        ObjectStatKind, ResolvingPlayer, SourceZoneFilter, SourceZoneKind, StackTargetKind,
+        Supertype, SupertypeMask as EngineSupertypeMask, TargetZone, ValueExpr as EngineValueExpr,
+        ValueZone,
     },
     toolbox::{
         BindingId, GraveyardSemantics, LibraryOrderPos, ObjectQuery, PlayerSelector, QueryZone,
@@ -1147,7 +1147,10 @@ pub(crate) fn lower_keyword_kind_plain(kind: v2::KeywordKind) -> LowerResult<Key
         v2::KeywordKind::SplitSecond => Ok(KeywordAbility::SplitSecond),
         v2::KeywordKind::Rebound => Ok(KeywordAbility::Rebound),
         v2::KeywordKind::Retrace => Ok(KeywordAbility::Retrace),
-        v2::KeywordKind::Partner | v2::KeywordKind::FriendsForever => Ok(KeywordAbility::Partner),
+        v2::KeywordKind::Partner => Ok(KeywordAbility::Partner),
+        v2::KeywordKind::FriendsForever => {
+            Err(LoweringError::Unsupported("v2:keyword:friends-forever"))
+        }
         v2::KeywordKind::Plainswalk => Ok(KeywordAbility::Plainswalk),
         v2::KeywordKind::Islandwalk => Ok(KeywordAbility::Islandwalk),
         v2::KeywordKind::Swampwalk => Ok(KeywordAbility::Swampwalk),
@@ -1638,17 +1641,43 @@ pub(crate) fn lower_impulse_duration(dur: &v2::Duration) -> LowerResult<ImpulseP
         )),
         v2::Duration::ForAsLongAs(cond) => match cond.as_ref() {
             v2::ConditionExpr::SubjectCheck {
+                subject,
                 kind: v2::SubjectConditionKind::RemainsExiled,
-                ..
+            } if matches!(
+                subject.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::Them
+                        | v2::AnaphoraRef::ThatCard
+                        | v2::AnaphoraRef::ThoseCards
+                        | v2::AnaphoraRef::TheExiledCard
+                        | v2::AnaphoraRef::ExiledObject
+                )
+            ) =>
+            {
+                Ok(ImpulsePlayDuration::WhileExiled)
             }
-            | v2::ConditionExpr::InZone {
+            v2::ConditionExpr::InZone {
+                subject,
                 zone:
                     v2::ZoneRef {
                         zone: v2::ZoneKind::Exile,
-                        ..
+                        owner: v2::ZoneOwner::Default | v2::ZoneOwner::Any | v2::ZoneOwner::All,
                     },
-                ..
-            } => Ok(ImpulsePlayDuration::WhileExiled),
+            } if matches!(
+                subject.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::Them
+                        | v2::AnaphoraRef::ThatCard
+                        | v2::AnaphoraRef::ThoseCards
+                        | v2::AnaphoraRef::TheExiledCard
+                        | v2::AnaphoraRef::ExiledObject
+                )
+            ) =>
+            {
+                Ok(ImpulsePlayDuration::WhileExiled)
+            }
             _ => Err(LoweringError::Unsupported(
                 "v2:impulse-duration:for-as-long-as",
             )),
@@ -2806,14 +2835,14 @@ fn lower_target_object_filter(
             .filter(|p| !matches!(p, v2::FilterPredicate::NotManaAbility))
             .collect();
 
-        // Preserve "ability that targets a permanent you control" target kind first.
+        // Preserve unambiguous "ability that targets each/all permanent(s) you control"
+        // (SubjectRef::Group is ambiguous with "from a permanent you control" in v2 grammar).
         if filter.all_types.is_empty()
             && filter.any_types.is_empty()
             && filter.controller.is_none()
             && filter.color_arity.is_none()
             && let [v2::FilterPredicate::TargetsSubject(subj)] = extra_preds.as_slice()
-            && let v2::SubjectRef::Group(tf) | v2::SubjectRef::Each(tf) | v2::SubjectRef::All(tf) =
-                subj.as_ref()
+            && let v2::SubjectRef::Each(tf) | v2::SubjectRef::All(tf) = subj.as_ref()
             && tf.any_permanent
             && tf.controller == Some(ast::ControllerRelation::You)
             && tf.owner.is_none()
@@ -2836,8 +2865,17 @@ fn lower_target_object_filter(
             && tf.stat_bounds.is_empty()
             && tf.flags.is_empty()
             && tf.predicates.is_empty()
+            && !tf.any_card
+            && !tf.any_spell
+            && !tf.is_ability
         {
             return Ok(BodyTarget::STACK_ENTRY_TARGETING_CONTROLLED_PERMANENT);
+        }
+
+        // The v2 grammar maps both "from a <source>" and "that targets a <permanent>"
+        // to TargetsSubject(Group(tf)), so fail closed on any remaining extra predicates.
+        if !extra_preds.is_empty() {
+            return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
         }
 
         let extract_disjunctive_types =
@@ -2858,73 +2896,16 @@ fn lower_target_object_filter(
             Some(_) => return Err(LoweringError::Unsupported("v2:target:filtered-ability")),
         };
 
-        let mut colorless_source = match filter.color_arity {
+        let colorless_source = match filter.color_arity {
             None => false,
             Some(ast::ColorArity::Colorless) => true,
             Some(_) => return Err(LoweringError::Unsupported("v2:target:filtered-ability")),
         };
 
-        let Some(mut source_types) = extract_disjunctive_types(filter.all_types, filter.any_types)
+        let Some(source_types) = extract_disjunctive_types(filter.all_types, filter.any_types)
         else {
             return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
         };
-
-        match extra_preds.as_slice() {
-            [] => {}
-            [v2::FilterPredicate::TargetsSubject(subj)] => {
-                // `from a <type/colorless> source` attaches `TargetsSubject(Group(src_flt))`
-                // where the noun `source` sets `any_permanent = true`.
-                let v2::SubjectRef::Group(tf) = subj.as_ref() else {
-                    return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
-                };
-                let tf_clean = tf.any_permanent
-                    && tf.controller.is_none()
-                    && tf.owner.is_none()
-                    && tf.forbidden_types.is_empty()
-                    && tf.required_supertypes.is_empty()
-                    && tf.forbidden_supertypes.is_empty()
-                    && tf.subtypes.is_empty()
-                    && tf.forbidden_subtypes.is_empty()
-                    && tf.any_colors.is_empty()
-                    && tf.forbidden_colors.is_empty()
-                    && tf.zones.is_empty()
-                    && tf.combat.is_none()
-                    && tf.tapped.is_none()
-                    && tf.token.is_none()
-                    && tf.required_keywords.is_empty()
-                    && tf.forbidden_keywords.is_empty()
-                    && tf.stat_bounds.is_empty()
-                    && tf.flags.is_empty()
-                    && tf.predicates.is_empty()
-                    && !tf.any_card
-                    && !tf.any_spell
-                    && !tf.is_ability;
-                if !tf_clean {
-                    return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
-                }
-                let Some(tf_types) = extract_disjunctive_types(tf.all_types, tf.any_types) else {
-                    return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
-                };
-                let tf_colorless = match tf.color_arity {
-                    None => false,
-                    Some(ast::ColorArity::Colorless) => true,
-                    Some(_) => {
-                        return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
-                    }
-                };
-                if tf_types.is_empty() && !tf_colorless {
-                    return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
-                }
-                if !source_types.is_empty() && !tf_types.is_empty() && source_types != tf_types {
-                    return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
-                }
-                if source_types.is_empty() {
-                    source_types = tf_types;
-                }
-                colorless_source |= tf_colorless;
-            }
-            _ => return Err(LoweringError::Unsupported("v2:target:filtered-ability")),
-        }
 
         if source_types.is_empty() {
             match (controller, colorless_source) {
@@ -3406,15 +3387,9 @@ pub(crate) fn lower_anaphora_to_query(
             if let Some(binding) = ctx.in_loop_object {
                 return Ok(ObjectQuery::Bound(binding));
             }
-            // When an explicit target was chosen (e.g. `Choose target ...`) and no instruction
-            // has consumed `ObjectQuery::Targets` yet, a non-targeting intervening zone move
-            // (such as Mill or Sacrifice on Drown in Filth, Victimize, Daretti) must not shadow
-            // the chosen target.
-            if has_obj_target && !acc.instructions.iter().any(Instruction::uses_mode_target) {
-                return Ok(ObjectQuery::Targets);
-            }
-            // An immediate follow-up to `CreateTokens` (e.g. "Deal 1 damage to any target.
-            // Create a token. It has ...") refers to the created token rather than an earlier target.
+            // An immediate follow-up to `CreateTokens` (e.g. "Target player creates a token.
+            // Sacrifice it" or "Create a token. Put a counter on it.") refers to the created
+            // token rather than an earlier unconsumed target.
             if matches!(
                 anaph,
                 v2::AnaphoraRef::It
@@ -3428,6 +3403,13 @@ pub(crate) fn lower_anaphora_to_query(
             ) && immediately_preceded_by_create_tokens(&acc.instructions)
             {
                 return Ok(ObjectQuery::CreatedTokens);
+            }
+            // When an explicit target was chosen (e.g. `Choose target ...`) and no instruction
+            // has consumed `ObjectQuery::Targets` yet, a non-targeting intervening zone move
+            // (such as Mill or Sacrifice on Drown in Filth, Victimize, Daretti) must not shadow
+            // the chosen target.
+            if has_obj_target && !acc.instructions.iter().any(Instruction::uses_mode_target) {
+                return Ok(ObjectQuery::Targets);
             }
             if let Some(binding) = ctx.last_moved_binding {
                 if has_obj_target
@@ -3618,10 +3600,10 @@ pub(crate) fn lower_object_filter_resolving_attached_target(
             }
         }
 
-        if matches!(
-            flt.combat,
-            Some(ast::CombatState::Blocking | ast::CombatState::Blocked)
-        ) {
+        // Only CombatState::Blocked + TargetsSubject is unambiguous in the v2 grammar
+        // ("blocked by <target>"); CombatState::Blocking + TargetsSubject conflates
+        // "blocking <X>" and "blocking or blocked by <X>" and must fail closed.
+        if flt.combat == Some(ast::CombatState::Blocked) {
             let mut combat_idx: Option<usize> = None;
             for (idx, pred) in flt.predicates.iter().enumerate() {
                 if let v2::FilterPredicate::TargetsSubject(inner) = pred
@@ -3641,9 +3623,7 @@ pub(crate) fn lower_object_filter_resolving_attached_target(
             }
             if let Some(idx) = combat_idx
                 && let v2::FilterPredicate::TargetsSubject(inner) = &flt.predicates[idx]
-                && let v2::SubjectRef::TargetObject {
-                    filter: inner_flt, ..
-                } = inner.as_ref()
+                && matches!(inner.as_ref(), v2::SubjectRef::TargetObject { .. })
             {
                 let (bt, tc) = lower_subject_to_target(inner, ctx)?;
                 if matches!(
@@ -3655,31 +3635,11 @@ pub(crate) fn lower_object_filter_resolving_attached_target(
                 ) {
                     acc.register_target(bt, tc)?;
                     ctx.has_object_target = true;
-                    let promote_blocking_or_blocked = flt.combat
-                        == Some(ast::CombatState::Blocking)
-                        && inner_flt.combat.is_none();
                     let mut cleaned = flt.clone();
                     cleaned.predicates[idx] = v2::FilterPredicate::TargetsSubject(Box::new(
                         v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget),
                     ));
-                    let mut lowered = lower_object_filter(&cleaned, ctx)?;
-                    if promote_blocking_or_blocked {
-                        let promote_clause = |mut c: ObjectClause| {
-                            if c.combat == CombatFilter::BlockingTarget {
-                                c.combat = CombatFilter::BlockingOrBlockedByTarget;
-                            }
-                            c
-                        };
-                        lowered = match lowered {
-                            EngineObjectFilter::Clause(c) => {
-                                EngineObjectFilter::Clause(promote_clause(c))
-                            }
-                            EngineObjectFilter::Either(a, b) => {
-                                EngineObjectFilter::Either(promote_clause(a), promote_clause(b))
-                            }
-                        };
-                    }
-                    return Ok(lowered);
+                    return lower_object_filter(&cleaned, ctx);
                 }
             }
         }

@@ -291,6 +291,46 @@ pub(crate) fn lower_temporary_replacement(
     }
 }
 
+/// Returns true only for cast/entry-history conditions whose truth value is fixed once the
+/// permanent enters the battlefield and cannot flip later while it remains on the battlefield.
+/// Mutable world conditions (e.g. controlling a Forest or having 40+ life) must NOT be lowered
+/// from an entry replacement into a continuously re-evaluated conditional static ability.
+fn is_immutable_entry_history_condition(cond: &v2::ConditionExpr) -> bool {
+    match cond {
+        v2::ConditionExpr::Not(inner) => is_immutable_entry_history_condition(inner),
+        v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
+            is_immutable_entry_history_condition(a) && is_immutable_entry_history_condition(b)
+        }
+        v2::ConditionExpr::CastFromZone { .. } | v2::ConditionExpr::ColoredManaSpent { .. } => true,
+        v2::ConditionExpr::Flag(
+            v2::ConditionFlag::WasKicked
+            | v2::ConditionFlag::WasCastFromHand
+            | v2::ConditionFlag::YouCastIt
+            | v2::ConditionFlag::CastDuringYourMainPhase
+            | v2::ConditionFlag::GiftWasPromised
+            | v2::ConditionFlag::WasBargained
+            | v2::ConditionFlag::TributeNotPaid
+            | v2::ConditionFlag::AdditionalCostPaid
+            | v2::ConditionFlag::ManaSpentNoColor
+            | v2::ConditionFlag::EvidenceWasCollected,
+        ) => true,
+        v2::ConditionExpr::SubjectCheck {
+            kind: v2::SubjectConditionKind::WasCast | v2::SubjectConditionKind::NotCastOrNoManaSpent,
+            ..
+        } => true,
+        v2::ConditionExpr::EventCheck(
+            v2::EventCheckKind::ManaCostSpent(_)
+            | v2::EventCheckKind::KickedWith(_)
+            | v2::EventCheckKind::KeywordCostPaid(_),
+        ) => true,
+        v2::ConditionExpr::FilterCheck {
+            kind: v2::FilterConditionKind::ManaSpentFrom,
+            ..
+        } => true,
+        _ => false,
+    }
+}
+
 fn lower_replacement_with_condition(
     rep: &v2::Replacement,
     condition: Option<&v2::ConditionExpr>,
@@ -309,7 +349,8 @@ fn lower_replacement_with_condition(
         } => lower_enters_with_counters(subject.as_ref(), kind, count, condition, program, ctx),
         v2::Replacement::AsEnters(effects) => {
             if let Some(cond) = condition {
-                if !effects.is_empty()
+                if is_immutable_entry_history_condition(cond)
+                    && !effects.is_empty()
                     && effects.iter().all(|eff| {
                         matches!(
                             eff,
@@ -986,17 +1027,28 @@ fn extract_optional_behold_entry_tap(body: &[v2::Effect], ctx: &LowerCtx<'_>) ->
     None
 }
 
+fn is_unconstrained_revealed_filter(filter: &v2::ObjectFilter) -> bool {
+    filter.is_empty()
+        || *filter
+            == v2::ObjectFilter {
+                any_card: true,
+                ..Default::default()
+            }
+}
+
 fn is_revealed_this_way_cond(cond: &v2::ConditionExpr) -> bool {
-    matches!(
-        cond,
+    match cond {
         v2::ConditionExpr::PriorActionMatched {
             action: v2::PriorActionKind::RevealedThisWay,
-            ..
-        } | v2::ConditionExpr::FilterCheck {
+            filter,
+        } => is_unconstrained_revealed_filter(filter),
+        v2::ConditionExpr::FilterCheck {
+            filter,
             kind: v2::FilterConditionKind::RevealedThisWay,
-            ..
-        }
-    )
+            value,
+        } => *value == 1 && is_unconstrained_revealed_filter(filter),
+        _ => false,
+    }
 }
 
 fn filter_matches_controller_creature_subtype(
@@ -1542,13 +1594,12 @@ fn lower_replacement_to_static_ability(
             factor,
         } => {
             if *include_players {
-                if filter.any_permanent
-                    && filter.all_types.is_empty()
-                    && filter.any_types.is_empty()
-                    && filter.forbidden_types.is_empty()
-                    && filter.controller.is_none()
-                    && filter.predicates.is_empty()
-                    && filter.flags.is_empty()
+                let unconstrained_permanent = *filter
+                    == v2::ObjectFilter {
+                        any_permanent: true,
+                        ..Default::default()
+                    };
+                if unconstrained_permanent
                     && matches!(kind, None | Some(v2::CounterKind::Any))
                     && *add == 0
                     && *factor == 2
@@ -2482,6 +2533,13 @@ fn lower_replacement_rule_kind(
                     "v2:replacement-enters-with-keywords",
                 ));
             }
+            if let Some(cond) = condition
+                && !is_immutable_entry_history_condition(cond)
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-enters-with-keywords",
+                ));
+            }
             lower_static_into_program(
                 &v2::StaticAbility::GrantKeywords {
                     subject: v2::SubjectRef::SelfObject,
@@ -2617,10 +2675,24 @@ fn try_lower_not_cast_enters_zone_replacement(
     };
 
     let (choice, inner_effects): (ZoneReplacementChoice, &[v2::Effect]) = match instead {
-        [v2::Effect::Optional { body, .. }] if !body.is_empty() => (
+        [
+            v2::Effect::Optional {
+                actor:
+                    v2::PlayerRef::ThatPlayer
+                    | v2::PlayerRef::ItsController
+                    | v2::PlayerRef::ItsOwner
+                    | v2::PlayerRef::ThatObjectController,
+                body,
+            },
+        ] if !body.is_empty() => (
             ZoneReplacementChoice::OptionalAffectedPlayer,
             body.as_slice(),
         ),
+        [v2::Effect::Optional { .. }] => {
+            return Err(LoweringError::Unsupported(
+                "v2:zone-replacement-optional-actor",
+            ));
+        }
         slice => (ZoneReplacementChoice::Mandatory, slice),
     };
     let first = &inner_effects[0];
@@ -3218,21 +3290,8 @@ fn try_lower_damage_event_instead(
         )));
     }
 
-    // 3. Explicit prevention (`PreventDamage`) with optional inline followup
-    // (e.g. Stormwild Capridor, Purity).
-    if let Some((
-        v2::Effect::PreventDamage {
-            amount: None,
-            combat_only: prev_combat,
-            source: None,
-            target: prev_target,
-            duration: v2::Duration::Instant | v2::Duration::Permanent,
-        },
-        rest,
-    )) = instead.split_first()
-    {
-        let kind_ok = !*prev_combat || damage_kind == StaticDamageKind::CombatOnly;
-        let target_matches = match (prev_target, event_target) {
+    let prev_target_matches =
+        |prev_target: &Option<v2::SubjectRef>| match (prev_target, event_target) {
             (None, _) => true,
             (Some(pt), Some(et)) => {
                 pt == et
@@ -3248,6 +3307,22 @@ fn try_lower_damage_event_instead(
             }
             _ => false,
         };
+
+    // 3. Explicit prevention (`PreventDamage`) with optional inline followup
+    // (e.g. Stormwild Capridor, Purity).
+    if let Some((
+        v2::Effect::PreventDamage {
+            amount: None,
+            combat_only: prev_combat,
+            source: None,
+            target: prev_target,
+            duration: v2::Duration::Instant | v2::Duration::Permanent,
+        },
+        rest,
+    )) = instead.split_first()
+    {
+        let kind_ok = !*prev_combat || damage_kind == StaticDamageKind::CombatOnly;
+        let target_matches = prev_target_matches(prev_target);
         if kind_ok && target_matches {
             let (src_flt, src_ctrl) = lower_damage_event_source(event_source, ctx)?;
             let recipient = match event_target {
@@ -3338,10 +3413,14 @@ fn try_lower_damage_event_instead(
                 amount: Some(amt),
                 combat_only: prev_combat,
                 source: None,
+                target: prev_target,
                 duration: v2::Duration::Instant | v2::Duration::Permanent,
-                ..
             },
-        ] if !*prev_combat || damage_kind == StaticDamageKind::CombatOnly => Some(amt),
+        ] if (!*prev_combat || damage_kind == StaticDamageKind::CombatOnly)
+            && prev_target_matches(prev_target) =>
+        {
+            Some(amt)
+        }
         [
             v2::Effect::BindVariable {
                 var: v2::VarName::X,
@@ -3354,10 +3433,14 @@ fn try_lower_damage_event_instead(
                     amount: Some(v2::ValueExpr::Var(v2::VarName::X)),
                     combat_only: prev_combat,
                     source: None,
+                    target: prev_target,
                     duration: v2::Duration::Instant | v2::Duration::Permanent,
-                    ..
                 },
-            ] if !*prev_combat || damage_kind == StaticDamageKind::CombatOnly => Some(expr),
+            ] if (!*prev_combat || damage_kind == StaticDamageKind::CombatOnly)
+                && prev_target_matches(prev_target) =>
+            {
+                Some(expr)
+            }
             _ => None,
         },
         _ => None,

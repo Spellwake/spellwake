@@ -1912,21 +1912,24 @@ impl EffectWindow {
                     .resolution_cursor()
                     .ok_or(EffectError::WrongResolutionFrame)?
                     .clone();
-                let controller = self
+                let resolving = self
                     .window
                     .resolving()
-                    .ok_or(EffectError::WrongResolutionFrame)?
-                    .controller();
-                let (defines_x, x_factor) = if *extra_generic == ValueExpr::chosen_x() {
-                    (true, RulesInteger::from(1))
-                } else if let ValueExpr::Scale { expr, factor } = extra_generic
-                    && **expr == ValueExpr::chosen_x()
-                    && factor.is_positive()
-                {
-                    (true, factor.clone())
-                } else {
-                    (false, RulesInteger::from(1))
-                };
+                    .ok_or(EffectError::WrongResolutionFrame)?;
+                let controller = resolving.controller();
+                let x_already_bound = resolving.chosen_x().is_some();
+                let (defines_x, x_factor) =
+                    if !x_already_bound && *extra_generic == ValueExpr::chosen_x() {
+                        (true, RulesInteger::from(1))
+                    } else if !x_already_bound
+                        && let ValueExpr::Scale { expr, factor } = extra_generic
+                        && **expr == ValueExpr::chosen_x()
+                        && factor.is_positive()
+                    {
+                        (true, factor.clone())
+                    } else {
+                        (false, RulesInteger::from(1))
+                    };
                 let mut cost = fixed.clone();
                 if !defines_x {
                     let extra = self

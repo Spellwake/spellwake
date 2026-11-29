@@ -725,6 +725,8 @@ pub enum StaticModifierRule {
         less: bool,
         scale: Option<Box<crate::program::ValueExpr>>,
         minimum_total_mana: u8,
+        /// When true, mana abilities are excluded from this cost modifier ("unless they're mana abilities").
+        except_mana: bool,
     },
     Ascend,
     AdditionalBlockWhileMonarch,

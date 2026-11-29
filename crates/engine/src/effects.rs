@@ -721,6 +721,8 @@ pub struct UntapKeepTappedFrame {
     pub(crate) revision: u64,
     pub(crate) chooser: SeatId,
     pub(crate) objects: Vec<ObjectId>,
+    /// Objects with CR 502.3 "you may choose not to untap" that may voluntarily remain tapped.
+    pub(crate) optional_objects: BTreeSet<ObjectId>,
     /// Active untap-cap constraints (`(candidates, max_allowed_to_untap)`): for each pair, at most
     /// `max_allowed_to_untap` of `candidates` may be omitted from the kept-tapped selection.
     pub(crate) untap_caps: Vec<(Vec<ObjectId>, usize)>,
@@ -1721,6 +1723,8 @@ struct InstructionPayload {
     sacrificed_creature_power: Option<RulesInteger>,
     sacrificed_creature_toughness: Option<RulesInteger>,
     exiled_cost_creature: Option<(ObjectId, RulesInteger)>,
+    /// Last-known mana value captured when exiling a creature as an activation cost (e.g. Food Chain).
+    exiled_cost_mana_value: Option<RulesInteger>,
     exiled_activation_copy: Option<Box<Program>>,
     granting_damage_source: Option<Box<DamageSource>>,
     sacrificed_creature_subtypes: BTreeSet<CreatureTypeId>,
@@ -1769,6 +1773,7 @@ struct CopiableSpellTraits {
     enchantment_subtypes: BTreeSet<crate::program::EnchantmentSubtype>,
     names: spellwake_contracts::names::ObjectNames,
     supertypes: BTreeSet<crate::program::Supertype>,
+    mana_value: RulesInteger,
     triggered: Vec<crate::program::TriggeredAbility>,
 }
 /// Borrowed projection of the existing original-or-owned trait source.
@@ -1801,6 +1806,7 @@ impl CopiableSpellTraits {
             enchantment_subtypes: program.enchantment_subtypes.clone(),
             names: program.names.clone(),
             supertypes: program.supertypes.clone(),
+            mana_value: program.mana_value(),
             triggered: program.triggered.clone(),
         }
     }
@@ -1825,6 +1831,7 @@ impl StackPayload {
             sacrificed_creature_power: None,
             sacrificed_creature_toughness: None,
             exiled_cost_creature: None,
+            exiled_cost_mana_value: None,
             exiled_activation_copy: None,
             granting_damage_source: None,
             sacrificed_creature_subtypes: BTreeSet::new(),
@@ -2498,9 +2505,9 @@ impl EffectWindow {
                 definition.triggered.iter().any(|trigger|trigger.body.instructions.iter().any(|op| matches!(op, Instruction::MutateObject(spec) if matches!(spec.op, crate::toolbox::ObjectMutation::Myriad))) || trigger.condition.event.any_leaf(&mut |ev| matches!(ev,crate::program::TriggerEvent::Attacks { mode: crate::program::AttackTriggerMode::OpponentsAtController { minimum: 2 } | crate::program::AttackTriggerMode::FirstThisTurn { highest_life: true }, .. })))
             )).then(BTreeMap::new),
             track_artifact_tapped_for_mana:programs.values().any(|program|entry_counters::definition_or_token_matches(program,|definition|
-                definition.triggered.iter().any(|trigger|trigger.condition.event.any_leaf(&mut |ev| matches!(ev,crate::program::TriggerEvent::PlayerAction { action: crate::program::PlayerTriggerAction::ArtifactTappedForMana | crate::program::PlayerTriggerAction::PermanentTappedForMana(_), .. }))))),
+                definition.triggered.iter().any(|trigger|trigger.condition.event.any_leaf(&mut |ev| matches!(ev,crate::program::TriggerEvent::PlayerAction { action: crate::program::PlayerTriggerAction::ArtifactTappedForMana | crate::program::PlayerTriggerAction::PermanentTappedForMana(_), .. } | crate::program::TriggerEvent::ScopedPlayerAction { action: crate::program::PlayerTriggerAction::ArtifactTappedForMana | crate::program::PlayerTriggerAction::PermanentTappedForMana(_), .. }))))),
             departed_saga_sources: programs.values().any(|program| entry_counters::definition_or_token_matches(program, |definition| {
-                definition.triggered.iter().any(|trigger| trigger.condition.event.any_leaf(&mut |ev| matches!(ev, crate::program::TriggerEvent::PlayerAction { action: crate::program::PlayerTriggerAction::SagaFinalChapterResolved, .. })))
+                definition.triggered.iter().any(|trigger| trigger.condition.event.any_leaf(&mut |ev| matches!(ev, crate::program::TriggerEvent::PlayerAction { action: crate::program::PlayerTriggerAction::SagaFinalChapterResolved, .. } | crate::program::TriggerEvent::ScopedPlayerAction { action: crate::program::PlayerTriggerAction::SagaFinalChapterResolved, .. })))
             })).then(BTreeMap::new),
             programs: Arc::new(programs),
             creature_vocabulary,
@@ -3409,6 +3416,7 @@ impl EffectWindow {
                     sacrificed_creature_power: None,
                     sacrificed_creature_toughness: None,
                     exiled_cost_creature: None,
+                    exiled_cost_mana_value: None,
                     exiled_activation_copy: None,
                     granting_damage_source: None,
                     sacrificed_creature_subtypes: BTreeSet::new(),
@@ -3475,6 +3483,27 @@ impl EffectWindow {
             .get(&player)
             .cloned()
             .unwrap_or_else(|| 0.into())
+    }
+    /// Update a player's poison counter total and mirror it into `characteristics.player_counters`
+    /// so static/world evaluators reading `CounterKind::Poison` stay in sync with `self.poison`.
+    pub(super) fn set_poison_counters(&mut self, player: SeatId, after: RulesInteger) {
+        if after.is_positive() {
+            self.poison.insert(player, after.clone());
+            self.characteristics
+                .player_counters
+                .entry(CounterKind::Poison)
+                .or_default()
+                .insert(player, after);
+        } else {
+            self.poison.remove(&player);
+            if let Some(map) = self
+                .characteristics
+                .player_counters
+                .get_mut(&CounterKind::Poison)
+            {
+                map.remove(&player);
+            }
+        }
     }
     pub(crate) fn take_end_turn_jump(&mut self) -> bool {
         std::mem::take(&mut self.ending_turn)
@@ -11174,11 +11203,31 @@ impl EffectWindow {
                             return false;
                         }
                         if !source_types.is_empty() {
-                            let has_type = evaluated.get(source_id).is_some_and(|obj| {
-                                obj.current_types.iter().any(|t| {
-                                    source_types.contains(*t)
+                            let has_type = evaluated
+                                .get(source_id)
+                                .map(|obj| &obj.current_types)
+                                .or_else(|| {
+                                    self.departed_damage_sources
+                                        .get(&source_id)
+                                        .map(|obj| &obj.card_types)
                                 })
-                            });
+                                .or_else(|| {
+                                    self.execution_bindings(ability.id())
+                                        .and_then(|binding| binding.trigger.as_ref())
+                                        .map(|trigger| &trigger.source.types)
+                                })
+                                .or_else(|| {
+                                    match ability.kind() {
+                                        StackKind::ActivatedAbility { source }
+                                        | StackKind::TriggeredAbility { source } => source
+                                            .base_program(&self.programs)
+                                            .map(|p| &p.card_types),
+                                        _ => None,
+                                    }
+                                })
+                                .is_some_and(|types| {
+                                    types.iter().any(|t| source_types.contains(*t))
+                                });
                             if !has_type {
                                 return false;
                             }

@@ -205,17 +205,27 @@ pub(crate) fn lower_value_object_ref(
                 }
             }
             v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard => {
-                Ok(ValueObjectRef::ExiledCostCreature)
+                if ctx.last_moved_binding.is_some()
+                    || ctx.last_zone_put.is_some()
+                    || ctx.in_loop_object.is_some()
+                    || ctx.in_trigger
+                {
+                    Err(LoweringError::Unsupported("v2:value:exiled-object-stat"))
+                } else {
+                    Ok(ValueObjectRef::ExiledCostCreature)
+                }
             }
             v2::AnaphoraRef::RevealedCard => Ok(ValueObjectRef::RevealedTop),
             v2::AnaphoraRef::DestroyedObject => Ok(ValueObjectRef::DestructionTarget),
             v2::AnaphoraRef::ThatSpell => {
-                if ctx.trigger_is_spell_cast {
+                if ctx.in_loop_object.is_some() {
+                    Err(LoweringError::Unsupported("v2:value:loop-object-stat"))
+                } else if ctx.trigger_is_spell_cast {
                     Ok(ValueObjectRef::TriggeringSpell)
-                } else if ctx.has_object_target || (ctx.is_spell_body && !ctx.in_trigger) {
+                } else if ctx.has_object_target {
                     Ok(ValueObjectRef::TargetObject)
                 } else {
-                    Ok(ValueObjectRef::TriggeringSpell)
+                    Err(LoweringError::Unsupported("v2:value:that-spell-unbound"))
                 }
             }
             v2::AnaphoraRef::SameTarget => Ok(ValueObjectRef::TargetObject),
@@ -227,14 +237,20 @@ pub(crate) fn lower_value_object_ref(
             | v2::AnaphoraRef::ThatToken
             | v2::AnaphoraRef::ThatLand
             | v2::AnaphoraRef::ThatObject => {
-                if ctx.has_object_target {
+                if ctx.in_loop_object.is_some() {
+                    Err(LoweringError::Unsupported("v2:value:loop-object-stat"))
+                } else if ctx.has_object_target {
                     Ok(ValueObjectRef::TargetObject)
+                } else if ctx.last_moved_binding.is_some() {
+                    Err(LoweringError::Unsupported("v2:value:moved-object-stat"))
                 } else if ctx.attached_host_antecedent {
                     Ok(ValueObjectRef::AttachedHost)
                 } else if ctx.in_trigger {
                     Ok(ValueObjectRef::TriggerSubject)
                 } else if ctx.is_spell_body {
-                    Ok(ValueObjectRef::TargetObject)
+                    Err(LoweringError::Unsupported(
+                        "v2:value:unbound-spell-object-stat",
+                    ))
                 } else {
                     Ok(ValueObjectRef::AbilitySource)
                 }
@@ -688,16 +704,6 @@ fn lower_prior_action_count(
                 ))
             } else if let Some(ev) = ctx.trigger_damage_event {
                 Ok(EngineValueExpr::EventValue(ev))
-            } else if ctx.in_trigger {
-                Ok(EngineValueExpr::EventValue(
-                    EventValueKind::CombatDamageToPlayer,
-                ))
-            } else if ctx.last_moved_binding.is_some() {
-                Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
-            } else if !ctx.is_spell_body && ctx.self_antecedent {
-                Ok(EngineValueExpr::EventValue(
-                    EventValueKind::PaidNamedCounters,
-                ))
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:value:prior-dealt-damage-amount",
@@ -883,43 +889,6 @@ fn is_plain_land_filter_for_ctrl(f: &v2::ObjectFilter, expected: ast::Controller
     is_plain_land_filter(&probe)
 }
 
-fn is_attacked_that_player_creature_filter(f: &v2::ObjectFilter) -> bool {
-    let is_creature = (f.all_types == ast::CardTypeMask::CREATURE && f.any_types.is_empty())
-        || (f.any_types == ast::CardTypeMask::CREATURE && f.all_types.is_empty());
-    let zone_ok =
-        f.zones.is_empty() || (f.zones.len() == 1 && f.zones[0].zone == v2::ZoneKind::Battlefield);
-    let combat_ok = f.combat.is_none() || f.combat == Some(ast::CombatState::Attacking);
-    is_creature
-        && zone_ok
-        && combat_ok
-        && f.controller.is_none()
-        && f.forbidden_types.is_empty()
-        && f.required_supertypes.is_empty()
-        && f.forbidden_supertypes.is_empty()
-        && f.subtypes.is_empty()
-        && f.forbidden_subtypes.is_empty()
-        && f.any_colors.is_empty()
-        && f.forbidden_colors.is_empty()
-        && f.color_arity.is_none()
-        && f.owner.is_none()
-        && f.tapped.is_none()
-        && f.token.is_none()
-        && f.required_keywords.is_empty()
-        && f.forbidden_keywords.is_empty()
-        && f.stat_bounds.is_empty()
-        && f.flags.is_empty()
-        && matches!(
-            f.predicates.as_slice(),
-            [v2::FilterPredicate::AttackedPlayerThisTurn(
-                v2::PlayerRef::ThatPlayer
-            )]
-        )
-        && !f.any_permanent
-        && !f.any_card
-        && !f.any_spell
-        && !f.is_ability
-}
-
 fn lower_count_players_with_condition(
     opponents_only: bool,
     condition: &v2::ConditionExpr,
@@ -1078,13 +1047,9 @@ fn lower_count_players_with_condition(
                 filter,
                 min_count: 1,
             },
-        ) if is_plain_attacking_creature_filter(filter)
-            || is_attacked_that_player_creature_filter(filter) =>
-        {
-            Ok(EngineValueExpr::PlayerStat(
-                PlayerStatExpr::OpponentsAttackedThisCombat,
-            ))
-        }
+        ) if is_plain_attacking_creature_filter(filter) => Ok(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::OpponentsAttackedThisCombat,
+        )),
         (
             false,
             v2::ConditionExpr::Controls {
@@ -2055,6 +2020,12 @@ fn lower_event_count_this_turn(
         (v2::TurnEventKind::SpellCast, None | Some(v2::PlayerRef::You)) => {
             EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerSpellsCastThisTurn)
         }
+        (
+            v2::TurnEventKind::SpellCast,
+            Some(v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyPlayer),
+        ) => {
+            return Err(LoweringError::Unsupported("v2:value:event-count-this-turn"));
+        }
         (v2::TurnEventKind::SpellCast, Some(p)) => {
             let players = lower_world_affected_players(p, ctx)?;
             EngineValueExpr::PlayerStat(PlayerStatExpr::SpellsCastMatchingThisTurn {
@@ -2066,10 +2037,9 @@ fn lower_event_count_this_turn(
         (v2::TurnEventKind::CardDrawn, None | Some(v2::PlayerRef::You)) => {
             EngineValueExpr::PlayerStat(PlayerStatExpr::CardsDrawnThisTurn)
         }
-        (
-            v2::TurnEventKind::CardDrawn,
-            Some(v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent),
-        ) => EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentsCardsDrawnThisTurn),
+        (v2::TurnEventKind::CardDrawn, Some(v2::PlayerRef::EachOpponent)) => {
+            EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentsCardsDrawnThisTurn)
+        }
         (v2::TurnEventKind::CardDrawn, Some(p)) => {
             let rp = lower_world_resolving_player(p, ctx)?;
             EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerCardsDrawnThisTurn(rp))
@@ -2083,10 +2053,9 @@ fn lower_event_count_this_turn(
         (v2::TurnEventKind::LifeLost, Some(v2::PlayerRef::You)) => {
             EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLifeLostThisTurn)
         }
-        (
-            v2::TurnEventKind::LifeLost,
-            Some(v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent),
-        ) => EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentsLifeLostThisTurn),
+        (v2::TurnEventKind::LifeLost, Some(v2::PlayerRef::EachOpponent)) => {
+            EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentsLifeLostThisTurn)
+        }
         (
             v2::TurnEventKind::CreatureDied,
             None | Some(v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer),

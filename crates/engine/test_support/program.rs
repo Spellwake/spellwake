@@ -2203,6 +2203,7 @@ fn ability_change(
     Ok(AbilityChange {
         removal: removal.map(AbilityRemovalWire::native),
         granted_keywords: keyword_set(keywords)?,
+        removed_keywords: BTreeSet::new(),
         suppressed_keywords: keyword_set(suppressed)?,
         grants_unblockable: granted_abilities.0,
         granted_triggers: granted_abilities.1,
@@ -9953,8 +9954,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     less,
                     scale,
                     minimum_total_mana,
+                    except_mana,
                 } => {
-                    json!({"tag":"ActivatedAbilityCost","id":id.0,"scope":format!("{scope:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less,"scale":scale.as_deref().map(instruction_amount),"minimum_total_mana":minimum_total_mana})
+                    json!({"tag":"ActivatedAbilityCost","id":id.0,"scope":format!("{scope:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less,"scale":scale.as_deref().map(instruction_amount),"minimum_total_mana":minimum_total_mana,"except_mana":except_mana})
                 }
                 StaticModifierRule::SpendManaAsAnyColor {
                     player,

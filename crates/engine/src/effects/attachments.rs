@@ -346,7 +346,7 @@ impl EffectWindow {
         if attachment.has_type(CardType::Battle)
             || blocked_other_aura
             || (!exempt_from_protection
-                && Self::protected_target(
+                && Self::protected_from_attachment(
                     host,
                     &super::protection::ProtectionSource::from(attachment),
                     evaluated,

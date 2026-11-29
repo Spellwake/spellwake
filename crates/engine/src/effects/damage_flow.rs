@@ -1520,7 +1520,7 @@ impl EffectWindow {
         let after = contributions
             .iter()
             .fold(before.clone(), |total, c| total.plus(&c.amount));
-        self.poison.insert(player, after.clone());
+        self.set_poison_counters(player, after.clone());
         RulesOccurrence::PlayerPoisoned {
             player,
             before,
@@ -2304,7 +2304,7 @@ impl EffectWindow {
                                     let after = prev.plus(&count);
                                     match kind {
                                         CounterKind::Poison => {
-                                            self.poison.insert(player, after.clone());
+                                            self.set_poison_counters(player, after.clone());
                                         }
                                         CounterKind::Experience => {
                                             self.characteristics

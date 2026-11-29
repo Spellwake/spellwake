@@ -1391,14 +1391,37 @@ impl EffectWindow {
                         && movement.after.zone() == ObjectZone::Exile
                     {
                         let exiled_id = movement.after.id();
-                        let power = self
-                            .current_characteristics(exiled_id)?
-                            .and_then(|card| card.power_toughness.map(|stats| stats.derived.power))
-                            .unwrap_or_else(|| 0.into());
+                        let (power, lki_mv) = if *zone == CostExileZone::Battlefield {
+                            let before_snap = before.view();
+                            let before_view = before_snap.evaluated.get(movement.before.id());
+                            let p = before_view
+                                .and_then(|card| {
+                                    card.power_toughness
+                                        .as_ref()
+                                        .map(|stats| stats.derived.power.clone())
+                                })
+                                .unwrap_or_else(|| 0.into());
+                            let mv = before_view
+                                .map(|card| card.defined.mana_value.clone())
+                                .or_else(|| {
+                                    self.copiable_program(exiled_id).map(Program::mana_value)
+                                });
+                            (p, mv)
+                        } else {
+                            let p = self
+                                .current_characteristics(exiled_id)?
+                                .and_then(|card| {
+                                    card.power_toughness.map(|stats| stats.derived.power)
+                                })
+                                .unwrap_or_else(|| 0.into());
+                            let mv = self.copiable_program(exiled_id).map(Program::mana_value);
+                            (p, mv)
+                        };
                         if let Some(StackPayload::Instructions(payload)) =
                             self.payloads.get_mut(&entry)
                         {
                             payload.exiled_cost_creature = Some((exiled_id, power));
+                            payload.exiled_cost_mana_value = lki_mv;
                         }
                     }
                     self.emit_from(cause.clone(), &before, turn, append, |old, cur, ctrls| {

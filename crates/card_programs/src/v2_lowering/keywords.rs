@@ -1214,22 +1214,6 @@ pub(crate) fn apply_face_keyword(
                     Ok(())
                 }
                 v2::KeywordParam::Filter(flt)
-                    if is_controlled_permanents_color_protection_filter(flt) =>
-                {
-                    push_static(
-                        program,
-                        StaticContinuousAbility::Battlefield {
-                            id: ctx.alloc_static_id(),
-                            selector: PermanentSelector {
-                                controller: ControllerSelector::SourceItself,
-                                ..PermanentSelector::default()
-                            },
-                            parts: StaticParts(vec![StaticPart::GrantProtectionControlledColors]),
-                        },
-                    );
-                    Ok(())
-                }
-                v2::KeywordParam::Filter(flt)
                     if is_chosen_creature_type_creatures_protection_filter(flt) =>
                 {
                     push_static(
@@ -3719,14 +3703,6 @@ fn lower_color_mask_to_protections(mask: ColorMask) -> LowerResult<Vec<KeywordAb
     Ok(out)
 }
 
-pub(crate) fn is_controlled_permanents_color_protection_filter(flt: &v2::ObjectFilter) -> bool {
-    *flt == v2::ObjectFilter {
-        controller: Some(ControllerRelation::You),
-        any_permanent: true,
-        ..Default::default()
-    }
-}
-
 pub(crate) fn is_chosen_creature_type_creatures_protection_filter(flt: &v2::ObjectFilter) -> bool {
     let types = flt.all_types.union(flt.any_types);
     types == AstCardTypeMask::CREATURE
@@ -3786,6 +3762,9 @@ fn lower_protection_filter(
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<Vec<KeywordAbility>> {
     if let [v2::FilterPredicate::AnyOf(parts)] = flt.predicates.as_slice()
+        && has_no_extra_kw_filter_fields(flt)
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
         && flt.all_types.is_empty()
         && flt.any_types.is_empty()
         && flt.subtypes.is_empty()
@@ -3884,6 +3863,10 @@ fn lower_protection_filter(
         || !flt.flags.is_empty()
         || !flt.predicates.is_empty()
         || (!flt.subtypes.is_empty() && !flt.forbidden_subtypes.is_empty())
+        || flt.any_spell
+        || flt.is_ability
+        || flt.any_permanent
+        || flt.any_card
     {
         return Err(LoweringError::Unsupported(
             "v2:kw:complex-protection-filter",
@@ -4104,21 +4087,20 @@ fn lower_typecycling_search_matcher(
     flt: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<SearchCardMatcher> {
-    if flt.all_types.is_empty()
+    let plain_subtype_only = has_no_extra_kw_filter_fields(flt)
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.predicates.is_empty()
+        && flt.all_types.is_empty()
         && flt.any_types.is_empty()
-        && flt.subtypes.len() == 1
-        && let Some(lt) = LowerCtx::lookup_land_type(&flt.subtypes[0])
-    {
+        && flt.subtypes.len() == 1;
+    if plain_subtype_only && let Some(lt) = LowerCtx::lookup_land_type(&flt.subtypes[0]) {
         return Ok(SearchCardMatcher::LandSubtypes {
             subtypes: BTreeSet::from([lt]),
             require_land_type: false,
         });
     }
-    if flt.all_types.is_empty()
-        && flt.any_types.is_empty()
-        && flt.subtypes.len() == 1
-        && let Some(ct) = ctx.lookup_creature_type(&flt.subtypes[0])
-    {
+    if plain_subtype_only && let Some(ct) = ctx.lookup_creature_type(&flt.subtypes[0]) {
         return Ok(SearchCardMatcher::CreatureSubtype(ct));
     }
     let ef = lower_object_filter(flt, ctx)?;

@@ -253,15 +253,15 @@ pub(crate) fn lower_object_mutation(
                 return Err(LoweringError::Unsupported("v2:remove-keywords-empty"));
             }
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
-            let mut suppressed = BTreeSet::new();
+            let mut removed = BTreeSet::new();
             for kw in kws {
-                suppressed.extend(atoms::lower_keyword_abilities(kw, ctx)?);
+                removed.extend(atoms::lower_keyword_abilities(kw, ctx)?);
             }
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(
                     resolved_parts_query(query, acc),
                     ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(AbilityChange {
-                        suppressed_keywords: suppressed,
+                        removed_keywords: removed,
                         ..AbilityChange::default()
                     })]),
                     dur,
@@ -3798,6 +3798,7 @@ fn merge_granted_ability_change(dst: &mut Option<AbilityChange>, src: AbilityCha
     };
     if existing.removal.is_some()
         || src.removal.is_some()
+        || (!existing.granted_keywords.is_empty() && !src.removed_keywords.is_empty())
         || existing.suppressed_activations.is_some()
         || src.suppressed_activations.is_some()
         || (existing.granted_toxic.is_some() && src.granted_toxic.is_some())
@@ -3805,6 +3806,7 @@ fn merge_granted_ability_change(dst: &mut Option<AbilityChange>, src: AbilityCha
         return false;
     }
     existing.granted_keywords.extend(src.granted_keywords);
+    existing.removed_keywords.extend(src.removed_keywords);
     existing.suppressed_keywords.extend(src.suppressed_keywords);
     existing.doesnt_untap |= src.doesnt_untap;
     existing.granted_exalted = existing.granted_exalted.saturating_add(src.granted_exalted);

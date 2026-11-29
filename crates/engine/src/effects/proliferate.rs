@@ -903,7 +903,7 @@ impl EffectWindow {
             CounterKind::Poison => {
                 let before = self.poison_counters(player);
                 let after = before.plus(amount);
-                self.poison.insert(player, after.clone());
+                self.set_poison_counters(player, after.clone());
                 Ok(Some(RulesOccurrence::PlayerPoisoned {
                     player,
                     before,
@@ -1070,12 +1070,14 @@ impl EffectWindow {
             match selected_object {
                 TargetRef::Player(player) => {
                     if kinds.contains(&CounterKind::Poison) {
-                        let count = self
+                        let before = self
                             .poison
-                            .get_mut(&player)
+                            .get(&player)
+                            .cloned()
                             .ok_or(EffectError::InconsistentProgram)?;
-                        let delta = if double { count.clone() } else { 1.into() };
-                        *count = count.plus(&delta);
+                        let delta = if double { before.clone() } else { 1.into() };
+                        let after = before.plus(&delta);
+                        self.set_poison_counters(player, after);
                     }
                     if kinds.contains(&CounterKind::Experience) {
                         if double {

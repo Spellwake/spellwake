@@ -555,7 +555,6 @@ fn lower_dynamic_stat_anchor(
         v2::ValueExpr::PlayerStat {
             player:
                 v2::PlayerRef::ItsController
-                | v2::PlayerRef::ItsOwner
                 | v2::PlayerRef::ThatObjectController
                 | v2::PlayerRef::ThatSpellController,
             stat: ast::PlayerStatKind::CardsInGraveyard,
@@ -566,24 +565,13 @@ fn lower_dynamic_stat_anchor(
                 && f.any_types.is_empty()
                 && f.subtypes.is_empty()
                 && let [zone] = f.zones.as_slice()
+                && matches!(zone.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You)
             {
-                if matches!(zone.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You) {
-                    return match zone.zone {
-                        v2::ZoneKind::Graveyard => {
-                            Some(DynamicStatAnchor::ControllerGraveyardCount)
-                        }
-                        v2::ZoneKind::Hand => Some(DynamicStatAnchor::ControllerHandSize),
-                        _ => None,
-                    };
-                }
-                if zone.zone == v2::ZoneKind::Graveyard
-                    && matches!(
-                        zone.owner,
-                        v2::ZoneOwner::ItsOwner | v2::ZoneOwner::TheirOwners
-                    )
-                {
-                    return Some(DynamicStatAnchor::ObjectControllerGraveyardCount);
-                }
+                return match zone.zone {
+                    v2::ZoneKind::Graveyard => Some(DynamicStatAnchor::ControllerGraveyardCount),
+                    v2::ZoneKind::Hand => Some(DynamicStatAnchor::ControllerHandSize),
+                    _ => None,
+                };
             }
             if f.controller.is_none()
                 && f.subtypes.is_empty()
@@ -604,25 +592,6 @@ fn lower_dynamic_stat_anchor(
                         .into_iter()
                         .next()
                         .map(DynamicStatAnchor::ControllerGraveyardTypeCount);
-                }
-            }
-            if f.controller == Some(ast::ControllerRelation::ThatPlayer)
-                && f.zones.is_empty()
-                && f.subtypes.is_empty()
-            {
-                let all = lower_card_type_set(f.all_types);
-                let any = lower_card_type_set(f.any_types);
-                if all.len() == 1 && any.is_empty() {
-                    return all
-                        .into_iter()
-                        .next()
-                        .map(DynamicStatAnchor::ObjectControllerControlledCount);
-                }
-                if any.len() == 1 && all.is_empty() {
-                    return any
-                        .into_iter()
-                        .next()
-                        .map(DynamicStatAnchor::ObjectControllerControlledCount);
                 }
             }
             let controlled_bf = (f.controller == Some(ast::ControllerRelation::You)
@@ -1493,6 +1462,7 @@ fn apply_greatest_or_least_stat(
     greatest: bool,
     scope: &v2::ObjectFilter,
     filter_zones: &[v2::ZoneRef],
+    has_other_predicates: bool,
 ) -> LowerResult<()> {
     let err_tag = if greatest {
         "v2:filter:pred:greatest-stat"
@@ -1506,21 +1476,15 @@ fn apply_greatest_or_least_stat(
         (ast::StatKind::ManaValue, true) => ObjectFilterFlags::GREATEST_MANA_VALUE,
         _ => return Err(LoweringError::Unsupported(err_tag)),
     };
+    let battlefield_or_default = filter_zones.is_empty()
+        || filter_zones
+            .iter()
+            .all(|z| z.zone == v2::ZoneKind::Battlefield);
 
     if scope.is_empty() {
         let single_player_ctrl = matches!(
             clause.controller,
             ControllerFilter::You
-                | ControllerFilter::TargetPlayer
-                | ControllerFilter::TargetOpponent
-                | ControllerFilter::RelatedPlayer
-                | ControllerFilter::ActivePlayer
-                | ControllerFilter::DefendingPlayer
-        );
-        let single_player_owner = matches!(
-            clause.owner,
-            ControllerFilter::You
-                | ControllerFilter::OwnerYou
                 | ControllerFilter::TargetPlayer
                 | ControllerFilter::TargetOpponent
                 | ControllerFilter::RelatedPlayer
@@ -1539,43 +1503,91 @@ fn apply_greatest_or_least_stat(
                     | v2::ZoneOwner::DefendingPlayer,
             }]
         );
-        if !single_player_ctrl && !single_player_owner && !single_owner_zone {
+        let domain_ok =
+            (battlefield_or_default && single_player_ctrl && clause.owner == ControllerFilter::Any)
+                || (single_owner_zone && clause.controller == ControllerFilter::Any);
+        if !domain_ok {
             return Err(LoweringError::Unsupported(err_tag));
         }
-        if matches!(stat, ast::StatKind::Power | ast::StatKind::Toughness)
-            && clause.any_types != EngineCardTypeMask::CREATURE
-            && !clause.required_types.contains(CardType::Creature)
-        {
+        let clause_is_plain = !has_other_predicates
+            && clause.required_supertypes.is_empty()
+            && clause.forbidden_supertypes.is_empty()
+            && clause.subtypes == SubtypeFilter::Any
+            && clause.source_relation == SourceRelation::Any
+            && clause.color == ObjectColorFilter::Any
+            && clause.combat == CombatFilter::Any
+            && clause.power == PowerFilter::Any
+            && clause.toughness == ToughnessFilter::Any
+            && clause.mana_value == ManaValueFilter::Any
+            && clause.keyword.is_none()
+            && clause.forbidden_keyword.is_none()
+            && clause.tapped.is_none()
+            && clause.token.is_none()
+            && clause.required_counter_kind.is_none()
+            && clause.forbidden_counter_kind.is_none()
+            && clause.exact_name.is_none()
+            && clause.flags == ObjectFilterFlags::EMPTY;
+        if !clause_is_plain {
             return Err(LoweringError::Unsupported(err_tag));
+        }
+        if matches!(stat, ast::StatKind::Power | ast::StatKind::Toughness) {
+            let creature_only = clause.forbidden_types.is_empty()
+                && clause.required_types.is_empty()
+                && clause.any_types == EngineCardTypeMask::CREATURE;
+            if !creature_only {
+                return Err(LoweringError::Unsupported(err_tag));
+            }
         }
     } else {
         if !is_plain_anchor_count_filter(scope)
             || !scope.subtypes.is_empty()
             || !scope.zones.is_empty()
+            || scope.any_card
+            || scope.any_spell
+            || scope.is_ability
         {
             return Err(LoweringError::Unsupported(err_tag));
         }
-        let same_player_scope = matches!(
-            scope.controller,
-            Some(
-                ast::ControllerRelation::You
-                    | ast::ControllerRelation::ThatPlayer
-                    | ast::ControllerRelation::TargetPlayer
-                    | ast::ControllerRelation::TargetOpponent
-                    | ast::ControllerRelation::ActivePlayer
-                    | ast::ControllerRelation::DefendingPlayer
-            )
+        if !battlefield_or_default || clause.owner != ControllerFilter::Any {
+            return Err(LoweringError::Unsupported(err_tag));
+        }
+        let controller_matches = matches!(
+            (scope.controller, clause.controller),
+            (Some(ast::ControllerRelation::You), ControllerFilter::You)
+                | (
+                    Some(ast::ControllerRelation::ThatPlayer),
+                    ControllerFilter::RelatedPlayer,
+                )
+                | (
+                    Some(ast::ControllerRelation::TargetPlayer),
+                    ControllerFilter::TargetPlayer,
+                )
+                | (
+                    Some(ast::ControllerRelation::TargetOpponent),
+                    ControllerFilter::TargetOpponent,
+                )
+                | (
+                    Some(ast::ControllerRelation::ActivePlayer),
+                    ControllerFilter::ActivePlayer,
+                )
+                | (
+                    Some(ast::ControllerRelation::DefendingPlayer),
+                    ControllerFilter::DefendingPlayer,
+                )
         );
-        if !same_player_scope {
+        if !controller_matches {
             return Err(LoweringError::Unsupported(err_tag));
         }
         match stat {
             ast::StatKind::Power | ast::StatKind::Toughness => {
-                let creature_only = (scope.all_types == ast::CardTypeMask::CREATURE
-                    && scope.any_types.is_empty())
-                    || (scope.any_types == ast::CardTypeMask::CREATURE
-                        && scope.all_types.is_empty());
-                if !creature_only {
+                let scope_creature_only = !scope.any_permanent
+                    && ((scope.all_types == ast::CardTypeMask::CREATURE
+                        && scope.any_types.is_empty())
+                        || (scope.any_types == ast::CardTypeMask::CREATURE
+                            && scope.all_types.is_empty()));
+                let clause_is_creature = clause.any_types == EngineCardTypeMask::CREATURE
+                    || clause.required_types.contains(CardType::Creature);
+                if !scope_creature_only || !clause_is_creature {
                     return Err(LoweringError::Unsupported(err_tag));
                 }
             }
@@ -1583,9 +1595,31 @@ fn apply_greatest_or_least_stat(
                 if !clause.forbidden_types.is_empty() {
                     return Err(LoweringError::Unsupported(err_tag));
                 }
-                let scope_types = lower_engine_type_mask(scope.all_types.union(scope.any_types));
-                let clause_types = clause.any_types.union(clause.required_types);
-                if scope_types != clause_types {
+                let scope_all = lower_engine_type_mask(scope.all_types);
+                let scope_any = lower_engine_type_mask(scope.any_types);
+                let (expected_any, expected_req) = if !scope_any.is_empty() {
+                    (scope_any, scope_all)
+                } else if !scope_all.is_empty() {
+                    if scope_all.bits().count_ones() == 1 {
+                        (scope_all, EngineCardTypeMask::EMPTY)
+                    } else {
+                        let helper_any = if scope_all.contains(CardType::Creature) {
+                            EngineCardTypeMask::CREATURE
+                        } else if scope_all.contains(CardType::Planeswalker) {
+                            EngineCardTypeMask::PLANESWALKER
+                        } else if scope_all.contains(CardType::Battle) {
+                            EngineCardTypeMask::BATTLE
+                        } else {
+                            EngineCardTypeMask::EMPTY
+                        };
+                        (helper_any, scope_all)
+                    }
+                } else if scope.any_permanent {
+                    (EngineCardTypeMask::PERMANENT, EngineCardTypeMask::EMPTY)
+                } else {
+                    return Err(LoweringError::Unsupported(err_tag));
+                };
+                if clause.any_types != expected_any || clause.required_types != expected_req {
                     return Err(LoweringError::Unsupported(err_tag));
                 }
             }
@@ -1864,11 +1898,6 @@ fn apply_predicates_to_clause(
                 };
             }
             v2::FilterPredicate::DealtDamageToPlayerThisTurn(player) => match player {
-                v2::PlayerRef::AnyPlayer => {
-                    clause.flags = clause
-                        .flags
-                        .union(ObjectFilterFlags::DEALT_DAMAGE_BY_THIS_TURN);
-                }
                 v2::PlayerRef::You => {
                     clause.flags = clause
                         .flags
@@ -1923,10 +1952,24 @@ fn apply_predicates_to_clause(
                 return Err(LoweringError::Unsupported("v2:filter:pred:kicked-with"));
             }
             v2::FilterPredicate::GreatestStat { stat, scope } => {
-                apply_greatest_or_least_stat(clause, *stat, true, scope, filter_zones)?;
+                apply_greatest_or_least_stat(
+                    clause,
+                    *stat,
+                    true,
+                    scope,
+                    filter_zones,
+                    predicates.len() > 1,
+                )?;
             }
             v2::FilterPredicate::LeastStat { stat, scope } => {
-                apply_greatest_or_least_stat(clause, *stat, false, scope, filter_zones)?;
+                apply_greatest_or_least_stat(
+                    clause,
+                    *stat,
+                    false,
+                    scope,
+                    filter_zones,
+                    predicates.len() > 1,
+                )?;
             }
             v2::FilterPredicate::Modal => {
                 return Err(LoweringError::Unsupported("v2:filter:pred:modal"));
@@ -2158,40 +2201,11 @@ fn apply_combat_targets_subject(
 ) -> LowerResult<()> {
     match clause.combat {
         CombatFilter::Blocking => {
-            if is_self_combat_ref(subj, ctx) {
-                clause.combat = CombatFilter::BlockingSource;
-                return Ok(());
-            }
-            if matches!(
-                subj,
-                v2::SubjectRef::Anaphora(
-                    v2::AnaphoraRef::EnchantedCreature
-                        | v2::AnaphoraRef::EquippedCreature
-                        | v2::AnaphoraRef::EnchantedPermanent
-                )
-            ) || (ctx.attached_host_antecedent
-                && !ctx.has_object_target
-                && matches!(
-                    subj,
-                    v2::SubjectRef::Anaphora(
-                        v2::AnaphoraRef::It
-                            | v2::AnaphoraRef::ThatCreature
-                            | v2::AnaphoraRef::ThatPermanent
-                            | v2::AnaphoraRef::ThatObject
-                    )
-                ))
-            {
-                clause.combat = CombatFilter::BlockingAttachedHost;
-                return Ok(());
-            }
-            if is_target_combat_ref(subj, ctx) {
-                clause.combat = CombatFilter::BlockingTarget;
-                return Ok(());
-            }
-            if is_trigger_combat_ref(subj, ctx) {
-                clause.combat = CombatFilter::BlockingOrBlockedByTrigger;
-                return Ok(());
-            }
+            // The v2 grammar conflates "blocking <X>" and "blocking or blocked by <X>"
+            // into CombatState::Blocking + TargetsSubject(X), so fail closed rather than guessing.
+            return Err(LoweringError::Unsupported(
+                "v2:filter:pred:ambiguous-blocking-subject",
+            ));
         }
         CombatFilter::Blocked => {
             if is_self_combat_ref(subj, ctx) {
@@ -2848,14 +2862,45 @@ fn apply_excluded_group_filter(
     // complex negated conjunctions. When the outer `clause` already guarantees a factor
     // of `ex` (e.g. `clause` requires Creature and `ex` is "black creatures"), stripping
     // that guaranteed factor is exact by Boolean algebra: `P & !(A & B) == P & !B` when `P => A`.
-    let no_extra = ex.forbidden_types.is_empty()
-        && ex.forbidden_supertypes.is_empty()
-        && ex.forbidden_subtypes.is_empty()
-        && ex.forbidden_colors.is_empty()
-        && ex.owner.is_none()
-        && ex.zones.is_empty()
-        && ex.forbidden_keywords.is_empty()
-        && ex.stat_bounds.is_empty();
+    let v2::ObjectFilter {
+        all_types: _,
+        any_types: _,
+        forbidden_types,
+        required_supertypes: _,
+        forbidden_supertypes,
+        subtypes: _,
+        subtypes_match_any: _,
+        forbidden_subtypes,
+        any_colors: _,
+        forbidden_colors,
+        color_arity: _,
+        controller: _,
+        owner,
+        zones,
+        combat: _,
+        tapped: _,
+        token: _,
+        required_keywords: _,
+        keywords_match_any: _,
+        forbidden_keywords,
+        stat_bounds,
+        flags: _,
+        predicates: _,
+        any_permanent: _,
+        any_card: _,
+        any_spell,
+        is_ability,
+    } = ex;
+    let no_extra = forbidden_types.is_empty()
+        && forbidden_supertypes.is_empty()
+        && forbidden_subtypes.is_empty()
+        && forbidden_colors.is_empty()
+        && owner.is_none()
+        && zones.is_empty()
+        && forbidden_keywords.is_empty()
+        && stat_bounds.is_empty()
+        && !*any_spell
+        && !*is_ability;
     if !no_extra {
         return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
     }
@@ -3128,6 +3173,11 @@ fn apply_excluded_group_filter(
         return Ok(());
     }
     if has_subs {
+        if ex.subtypes.len() > 1 && !ex.subtypes_match_any {
+            return Err(LoweringError::Unsupported(
+                "v2:filter:pred:conjunctive-subtype-exclude",
+            ));
+        }
         let mut rem = Vec::new();
         for raw in &ex.subtypes {
             let sub = resolve_single_subtype(raw, ast::CardTypeMask::EMPTY, ctx)?;
@@ -3315,17 +3365,12 @@ enum RequiredKeywordAtom {
     Flag(ObjectFilterFlags),
 }
 
-fn resolve_required_keyword_atom(
-    kw: v2::KeywordKind,
-    clause: &ObjectClause,
-) -> LowerResult<RequiredKeywordAtom> {
+fn resolve_required_keyword_atom(kw: v2::KeywordKind) -> LowerResult<RequiredKeywordAtom> {
+    if kw == v2::KeywordKind::Enchant {
+        return Err(LoweringError::Unsupported("v2:filter:keyword:enchant"));
+    }
     if let Some(flag) = lower_non_static_keyword_flag(kw) {
         return Ok(RequiredKeywordAtom::Flag(flag));
-    }
-    if kw == v2::KeywordKind::Enchant && clause.subtypes == SubtypeFilter::Aura {
-        return Ok(RequiredKeywordAtom::Flag(
-            ObjectFilterFlags::HAS_ENCHANT_CREATURE,
-        ));
     }
     Ok(RequiredKeywordAtom::Static(lower_keyword_kind_plain(kw)?))
 }
@@ -3412,12 +3457,12 @@ pub(crate) fn lower_object_filter(
     clause.tapped = filter.tapped;
     clause.token = filter.token;
 
-    // Keywords (handling non-static printed flags, Aura enchant creature, and 2-keyword OR via `Either`).
+    // Keywords (handling non-static printed flags and 2-keyword OR via `Either`).
     let mut keyword_split: Option<(RequiredKeywordAtom, RequiredKeywordAtom)> = None;
     let mut static_req: Vec<KeywordAbility> = Vec::new();
     let mut any_req: Vec<RequiredKeywordAtom> = Vec::new();
     for &kw in &filter.required_keywords {
-        let atom = resolve_required_keyword_atom(kw, &clause)?;
+        let atom = resolve_required_keyword_atom(kw)?;
         if filter.keywords_match_any {
             if !any_req.contains(&atom) {
                 any_req.push(atom);
@@ -3607,18 +3652,49 @@ fn apply_excluded_group_to_selector(
         ) => None,
         (other, _) => other,
     };
-    let no_extra = ex.forbidden_types.is_empty()
-        && ex.forbidden_supertypes.is_empty()
-        && ex.forbidden_subtypes.is_empty()
-        && ex.any_colors.is_empty()
-        && ex.forbidden_colors.is_empty()
-        && ex.color_arity.is_none()
+    let v2::ObjectFilter {
+        all_types: _,
+        any_types: _,
+        forbidden_types,
+        required_supertypes: _,
+        forbidden_supertypes,
+        subtypes: _,
+        subtypes_match_any: _,
+        forbidden_subtypes,
+        any_colors,
+        forbidden_colors,
+        color_arity,
+        controller: _,
+        owner,
+        zones,
+        combat,
+        tapped: _,
+        token: _,
+        required_keywords: _,
+        keywords_match_any: _,
+        forbidden_keywords,
+        stat_bounds,
+        flags: _,
+        predicates: _,
+        any_permanent: _,
+        any_card: _,
+        any_spell,
+        is_ability,
+    } = ex;
+    let no_extra = forbidden_types.is_empty()
+        && forbidden_supertypes.is_empty()
+        && forbidden_subtypes.is_empty()
+        && any_colors.is_empty()
+        && forbidden_colors.is_empty()
+        && color_arity.is_none()
         && eff_controller.is_none()
-        && ex.owner.is_none()
-        && ex.zones.is_empty()
-        && ex.combat.is_none()
-        && ex.forbidden_keywords.is_empty()
-        && ex.stat_bounds.is_empty();
+        && owner.is_none()
+        && zones.is_empty()
+        && combat.is_none()
+        && forbidden_keywords.is_empty()
+        && stat_bounds.is_empty()
+        && !*any_spell
+        && !*is_ability;
     if !no_extra {
         return Err(LoweringError::Unsupported(
             "v2:selector:unsupported-predicate",
@@ -3704,6 +3780,11 @@ fn apply_excluded_group_to_selector(
         return Ok(());
     }
     if has_subs {
+        if ex.subtypes.len() > 1 && !ex.subtypes_match_any {
+            return Err(LoweringError::Unsupported(
+                "v2:selector:conjunctive-subtype-exclude",
+            ));
+        }
         for raw in &ex.subtypes {
             for sub in resolve_subtype_or_batch(raw, ast::CardTypeMask::EMPTY, ctx)? {
                 let sel_sub = single_subtype_to_selector(sub)?;
@@ -4435,12 +4516,6 @@ fn lower_filter_to_permanent_selector(
                     ) =>
             {
                 sel.combat_role = Some(CombatSelector::AttackingOrBlocking);
-            }
-            v2::FilterPredicate::TargetsSubject(subj)
-                if sel.combat_role == Some(CombatSelector::Blocking)
-                    && is_self_combat_ref(subj, ctx) =>
-            {
-                sel.combat_role = Some(CombatSelector::BlockingSource);
             }
             v2::FilterPredicate::TargetsSubject(subj)
                 if sel.combat_role == Some(CombatSelector::Blocked)

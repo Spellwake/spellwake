@@ -2446,7 +2446,7 @@ impl EffectWindow {
                     subject,
                     trigger: crate::program::TemporaryExileTrigger::Dies,
                     ..
-                } => {
+                } if resolved_dur == crate::characteristics::ResolvedDuration::UntilEndOfTurn => {
                     if let Some(subject) = subject {
                         let affected = self.effect_group(entry, *subject)?;
                         for id in affected {
@@ -2522,7 +2522,9 @@ impl EffectWindow {
                     let resolved_objects = match &other {
                         TemporaryRuleKind::ExileReplacement {
                             subject,
-                            trigger: crate::program::TemporaryExileTrigger::LeavesBattlefield,
+                            trigger:
+                                crate::program::TemporaryExileTrigger::LeavesBattlefield
+                                | crate::program::TemporaryExileTrigger::Dies,
                             ..
                         } => {
                             let affected: BTreeSet<ObjectId> = match subject.as_deref() {

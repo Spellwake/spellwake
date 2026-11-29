@@ -31,14 +31,29 @@ fn player_scope_matches(
     match scope {
         TriggerPlayerScope::Relation(rel) => player_matches(rel, controller, player, after),
         TriggerPlayerScope::EnchantedPlayer => {
-            after.characteristics.attachments.get(&source.object.id())
-                == Some(&crate::targets::TargetRef::Player(player))
+            source.attached_to == Some(crate::targets::TargetRef::Player(player))
+                || after.characteristics.attachments.get(&source.object.id())
+                    == Some(&crate::targets::TargetRef::Player(player))
         }
-        TriggerPlayerScope::AttachedHostController => matches!(
-            after.characteristics.attachments.get(&source.object.id()),
-            Some(crate::targets::TargetRef::Object(host))
-                if after.evaluated.get(*host).and_then(|v| v.controller) == Some(player)
-        ),
+        TriggerPlayerScope::AttachedHostController => {
+            let host_ref = source.attached_to.or_else(|| {
+                after
+                    .characteristics
+                    .attachments
+                    .get(&source.object.id())
+                    .copied()
+            });
+            matches!(
+                host_ref,
+                Some(crate::targets::TargetRef::Object(host))
+                    if after.evaluated.get(host).and_then(|v| v.controller) == Some(player)
+                        || after
+                            .cards
+                            .get(host)
+                            .and_then(GameObject::controller)
+                            == Some(player)
+            )
+        }
         TriggerPlayerScope::Monarch => after.characteristics.monarch == Some(player),
     }
 }
@@ -3023,17 +3038,42 @@ pub(super) fn match_trigger_event(
                 }
                 return Ok(());
             }
-            let crate::damage::DamageSourceId::Object(dealer) = damage.source.id() else {
-                return Ok(());
-            };
-            let source_ok = if *source_filter == ObjectFilter::self_object() {
-                dealer == source.object.id()
-            } else if *source_filter == ObjectFilter::any().attached_to_self() {
-                source.attached_to == Some(crate::targets::TargetRef::Object(dealer))
-            } else {
-                after.evaluated.get(dealer).is_some_and(|view| {
-                    matches_evaluated_permanent(*source_filter, source, controller, view, after)
-                })
+            let (dealer, source_ok) = match damage.source.id() {
+                crate::damage::DamageSourceId::Object(dealer) => {
+                    let ok = if *source_filter == ObjectFilter::self_object() {
+                        dealer == source.object.id()
+                    } else if *source_filter == ObjectFilter::any().attached_to_self() {
+                        source.attached_to == Some(crate::targets::TargetRef::Object(dealer))
+                    } else if *source_filter == ObjectFilter::any().controlled() {
+                        damage.source.controller() == controller
+                    } else if *source_filter == ObjectFilter::any().opposing() {
+                        damage.source.controller() != controller
+                    } else if *source_filter == ObjectFilter::any() {
+                        true
+                    } else {
+                        after.evaluated.get(dealer).is_some_and(|view| {
+                            matches_evaluated_permanent(
+                                *source_filter,
+                                source,
+                                controller,
+                                view,
+                                after,
+                            )
+                        })
+                    };
+                    (dealer, ok)
+                }
+                crate::damage::DamageSourceId::SpellCopy(_)
+                | crate::damage::DamageSourceId::Emblem(_) => {
+                    let ok = if *source_filter == ObjectFilter::any().controlled() {
+                        damage.source.controller() == controller
+                    } else if *source_filter == ObjectFilter::any().opposing() {
+                        damage.source.controller() != controller
+                    } else {
+                        *source_filter == ObjectFilter::any()
+                    };
+                    (ObjectId::SENTINEL, ok)
+                }
             };
             if !source_ok {
                 return Ok(());
@@ -3463,17 +3503,42 @@ pub(super) fn match_trigger_event(
             if *kind != DamageKind::Noncombat {
                 return Ok(());
             }
-            let crate::damage::DamageSourceId::Object(dealer) = damage.source.id() else {
-                return Ok(());
-            };
-            let source_ok = if *source_filter == ObjectFilter::self_object() {
-                dealer == source.object.id()
-            } else if *source_filter == ObjectFilter::any().attached_to_self() {
-                source.attached_to == Some(crate::targets::TargetRef::Object(dealer))
-            } else {
-                after.evaluated.get(dealer).is_some_and(|view| {
-                    matches_evaluated_permanent(*source_filter, source, controller, view, after)
-                })
+            let (dealer, source_ok) = match damage.source.id() {
+                crate::damage::DamageSourceId::Object(dealer) => {
+                    let ok = if *source_filter == ObjectFilter::self_object() {
+                        dealer == source.object.id()
+                    } else if *source_filter == ObjectFilter::any().attached_to_self() {
+                        source.attached_to == Some(crate::targets::TargetRef::Object(dealer))
+                    } else if *source_filter == ObjectFilter::any().controlled() {
+                        damage.source.controller() == controller
+                    } else if *source_filter == ObjectFilter::any().opposing() {
+                        damage.source.controller() != controller
+                    } else if *source_filter == ObjectFilter::any() {
+                        true
+                    } else {
+                        after.evaluated.get(dealer).is_some_and(|view| {
+                            matches_evaluated_permanent(
+                                *source_filter,
+                                source,
+                                controller,
+                                view,
+                                after,
+                            )
+                        })
+                    };
+                    (dealer, ok)
+                }
+                crate::damage::DamageSourceId::SpellCopy(_)
+                | crate::damage::DamageSourceId::Emblem(_) => {
+                    let ok = if *source_filter == ObjectFilter::any().controlled() {
+                        damage.source.controller() == controller
+                    } else if *source_filter == ObjectFilter::any().opposing() {
+                        damage.source.controller() != controller
+                    } else {
+                        *source_filter == ObjectFilter::any()
+                    };
+                    (ObjectId::SENTINEL, ok)
+                }
             };
             if !source_ok {
                 return Ok(());

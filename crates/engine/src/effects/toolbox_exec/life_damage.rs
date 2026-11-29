@@ -1122,21 +1122,31 @@ impl EffectWindow {
                             if cost.is_positive() {
                                 let after = before.minus(&cost);
                                 let before_snapshot = self.rules_snapshot(None)?;
-                                let map = match kind {
-                                    crate::effects::CounterKind::Poison => &mut self.poison,
-                                    crate::effects::CounterKind::Experience => {
-                                        &mut self.characteristics.experience
+                                match kind {
+                                    crate::effects::CounterKind::Poison => {
+                                        self.set_poison_counters(actor, after.clone());
                                     }
-                                    _ => self
-                                        .characteristics
-                                        .player_counters
-                                        .entry(*kind)
-                                        .or_default(),
-                                };
-                                if after.is_positive() {
-                                    map.insert(actor, after.clone());
-                                } else {
-                                    map.remove(&actor);
+                                    crate::effects::CounterKind::Experience => {
+                                        if after.is_positive() {
+                                            self.characteristics
+                                                .experience
+                                                .insert(actor, after.clone());
+                                        } else {
+                                            self.characteristics.experience.remove(&actor);
+                                        }
+                                    }
+                                    _ => {
+                                        let map = self
+                                            .characteristics
+                                            .player_counters
+                                            .entry(*kind)
+                                            .or_default();
+                                        if after.is_positive() {
+                                            map.insert(actor, after.clone());
+                                        } else {
+                                            map.remove(&actor);
+                                        }
+                                    }
                                 }
                                 self.emit_from(
                                     EventCause::Instruction {

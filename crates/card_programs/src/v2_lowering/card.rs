@@ -30,8 +30,8 @@ use spellwake_engine::{
         EnchantmentSubtype, ExecutableBody, GrowthKeyword, Instruction, ModalUniqueness,
         ObjectClause, ObjectFilter, PlayerRelation, Program, ProgramKind, ResolvingPlayer,
         SelfFlashPermission, SourceRelation, SpellModes, SpellSubtype, SplitCard,
-        StatusTriggerKind, TriggerCondition, TriggerEvent, TriggerGrouping, TriggerSpec,
-        TriggerZone, TriggeredAbility, TriggeredModes, ValueExpr as EngineValueExpr,
+        StatusTriggerKind, TargetZone, TriggerCondition, TriggerEvent, TriggerGrouping,
+        TriggerSpec, TriggerZone, TriggeredAbility, TriggeredModes, ValueExpr as EngineValueExpr,
     },
     toolbox::{
         ApplyContinuousSpec, ChoiceCategory, CounterOp, MutateObjectSpec, ObjectMutation,
@@ -139,7 +139,7 @@ fn lower_granted_face_inner(
             }
             v2::Ability::Triggered { trigger, body } => {
                 let fused = normalize_triggered_body_effects(trigger, body);
-                let lowered = lower_triggered_ability(trigger, &fused, ctx)?;
+                let lowered = lower_triggered_ability(trigger, &fused, false, ctx)?;
                 scratch.triggered.extend(lowered);
             }
             v2::Ability::Loyalty { .. }
@@ -649,11 +649,43 @@ fn is_face_down_exile_effect(eff: &v2::Effect) -> bool {
             ..
         } => *face_down || modifiers.face_down,
         v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::You,
             op: v2::ZoneOpKind::SearchLibrary { .. },
             to: Some(dest),
             modifiers,
             ..
         } => dest.zone == v2::ZoneKind::Exile && modifiers.face_down,
+        _ => false,
+    }
+}
+
+fn effect_moves_zone_for_face_down_exile(eff: &v2::Effect) -> bool {
+    match eff {
+        v2::Effect::ZoneOp { op, .. } => !matches!(
+            op,
+            v2::ZoneOpKind::Shuffle | v2::ZoneOpKind::LookAt | v2::ZoneOpKind::Reveal
+        ),
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ForEach { body, .. }
+        | v2::Effect::Unless { body, .. }
+        | v2::Effect::StartingWith { body, .. } => {
+            body.iter().any(effect_moves_zone_for_face_down_exile)
+        }
+        v2::Effect::UnlessEffect { body, unless } => {
+            body.iter().any(effect_moves_zone_for_face_down_exile)
+                || unless.iter().any(effect_moves_zone_for_face_down_exile)
+        }
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            then_body.iter().any(effect_moves_zone_for_face_down_exile)
+                || else_body.iter().any(effect_moves_zone_for_face_down_exile)
+        }
         _ => false,
     }
 }
@@ -872,9 +904,9 @@ fn self_remove_counter_kind(eff: &v2::Effect) -> Option<&v2::CounterKind> {
     match eff {
         v2::Effect::MutateObject {
             subject: v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
-            mutation: v2::ObjectMutation::RemoveCounters { kind, .. },
+            mutation: v2::ObjectMutation::RemoveCounters { kind, count, all },
             duration: v2::Duration::Instant,
-        } => Some(kind),
+        } if *all || matches!(count, None | Some(v2::ValueExpr::Const(1))) => Some(kind),
         v2::Effect::Optional {
             actor: v2::PlayerRef::You,
             body,
@@ -1092,6 +1124,8 @@ fn normalize_effects_v2(
             normalize_single_effect_v2(raw, in_scoped_duration, self_graveyard_antecedent);
         if is_face_down_exile_effect(&current) {
             saw_face_down_exile = true;
+        } else if effect_moves_zone_for_face_down_exile(&current) {
+            saw_face_down_exile = false;
         }
 
         if let Some(next) = effects.get(i + 1)
@@ -1504,9 +1538,22 @@ fn promote_modal_reflexive_triggers_in_body(body: &mut ExecutableBody) {
 }
 
 fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
-    let has_incompatible_bounds = ref_body
-        .permanent_target_bounds()
-        .is_some_and(|b| !(b == (0, 1) && ref_body.is_up_to_one_target()));
+    let has_graveyard_or_exile_bounds = ref_body.permanent_target_bounds().is_some()
+        && matches!(
+            ref_body.target,
+            BodyTarget::Object {
+                zone: TargetZone::OwnGraveyard
+                    | TargetZone::AnyGraveyard { .. }
+                    | TargetZone::Exile { .. },
+                ..
+            }
+        );
+    let has_incompatible_bounds = ref_body.permanent_target_bounds.is_some()
+        || ref_body.ordered_any_target_bounds().is_some()
+        || has_graveyard_or_exile_bounds
+        || ref_body
+            .permanent_target_bounds()
+            .is_some_and(|b| !(b == (0, 1) && ref_body.is_up_to_one_target()));
     if ref_body.triggered_modes().is_some()
         || has_incompatible_bounds
         || ref_body.has_x_target_count()
@@ -1532,10 +1579,11 @@ fn try_promote_modal_reflexive_body(ref_body: &mut ExecutableBody) {
                         && spec.option_branches.len() >= 2
                         && (allow_repeat || usize::from(max) <= spec.option_branches.len())
                 )
-                && spec
-                    .option_branches
-                    .iter()
-                    .all(|b| !b.instructions.is_empty() && b.triggered_modes().is_none())
+                && spec.option_branches.iter().all(|b| {
+                    !b.instructions.is_empty()
+                        && b.triggered_modes().is_none()
+                        && (ref_body.target == BodyTarget::None || b.target == BodyTarget::None)
+                })
                 && (ref_body.target == BodyTarget::None
                     || spec
                         .option_branches
@@ -1657,9 +1705,53 @@ fn body_moves_self_from_graveyard(body: &[v2::Effect]) -> bool {
             matches!(subject, v2::SubjectRef::SelfObject)
                 && from.iter().any(|z| z.zone == v2::ZoneKind::Graveyard)
         }
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::GrantPlayPermission { subject, .. },
+            ..
+        } => matches!(subject.as_ref(), v2::SubjectRef::SelfObject),
+        v2::Effect::ApplyContinuous { effect, .. } => matches!(
+            effect.as_ref(),
+            v2::StaticAbility::ZoneCastPermission {
+                subject: Some(v2::SubjectRef::SelfObject),
+                zone: Some(z),
+                ..
+            } if z.zone == v2::ZoneKind::Graveyard
+        ),
         v2::Effect::Optional { body, .. }
         | v2::Effect::IfPrevious { body, .. }
-        | v2::Effect::DelayedTrigger { body, .. } => body_moves_self_from_graveyard(body),
+        | v2::Effect::DelayedTrigger { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. } => body_moves_self_from_graveyard(body),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => body_moves_self_from_graveyard(then_body) || body_moves_self_from_graveyard(else_body),
+        _ => false,
+    })
+}
+
+fn body_grants_self_graveyard_cast(body: &[v2::Effect]) -> bool {
+    body.iter().any(|eff| match eff {
+        v2::Effect::ApplyContinuous { effect, .. } => matches!(
+            effect.as_ref(),
+            v2::StaticAbility::ZoneCastPermission {
+                subject: Some(v2::SubjectRef::SelfObject),
+                zone: Some(z),
+                ..
+            } if z.zone == v2::ZoneKind::Graveyard
+        ),
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. } => body_grants_self_graveyard_cast(body),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            body_grants_self_graveyard_cast(then_body) || body_grants_self_graveyard_cast(else_body)
+        }
         _ => false,
     })
 }
@@ -2171,6 +2263,7 @@ fn lower_face_v2_inner(
                 }
                 if is_spell
                     && is_spell_delayed_event_trigger(trigger)
+                    && !body_moves_self_from_graveyard(body)
                     && !body_moves_self_from_graveyard(&fused_body)
                 {
                     clear_ctx_body_state(&mut ctx);
@@ -2179,40 +2272,109 @@ fn lower_face_v2_inner(
                     let mut once = false;
                     if let [v2::TriggerEvent::Dies { subject }] =
                         effective_trigger.events.as_mut_slice()
-                        && let v2::SubjectRef::TargetObject {
+                    {
+                        if let v2::SubjectRef::TargetObject {
                             filter,
                             count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
                             another: false,
                         } = &*subject
-                    {
-                        let replacement_filter = filter.clone();
-                        let (bt, tc) = lower_subject_to_target(subject, &mut ctx)?;
-                        if !target_is_object_like(bt) {
-                            return Err(LoweringError::Unsupported(
-                                "v2:spell:delayed-bind-target-kind",
-                            ));
-                        }
-                        let ProgramKind::Spell(spell) = &mut program.kind else {
-                            return Err(LoweringError::Unsupported("v2:spell:delayed-not-spell"));
-                        };
-                        if spell.modes.is_some()
-                            || spell.body.target != BodyTarget::None
-                            || program.conditional_cost.is_some()
                         {
-                            return Err(LoweringError::Unsupported(
-                                "v2:spell:delayed-bind-target-conflict",
-                            ));
+                            let replacement_filter = filter.clone();
+                            let (bt, tc) = lower_subject_to_target(subject, &mut ctx)?;
+                            if !target_is_object_like(bt) {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:spell:delayed-bind-target-kind",
+                                ));
+                            }
+                            let ProgramKind::Spell(spell) = &mut program.kind else {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:spell:delayed-not-spell",
+                                ));
+                            };
+                            if spell.modes.is_some()
+                                || spell.body.target != BodyTarget::None
+                                || program.conditional_cost.is_some()
+                            {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:spell:delayed-bind-target-conflict",
+                                ));
+                            }
+                            spell.body.target = bt;
+                            if tc == v2::TargetCount::UpTo(1) {
+                                spell.body = spell.body.clone().with_up_to_one_target();
+                            }
+                            *subject = v2::SubjectRef::Each(replacement_filter);
+                            bind_target = true;
+                            once = true;
+                        } else if let v2::SubjectRef::Anaphora(
+                            anaph @ (v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatObject
+                            | v2::AnaphoraRef::ThatCard
+                            | v2::AnaphoraRef::ThatToken
+                            | v2::AnaphoraRef::ThatLand),
+                        ) = &*subject
+                        {
+                            let anaph = *anaph;
+                            let ProgramKind::Spell(spell) = &program.kind else {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:spell:delayed-not-spell",
+                                ));
+                            };
+                            let single_battlefield_target = spell.modes.is_none()
+                                && matches!(
+                                    spell.body.target,
+                                    BodyTarget::Object {
+                                        zone: TargetZone::Battlefield,
+                                        ..
+                                    } | BodyTarget::AnyTarget(_)
+                                )
+                                && spell.body.permanent_target_bounds.is_none()
+                                && spell.body.ordered_any_target_bounds().is_none()
+                                && spell.body.permanent_target_bounds().is_none_or(|b| {
+                                    b == (0, 1) && spell.body.is_up_to_one_target()
+                                })
+                                && !spell.body.has_x_target_count()
+                                && !spell.body.has_up_to_x_target_count()
+                                && !spell.body.instructions.iter().any(|ins| {
+                                    matches!(
+                                        ins,
+                                        Instruction::CreateTokens { .. } | Instruction::ZoneOp(_)
+                                    )
+                                });
+                            if !single_battlefield_target
+                                || matches!(
+                                    anaph,
+                                    v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::ThatToken
+                                )
+                            {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:spell:delayed-dies-anaphora-subject",
+                                ));
+                            }
+                            let replacement_filter = match anaph {
+                                v2::AnaphoraRef::ThatCreature => v2::ObjectFilter {
+                                    all_types:
+                                        spellwake_oracle_compiler::ast::CardTypeMask::CREATURE,
+                                    ..Default::default()
+                                },
+                                v2::AnaphoraRef::ThatLand => v2::ObjectFilter {
+                                    all_types: spellwake_oracle_compiler::ast::CardTypeMask::LAND,
+                                    ..Default::default()
+                                },
+                                _ => v2::ObjectFilter {
+                                    any_permanent: true,
+                                    ..Default::default()
+                                },
+                            };
+                            *subject = v2::SubjectRef::Each(Box::new(replacement_filter));
+                            bind_target = true;
+                            once = true;
                         }
-                        spell.body.target = bt;
-                        if tc == v2::TargetCount::UpTo(1) {
-                            spell.body = spell.body.clone().with_up_to_one_target();
-                        }
-                        *subject = v2::SubjectRef::Each(replacement_filter);
-                        bind_target = true;
-                        once = true;
                     }
                     let lowered =
-                        lower_triggered_ability(&effective_trigger, &fused_body, &mut ctx)?;
+                        lower_triggered_ability(&effective_trigger, &fused_body, false, &mut ctx)?;
                     let instrs = lowered
                         .into_iter()
                         .map(|ta| Instruction::ScheduleDelayedEventTrigger {
@@ -2229,11 +2391,18 @@ fn lower_face_v2_inner(
                 if is_spell {
                     clear_ctx_body_state(&mut ctx);
                 }
-                let mut lowered = lower_triggered_ability(trigger, &fused_body, &mut ctx)?;
+                let is_attachment = program.permanent().and_then(|p| p.attachment).is_some()
+                    || compiled
+                        .keywords
+                        .iter()
+                        .any(|k| matches!(k.kind, v2::KeywordKind::Bestow));
+                let mut lowered =
+                    lower_triggered_ability(trigger, &fused_body, is_attachment, &mut ctx)?;
                 if trigger
                     .intervening_if
                     .as_ref()
                     .is_some_and(cond_requires_self_in_graveyard)
+                    || body_grants_self_graveyard_cast(body)
                 {
                     for tr in &mut lowered {
                         if tr.condition.zone == TriggerZone::Battlefield {
@@ -3585,7 +3754,8 @@ fn lower_case_solved(
             }
             v2::Ability::Triggered { trigger, body } => {
                 let fused = normalize_triggered_body_effects(trigger, body);
-                let lowered = lower_triggered_ability(trigger, &fused, ctx)?;
+                let is_attachment = program.permanent().and_then(|p| p.attachment).is_some();
+                let lowered = lower_triggered_ability(trigger, &fused, is_attachment, ctx)?;
                 program.triggered.extend(lowered);
             }
             v2::Ability::Loyalty { .. }

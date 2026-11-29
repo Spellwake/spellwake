@@ -7875,6 +7875,9 @@ impl ExecutableBody {
                                 event: TriggerEvent::PlayerAction {
                                     action: PlayerTriggerAction::DiscardedByOpponent(_),
                                     ..
+                                } | TriggerEvent::ScopedPlayerAction {
+                                    action: PlayerTriggerAction::DiscardedByOpponent(_),
+                                    ..
                                 },
                                 ..
                             },
@@ -8043,7 +8046,12 @@ impl ExecutableBody {
                             ..
                         }
                     );
+                let any_target_permanent_followup = matches!(
+                    (self.target, family),
+                    (BodyTarget::AnyTarget(_), OperandFamily::Permanent)
+                ) && consuming;
                 if !returned_permanent_followup
+                    && !any_target_permanent_followup
                     && !matches!(
                         (self.target, family),
                         (
@@ -8083,8 +8091,6 @@ impl ExecutableBody {
                             BodyTarget::Player { .. },
                             OperandFamily::Player | OperandFamily::DamageRecipient
                         ) | (BodyTarget::AnyTarget(_), OperandFamily::DamageRecipient)
-                            | (BodyTarget::AnyTarget(_), OperandFamily::Permanent)
-                                if consuming || matches!(family, OperandFamily::DamageRecipient)
                     )
                 {
                     return Err(DefinitionError::OperandFamily);

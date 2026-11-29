@@ -394,6 +394,7 @@ fn keyword_components_round_trip_and_reject_unknown_duplicate_or_omitted_fields(
             granted_triggers: vec![],
             granted_combat_keywords: vec![],
             granted_keywords: BTreeSet::from([Haste]),
+            removed_keywords: BTreeSet::new(),
             suppressed_activations: None,
             doesnt_untap: false,
             suppressed_keywords: BTreeSet::new(),

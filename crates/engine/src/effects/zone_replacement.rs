@@ -1486,13 +1486,22 @@ impl EffectWindow {
             }
             if before.zone() == ObjectZone::Battlefield {
                 for active in &self.temporary_rules {
-                    if matches!(
+                    let matches_leave = matches!(
                         active.rule,
                         crate::program::TemporaryRuleKind::ExileReplacement {
                             trigger: crate::program::TemporaryExileTrigger::LeavesBattlefield,
                             ..
                         }
-                    ) && active.resolved_objects.contains(&before.id())
+                    );
+                    let matches_dies = matches!(
+                        active.rule,
+                        crate::program::TemporaryRuleKind::ExileReplacement {
+                            trigger: crate::program::TemporaryExileTrigger::Dies,
+                            ..
+                        }
+                    );
+                    if (matches_leave || matches_dies)
+                        && active.resolved_objects.contains(&before.id())
                     {
                         let instance = ZoneEffectInstance {
                             source: before.id(),

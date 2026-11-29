@@ -477,6 +477,8 @@ pub struct AbilityChange {
     pub removal: Option<AbilityRemoval>,
     /// Redundant instances of these keywords do not stack (CR 702.10d/702.20c).
     pub granted_keywords: BTreeSet<KeywordAbility>,
+    /// Lose these keywords in Layer 6 timestamp order without suppressing later grants (CR 613.7).
+    pub removed_keywords: BTreeSet<KeywordAbility>,
     /// Lose these keywords and suppress later grants while this effect lasts.
     pub suppressed_keywords: BTreeSet<KeywordAbility>,
     /// Suppress activating abilities of this permanent while this effect lasts.
@@ -2813,8 +2815,8 @@ pub struct ObjectCharacteristics {
     pub cannot_be_targeted_by_spells_of_colors: crate::program::ColorMask,
     /// Active restriction prevents any spell from targeting this permanent (Spectral Shield, Anti-Magic Aura).
     pub cannot_be_targeted_by_spells: bool,
-    /// Active restriction prevents spells or abilities that lack a color in this mask from targeting this permanent (Gaea's Revenge: non-green).
-    pub cannot_be_targeted_by_non_colors: crate::program::ColorMask,
+    /// Active restrictions preventing spells or abilities lacking a color in each mask from targeting this permanent (Gaea's Revenge: non-green).
+    pub cannot_be_targeted_by_non_colors: Vec<crate::program::ColorMask>,
     /// Active restriction prevents spells of any color in this mask controlled by an opponent from targeting this permanent (Fiendslayer Paladin).
     pub cannot_be_targeted_by_opponent_spells_of_colors: crate::program::ColorMask,
     /// Source Aura object IDs that grant "can't be enchanted by other Auras" to this permanent (Anti-Magic Aura).

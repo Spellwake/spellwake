@@ -50,7 +50,7 @@ impl From<&CopiableSpellTraits> for ProtectionSource {
             creature_subtypes: source.creature_subtypes.clone(),
             card_types: source.card_types.clone(),
             supertypes: source.supertypes.clone(),
-            mana_value: None,
+            mana_value: Some(source.mana_value.clone()),
             is_creature: source.card_types.contains(&CardType::Creature),
             controller: None,
             is_ability: false,
@@ -89,6 +89,108 @@ impl EffectWindow {
             StackPayload::Permanent => None,
         }
     }
+    /// CR 702.16c/d: Whether protection prevents `source` from remaining attached to `host`
+    /// (does NOT apply targeting-only restrictions like hexproof, shroud, or `can't be targeted by spells`).
+    pub(super) fn protected_from_attachment(
+        host: TargetRef,
+        source: &ProtectionSource,
+        current: &EvaluatedCharacteristics,
+    ) -> bool {
+        match host {
+            TargetRef::Object(id) => current.get(id).is_some_and(|object| {
+                object.zone == ObjectZone::Battlefield
+                    && object.protected_from_source(
+                        &source.colors,
+                        &source.card_types,
+                        &source.creature_subtypes,
+                        &source.supertypes,
+                        source.mana_value.as_ref(),
+                        source.is_creature,
+                        source.controller,
+                    )
+            }),
+            TargetRef::Player(player) => {
+                current
+                    .player_protection_colors(player)
+                    .any(|color| source.colors.contains(&color))
+                    || current
+                        .player_granted_keywords
+                        .get(&player)
+                        .is_some_and(|keywords| {
+                            keywords.iter().any(|kw| match kw {
+                                KeywordAbility::ProtectionFromWhite => {
+                                    source.colors.contains(&Color::White)
+                                }
+                                KeywordAbility::ProtectionFromBlue => {
+                                    source.colors.contains(&Color::Blue)
+                                }
+                                KeywordAbility::ProtectionFromBlack => {
+                                    source.colors.contains(&Color::Black)
+                                }
+                                KeywordAbility::ProtectionFromRed => {
+                                    source.colors.contains(&Color::Red)
+                                }
+                                KeywordAbility::ProtectionFromGreen => {
+                                    source.colors.contains(&Color::Green)
+                                }
+                                KeywordAbility::ProtectionFromMulticolored => {
+                                    source.colors.len() >= 2
+                                }
+                                KeywordAbility::ProtectionFromSubtype(sub) => {
+                                    sub.matches(&source.creature_subtypes, source.is_creature)
+                                }
+                                KeywordAbility::ProtectionFrom(quality) => match quality {
+                                    crate::characteristics::ProtectionFromQuality::Colorless => {
+                                        source.colors.is_empty()
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::Monocolored => {
+                                        source.colors.len() == 1
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::CardType(ct) => {
+                                        source.card_types.contains(ct)
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::Everything => {
+                                        true
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::Player(seat) => {
+                                        source.controller == Some(*seat)
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::ManaValueAtMost(
+                                        max,
+                                    ) => source
+                                        .mana_value
+                                        .as_ref()
+                                        .is_some_and(|mv| *mv <= i64::from(*max).into()),
+                                    crate::characteristics::ProtectionFromQuality::ManaValueAtLeast(
+                                        min,
+                                    ) => source
+                                        .mana_value
+                                        .as_ref()
+                                        .is_some_and(|mv| *mv >= i64::from(*min).into()),
+                                    crate::characteristics::ProtectionFromQuality::Snow => source
+                                        .supertypes
+                                        .contains(&crate::program::Supertype::Snow),
+                                    crate::characteristics::ProtectionFromQuality::LegendaryCreatures => {
+                                        source.is_creature
+                                            && source
+                                                .supertypes
+                                                .contains(&crate::program::Supertype::Legendary)
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::Opponents => {
+                                        source.controller.is_some_and(|ctrl| ctrl != player)
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::OpponentCreatures => {
+                                        source.is_creature
+                                            && source.controller.is_some_and(|ctrl| ctrl != player)
+                                    }
+                                },
+                                _ => false,
+                            })
+                        })
+            }
+            TargetRef::Stack(_) => false,
+        }
+    }
     pub(super) fn protected_target(
         target: TargetRef,
         source: &ProtectionSource,
@@ -101,6 +203,9 @@ impl EffectWindow {
                     .is_some_and(|ctrl| object.hexproof_ignored_by.contains(&ctrl));
                 let restricted_by_static =
                     (object.cannot_be_targeted_by_auras && source.is_aura && !source.is_ability)
+                        || (source.is_aura
+                            && !source.is_ability
+                            && !object.cannot_be_enchanted_by_other_auras.is_empty())
                         || (object.cannot_be_targeted_by_spells && !source.is_ability)
                         || (!object.cannot_be_targeted_by_colors.is_empty()
                             && object
@@ -111,10 +216,10 @@ impl EffectWindow {
                             && object
                                 .cannot_be_targeted_by_spells_of_colors
                                 .matches_any(&source.colors))
-                        || (!object.cannot_be_targeted_by_non_colors.is_empty()
-                            && !object
-                                .cannot_be_targeted_by_non_colors
-                                .matches_any(&source.colors))
+                        || object
+                            .cannot_be_targeted_by_non_colors
+                            .iter()
+                            .any(|mask| !mask.is_empty() && !mask.matches_any(&source.colors))
                         || (!source.is_ability
                             && !object
                                 .cannot_be_targeted_by_opponent_spells_of_colors
