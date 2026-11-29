@@ -43,6 +43,8 @@ fn anti_gaming_integrity_gate() {
     ];
 
     let mut violations = Vec::new();
+    let mut let_discard_sites = Vec::new();
+    let mut bool_discard_sites = Vec::new();
 
     for path in &files {
         let rel = path
@@ -142,6 +144,28 @@ fn anti_gaming_integrity_gate() {
                         "{rel}:{line_no}: banned verbatim single-card `eat_seq`/`eat_rep_seq` matcher (>= 10 literal words)"
                     ));
                 }
+
+                // 6e. No sign-inverting `eat_any_word(&["additional", "fewer"])`.
+                if !rel_norm.starts_with("v2/ir/")
+                    && line.contains("eat_any_word")
+                    && line.contains("\"additional\"")
+                    && line.contains("\"fewer\"")
+                {
+                    violations.push(format!(
+                        "{rel}:{line_no}: banned sign-inverting `eat_any_word(&[\"additional\", \"fewer\"])`"
+                    ));
+                }
+
+                // 6f. Track silent parse discards (`let _ = try_parse/opt/parse_*` and
+                //     `try_parse/opt(...).is_ok()/.is_some()`) against a strict zero-growth ratchet.
+                if !rel_norm.starts_with("v2/ir/") {
+                    if has_let_parse_discard(trimmed) {
+                        let_discard_sites.push(format!("{rel}:{line_no}: {trimmed}"));
+                    }
+                    if has_bool_parse_discard(trimmed) {
+                        bool_discard_sites.push(format!("{rel}:{line_no}: {trimmed}"));
+                    }
+                }
             }
         }
 
@@ -166,6 +190,24 @@ fn anti_gaming_integrity_gate() {
                 }
             }
         }
+    }
+
+    // Strict zero-growth ratchet on legacy silent parse discards in `v2/` (must never grow).
+    const MAX_LEGACY_LET_DISCARDS: usize = 19;
+    const MAX_LEGACY_BOOL_DISCARDS: usize = 57;
+    if let_discard_sites.len() > MAX_LEGACY_LET_DISCARDS {
+        violations.push(format!(
+            "silent `let _ = try_parse/opt/parse_*/eat_rounded_modifier` discard count grew to {} (ratchet ceiling {MAX_LEGACY_LET_DISCARDS}):\n  {}",
+            let_discard_sites.len(),
+            let_discard_sites.join("\n  ")
+        ));
+    }
+    if bool_discard_sites.len() > MAX_LEGACY_BOOL_DISCARDS {
+        violations.push(format!(
+            "silent `try_parse/opt(...).is_ok()/.is_some()` discard count grew to {} (ratchet ceiling {MAX_LEGACY_BOOL_DISCARDS}):\n  {}",
+            bool_discard_sites.len(),
+            bool_discard_sites.join("\n  ")
+        ));
     }
 
     assert!(
@@ -413,6 +455,35 @@ fn has_pipe_combinator_ident(line: &str) -> bool {
     false
 }
 
+fn has_let_parse_discard(trimmed: &str) -> bool {
+    let Some(rest) = trimmed.strip_prefix("let") else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let Some(rest) = rest.strip_prefix('_') else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let Some(rhs) = rest.strip_prefix('=') else {
+        return false;
+    };
+    let rhs = rhs.trim_start();
+    rhs.starts_with("try_parse(")
+        || rhs.starts_with("opt(")
+        || rhs.starts_with("parse_")
+        || rhs.starts_with("ts.eat_rounded_modifier(")
+        || (rhs.starts_with("crate::v2::") && rhs.contains("parse_"))
+}
+
+fn has_bool_parse_discard(trimmed: &str) -> bool {
+    let has_call = trimmed.contains("try_parse(") || trimmed.contains("opt(");
+    let has_bool_check = trimmed.contains(".is_ok()")
+        || trimmed.contains(".is_err()")
+        || trimmed.contains(".is_some()")
+        || trimmed.contains(".is_none()");
+    has_call && has_bool_check
+}
+
 #[test]
 fn gate_eat_any_phrase_flags_first_entry_over_threshold() {
     let sample = r#"
@@ -428,4 +499,29 @@ fn gate_eat_any_phrase_flags_first_entry_over_threshold() {
         "expected entry #0 with 11 words to be flagged, got {hits:?}"
     );
     assert_eq!(hits[0].1, 11);
+}
+
+#[test]
+fn gate_detects_silent_parse_discard_patterns() {
+    assert!(has_let_parse_discard(
+        "let _ = try_parse(ts, parse_object_filter);"
+    ));
+    assert!(has_let_parse_discard(
+        "let _ = opt(ts, parse_counter_kind);"
+    ));
+    assert!(has_let_parse_discard(
+        "let _ = parse_trailing_duration(ts);"
+    ));
+    assert!(has_let_parse_discard("let _ = ts.eat_rounded_modifier();"));
+    assert!(!has_let_parse_discard("let _ = ts.eat_word(\"a\");"));
+
+    assert!(has_bool_parse_discard(
+        "if try_parse(ts, parse_player_ref).is_ok() {"
+    ));
+    assert!(has_bool_parse_discard(
+        "&& opt(ts, parse_subject_ref).is_some()"
+    ));
+    assert!(!has_bool_parse_discard(
+        "if let Ok(p) = try_parse(ts, parse_player_ref) {"
+    ));
 }
