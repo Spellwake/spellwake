@@ -105,6 +105,13 @@
     ]
   },
   {
+    "name": "buy_listing_partial",
+    "arguments": "p_actor uuid, p_listing uuid, p_quantity text, p_revision text, p_request uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "can_read_conversation",
     "arguments": "p_conversation uuid",
     "roles": [
@@ -140,8 +147,22 @@
     ]
   },
   {
+    "name": "cancel_buy_order",
+    "arguments": "p_actor uuid, p_order uuid, p_request uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "cancel_deletion_work",
     "arguments": "p_actor uuid, p_kind text, p_target uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "cancel_event_entry_hold",
+    "arguments": "p_actor uuid, p_kind text, p_target uuid, p_request uuid",
     "roles": [
       "service_role"
     ]
@@ -448,6 +469,13 @@
     ]
   },
   {
+    "name": "enroll_limited_event",
+    "arguments": "p_actor uuid, p_event uuid, p_request uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "execute_economy_command",
     "arguments": "p_subject uuid, p_session uuid, p_input jsonb",
     "roles": [
@@ -471,6 +499,13 @@
   {
     "name": "expire_between_game_deadline",
     "arguments": "p_decision uuid, p_deadline_revision numeric, p_revision uuid, p_reply text, p_qualification text, p_request uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "fill_buy_order",
+    "arguments": "p_actor uuid, p_order uuid, p_quantity text, p_request uuid",
     "roles": [
       "service_role"
     ]
@@ -532,8 +567,22 @@
     ]
   },
   {
+    "name": "init_match_turn_clocks",
+    "arguments": "p_match uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "invite_room_player_by_username",
     "arguments": "p_room uuid, p_username text, p_request uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "is_limited_event_participant",
+    "arguments": "p_event uuid",
     "roles": [
       "authenticated"
     ]
@@ -605,6 +654,14 @@
     "name": "mark_notifications_read",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_notifications uuid[]",
     "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "marketplace_fee_coins",
+    "arguments": "p_unit_price numeric, p_order_total numeric",
+    "roles": [
+      "authenticated",
       "service_role"
     ]
   },
@@ -704,6 +761,13 @@
     "arguments": "p_room uuid, p_draft uuid, p_step integer, p_item uuid, p_request uuid",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "place_buy_order",
+    "arguments": "p_actor uuid, p_asset uuid, p_quantity text, p_unit_price text, p_request uuid",
+    "roles": [
+      "service_role"
     ]
   },
   {
@@ -812,6 +876,13 @@
     ]
   },
   {
+    "name": "read_account_trophies",
+    "arguments": "p_account uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_add_room_ai_slot_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_room uuid, p_expected numeric",
     "roles": [
@@ -910,6 +981,13 @@
     ]
   },
   {
+    "name": "read_deck_bracket_badge",
+    "arguments": "p_deck_revision uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_deck_command",
     "arguments": "p_subject uuid, p_session uuid, p_kind text, p_command jsonb",
     "roles": [
@@ -968,6 +1046,13 @@
   {
     "name": "read_established_price_slot",
     "arguments": "p_slot date",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_game_entropy_commitment",
+    "arguments": "p_subject uuid, p_session uuid, p_game uuid",
     "roles": [
       "service_role"
     ]
@@ -1033,6 +1118,13 @@
     "arguments": "p_match uuid",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "read_match_entropy_reveal",
+    "arguments": "p_subject uuid, p_session uuid, p_game uuid",
+    "roles": [
+      "service_role"
     ]
   },
   {
@@ -1827,6 +1919,13 @@
     ]
   },
   {
+    "name": "read_spectator_stream_window",
+    "arguments": "p_match uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_stripe_notification",
     "arguments": "p_event uuid",
     "roles": [
@@ -1939,6 +2038,13 @@
     ]
   },
   {
+    "name": "record_turn_clock_tick",
+    "arguments": "p_seat uuid, p_expected_revision numeric, p_next_time_bank_ms integer, p_next_strikes smallint, p_animation_grace_ms integer, p_next_status text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "register_account",
     "arguments": "p_subject uuid, p_session uuid, p_username text, p_back uuid, p_sleeve uuid, p_dice uuid",
     "roles": [
@@ -1955,6 +2061,13 @@
   {
     "name": "register_native_host_watch",
     "arguments": "p_instance uuid, p_owner text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "register_swiss_tournament",
+    "arguments": "p_actor uuid, p_tournament uuid, p_deck_revision uuid, p_request uuid",
     "roles": [
       "service_role"
     ]
@@ -2213,6 +2326,14 @@
     ]
   },
   {
+    "name": "trade_restricted_v2",
+    "arguments": "p_created timestamp with time zone, p_evaluated timestamp with time zone, p_games numeric, p_distinct_opponents numeric",
+    "roles": [
+      "authenticated",
+      "service_role"
+    ]
+  },
+  {
     "name": "unready_room_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_room uuid, p_expected numeric",
     "roles": [
@@ -2231,6 +2352,13 @@
     "arguments": "p_session uuid, p_expected_revision bigint, p_coins numeric, p_items jsonb",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "upsert_deck_bracket_assessment",
+    "arguments": "p_deck_revision uuid, p_owner_account uuid, p_canonical_hash text, p_deterministic_floor smallint, p_assessed_bracket smallint, p_layer2_source text, p_game_changer_count integer, p_includes_ub boolean, p_public_tags text[], p_owner_explanation text, p_model_version text",
+    "roles": [
+      "service_role"
     ]
   }
 ]

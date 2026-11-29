@@ -56,6 +56,15 @@ import {
 } from "./casting";
 import { DamagePills, DamageSources, useDamage } from "./damage";
 import { MatchStack, useStackReading } from "./stack";
+import {
+  applyPriorityShortcut,
+  createInitialPriorityState,
+  isEditableTarget,
+  resetYieldsOnNewTurn,
+  resolvePriorityShortcut,
+  shouldAutoPassPriority,
+  type PriorityShortcutState,
+} from "../../match/priority-shortcuts";
 import { ConcedeConfirmation, MatchSettings, TableChat } from "./TablePanels";
 import { hasUnseen } from "../../match/table-panels";
 import { BUILT_ANSWERS, DecisionAnswer } from "./DecisionAnswers";
@@ -636,6 +645,40 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
   >("closed");
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leavingMatch, setLeavingMatch] = useState(false);
+  const [priorityShortcuts, setPriorityShortcuts] =
+    useState<PriorityShortcutState>(() => createInitialPriorityState());
+  const lastAutoPassedSeqRef = useRef<string | null>(null);
+  const passInFlightRef = useRef<boolean>(false);
+  const ctrlModifierChordRef = useRef<{
+    ctrlDown: boolean;
+    shiftSeen: boolean;
+    otherKeyPressed: boolean;
+  }>({ ctrlDown: false, shiftSeen: false, otherKeyPressed: false });
+  const currentTurnNumber = snapshot.turn?.number ?? null;
+  const lastTurnNumberRef = useRef<string | null>(currentTurnNumber);
+
+  useEffect(() => {
+    setPriorityShortcuts(createInitialPriorityState());
+    lastAutoPassedSeqRef.current = null;
+    passInFlightRef.current = false;
+  }, [source.gameId]);
+
+  useEffect(() => {
+    if (currentTurnNumber !== lastTurnNumberRef.current) {
+      lastTurnNumberRef.current = currentTurnNumber;
+      setPriorityShortcuts((current) => resetYieldsOnNewTurn(current));
+    }
+  }, [currentTurnNumber]);
+
+  useEffect(() => {
+    if (source.commandError) {
+      lastAutoPassedSeqRef.current = null;
+      passInFlightRef.current = false;
+      setPriorityShortcuts((current) =>
+        current.yieldMode === "none" ? current : { ...current, yieldMode: "none" },
+      );
+    }
+  }, [source.commandError]);
 
   const objectByHandle = useMemo(
     () => new Map(snapshot.visibleObjects.map((o) => [o.handle, o] as const)),
@@ -838,6 +881,199 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
 
   // The dot clears only once the newest message has been on screen.
   const unreadChat = !chatOpen && hasUnseen(source.chat.messages, chatSeen);
+
+  // MTGO-grade priority shortcuts (Space/Enter, F6, Shift+F6, Ctrl, Shift+Ctrl, Esc).
+  const modalBlockingShortcuts =
+    settingsOpen ||
+    conceding !== "closed" ||
+    leaveOpen ||
+    leavingMatch ||
+    Boolean(pileView) ||
+    Boolean(inspectedHandle) ||
+    Boolean(casting.modeChoice) ||
+    Boolean(source.chooseOpening) ||
+    Boolean(result);
+
+  useEffect(() => {
+    if (watching) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Control") {
+        if (
+          !event.repeat &&
+          !event.altKey &&
+          !event.metaKey &&
+          !isEditableTarget(event.target)
+        ) {
+          ctrlModifierChordRef.current = {
+            ctrlDown: true,
+            shiftSeen: event.shiftKey,
+            otherKeyPressed: false,
+          };
+        }
+        return;
+      }
+      if (ctrlModifierChordRef.current.ctrlDown) {
+        if (event.key === "Shift") {
+          ctrlModifierChordRef.current.shiftSeen = true;
+          return;
+        }
+        ctrlModifierChordRef.current.otherKeyPressed = true;
+        return;
+      }
+
+      const command = resolvePriorityShortcut(event, {
+        modalOpen: modalBlockingShortcuts,
+      });
+      if (!command) return;
+      if (command.kind === "cancel_yields" && chatOpen) {
+        return;
+      }
+      if (command.kind === "pass_or_resolve") {
+        if (event.key === " " || event.code === "Space") {
+          event.preventDefault();
+        }
+        if (
+          hasPriority &&
+          !source.commandPending &&
+          !passInFlightRef.current &&
+          !declaring &&
+          !activeDecision &&
+          !casting.dividing
+        ) {
+          event.preventDefault();
+          lastAutoPassedSeqRef.current = snapshot.throughEventSequence;
+          passInFlightRef.current = true;
+          setPriorityShortcuts((current) =>
+            applyPriorityShortcut(current, command),
+          );
+          void source.sendAction({ kind: "pass" }).finally(() => {
+            passInFlightRef.current = false;
+          });
+        }
+        return;
+      }
+      if (
+        command.kind === "toggle_smart_yield_eot" ||
+        command.kind === "toggle_hard_yield_eot"
+      ) {
+        event.preventDefault();
+      }
+      setPriorityShortcuts((current) => applyPriorityShortcut(current, command));
+    };
+
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key !== "Control" || !ctrlModifierChordRef.current.ctrlDown) {
+        return;
+      }
+      const chord = ctrlModifierChordRef.current;
+      ctrlModifierChordRef.current = {
+        ctrlDown: false,
+        shiftSeen: false,
+        otherKeyPressed: false,
+      };
+      if (
+        chord.otherKeyPressed ||
+        modalBlockingShortcuts ||
+        event.altKey ||
+        event.metaKey ||
+        isEditableTarget(event.target)
+      ) {
+        return;
+      }
+      setPriorityShortcuts((current) =>
+        applyPriorityShortcut(
+          current,
+          chord.shiftSeen
+            ? { kind: "toggle_full_control" }
+            : { kind: "arm_full_control_once" },
+        ),
+      );
+    };
+
+    const onWindowBlur = () => {
+      ctrlModifierChordRef.current = {
+        ctrlDown: false,
+        shiftSeen: false,
+        otherKeyPressed: false,
+      };
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onWindowBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onWindowBlur);
+    };
+  }, [
+    watching,
+    modalBlockingShortcuts,
+    chatOpen,
+    hasPriority,
+    source,
+    snapshot.throughEventSequence,
+    declaring,
+    activeDecision,
+    casting.dividing,
+  ]);
+
+  // Execute auto-pass once per accepted event sequence when yielding priority.
+  useEffect(() => {
+    if (watching || result || source.commandPending || passInFlightRef.current) {
+      return;
+    }
+    const topStackItem = snapshot.stack[snapshot.stack.length - 1] ?? null;
+    const opponentActedOnStack =
+      topStackItem !== null &&
+      topStackItem.controllerSeatId !== snapshot.viewerSeatId;
+    const stackTopSourceKey =
+      topStackItem?.sourceObject ?? topStackItem?.handle ?? null;
+    const autoPass = shouldAutoPassPriority(priorityShortcuts, {
+      hasPriority,
+      stackTopSourceKey,
+      opponentActedOnStack,
+      blockersRequired: Boolean(declaring),
+      mandatoryChoicePending:
+        Boolean(activeDecision) ||
+        Boolean(casting.dividing) ||
+        Boolean(casting.modeChoice) ||
+        Boolean(source.chooseOpening),
+    });
+    if (
+      autoPass &&
+      lastAutoPassedSeqRef.current !== snapshot.throughEventSequence
+    ) {
+      lastAutoPassedSeqRef.current = snapshot.throughEventSequence;
+      passInFlightRef.current = true;
+      void source.sendAction({ kind: "pass" }).finally(() => {
+        passInFlightRef.current = false;
+      });
+    }
+  }, [
+    watching,
+    result,
+    source,
+    snapshot.stack,
+    snapshot.viewerSeatId,
+    snapshot.throughEventSequence,
+    priorityShortcuts,
+    hasPriority,
+    declaring,
+    activeDecision,
+    casting.dividing,
+    casting.modeChoice,
+  ]);
+
+  const priorityStatusNote = priorityShortcuts.fullControl
+    ? "Full Control (Shift+Ctrl)"
+    : priorityShortcuts.holdFullControlOnce
+      ? "Full Control (next action)"
+      : priorityShortcuts.yieldMode === "hard_eot"
+        ? "Hard Yield EOT (Esc to cancel)"
+        : priorityShortcuts.yieldMode === "smart_eot"
+          ? "Yield EOT (Esc to cancel)"
+          : null;
   // The chat and the band want the same part of a small screen. The chat is
   // the one being used, so the result waits in the turn panel beside it.
   const bandShown = result !== null && resultRaised && !chatOpen;
@@ -1047,9 +1283,11 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                   : {})}
                 {...(activeDecision
                   ? { status: `Action required: ${activeDecision.kind}` }
-                  : hasPriority && combat.note
-                    ? { status: combat.note }
-                    : {})}
+                  : priorityStatusNote
+                    ? { status: priorityStatusNote }
+                    : hasPriority && combat.note
+                      ? { status: combat.note }
+                      : {})}
               />
             )}
             <div className={s.sideDecisions}>

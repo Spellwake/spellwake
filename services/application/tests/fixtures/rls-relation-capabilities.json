@@ -327,13 +327,17 @@
       "authenticated": [
         "id",
         "oracle_ref",
-        "name"
+        "name",
+        "is_game_changer",
+        "ub_only_oracle"
       ],
       "service_role": [
         "id",
         "oracle_ref",
         "name",
-        "catalogue_receipt_id"
+        "catalogue_receipt_id",
+        "is_game_changer",
+        "ub_only_oracle"
       ],
       "supabase_auth_admin": []
     }
@@ -384,7 +388,8 @@
         "rarity",
         "finish",
         "collector_number",
-        "language"
+        "language",
+        "is_universes_beyond"
       ],
       "service_role": [
         "id",
@@ -396,7 +401,29 @@
         "image_ref",
         "collector_number",
         "language",
-        "catalogue_receipt_id"
+        "catalogue_receipt_id",
+        "is_universes_beyond"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "format_card_points",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "format_id",
+        "legality_revision_id",
+        "definition_id",
+        "points"
+      ],
+      "service_role": [
+        "id",
+        "format_id",
+        "legality_revision_id",
+        "definition_id",
+        "points"
       ],
       "supabase_auth_admin": []
     }
@@ -1042,12 +1069,12 @@
       "anon": [],
       "authenticated": [
         "id",
-        "seller_id",
         "asset_definition_id",
         "quantity",
         "total_price_coins",
         "state",
-        "revision"
+        "revision",
+        "remaining_quantity"
       ],
       "service_role": [
         "id",
@@ -1062,7 +1089,9 @@
         "settlement_operation_id",
         "paid_coins",
         "completed_at",
-        "assessment"
+        "assessment",
+        "fee_coins",
+        "remaining_quantity"
       ],
       "supabase_auth_admin": []
     }
@@ -1191,7 +1220,9 @@
         "planechase_enabled",
         "range_of_influence",
         "allow_custom_cards",
-        "share_host_decks"
+        "share_host_decks",
+        "target_bracket",
+        "bracket_intent_notes"
       ],
       "service_role": [
         "id",
@@ -1212,7 +1243,9 @@
         "planechase_enabled",
         "range_of_influence",
         "allow_custom_cards",
-        "share_host_decks"
+        "share_host_decks",
+        "target_bracket",
+        "bracket_intent_notes"
       ],
       "supabase_auth_admin": []
     }
@@ -1958,7 +1991,10 @@
         "remaining_quantity",
         "revision",
         "allocation_ref",
-        "coverage_ref"
+        "coverage_ref",
+        "release_started_at",
+        "wave_interval_seconds",
+        "wave_count"
       ],
       "supabase_auth_admin": []
     }
@@ -2257,7 +2293,8 @@
         "account_id",
         "qualifying_games",
         "age_days",
-        "restricted"
+        "restricted",
+        "distinct_opponents"
       ],
       "supabase_auth_admin": []
     }
@@ -2620,6 +2657,647 @@
       "anon": [],
       "authenticated": [],
       "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "market_buy_order",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "asset_definition_id",
+        "quantity",
+        "remaining_quantity",
+        "unit_price_coins",
+        "state",
+        "revision",
+        "created_at"
+      ],
+      "service_role": [
+        "id",
+        "buyer_id",
+        "asset_definition_id",
+        "hold_id",
+        "quantity",
+        "remaining_quantity",
+        "unit_price_coins",
+        "state",
+        "revision",
+        "created_at",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "market_fill",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "listing_id",
+        "buy_order_id",
+        "asset_definition_id",
+        "quantity",
+        "unit_price_coins",
+        "order_total_coins",
+        "fee_coins",
+        "seller_net_coins",
+        "filled_at"
+      ],
+      "service_role": [
+        "id",
+        "listing_id",
+        "buy_order_id",
+        "seller_id",
+        "buyer_id",
+        "asset_definition_id",
+        "quantity",
+        "unit_price_coins",
+        "order_total_coins",
+        "fee_coins",
+        "seller_net_coins",
+        "settlement_operation_id",
+        "buyer_restricted",
+        "seller_restricted",
+        "filled_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "market_listing_public",
+    "kind": "view",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "asset_definition_id",
+        "quantity",
+        "remaining_quantity",
+        "total_price_coins",
+        "state",
+        "revision"
+      ],
+      "service_role": [
+        "id",
+        "asset_definition_id",
+        "quantity",
+        "remaining_quantity",
+        "total_price_coins",
+        "state",
+        "revision"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "market_buy_order_public",
+    "kind": "view",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "asset_definition_id",
+        "quantity",
+        "remaining_quantity",
+        "unit_price_coins",
+        "state",
+        "revision",
+        "created_at"
+      ],
+      "service_role": [
+        "id",
+        "asset_definition_id",
+        "quantity",
+        "remaining_quantity",
+        "unit_price_coins",
+        "state",
+        "revision",
+        "created_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "ai_win_bucket",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "account_id",
+        "utc_day",
+        "won_coins",
+        "matches_played",
+        "revision"
+      ],
+      "service_role": [
+        "id",
+        "account_id",
+        "utc_day",
+        "won_coins",
+        "matches_played",
+        "revision"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "account_season_peak_payout",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "account_id",
+        "season_id",
+        "peak_tier",
+        "immediate_paid_coins",
+        "season_end_paid_coins",
+        "qualifying_games_in_season",
+        "revision",
+        "updated_at"
+      ],
+      "service_role": [
+        "account_id",
+        "season_id",
+        "peak_tier",
+        "immediate_paid_coins",
+        "season_end_paid_coins",
+        "qualifying_games_in_season",
+        "revision",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "starter_welcome_claim",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "account_id",
+        "deck_codes",
+        "origin",
+        "grant_operation_id",
+        "claimed_at"
+      ],
+      "service_role": [
+        "account_id",
+        "deck_codes",
+        "origin",
+        "grant_operation_id",
+        "claimed_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "salvage_forge_burn",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "account_id",
+        "source_rarity",
+        "target_rarity",
+        "cards_burned",
+        "crafted_printing_id",
+        "operation_id",
+        "burned_at"
+      ],
+      "service_role": [
+        "id",
+        "account_id",
+        "source_rarity",
+        "target_rarity",
+        "cards_burned",
+        "crafted_printing_id",
+        "operation_id",
+        "burned_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "commander_bracket_cache",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "canonical_list_hash",
+        "deterministic_floor",
+        "assessed_bracket",
+        "layer2_source",
+        "game_changer_count",
+        "public_tags",
+        "model_version",
+        "created_at"
+      ],
+      "service_role": [
+        "canonical_list_hash",
+        "deterministic_floor",
+        "assessed_bracket",
+        "layer2_source",
+        "game_changer_count",
+        "public_tags",
+        "model_version",
+        "created_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "deck_bracket_assessment",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "deck_revision_id",
+        "owner_account_id",
+        "canonical_list_hash",
+        "deterministic_floor",
+        "assessed_bracket",
+        "layer2_source",
+        "includes_ub",
+        "public_tags",
+        "owner_explanation",
+        "computed_at"
+      ],
+      "service_role": [
+        "id",
+        "deck_revision_id",
+        "owner_account_id",
+        "canonical_list_hash",
+        "deterministic_floor",
+        "assessed_bracket",
+        "layer2_source",
+        "includes_ub",
+        "public_tags",
+        "owner_explanation",
+        "computed_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "match_seat_turn_clock",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "match_seat_id",
+        "policy_ref",
+        "priority_window_ms",
+        "time_bank_ms",
+        "max_time_bank_ms",
+        "turn_regen_ms",
+        "reconnect_grace_ms",
+        "single_decision_cap_ms",
+        "timeout_strikes",
+        "max_strikes",
+        "last_animation_grace_ms",
+        "status",
+        "clock_revision",
+        "updated_at"
+      ],
+      "service_role": [
+        "match_seat_id",
+        "policy_ref",
+        "priority_window_ms",
+        "time_bank_ms",
+        "max_time_bank_ms",
+        "turn_regen_ms",
+        "reconnect_grace_ms",
+        "single_decision_cap_ms",
+        "timeout_strikes",
+        "max_strikes",
+        "last_animation_grace_ms",
+        "status",
+        "clock_revision",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "limited_event",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "title",
+        "format_variant",
+        "match_structure",
+        "economy_mode",
+        "play_mode",
+        "set_code",
+        "pack_recipe_id",
+        "cube_list_hash",
+        "max_seats",
+        "allow_ai_bots",
+        "is_two_headed_giant",
+        "entry_coins",
+        "entry_pack_count",
+        "burn_coins",
+        "state",
+        "created_by",
+        "created_at",
+        "completed_at"
+      ],
+      "service_role": [
+        "id",
+        "title",
+        "format_variant",
+        "match_structure",
+        "economy_mode",
+        "play_mode",
+        "set_code",
+        "pack_recipe_id",
+        "cube_list_hash",
+        "max_seats",
+        "allow_ai_bots",
+        "is_two_headed_giant",
+        "entry_coins",
+        "entry_pack_count",
+        "burn_coins",
+        "state",
+        "created_by",
+        "created_at",
+        "completed_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "limited_enrollment",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "event_id",
+        "seat_index",
+        "account_id",
+        "controller_kind",
+        "team_index",
+        "wins",
+        "losses",
+        "draws",
+        "matches_completed",
+        "dropped",
+        "payout_coins",
+        "enrolled_at"
+      ],
+      "service_role": [
+        "id",
+        "event_id",
+        "seat_index",
+        "account_id",
+        "controller_kind",
+        "team_index",
+        "entry_hold_id",
+        "entry_operation_id",
+        "wins",
+        "losses",
+        "draws",
+        "matches_completed",
+        "dropped",
+        "payout_coins",
+        "payout_operation_id",
+        "enrolled_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "limited_event_pool",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "enrollment_id",
+        "printing_id",
+        "quantity",
+        "is_promo"
+      ],
+      "service_role": [
+        "enrollment_id",
+        "printing_id",
+        "quantity",
+        "is_promo"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "swiss_tournament",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "title",
+        "format_id",
+        "play_mode",
+        "bracket_kind",
+        "entry_coins",
+        "burn_coins",
+        "total_rounds",
+        "current_round",
+        "max_players",
+        "spectator_delay_seconds",
+        "organizer_zero_delay",
+        "state",
+        "created_by",
+        "starts_at",
+        "created_at",
+        "completed_at"
+      ],
+      "service_role": [
+        "id",
+        "title",
+        "format_id",
+        "play_mode",
+        "bracket_kind",
+        "entry_coins",
+        "burn_coins",
+        "total_rounds",
+        "current_round",
+        "max_players",
+        "spectator_delay_seconds",
+        "organizer_zero_delay",
+        "state",
+        "created_by",
+        "starts_at",
+        "created_at",
+        "completed_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "swiss_registration",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "tournament_id",
+        "account_id",
+        "match_points",
+        "matches_played",
+        "game_wins",
+        "game_losses",
+        "dropped",
+        "final_rank",
+        "payout_coins",
+        "registered_at"
+      ],
+      "service_role": [
+        "id",
+        "tournament_id",
+        "account_id",
+        "deck_revision_id",
+        "entry_hold_id",
+        "entry_operation_id",
+        "match_points",
+        "matches_played",
+        "game_wins",
+        "game_losses",
+        "dropped",
+        "final_rank",
+        "payout_coins",
+        "payout_operation_id",
+        "registered_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "swiss_pairing",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "tournament_id",
+        "round_number",
+        "table_number",
+        "seat_a_registration_id",
+        "seat_b_registration_id",
+        "match_id",
+        "winner_registration_id",
+        "is_draw",
+        "is_bye",
+        "a_game_wins",
+        "b_game_wins",
+        "game_draws",
+        "state"
+      ],
+      "service_role": [
+        "id",
+        "tournament_id",
+        "round_number",
+        "table_number",
+        "seat_a_registration_id",
+        "seat_b_registration_id",
+        "match_id",
+        "winner_registration_id",
+        "is_draw",
+        "is_bye",
+        "a_game_wins",
+        "b_game_wins",
+        "game_draws",
+        "state"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "event_trophy",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "account_id",
+        "event_kind",
+        "source_event_id",
+        "format_key",
+        "title",
+        "record_label",
+        "awarded_at"
+      ],
+      "service_role": [
+        "id",
+        "account_id",
+        "event_kind",
+        "source_event_id",
+        "format_key",
+        "title",
+        "record_label",
+        "awarded_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "match_spectator_policy",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "match_id",
+        "allow_spectators",
+        "delay_seconds",
+        "organizer_zero_delay",
+        "reveal_hands_after_delay",
+        "broadcast_overlay_enabled",
+        "updated_at"
+      ],
+      "service_role": [
+        "match_id",
+        "allow_spectators",
+        "delay_seconds",
+        "organizer_zero_delay",
+        "reveal_hands_after_delay",
+        "broadcast_overlay_enabled",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "limited_event_pick",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "event_id",
+        "enrollment_id",
+        "pack_number",
+        "pick_number",
+        "printing_id",
+        "picked_at"
+      ],
+      "service_role": [
+        "id",
+        "event_id",
+        "enrollment_id",
+        "pack_number",
+        "pick_number",
+        "printing_id",
+        "picked_at"
+      ],
       "supabase_auth_admin": []
     }
   }

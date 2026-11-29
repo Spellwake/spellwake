@@ -50,6 +50,49 @@ impl std::fmt::Display for CommanderError {
 }
 impl std::error::Error for CommanderError {}
 
+/// Shared singleton copy-limit rule derived from a card's English name, type line,
+/// and Oracle text. Used by Commander and Canadian Highlander so basic lands,
+/// "any number" cards (Relentless Rats, Hare Apparent, Slime Against Humanity, etc.),
+/// Seven Dwarves (7), and Nazgul (9) share one canonical implementation.
+#[must_use]
+pub fn oracle_singleton_copy_limit(name: &str, type_line: &str, oracle_text: &str) -> usize {
+    let (kind, _) = type_line.split_once(" — ").unwrap_or((type_line, ""));
+    let has_kind = |word: &str| kind.split_whitespace().any(|segment| segment == word);
+    if has_kind("Basic") && has_kind("Land") {
+        return usize::MAX;
+    }
+    if !oracle_text.contains("A deck can have ") {
+        return 1;
+    }
+    let lines = || {
+        oracle_text
+            .lines()
+            .map(|line| line.split(" (").next().unwrap_or(line).trim())
+    };
+    let any = format!("A deck can have any number of cards named {name}.");
+    if lines().any(|line| line == any) {
+        return usize::MAX;
+    }
+    for (word, n) in [
+        ("two", 2),
+        ("three", 3),
+        ("four", 4),
+        ("five", 5),
+        ("six", 6),
+        ("seven", 7),
+        ("eight", 8),
+        ("nine", 9),
+        ("ten", 10),
+        ("twelve", 12),
+    ] {
+        let limit = format!("A deck can have up to {word} cards named {name}.");
+        if lines().any(|line| line == limit) {
+            return n;
+        }
+    }
+    1
+}
+
 struct Face<'a> {
     name: &'a str,
     kind: &'a str,
@@ -132,20 +175,7 @@ impl<'a> Face<'a> {
         })
     }
     fn copy_limit(&self) -> usize {
-        if self.kind("Basic") && self.kind("Land") {
-            return 100;
-        }
-        let any = format!("A deck can have any number of cards named {}.", self.name);
-        if self.lines().any(|line| line == any) {
-            return 100;
-        }
-        for (word, n) in [("seven", 7), ("nine", 9)] {
-            let limit = format!("A deck can have up to {word} cards named {}.", self.name);
-            if self.lines().any(|line| line == limit) {
-                return n;
-            }
-        }
-        1
+        oracle_singleton_copy_limit(self.name, self.kind, self.text).min(100)
     }
 }
 fn matching_name(name: &str, requested: &str, rules: &NameRules) -> bool {

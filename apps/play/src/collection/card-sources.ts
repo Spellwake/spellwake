@@ -1,3 +1,5 @@
+import { matchesScryfallQuery, parseScryfallQuery } from "./scryfall-query";
+
 /**
  * The owned card collection, as the Cards screen reads it from either the
  * account or the local preview. A source says only what it knows: anything it
@@ -54,6 +56,8 @@ export type OwnedPrinting = {
   faceUrl: string | null;
   /** The other face of a two-faced printing. */
   backUrl: string | null;
+  /** True when this printing belongs to Universes Beyond. */
+  isUniversesBeyond?: boolean;
 };
 
 /** One card of the collection, with every printing owned of it. */
@@ -74,6 +78,10 @@ export type OwnedCard = {
   identity: readonly CardColor[] | null;
   /** Legality by lower-case format name, or null when unknown. */
   legality: Readonly<Record<string, string>> | null;
+  power?: string | null;
+  toughness?: string | null;
+  isGameChanger?: boolean;
+  isUniversesBeyond?: boolean;
 };
 
 /** Which filters and sorts a source can honour. */
@@ -221,15 +229,8 @@ export function matchCards(
   cards: readonly OwnedCard[],
   query: CardQuery,
 ): CardMatch[] {
-  const needle = query.search.trim().toLowerCase();
+  const scryfallAst = parseScryfallQuery(query.search);
   const matches = cards.flatMap((card): CardMatch[] => {
-    if (
-      needle &&
-      ![card.name, card.type ?? "", card.rules ?? ""].some((text) =>
-        text.toLowerCase().includes(needle),
-      )
-    )
-      return [];
     if (query.format) {
       const record = card.legality?.[query.format.toLowerCase()];
       if (record !== "legal" && record !== "restricted") return [];
@@ -242,6 +243,7 @@ export function matchCards(
       return [];
     const printing = card.printings.find(
       (candidate) =>
+        matchesScryfallQuery(scryfallAst, card, candidate) &&
         (query.sets.length === 0 || query.sets.includes(setKey(candidate))) &&
         (query.rarities.length === 0 ||
           (candidate.rarity !== null &&

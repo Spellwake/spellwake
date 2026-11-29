@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { ActionButton, Dialog, SelectMenu } from "@spellwake/ui";
+import {
+  COMMANDER_BRACKETS,
+  isCommanderFormatLabel,
+  type CommanderBracket,
+} from "../../data/commander-brackets";
 import type { Outcome } from "../../decks/deck-sources";
 import type { LobbyRules, RulesChoices } from "../../lobby/lobby-sources";
 import { useDeviceClass } from "../../lib/display-scale";
@@ -32,7 +37,17 @@ export function RulesDrawer({
     setDraft((current) => ({ ...current, ...next }));
     setProblem(null);
   };
-  const isChanged = JSON.stringify(draft) !== JSON.stringify(rules);
+  const isChanged =
+    draft.format !== rules.format ||
+    draft.tableRules !== rules.tableRules ||
+    draft.players !== rules.players ||
+    draft.match !== rules.match ||
+    draft.planechase !== rules.planechase ||
+    draft.influence !== rules.influence ||
+    Boolean(draft.allowCustomCards) !== Boolean(rules.allowCustomCards) ||
+    Boolean(draft.shareHostDecks) !== Boolean(rules.shareHostDecks) ||
+    (draft.targetBracket ?? null) !== (rules.targetBracket ?? null) ||
+    (draft.bracketIntentNotes ?? null) !== (rules.bracketIntentNotes ?? null);
   const apply = (): void => {
     if (!isChanged) return onClose();
     void command
@@ -66,7 +81,11 @@ export function RulesDrawer({
   const body = (
     <>
       {select("Format", draft.format, choices.formats, (format) =>
-        change({ format }),
+        change(
+          isCommanderFormatLabel(format)
+            ? { format }
+            : { format, targetBracket: null, bracketIntentNotes: null },
+        ),
       )}
       {select(
         "Table rules",
@@ -84,6 +103,32 @@ export function RulesDrawer({
         change({
           match: match === "Best of three" ? "Best of three" : "Single game",
         }),
+      )}
+      {isCommanderFormatLabel(draft.format) && (
+        <div className={s.field}>
+          <span>Target bracket</span>
+          <SelectMenu
+            label="Target bracket"
+            value={draft.targetBracket ? String(draft.targetBracket) : "any"}
+            options={[
+              { value: "any", label: "Any bracket" },
+              ...(choices.targetBrackets ?? [1, 2, 3, 4, 5]).map((b) => {
+                const meta = COMMANDER_BRACKETS[b - 1]!;
+                return {
+                  value: String(b),
+                  label: `Bracket ${b}: ${meta.name}`,
+                };
+              }),
+            ]}
+            onValueChange={(value) =>
+              change({
+                targetBracket:
+                  value === "any" ? null : (Number(value) as CommanderBracket),
+              })
+            }
+            disabled={command.isBusy}
+          />
+        </div>
       )}
       {(choices.planechase ||
         choices.influences.length > 0 ||

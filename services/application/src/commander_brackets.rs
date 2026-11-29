@@ -1,0 +1,528 @@
+//! Built-in two-layer Hybrid Commander Bracket System (Brackets 1 to 5).
+//!
+//! - Layer 1 (synchronous, zero LLM cost): deterministic floor from Scryfall `game_changer`
+//!   count, Mass Land Denial (MLD), extra-turn chaining, fast-mana/tutor density, known 2-card
+//!   early infinite combo pairs, and informational `Includes UB` / `Universes Within` tag.
+//! - Layer 2 (lazy, private, globally cached, prompt-injection safe): passes ONLY canonical
+//!   Scryfall card names + quantities + Layer 1 floor JSON (zero user-authored deck names or
+//!   notes), caches globally by SHA-256 of sorted `(oracle_id, section, quantity)` +
+//!   `prompt_version`, completely bypasses decks with `custom_entries` (`Custom / Unrated`),
+//!   clamps `estimated_bracket >= deterministic_floor`, and falls back immediately to
+//!   `floor_only` on LLM outages.
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Current prompt version pinned into the global canonical deck-bracket cache key.
+pub const COMMANDER_BRACKET_PROMPT_VERSION: &str = "commander-bracket-v1";
+
+/// Canonical Mass Land Denial (MLD) cards enforcing a Bracket 4 floor.
+pub const MLD_CARDS: &[&str] = &[
+    "armageddon",
+    "ravages of war",
+    "catastrophe",
+    "jokulhaups",
+    "obliterate",
+    "decree of annihilation",
+    "winter orb",
+    "static orb",
+    "stasis",
+    "blood moon",
+    "magus of the moon",
+    "back to basics",
+    "ruination",
+    "sunder",
+    "fall of the thran",
+    "devastation",
+    "epicenter",
+    "impending disaster",
+    "worldslayer",
+];
+
+/// Canonical extra-turn spells counted toward extra-turn chaining density (`>= 3` -> Bracket 4).
+pub const EXTRA_TURN_CARDS: &[&str] = &[
+    "time warp",
+    "time stretch",
+    "temporal manipulation",
+    "capture of jingzhou",
+    "expropriate",
+    "nexus of fate",
+    "alrund's epiphany",
+    "temporal mastery",
+    "beacon of tomorrows",
+    "karn's temporal sundering",
+    "walk the aeons",
+    "part the waterveil",
+    "temporal trespass",
+    "medomai the ageless",
+    "sage of hours",
+    "time sieve",
+];
+
+/// Canonical nonland tutors counted toward tutor density.
+pub const NONLAND_TUTOR_CARDS: &[&str] = &[
+    "demonic tutor",
+    "vampiric tutor",
+    "imperial seal",
+    "mystical tutor",
+    "enlightened tutor",
+    "worldly tutor",
+    "gamble",
+    "grim tutor",
+    "diabolic intent",
+    "eladamri's call",
+    "chord of calling",
+    "finale of devastation",
+    "green sun's zenith",
+    "natural order",
+    "tinker",
+    "intuition",
+    "spellseeker",
+    "fabricate",
+    "whir of invention",
+    "tainted pact",
+    "demonic consultation",
+];
+
+/// Known 2-card infinite / instant-win combo pairs: `(card_a, card_b, early_game)`.
+/// Early-game combos enforce a Bracket 4+ floor; late-game combos enforce a Bracket 3+ floor.
+pub const TWO_CARD_COMBO_PAIRS: &[(&str, &str, bool)] = &[
+    ("thassa's oracle", "demonic consultation", true),
+    ("thassa's oracle", "tainted pact", true),
+    ("underworld breach", "brain freeze", true),
+    ("underworld breach", "lion's eye diamond", true),
+    ("isochron scepter", "dramatic reversal", true),
+    ("basalt monolith", "kinnan, bonder prodigy", true),
+    ("devoted druid", "swift reconfiguration", true),
+    ("heliod, sun-crowned", "walking ballista", false),
+    ("kiki-jiki, mirror breaker", "zealous conscripts", false),
+    ("kiki-jiki, mirror breaker", "felidar guardian", false),
+    ("splinter twin", "deceiver exarch", false),
+    ("splinter twin", "pestermite", false),
+    ("exquisite blood", "sanguine bond", false),
+    ("niv-mizzet, parun", "curiosity", false),
+];
+
+/// Commander deck card input for bracket evaluation (never carries user-authored deck names/notes).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BracketDeckCard {
+    pub oracle_id: String,
+    pub canonical_name: String,
+    pub section: String,
+    pub quantity: u32,
+    pub is_game_changer: bool,
+    pub is_universes_beyond: bool,
+}
+
+/// Layer 1 deterministic rules floor output.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeterministicBracketFloor {
+    /// Minimum allowed bracket (`1..=5`; players may declare up, never below this floor).
+    pub floor_bracket: u8,
+    pub game_changer_count: u32,
+    pub mld_count: u32,
+    pub extra_turn_count: u32,
+    pub tutor_count: u32,
+    pub two_card_combos_found: u32,
+    pub includes_universes_beyond: bool,
+    pub floor_reasons: Vec<String>,
+}
+
+/// Confidence level returned by Layer 2 LLM or deterministic outage fallback.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BracketConfidence {
+    High,
+    Medium,
+    Low,
+    FloorOnly,
+    CustomUnrated,
+}
+
+/// Public spoiler-free bracket summary shown to opponents in lobbies and matchmaking.
+/// Opponents NEVER see the card list or `owner_explanation`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicBracketBadge {
+    /// `None` when the deck contains Open Play `custom_entries` (`Custom / Unrated`).
+    pub estimated_bracket: Option<u8>,
+    pub declared_bracket: Option<u8>,
+    pub deterministic_floor: Option<u8>,
+    pub game_changer_count: u32,
+    pub includes_universes_beyond: bool,
+    pub confidence: BracketConfidence,
+    pub table_summary_tags: Vec<String>,
+}
+
+/// Full private assessment stored for the deck owner (adds private `owner_explanation`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeckBracketAssessment {
+    pub public_badge: PublicBracketBadge,
+    pub owner_explanation: String,
+    pub canonical_cache_key: Option<String>,
+}
+
+/// Compute Layer 1 synchronous deterministic bracket floor in O(N) with zero LLM cost.
+#[must_use]
+pub fn evaluate_deterministic_floor(cards: &[BracketDeckCard]) -> DeterministicBracketFloor {
+    let mut game_changer_count = 0u32;
+    let mut mld_count = 0u32;
+    let mut extra_turn_count = 0u32;
+    let mut tutor_count = 0u32;
+    let mut includes_ub = false;
+    let mut normalized_names = BTreeSet::new();
+
+    for card in cards {
+        if card.quantity == 0 || card.section == "considering" {
+            continue;
+        }
+        let name = card
+            .canonical_name
+            .trim()
+            .replace('’', "'")
+            .to_ascii_lowercase();
+        if card.is_game_changer {
+            game_changer_count = game_changer_count.saturating_add(card.quantity);
+        }
+        if card.is_universes_beyond {
+            includes_ub = true;
+        }
+        if MLD_CARDS.contains(&name.as_str()) {
+            mld_count = mld_count.saturating_add(card.quantity);
+        }
+        if EXTRA_TURN_CARDS.contains(&name.as_str()) {
+            extra_turn_count = extra_turn_count.saturating_add(card.quantity);
+        }
+        if NONLAND_TUTOR_CARDS.contains(&name.as_str()) {
+            tutor_count = tutor_count.saturating_add(card.quantity);
+        }
+        normalized_names.insert(name);
+    }
+
+    let mut early_two_card_combos_found = 0u32;
+    let mut late_two_card_combos_found = 0u32;
+    for &(a, b, early_game) in TWO_CARD_COMBO_PAIRS {
+        if normalized_names.contains(a) && normalized_names.contains(b) {
+            if early_game {
+                early_two_card_combos_found += 1;
+            } else {
+                late_two_card_combos_found += 1;
+            }
+        }
+    }
+    let two_card_combos_found = early_two_card_combos_found + late_two_card_combos_found;
+
+    let mut floor_bracket = 1u8;
+    let mut reasons = Vec::new();
+
+    if game_changer_count >= 4 {
+        floor_bracket = floor_bracket.max(4);
+        reasons.push(format!(
+            "{game_changer_count} Game Changers (Bracket 4+ floor)"
+        ));
+    } else if game_changer_count >= 1 {
+        floor_bracket = floor_bracket.max(3);
+        reasons.push(format!(
+            "{game_changer_count} Game Changer(s) (Bracket 3+ floor)"
+        ));
+    }
+    if mld_count > 0 {
+        floor_bracket = floor_bracket.max(4);
+        reasons.push("Mass Land Denial present (Bracket 4+ floor)".to_owned());
+    }
+    if extra_turn_count >= 3 {
+        floor_bracket = floor_bracket.max(4);
+        reasons.push(format!(
+            "{extra_turn_count} extra-turn spells (Bracket 4+ floor)"
+        ));
+    }
+    if early_two_card_combos_found > 0 {
+        floor_bracket = floor_bracket.max(4);
+        reasons.push("Early 2-card infinite/win combo detected (Bracket 4+ floor)".to_owned());
+    } else if late_two_card_combos_found > 0 {
+        floor_bracket = floor_bracket.max(3);
+        reasons.push("Late-game 2-card infinite combo detected (Bracket 3+ floor)".to_owned());
+    }
+    if tutor_count >= 6 {
+        floor_bracket = floor_bracket.max(4);
+        reasons.push(format!(
+            "High tutor density ({tutor_count}, Bracket 4+ floor)"
+        ));
+    } else if tutor_count >= 3 {
+        floor_bracket = floor_bracket.max(3);
+        reasons.push(format!(
+            "Moderate tutor density ({tutor_count}, Bracket 3+ floor)"
+        ));
+    }
+
+    DeterministicBracketFloor {
+        floor_bracket,
+        game_changer_count,
+        mld_count,
+        extra_turn_count,
+        tutor_count,
+        two_card_combos_found,
+        includes_universes_beyond: includes_ub,
+        floor_reasons: reasons,
+    }
+}
+
+/// Compute global canonical cache key from aggregated `(oracle_id, section) -> quantity` +
+/// `prompt_version` formatted as `sha256:<64 lowercase hex>` matching SQL CHECK constraints.
+/// Immune to printing/art swaps, split basic-land printings, and user-authored deck names.
+#[must_use]
+pub fn compute_bracket_cache_key(cards: &[BracketDeckCard], prompt_version: &str) -> String {
+    let mut aggregated: BTreeMap<(&str, &str), u64> = BTreeMap::new();
+    for c in cards {
+        if c.quantity == 0 || c.section == "considering" {
+            continue;
+        }
+        let entry = aggregated
+            .entry((c.oracle_id.as_str(), c.section.as_str()))
+            .or_insert(0);
+        *entry = entry.saturating_add(u64::from(c.quantity));
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(prompt_version.as_bytes());
+    hasher.update(b":");
+    for ((oracle_id, section), quantity) in aggregated {
+        hasher.update(oracle_id.as_bytes());
+        hasher.update(b"|");
+        hasher.update(section.as_bytes());
+        hasher.update(b"|");
+        hasher.update(quantity.to_string().as_bytes());
+        hasher.update(b"\n");
+    }
+    let digest = hasher.finalize();
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(7 + 64);
+    out.push_str("sha256:");
+    for byte in digest {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+/// Prompt-injection-safe Layer 2 LLM payload containing ONLY canonical Scryfall card names,
+/// quantities, sections, and the Layer 1 deterministic floor (zero user deck names/notes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SafeLlmBracketInput {
+    pub prompt_version: String,
+    pub floor: DeterministicBracketFloor,
+    pub cards: Vec<(String, String, u32)>,
+}
+
+/// Build the Layer 2 LLM input, returning `None` if `has_custom_entries` is true so custom
+/// Open Play decks completely bypass Layer 2 and never pollute the global cache.
+#[must_use]
+pub fn build_safe_llm_input(
+    cards: &[BracketDeckCard],
+    has_custom_entries: bool,
+    floor: &DeterministicBracketFloor,
+) -> Option<SafeLlmBracketInput> {
+    if has_custom_entries {
+        return None;
+    }
+    let mut aggregated: BTreeMap<(String, String), u32> = BTreeMap::new();
+    for c in cards {
+        if c.quantity == 0 || c.section == "considering" {
+            continue;
+        }
+        let entry = aggregated
+            .entry((c.section.clone(), c.canonical_name.clone()))
+            .or_insert(0);
+        *entry = entry.saturating_add(c.quantity);
+    }
+    let canonical_cards: Vec<(String, String, u32)> = aggregated
+        .into_iter()
+        .map(|((section, name), qty)| (section, name, qty))
+        .collect();
+    Some(SafeLlmBracketInput {
+        prompt_version: COMMANDER_BRACKET_PROMPT_VERSION.to_owned(),
+        floor: floor.clone(),
+        cards: canonical_cards,
+    })
+}
+
+/// Clamp a Layer 2 LLM output or build a `floor_only` outage fallback / `Custom / Unrated` badge.
+/// Players may manually declare a higher bracket (`declared_bracket >= floor`), never lower.
+#[must_use]
+pub fn finalize_bracket_assessment(
+    cards: &[BracketDeckCard],
+    has_custom_entries: bool,
+    llm_estimate: Option<(u8, BracketConfidence, Vec<String>, String)>,
+    manual_declared_bracket: Option<u8>,
+) -> DeckBracketAssessment {
+    if has_custom_entries {
+        return DeckBracketAssessment {
+            public_badge: PublicBracketBadge {
+                estimated_bracket: None,
+                declared_bracket: manual_declared_bracket.map(|b| b.clamp(1, 5)),
+                deterministic_floor: None,
+                game_changer_count: 0,
+                includes_universes_beyond: false,
+                confidence: BracketConfidence::CustomUnrated,
+                table_summary_tags: vec!["Custom / Unrated".to_owned()],
+            },
+            owner_explanation: "Decks containing Open Play custom cards bypass bracket evaluation."
+                .to_owned(),
+            canonical_cache_key: None,
+        };
+    }
+
+    let floor = evaluate_deterministic_floor(cards);
+    let cache_key = compute_bracket_cache_key(cards, COMMANDER_BRACKET_PROMPT_VERSION);
+    let (estimated, confidence, mut tags, explanation) = match llm_estimate {
+        Some((raw_bracket, conf, llm_tags, owner_text)) => (
+            raw_bracket.clamp(floor.floor_bracket, 5),
+            conf,
+            llm_tags.into_iter().take(4).collect::<Vec<_>>(),
+            owner_text,
+        ),
+        None => {
+            let mut default_tags = Vec::new();
+            if floor.two_card_combos_found > 0 {
+                default_tags.push("Fast Combo Threat".to_owned());
+            }
+            if floor.mld_count > 0 {
+                default_tags.push("Mass Land Denial".to_owned());
+            }
+            if floor.tutor_count >= 3 {
+                default_tags.push("Tutor Package".to_owned());
+            }
+            if default_tags.is_empty() {
+                default_tags.push(if floor.floor_bracket <= 2 {
+                    "Casual / Precon Floor".to_owned()
+                } else {
+                    "Upgraded / Interactive".to_owned()
+                });
+            }
+            let summary = if floor.floor_reasons.is_empty() {
+                "Evaluated using deterministic rules floor (LLM unavailable).".to_owned()
+            } else {
+                floor.floor_reasons.join("; ")
+            };
+            (
+                floor.floor_bracket,
+                BracketConfidence::FloorOnly,
+                default_tags,
+                summary,
+            )
+        }
+    };
+
+    if floor.includes_universes_beyond && !tags.iter().any(|t| t == "Includes UB") {
+        if tags.len() >= 4 {
+            tags.truncate(3);
+        }
+        tags.push("Includes UB".to_owned());
+    }
+    let declared = manual_declared_bracket.map(|b| b.clamp(floor.floor_bracket, 5));
+
+    DeckBracketAssessment {
+        public_badge: PublicBracketBadge {
+            estimated_bracket: Some(estimated),
+            declared_bracket: declared,
+            deterministic_floor: Some(floor.floor_bracket),
+            game_changer_count: floor.game_changer_count,
+            includes_universes_beyond: floor.includes_universes_beyond,
+            confidence,
+            table_summary_tags: tags,
+        },
+        owner_explanation: explanation,
+        canonical_cache_key: Some(cache_key),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn card(oracle: &str, name: &str, gc: bool, ub: bool) -> BracketDeckCard {
+        BracketDeckCard {
+            oracle_id: oracle.to_owned(),
+            canonical_name: name.to_owned(),
+            section: "main".to_owned(),
+            quantity: 1,
+            is_game_changer: gc,
+            is_universes_beyond: ub,
+        }
+    }
+
+    #[test]
+    fn deterministic_floor_enforces_game_changers_combos_mld_and_clamps_llm() {
+        let deck = vec![
+            card("o1", "Thassa's Oracle", true, false),
+            card("o2", "Demonic Consultation", false, false),
+            card("o3", "The One Ring", true, true),
+        ];
+        let floor = evaluate_deterministic_floor(&deck);
+        assert_eq!(floor.floor_bracket, 4);
+        assert_eq!(floor.game_changer_count, 2);
+        assert_eq!(floor.two_card_combos_found, 1);
+        assert!(floor.includes_universes_beyond);
+
+        // Even if LLM says Bracket 2 or player tries to declare Bracket 1, clamped >= 4.
+        let assessed = finalize_bracket_assessment(
+            &deck,
+            false,
+            Some((
+                2,
+                BracketConfidence::Medium,
+                vec!["Fast Combo Threat".to_owned()],
+                "Oracle + Consultation combo".to_owned(),
+            )),
+            Some(1),
+        );
+        assert_eq!(assessed.public_badge.estimated_bracket, Some(4));
+        assert_eq!(assessed.public_badge.declared_bracket, Some(4));
+
+        // Outage fallback produces floor_only cleanly without blocking queue entry.
+        let fallback = finalize_bracket_assessment(&deck, false, None, None);
+        assert_eq!(fallback.public_badge.estimated_bracket, Some(4));
+        assert_eq!(
+            fallback.public_badge.confidence,
+            BracketConfidence::FloorOnly
+        );
+
+        // Custom-card Open Play decks completely bypass Layer 2 LLM & cache.
+        assert!(build_safe_llm_input(&deck, true, &floor).is_none());
+        let custom = finalize_bracket_assessment(&deck, true, None, None);
+        assert_eq!(
+            custom.public_badge.confidence,
+            BracketConfidence::CustomUnrated
+        );
+        assert_eq!(custom.canonical_cache_key, None);
+    }
+
+    #[test]
+    fn global_cache_key_is_order_independent_and_immune_to_printing_swaps() {
+        let mut islands_30 = card("o2", "Island", false, false);
+        islands_30.quantity = 30;
+        let a = vec![card("o1", "Sol Ring", false, false), islands_30];
+
+        let mut alpha_15 = card("o2", "Island", false, false);
+        alpha_15.quantity = 15;
+        let mut unfinity_15 = card("o2", "Island", false, false);
+        unfinity_15.quantity = 15;
+        let b = vec![alpha_15, card("o1", "Sol Ring", false, true), unfinity_15];
+
+        let key_a = compute_bracket_cache_key(&a, COMMANDER_BRACKET_PROMPT_VERSION);
+        let key_b = compute_bracket_cache_key(&b, COMMANDER_BRACKET_PROMPT_VERSION);
+        assert!(key_a.starts_with("sha256:"));
+        assert_eq!(key_a.len(), 71);
+        assert_eq!(key_a, key_b);
+
+        // Late-game 2-card combos enforce Bracket 3+ rather than Bracket 4+.
+        let late_combo = vec![
+            card("o10", "Exquisite Blood", false, false),
+            card("o11", "Sanguine Bond", false, false),
+        ];
+        assert_eq!(evaluate_deterministic_floor(&late_combo).floor_bracket, 3);
+    }
+}

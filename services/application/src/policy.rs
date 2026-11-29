@@ -9,6 +9,214 @@ use std::{cmp::Ordering, fmt};
 /// Work bound on sequential pack-price evaluation, not a currency precision bound.
 pub const MAX_PACKS_PER_PURCHASE: u32 = 1000;
 
+/// Default quarterly supply coefficient (pack-equivalents per active Collection Play MAU)
+/// calibrated for `scarcity-depletion-v2-smooth` with 3% Marketplace burn and Limited/Swiss sinks.
+pub const DEFAULT_SUPPLY_COEFFICIENT_C: u32 = 76;
+
+/// Target quarterly sell-through band for the bounded `+/- 10%` auto-PID controller.
+pub const TARGET_SELL_THROUGH_MIN_BPS: u32 = 7200;
+pub const TARGET_SELL_THROUGH_MAX_BPS: u32 = 7800;
+
+/// Supported supply pricing curve formulas.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PricingCurveKind {
+    /// Legacy linear `1.0x -> 2.0x` depletion curve (`scarcity-depletion-v1`).
+    ScarcityDepletionV1,
+    /// C1-smooth convex `1.0x -> 1.7x -> 3.5x` depletion curve (`scarcity-depletion-v2-smooth`).
+    ScarcityDepletionV2Smooth,
+}
+
+impl PricingCurveKind {
+    /// Canonical formula reference stored in `app.supply_pricing_policy.formula_ref`.
+    #[must_use]
+    pub const fn as_ref_str(self) -> &'static str {
+        match self {
+            Self::ScarcityDepletionV1 => "scarcity-depletion-v1",
+            Self::ScarcityDepletionV2Smooth => "scarcity-depletion-v2-smooth",
+        }
+    }
+}
+
+/// Compute seller-deducted 3% Marketplace burn fee in coins.
+/// Exempts orders where `unit_price < 25` or `order_total < 34` (eliminating the 4% cliff at
+/// 25 coins and removing any incentive to split a 4x common playset into four 1-copy fills).
+#[must_use]
+pub const fn marketplace_fee_coins(unit_price: u64, order_total: u64) -> u64 {
+    if unit_price < 25 || order_total < 34 {
+        0
+    } else {
+        (order_total.saturating_mul(3)) / 100
+    }
+}
+
+/// Community quarterly ballot slot bucket (`3 Premier + 1 Supplemental + 1 Flex`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuarterlyBallotSlotKind {
+    Premier,
+    Supplemental,
+    Flex,
+}
+
+/// Candidate winning set in the quarterly `3 + 1 + 1` supply ballot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuarterlyBallotWinner {
+    pub set_code: String,
+    pub slot_kind: QuarterlyBallotSlotKind,
+    /// Approval vote count received by this winning set.
+    pub approval_votes: u64,
+    /// Product price modifier numerator (e.g. `1` for standard, `2` for Masters).
+    pub modifier_numerator: u64,
+    /// Product price modifier denominator (e.g. `1` for standard, `2` for `0.5x` small sets).
+    pub modifier_denominator: u64,
+}
+
+/// Planned quarterly pack allocation for one winning set (coin-budgeted by `1/m`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuarterlySetAllocation {
+    pub set_code: String,
+    pub slot_kind: QuarterlyBallotSlotKind,
+    pub share_bps: u32,
+    pub coin_budget: u64,
+    pub pack_quantity: u64,
+    pub wave_unlocks: [u64; 3],
+}
+
+/// Compute approval-weighted, coin-budgeted (`1/m`) allocations across the 5 winning ballot
+/// sets using `clamp(0.40/5 + 0.60 * vote_share, 0.10, 0.40)` normalized to 10,000 bps.
+///
+/// # Errors
+/// Returns [`PolicyError::InvalidWindow`] if `winners` is empty, `active_mau == 0`,
+/// `supply_c == 0`, or any modifier is non-positive.
+pub fn compute_quarterly_allocations(
+    winners: &[QuarterlyBallotWinner],
+    active_mau: u64,
+    supply_c: u32,
+) -> Result<Vec<QuarterlySetAllocation>, PolicyError> {
+    if winners.is_empty() || active_mau == 0 || supply_c == 0 {
+        return Err(PolicyError::InvalidWindow);
+    }
+    for winner in winners {
+        if winner.modifier_numerator == 0 || winner.modifier_denominator == 0 {
+            return Err(PolicyError::InvalidModifier);
+        }
+    }
+    let total_votes: u64 = winners.iter().map(|w| w.approval_votes).sum();
+    let count = winners.len() as u64;
+    let base_bps = 4000u64 / count;
+
+    let mut raw_bps: Vec<u64> = winners
+        .iter()
+        .map(|winner| {
+            let vote_component = 6000u64
+                .saturating_mul(winner.approval_votes)
+                .checked_div(total_votes)
+                .unwrap_or(6000u64 / count);
+            (base_bps + vote_component).clamp(1000, 4000)
+        })
+        .collect();
+
+    // Normalize clamped shares back to exactly 10,000 bps.
+    let sum_bps: u64 = raw_bps.iter().sum();
+    if sum_bps == 0 {
+        return Err(PolicyError::InvalidWindow);
+    }
+    let mut normalized: Vec<u32> = raw_bps
+        .iter_mut()
+        .map(|bps| u32::try_from((*bps * 10_000) / sum_bps).unwrap_or(1000))
+        .collect();
+    let remainder = 10_000u32.saturating_sub(normalized.iter().sum());
+    if let Some(first) = normalized.first_mut() {
+        *first += remainder;
+    }
+
+    let total_coin_budget = active_mau
+        .saturating_mul(u64::from(supply_c))
+        .saturating_mul(1000);
+
+    let mut out = Vec::with_capacity(winners.len());
+    for (winner, share_bps) in winners.iter().zip(normalized) {
+        let coin_budget = ((u128::from(total_coin_budget) * u128::from(share_bps)) / 10_000) as u64;
+        // floor(coin_budget / (1000 * m)) = floor((coin_budget * m_den) / (1000 * m_num))
+        let pack_quantity = ((u128::from(coin_budget) * u128::from(winner.modifier_denominator))
+            / (1000u128 * u128::from(winner.modifier_numerator)))
+        .max(1) as u64;
+        let w1 = pack_quantity / 3;
+        let w2 = (pack_quantity * 2) / 3;
+        let w3 = pack_quantity;
+        out.push(QuarterlySetAllocation {
+            set_code: winner.set_code.clone(),
+            slot_kind: winner.slot_kind,
+            share_bps,
+            coin_budget,
+            pack_quantity,
+            wave_unlocks: [w1, w2, w3],
+        });
+    }
+    Ok(out)
+}
+
+/// Compute cumulative unlocked packs for a quarter-wide monotonic wave release gate
+/// (`wave_index` in `1..=3`). Unsold packs from earlier waves remain available.
+#[must_use]
+pub const fn compute_wave_unlocked_quantity(quarter_quantity: u64, wave_index: u8) -> u64 {
+    match wave_index {
+        0 => 0,
+        1 => quarter_quantity / 3,
+        2 => (quarter_quantity.saturating_mul(2)) / 3,
+        _ => quarter_quantity,
+    }
+}
+
+/// Compute the new `window_starting_quantity` `W'` for an `origin = 'surge'` drip of `drip`
+/// packs that preserves `R/W` without price-crash buyer's strikes, floored at `r_eff = 0.15`
+/// so `R = 0` never divides by zero (`W' = ceil((R + drip) / r_eff)`).
+#[must_use]
+pub fn compute_surge_window_starting(remaining: u64, window_starting: u64, drip: u64) -> u64 {
+    let next_remaining = remaining.saturating_add(drip);
+    if window_starting == 0 || next_remaining == 0 {
+        return next_remaining.max(1);
+    }
+    // Check if R / W >= 0.15  <=>  20 * R >= 3 * W.
+    if u128::from(remaining) * 20 >= u128::from(window_starting) * 3 {
+        // W' = ceil(W * (R + d) / R)
+        let num = u128::from(window_starting) * u128::from(next_remaining);
+        let den = u128::from(remaining);
+        let w_prime = num.div_ceil(den);
+        u64::try_from(w_prime)
+            .unwrap_or(u64::MAX)
+            .max(next_remaining)
+    } else {
+        // Floor ratio r_eff = 3/20 (0.15) => W' = ceil(20 * (R + d) / 3).
+        let num = u128::from(next_remaining) * 20;
+        let w_prime = num.div_ceil(3);
+        u64::try_from(w_prime)
+            .unwrap_or(u64::MAX)
+            .max(next_remaining)
+    }
+}
+
+/// Bounded `+/- 10%` quarterly auto-PID step adjusting supply coefficient `C` toward the
+/// `72%..78%` sell-through target band.
+#[must_use]
+pub fn compute_pid_next_c(current_c: u32, observed_sell_through_bps: u32) -> u32 {
+    if current_c == 0 {
+        return DEFAULT_SUPPLY_COEFFICIENT_C;
+    }
+    if (TARGET_SELL_THROUGH_MIN_BPS..=TARGET_SELL_THROUGH_MAX_BPS)
+        .contains(&observed_sell_through_bps)
+    {
+        return current_c;
+    }
+    let target_mid = 7500u64;
+    let raw = ((u64::from(current_c) * u64::from(observed_sell_through_bps)) + (target_mid / 2))
+        / target_mid;
+    let min_step = ((u64::from(current_c) * 90) + 50) / 100;
+    let max_step = ((u64::from(current_c) * 110) + 50) / 100;
+    u32::try_from(raw.clamp(min_step.max(1), max_step.max(1))).unwrap_or(current_c)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PolicyError {
     ZeroDenominator,
@@ -180,6 +388,7 @@ pub struct PricingWindow {
     remaining: Amount,
     normal: Amount,
     modifier: Rational,
+    curve: PricingCurveKind,
 }
 
 impl PricingWindow {
@@ -188,6 +397,23 @@ impl PricingWindow {
         remaining: Amount,
         normal: Amount,
         modifier: Rational,
+    ) -> Result<Self, PolicyError> {
+        Self::new_with_curve(
+            starting,
+            remaining,
+            normal,
+            modifier,
+            PricingCurveKind::ScarcityDepletionV1,
+        )
+    }
+
+    /// Construct a pricing window with an explicit curve (`v1` linear or `v2-smooth` 3.5x convex).
+    pub fn new_with_curve(
+        starting: Amount,
+        remaining: Amount,
+        normal: Amount,
+        modifier: Rational,
+        curve: PricingCurveKind,
     ) -> Result<Self, PolicyError> {
         if starting.is_zero() || normal.is_zero() || remaining > starting {
             return Err(PolicyError::InvalidWindow);
@@ -200,7 +426,18 @@ impl PricingWindow {
             remaining,
             normal,
             modifier,
+            curve,
         })
+    }
+
+    /// Baseline valuation price decoupled from the `3.5x` depletion tail (capped at
+    /// `1.0x * base * modifier * scarcity`), used by `assess_asset`.
+    pub fn baseline_assessment_quote(&self) -> Result<Amount, PolicyError> {
+        let scarcity = self.scarcity_factor()?;
+        Rational::whole(1000.into())
+            .multiply(&self.modifier)
+            .multiply(&scarcity)
+            .ceil()
     }
 
     /// At sold-out stock this is an explicit valuation-only price, never a purchase permission.
@@ -208,19 +445,46 @@ impl PricingWindow {
         self.quote_at(&self.remaining)
     }
 
-    fn quote_at(&self, remaining: &Amount) -> Result<Amount, PolicyError> {
+    fn scarcity_factor(&self) -> Result<Rational, PolicyError> {
         let scarcity = Rational::new(self.normal.clone(), self.starting.clone())?;
-        let scarcity = if scarcity.compare(&Rational::whole(1.into())) == Ordering::Less {
-            Rational::whole(1.into())
+        if scarcity.compare(&Rational::whole(1.into())) == Ordering::Less {
+            Ok(Rational::whole(1.into()))
         } else {
-            scarcity
+            Ok(scarcity)
+        }
+    }
+
+    fn quote_at(&self, remaining: &Amount) -> Result<Amount, PolicyError> {
+        let scarcity = self.scarcity_factor()?;
+        let multiplier = match self.curve {
+            PricingCurveKind::ScarcityDepletionV1 => {
+                let depletion =
+                    Rational::new(self.starting.checked_sub(remaining)?, self.starting.clone())?;
+                Rational::whole(1.into()).add(&depletion)
+            }
+            PricingCurveKind::ScarcityDepletionV2Smooth => {
+                let w = self.starting.integer();
+                let r = remaining.integer();
+                // Linear segment for r = R/W >= 0.30 <=> 10*R >= 3*W: mult = (2W - R) / W.
+                if r * BigUint::from(10u32) >= w * BigUint::from(3u32) {
+                    Rational::normalized(w * BigUint::from(2u32) - r, w.clone())?
+                } else {
+                    // C1-smooth quadratic tail for 10*R < 3*W:
+                    // (2 - r) + 1.5*(1 - 10r/3)^2 = (21*W^2 - 66*W*R + 100*R^2) / (6*W^2).
+                    let w2 = w * w;
+                    let r2 = r * r;
+                    let wr = w * r;
+                    let num = &w2 * BigUint::from(21u32) + &r2 * BigUint::from(100u32)
+                        - &wr * BigUint::from(66u32);
+                    let den = &w2 * BigUint::from(6u32);
+                    Rational::normalized(num, den)?
+                }
+            }
         };
-        let depletion =
-            Rational::new(self.starting.checked_sub(remaining)?, self.starting.clone())?;
         Rational::whole(1000.into())
             .multiply(&self.modifier)
             .multiply(&scarcity)
-            .multiply(&Rational::whole(1.into()).add(&depletion))
+            .multiply(&multiplier)
             .ceil()
     }
 
@@ -295,5 +559,101 @@ mod wire_tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn smooth_v2_curve_matches_exact_integral_continuity_and_surge_floor() {
+        let w = 1000u64;
+        let win = |r: u64| {
+            PricingWindow::new_with_curve(
+                w.into(),
+                r.into(),
+                w.into(),
+                Rational::whole(1.into()),
+                PricingCurveKind::ScarcityDepletionV2Smooth,
+            )
+            .unwrap()
+        };
+        assert_eq!(win(1000).valuation_quote().unwrap(), 1000.into());
+        assert_eq!(win(300).valuation_quote().unwrap(), 1700.into());
+        assert_eq!(win(0).valuation_quote().unwrap(), 3500.into());
+        // Decoupled assessment never inherits the 3.5x depletion tail.
+        assert_eq!(win(0).baseline_assessment_quote().unwrap(), 1000.into());
+
+        // Full-window discrete purchase total across 1,000 packs averages ~1,650 coins/pack.
+        let total = win(1000).purchase_total(1000).unwrap();
+        let total_u64: u64 = total.to_string().parse().unwrap();
+        assert!(
+            (1_648_000..=1_652_000).contains(&total_u64),
+            "total={total_u64}"
+        );
+
+        // Surge drip with R = 0 uses floor r_eff = 0.15 without division by zero.
+        let w_prime = compute_surge_window_starting(0, 1000, 150);
+        assert_eq!(w_prime, 1000);
+        let after_surge = PricingWindow::new_with_curve(
+            w_prime.into(),
+            150u64.into(),
+            w_prime.into(),
+            Rational::whole(1.into()),
+            PricingCurveKind::ScarcityDepletionV2Smooth,
+        )
+        .unwrap();
+        assert_eq!(after_surge.valuation_quote().unwrap(), 2225.into());
+
+        // Seller-deducted 3% Marketplace fee exempts unit_price < 25 or order_total < 34.
+        assert_eq!(marketplace_fee_coins(10, 40), 0); // 4x 10-coin common playset exempt
+        assert_eq!(marketplace_fee_coins(25, 25), 0); // no 4% cliff at 25
+        assert_eq!(marketplace_fee_coins(34, 34), 1); // 3% starts cleanly at 34
+        assert_eq!(marketplace_fee_coins(1000, 1000), 30);
+
+        // 3+1+1 quarterly ballot allocation coin-budgeted by 1/m.
+        let winners = vec![
+            QuarterlyBallotWinner {
+                set_code: "fdn".into(),
+                slot_kind: QuarterlyBallotSlotKind::Premier,
+                approval_votes: 500,
+                modifier_numerator: 1,
+                modifier_denominator: 1,
+            },
+            QuarterlyBallotWinner {
+                set_code: "dsk".into(),
+                slot_kind: QuarterlyBallotSlotKind::Premier,
+                approval_votes: 300,
+                modifier_numerator: 1,
+                modifier_denominator: 1,
+            },
+            QuarterlyBallotWinner {
+                set_code: "blb".into(),
+                slot_kind: QuarterlyBallotSlotKind::Premier,
+                approval_votes: 200,
+                modifier_numerator: 1,
+                modifier_denominator: 1,
+            },
+            QuarterlyBallotWinner {
+                set_code: "mh3".into(),
+                slot_kind: QuarterlyBallotSlotKind::Supplemental,
+                approval_votes: 600,
+                modifier_numerator: 2,
+                modifier_denominator: 1,
+            },
+            QuarterlyBallotWinner {
+                set_code: "ltr".into(),
+                slot_kind: QuarterlyBallotSlotKind::Flex,
+                approval_votes: 400,
+                modifier_numerator: 1,
+                modifier_denominator: 1,
+            },
+        ];
+        let allocs =
+            compute_quarterly_allocations(&winners, 1000, DEFAULT_SUPPLY_COEFFICIENT_C).unwrap();
+        assert_eq!(allocs.iter().map(|a| a.share_bps).sum::<u32>(), 10_000);
+        // MH3 (m = 2) gets half as many raw packs per coin budget as a 1x set.
+        assert!(allocs[3].pack_quantity * 2 <= allocs[3].coin_budget / 1000 + 2);
+
+        // Bounded +/-10% PID targets 72%..78%.
+        assert_eq!(compute_pid_next_c(76, 7500), 76);
+        assert_eq!(compute_pid_next_c(76, 9500), 84); // +10% cap
+        assert_eq!(compute_pid_next_c(76, 5000), 68); // -10% cap
     }
 }

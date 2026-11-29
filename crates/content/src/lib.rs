@@ -1,6 +1,8 @@
 //! Dated Oracle-catalogue inventory, not card compilation or engine qualification.
-//! Additional provider fields are deliberately ignored; required identity/name/layout
-//! and the six format statuses are validated/normalized rather than inferred legal.
+//! Additional provider fields are deliberately ignored; required identity/name/layout,
+//! the six core base formats, the seven extended Scryfall-native paper formats,
+//! the isolated `future` preview format, and `game_changer` are validated/normalized
+//! rather than inferred legal.
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -21,6 +23,30 @@ pub const FORMATS: [&str; 6] = [
     "vintage",
 ];
 
+/// Seven additional Scryfall-native paper formats supported directly from Scryfall legalities.
+pub const EXTENDED_PAPER_FORMATS: [&str; 7] = [
+    "pauper",
+    "premodern",
+    "predh",
+    "paupercommander",
+    "duel",
+    "oldschool",
+    "oathbreaker",
+];
+
+/// Curated computed paper formats derived from all-printings set membership or points manifests.
+pub const COMPUTED_PAPER_FORMATS: [&str; 2] = ["pre-fire-modern", "canadian-highlander"];
+
+/// Digital-only formats explicitly excluded by Spellwake's Zero-Alchemy policy.
+pub const EXCLUDED_DIGITAL_FORMATS: [&str; 6] = [
+    "alchemy",
+    "historic",
+    "timeless",
+    "brawl",
+    "standardbrawl",
+    "competitivebrawl",
+];
+
 /// Scryfall preview formats isolated from ordinary base-format legality.
 ///
 /// Scryfall publishes `future` for Future Standard only; Spellwake never synthesizes
@@ -35,13 +61,17 @@ pub enum FormatClass {
     Preview,
 }
 
-/// Classify a Scryfall format key into ordinary vs isolated preview scope.
+/// Classify a format key into ordinary paper format vs isolated preview scope.
 ///
-/// Unmapped or invented format keys (such as `futuremodern`) return `None` and are never
-/// silently treated as legal.
+/// Unmapped, invented (such as `futuremodern`), or excluded digital formats (such as
+/// `alchemy`, `historic`, `timeless`, `brawl`) return `None` and are never silently
+/// treated as legal.
 #[must_use]
 pub fn classify_format(key: &str) -> Option<FormatClass> {
-    if FORMATS.contains(&key) {
+    if FORMATS.contains(&key)
+        || EXTENDED_PAPER_FORMATS.contains(&key)
+        || COMPUTED_PAPER_FORMATS.contains(&key)
+    {
         Some(FormatClass::Ordinary)
     } else if PREVIEW_FORMATS.contains(&key) {
         Some(FormatClass::Preview)
@@ -50,10 +80,28 @@ pub fn classify_format(key: &str) -> Option<FormatClass> {
     }
 }
 
-/// Returns `true` if `key` is one of the six ordinary base formats.
+/// Returns `true` if `key` is an ordinary paper format (core, extended Scryfall-native, or computed).
 #[must_use]
 pub fn is_ordinary_format(key: &str) -> bool {
     classify_format(key) == Some(FormatClass::Ordinary)
+}
+
+/// Returns `true` if `key` is one of the seven Scryfall-native extended paper formats.
+#[must_use]
+pub fn is_extended_paper_format(key: &str) -> bool {
+    EXTENDED_PAPER_FORMATS.contains(&key)
+}
+
+/// Returns `true` if `key` is one of the curated computed paper formats.
+#[must_use]
+pub fn is_computed_paper_format(key: &str) -> bool {
+    COMPUTED_PAPER_FORMATS.contains(&key)
+}
+
+/// Returns `true` if `key` is an Arena digital-only format excluded by Zero-Alchemy policy.
+#[must_use]
+pub fn is_excluded_digital_format(key: &str) -> bool {
+    EXCLUDED_DIGITAL_FORMATS.contains(&key)
 }
 
 /// Returns `true` if `key` is an isolated Scryfall preview format (currently `future`).
@@ -126,6 +174,8 @@ struct RawCard {
     defense: Option<String>,
     #[serde(default)]
     card_faces: Option<Vec<RawFace>>,
+    #[serde(default)]
+    game_changer: Option<bool>,
     legalities: BTreeMap<String, String>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,6 +264,14 @@ pub struct Inventory {
     source_preview_legalities: Vec<BTreeMap<String, Legality>>,
     #[serde(skip)]
     source_preview_by_oracle: BTreeMap<String, BTreeMap<String, Legality>>,
+    // Extended Scryfall-native paper format legalities and official Commander Game Changer flag
+    // kept in sidecars so historical 6-format InventoryCard projections remain stable.
+    #[serde(skip)]
+    source_extended_legalities: Vec<BTreeMap<String, Legality>>,
+    #[serde(skip)]
+    source_extended_by_oracle: BTreeMap<String, BTreeMap<String, Legality>>,
+    #[serde(skip)]
+    source_game_changers: BTreeSet<String>,
     pub source: BulkMetadata,
     pub compressed_sha256: String,
     pub source_records: usize,
@@ -274,6 +332,9 @@ impl Inventory {
             source_defenses,
             source_preview_legalities: vec![BTreeMap::new()],
             source_preview_by_oracle: BTreeMap::new(),
+            source_extended_legalities: vec![BTreeMap::new()],
+            source_extended_by_oracle: BTreeMap::new(),
+            source_game_changers: BTreeSet::new(),
             source: BulkMetadata {
                 object: "custom_card".to_owned(),
                 id: "custom-card-single".to_owned(),
@@ -344,6 +405,35 @@ impl Inventory {
     #[must_use]
     pub fn preview_legalities_at(&self, index: usize) -> Option<&BTreeMap<String, Legality>> {
         self.source_preview_legalities.get(index)
+    }
+    /// Extended Scryfall-native paper format legalities aligned 1:1 with `self.cards[index]`.
+    #[must_use]
+    pub fn extended_legalities_at(&self, index: usize) -> Option<&BTreeMap<String, Legality>> {
+        self.source_extended_legalities.get(index)
+    }
+    /// Extended Scryfall-native paper format legality for an Oracle ID and extended format key.
+    ///
+    /// Returns [`Legality::Missing`] for unknown/unmapped format keys or absent Oracle IDs.
+    #[must_use]
+    pub fn extended_legality(&self, oracle_id: &str, format: &str) -> Legality {
+        if !is_extended_paper_format(format) {
+            return Legality::Missing;
+        }
+        self.source_extended_by_oracle
+            .get(oracle_id)
+            .and_then(|map| map.get(format))
+            .cloned()
+            .unwrap_or(Legality::Missing)
+    }
+    /// Returns `true` if Scryfall marks `oracle_id` as an official Commander Game Changer.
+    #[must_use]
+    pub fn is_game_changer(&self, oracle_id: &str) -> bool {
+        self.source_game_changers.contains(oracle_id)
+    }
+    /// All Oracle IDs flagged with `game_changer: true` in this Scryfall snapshot.
+    #[must_use]
+    pub fn game_changer_oracle_ids(&self) -> &BTreeSet<String> {
+        &self.source_game_changers
     }
     /// Isolated preview-format legality for an Oracle ID and preview format key (e.g. `"future"`).
     ///
@@ -477,6 +567,9 @@ pub fn inventory(
     let mut source_loyalties = BTreeMap::new();
     let mut source_preview_legalities = Vec::new();
     let mut source_preview_by_oracle = BTreeMap::new();
+    let mut source_extended_legalities = Vec::new();
+    let mut source_extended_by_oracle = BTreeMap::new();
+    let mut source_game_changers = BTreeSet::new();
     let mut record_ids = BTreeSet::new();
     let mut oracle_ids = BTreeSet::new();
     let mut duplicates = BTreeSet::new();
@@ -533,6 +626,15 @@ pub fn inventory(
             })
             .collect();
         let preview_legalities: BTreeMap<_, _> = PREVIEW_FORMATS
+            .into_iter()
+            .map(|format| {
+                (
+                    format.to_owned(),
+                    Legality::read(raw.legalities.get(format)),
+                )
+            })
+            .collect();
+        let extended_legalities: BTreeMap<_, _> = EXTENDED_PAPER_FORMATS
             .into_iter()
             .map(|format| {
                 (
@@ -652,8 +754,13 @@ pub fn inventory(
         }
         if let Some(id) = &raw.oracle_id {
             source_preview_by_oracle.insert(id.clone(), preview_legalities.clone());
+            source_extended_by_oracle.insert(id.clone(), extended_legalities.clone());
+            if raw.game_changer.unwrap_or(false) {
+                source_game_changers.insert(id.clone());
+            }
         }
         source_preview_legalities.push(preview_legalities);
+        source_extended_legalities.push(extended_legalities);
         cards.push(InventoryCard {
             scryfall_id: raw.id,
             oracle_id: raw.oracle_id,
@@ -677,6 +784,9 @@ pub fn inventory(
         source_defenses,
         source_preview_legalities,
         source_preview_by_oracle,
+        source_extended_legalities,
+        source_extended_by_oracle,
+        source_game_changers,
         source,
         compressed_sha256,
         source_records: cards.len(),
@@ -855,5 +965,57 @@ mod tests {
             Legality::Missing
         );
         assert_eq!(report.preview_legality("3", "future"), Legality::NotLegal);
+    }
+
+    #[test]
+    fn extended_paper_formats_and_game_changer_are_ingested_while_digital_formats_are_rejected() {
+        for key in EXTENDED_PAPER_FORMATS {
+            assert_eq!(classify_format(key), Some(FormatClass::Ordinary));
+            assert!(is_extended_paper_format(key));
+        }
+        for key in COMPUTED_PAPER_FORMATS {
+            assert_eq!(classify_format(key), Some(FormatClass::Ordinary));
+            assert!(is_computed_paper_format(key));
+        }
+        for key in EXCLUDED_DIGITAL_FORMATS {
+            assert_eq!(classify_format(key), None);
+            assert!(is_excluded_digital_format(key));
+        }
+
+        let mut card = raw("gc-1");
+        card["game_changer"] = serde_json::json!(true);
+        card["legalities"]["pauper"] = serde_json::json!("not_legal");
+        card["legalities"]["premodern"] = serde_json::json!("legal");
+        card["legalities"]["predh"] = serde_json::json!("legal");
+        card["legalities"]["paupercommander"] = serde_json::json!("not_legal");
+        card["legalities"]["duel"] = serde_json::json!("banned");
+        card["legalities"]["oldschool"] = serde_json::json!("not_legal");
+        card["legalities"]["oathbreaker"] = serde_json::json!("legal");
+        card["legalities"]["alchemy"] = serde_json::json!("legal");
+
+        let report = run(card.to_string()).unwrap();
+        assert!(report.base_format_inventory_resolved);
+        assert!(report.is_game_changer("gc-1"));
+        assert_eq!(report.game_changer_oracle_ids().len(), 1);
+        assert_eq!(
+            report.extended_legality("gc-1", "premodern"),
+            Legality::Legal
+        );
+        assert_eq!(report.extended_legality("gc-1", "duel"), Legality::Banned);
+        assert_eq!(
+            report.extended_legality("gc-1", "oathbreaker"),
+            Legality::Legal
+        );
+        // Zero-Alchemy policy: digital formats never resolve through extended_legality.
+        assert_eq!(
+            report.extended_legality("gc-1", "alchemy"),
+            Legality::Missing
+        );
+        assert!(
+            !report
+                .extended_legalities_at(0)
+                .unwrap()
+                .contains_key("alchemy")
+        );
     }
 }
