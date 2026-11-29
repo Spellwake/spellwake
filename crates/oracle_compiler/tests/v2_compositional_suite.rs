@@ -7147,6 +7147,53 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         cyclops.faces[0].statics
     );
 
+    // 19. Third-remediation deep-IR checks: Flare of Fortitude (no contradictory UntilYourNextTurn) & Kang Dynasty (EachOpponent)
+    let flare = compile_v2_strict(
+        "Flare of Fortitude",
+        "Instant",
+        "You may sacrifice a nontoken white creature rather than pay this spell's mana cost.\nUntil end of turn, your life total can't change, and permanents you control gain hexproof and indestructible.",
+        &vocab,
+    );
+    assert!(
+        flare.faces[0].spell_effects.iter().any(|e| matches!(
+            e,
+            Effect::ScopedDuration {
+                duration: Duration::UntilEndOfTurn,
+                body,
+            } if body.iter().any(|inner| matches!(
+                inner,
+                Effect::MutatePlayer {
+                    player: PlayerRef::You,
+                    mutation: PlayerMutation::Action(spellwake_oracle_compiler::v2::ir::PlayerActionKind::LifeTotalCantChange),
+                    duration,
+                } if *duration != Duration::UntilYourNextTurn
+            ))
+        )),
+        "Flare of Fortitude must not hardcode UntilYourNextTurn inside ScopedDuration(UntilEndOfTurn), got: {:#?}",
+        flare.faces[0].spell_effects
+    );
+
+    let kang_dynasty = compile_v2_strict(
+        "Kang Dynasty",
+        "Enchantment — Saga",
+        "I, II — For each opponent, tap up to one target creature that player controls. Goad those creatures. Until your next turn, whenever any of those creatures deals combat damage to a player, draw a card.\nIII — Target creature you control gets +1/+1 until end of turn for each card in your hand and can't be blocked this turn.",
+        &vocab,
+    );
+    assert!(
+        kang_dynasty.faces[0].abilities.iter().any(|a| match a {
+            Ability::SagaChapter { chapters, body } if chapters == &[1, 2] => matches!(
+                body.first(),
+                Some(Effect::ForEach {
+                    over: ForEachDomain::Player(PlayerRef::EachOpponent),
+                    ..
+                })
+            ),
+            _ => false,
+        }),
+        "Kang Dynasty Ch. I/II must iterate over EachOpponent (not EachPlayer), got: {:#?}",
+        kang_dynasty.faces[0].abilities
+    );
+
     // --- PART B: Explicit fail-closed guards for ALL purged / IR-blocked cards ---
     let must_fail_closed: &[(&str, &str, &str)] = &[
         (
@@ -7408,6 +7455,36 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Fraying Sanity",
             "Enchantment — Aura Curse",
             "Enchant player\nAt the beginning of each end step, enchanted player mills X cards, where X is the number of cards put into their graveyard from anywhere this turn.",
+        ),
+        (
+            "Frodo, Sauron's Bane",
+            "Legendary Creature — Halfling Citizen",
+            "{W/B}{W/B}: If Frodo is a Citizen, it becomes a Halfling Scout with base power and toughness 2/3 and lifelink.\n{B}{B}{B}: If Frodo is a Scout, it becomes a Halfling Rogue with \"Whenever this creature deals combat damage to a player, that player loses the game if the Ring has tempted you four or more times this game. Otherwise, the Ring tempts you.\"",
+        ),
+        (
+            "Synthetic Unparseable Becomes Quote",
+            "Instant",
+            "Target creature becomes a Halfling Rogue with \"Completely unparseable gibberish xyzzy foobar.\"",
+        ),
+        (
+            "Synthetic Unparseable Its Quote",
+            "Instant",
+            "Exile target creature. It's a 3/3 Beast creature with \"Completely unparseable gibberish xyzzy foobar.\"",
+        ),
+        (
+            "Alchemist's Gambit",
+            "Sorcery",
+            "Cleave {4}{U}{U}{R}\nTake an extra turn after this one. During that turn, damage can't be prevented. [At the beginning of that turn's end step, you lose the game.]\nExile Alchemist's Gambit.",
+        ),
+        (
+            "Kang the Conqueror",
+            "Legendary Creature — Human Villain",
+            "Flying\nPower-up — {5}{U}{U}{U}: Put a +1/+1 counter on Kang. Take an extra turn after this one. During that turn, power-up abilities can't be activated.",
+        ),
+        (
+            "Goblin Researcher",
+            "Creature — Goblin Wizard",
+            "When this creature enters, exile the top card of your library. During any turn you attacked with this creature, you may play that card.",
         ),
     ];
 

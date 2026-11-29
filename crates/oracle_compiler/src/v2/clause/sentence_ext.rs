@@ -889,31 +889,15 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                 }
             }
             ts.restore(cp);
-            if ts.eat_phrase(&["during", "that", "turn"])
-                && ts.eat_comma()
-                && let Ok(body) = try_parse(ts, parse_sentence_top)
-            {
-                return Ok(vec![Effect::ScopedDuration {
-                    duration: Duration::UntilEndOfTurn,
-                    body,
-                }]);
-            }
-            ts.restore(cp);
             if ts.eat_phrase(&["during", "any", "turn", "you", "attacked", "with"]) {
-                let is_self = ts.eat_tilde();
-                let (flt_opt, min_count) = if is_self {
-                    (Some(ObjectFilter::default()), 1u16)
+                let min_count = if let Some(n) = ts.next_number(false)
+                    && ts.eat_phrase(&["or", "more"])
+                {
+                    u16::try_from(n.max(1)).unwrap_or(1u16)
                 } else {
-                    let mc = if let Some(n) = ts.next_number(false)
-                        && ts.eat_phrase(&["or", "more"])
-                    {
-                        u16::try_from(n.max(1)).unwrap_or(1)
-                    } else {
-                        1u16
-                    };
-                    (try_parse(ts, parse_object_filter).ok(), mc)
+                    1u16
                 };
-                if let Some(mut flt) = flt_opt
+                if let Ok(mut flt) = try_parse(ts, parse_object_filter)
                     && ts.eat_comma()
                     && let Ok(body) = try_parse(ts, parse_sentence_top)
                 {
@@ -997,19 +981,6 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     condition: None,
                 },
                 Duration::UntilEndOfCombat,
-            )]);
-        }
-        ts.restore(cp);
-        if ts.eat_phrase(&["power-up", "abilities", "can't", "be", "activated"]) && ts.is_eof() {
-            return Ok(vec![apply_continuous(
-                StaticAbility::RuleRestriction {
-                    subject: None,
-                    rule: crate::v2::ir::RuleRestrictionKind::ActivatedAbilitiesCantBeActivated {
-                        except_mana: false,
-                    },
-                    condition: None,
-                },
-                Duration::UntilEndOfTurn,
             )]);
         }
         ts.restore(cp);
@@ -1268,22 +1239,29 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     }
                     let mut inline_kws = Vec::new();
                     let mut inline_abilities = Vec::new();
-                    if ts.eat_word("with") {
-                        if let Some(q) = ts.next_quoted() {
-                            if let Ok(compiled) = super::compile_quoted_permanent(ts, q) {
-                                inline_abilities.push(compiled);
-                            }
-                        } else if let Ok((kws, _)) = try_parse(ts, parse_keyword_list) {
-                            inline_kws = kws;
-                            let qcp = ts.checkpoint();
-                            let _ = ts.eat_comma();
-                            if ts.eat_word("and")
-                                && let Some(q) = ts.next_quoted()
-                                && let Ok(compiled) = super::compile_quoted_permanent(ts, q)
-                            {
-                                inline_abilities.push(compiled);
+                    {
+                        let wcp = ts.checkpoint();
+                        if ts.eat_word("with") {
+                            if let Some(q) = ts.next_quoted() {
+                                if let Ok(compiled) = super::compile_quoted_permanent(ts, q) {
+                                    inline_abilities.push(compiled);
+                                } else {
+                                    ts.restore(wcp);
+                                }
+                            } else if let Ok((kws, _)) = try_parse(ts, parse_keyword_list) {
+                                inline_kws = kws;
+                                let qcp = ts.checkpoint();
+                                let _ = ts.eat_comma();
+                                if ts.eat_word("and")
+                                    && let Some(q) = ts.next_quoted()
+                                    && let Ok(compiled) = super::compile_quoted_permanent(ts, q)
+                                {
+                                    inline_abilities.push(compiled);
+                                } else {
+                                    ts.restore(qcp);
+                                }
                             } else {
-                                ts.restore(qcp);
+                                ts.restore(wcp);
                             }
                         }
                     }

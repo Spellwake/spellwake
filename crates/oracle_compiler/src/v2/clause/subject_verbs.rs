@@ -2177,6 +2177,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             let mut extra_abilities = Vec::new();
             let mut gained_all_creature_types = false;
             let mut extra_dyn_pt: Option<(ValueExpr, ValueExpr)> = None;
+            let wcp = ts.checkpoint();
             if ts.eat_word("with") {
                 if ts.eat_phrase(&["all", "creature", "types"]) {
                     gained_all_creature_types = true;
@@ -2184,6 +2185,8 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                     if let Ok(compiled) = compile_quoted_permanent(ts, quoted.trim_end_matches(','))
                     {
                         extra_abilities.push(compiled);
+                    } else {
+                        ts.restore(wcp);
                     }
                 } else if let Ok((kws, _)) = try_parse(ts, parse_keyword_list) {
                     keywords = kws;

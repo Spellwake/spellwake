@@ -575,10 +575,6 @@ pub(super) fn parse_trailing_duration(ts: &mut TokenStream<'_>) -> Option<Durati
             Duration::UntilYourNextTurn,
         ),
         (
-            &["until", "that", "player's", "next", "turn"],
-            Duration::UntilYourNextTurn,
-        ),
-        (
             &["until", "the", "end", "of", "your", "next", "turn"],
             Duration::UntilEndOfNextTurn,
         ),

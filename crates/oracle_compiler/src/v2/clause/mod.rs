@@ -2123,12 +2123,13 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                     &["player", "who", "didn't"],
                 ]) {
                     Some(ForEachDomain::EachPlayerWhoCant(PlayerRef::EachPlayer))
-                } else if ts.eat_any_phrase(&[
-                    &["other", "player"],
-                    &["other", "opponent"],
-                    &["opponent"],
-                    &["player"],
-                ]) {
+                } else if ts.eat_phrase(&["other", "player"]) {
+                    Some(ForEachDomain::Player(PlayerRef::EachOtherPlayer))
+                } else if ts.eat_phrase(&["other", "opponent"]) {
+                    Some(ForEachDomain::Player(PlayerRef::EachOtherOpponent))
+                } else if ts.eat_word("opponent") {
+                    Some(ForEachDomain::Player(PlayerRef::EachOpponent))
+                } else if ts.eat_word("player") {
                     Some(ForEachDomain::Player(PlayerRef::EachPlayer))
                 } else {
                     None
@@ -2240,10 +2241,11 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
     } else {
         None
     } {
+        let duration = subject_verbs::parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
         let mut out = vec![player_action(
             lp,
             PlayerActionKind::LifeTotalCantChange,
-            Duration::UntilYourNextTurn,
+            duration,
         )];
         let pcp = ts.checkpoint();
         let _ = ts.eat_comma();
@@ -3478,21 +3480,23 @@ fn parse_single_clause(
     }
 
     if ts.eat_phrase(&["their", "life", "total", "can't", "change"]) {
+        let duration = subject_verbs::parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
         return Ok((
             vec![player_action(
                 PlayerRef::ThatPlayer,
                 PlayerActionKind::LifeTotalCantChange,
-                Duration::UntilYourNextTurn,
+                duration,
             )],
             Some(PlayerRef::ThatPlayer),
         ));
     }
     if ts.eat_phrase(&["your", "life", "total", "can't", "change"]) {
+        let duration = subject_verbs::parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
         return Ok((
             vec![player_action(
                 PlayerRef::You,
                 PlayerActionKind::LifeTotalCantChange,
-                Duration::UntilYourNextTurn,
+                duration,
             )],
             Some(PlayerRef::You),
         ));
