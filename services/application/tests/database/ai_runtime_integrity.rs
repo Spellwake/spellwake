@@ -332,7 +332,7 @@ async fn pending_sponsor_can_replace_revoked_authority_and_finish_an_already_adm
     let grant: Uuid = issued["data"]["resourceId"].as_str().unwrap().parse()?;
     let delivered:Value=c.query_one("SELECT app.observe_ai_grant_delivery($1,0,'delivered','fixture:continuing-match-delivery',$2)", &[&grant,&Uuid::new_v4()]).await?.get(0);
     assert_eq!(delivered["status"], "success");
-    let ready:Value=c.query_one("SELECT app.commit_ai_ready_confirmation($1,2,$2,'fixture:deck','fixture:browser',(SELECT configuration_id FROM app.room WHERE id=$3),$4)", &[&grant,&f.source.revision,&f.id,&Uuid::new_v4()]).await?.get(0);
+    let ready:Value=c.query_one("SELECT app.commit_ai_ready_confirmation($1,2,$2,'fixture:deck','fixture:browser',(SELECT configuration_id FROM app.room WHERE id=$3),$4)", &[&grant,&f.other_revision,&f.id,&Uuid::new_v4()]).await?.get(0);
     assert_eq!(ready["status"], "success", "{ready}");
     let g: Uuid = c
         .query_one("SELECT reserved_game_id FROM app.match WHERE id=$1", &[&m])

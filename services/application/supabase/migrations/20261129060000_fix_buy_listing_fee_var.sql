@@ -107,12 +107,11 @@ BEGIN
   UPDATE app.command_receipt SET operation_id = operation WHERE id = receipt.id;
   INSERT INTO app.notification(recipient_id, source_kind, source_ref, body)
   VALUES (listing.seller_id, 'market_sold', p_listing::text, 'Marketplace listing sold') ON CONFLICT DO NOTHING;
-  RETURN app.finish_account_command(receipt.id, true, jsonb_build_object('resourceId', p_listing, 'feeCoins', v_fee_coins::text));
+  RETURN app.finish_account_command(receipt.id, true, jsonb_build_object('resourceId', p_listing));
 END $$;
 
 REVOKE ALL ON FUNCTION app.buy_listing(uuid, uuid, text, text, uuid)
   FROM PUBLIC, anon, authenticated, service_role, supabase_auth_admin;
-GRANT EXECUTE ON FUNCTION app.buy_listing(uuid, uuid, text, text, uuid) TO service_role;
 
 CREATE OR REPLACE FUNCTION app.buy_listing_partial(p_actor uuid, p_listing uuid, p_quantity text, p_revision text, p_request uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
