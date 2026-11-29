@@ -281,42 +281,9 @@ pub(super) fn try_parse_put_ext(
         ts.restore(cp);
     }
 
-    // 4. `put(s) all [but one of them | the [revealed | nonland | land] cards ...] <dest> [and the rest <dest2>]`
+    // 4. `put(s) all the [revealed | nonland | land] cards ... <dest> [and the rest <dest2>]`
     {
         let cp = ts.checkpoint();
-        if ts.eat_phrase(&["all", "but", "one", "of", "them"])
-            && let Ok((mut dest, modifiers)) = try_parse(ts, parse_zone_dest)
-        {
-            parse_trailing_under_control(ts, &mut dest);
-            let mut out = vec![move_zone_op(
-                actor,
-                SubjectRef::Anaphora(AnaphoraRef::TheRest),
-                Vec::new(),
-                dest,
-                modifiers,
-                None,
-            )];
-            append_optional_and_the_rest(ts, actor, &mut out);
-            return Some(Ok((out, ())));
-        }
-        ts.restore(cp);
-        if ts.eat_phrase(&["the", "top", "card", "of", "the", "exiled", "pile"])
-            && let Ok((mut dest, modifiers)) = try_parse(ts, parse_zone_dest)
-        {
-            parse_trailing_under_control(ts, &mut dest);
-            return Some(Ok((
-                vec![move_zone_op(
-                    actor,
-                    SubjectRef::Anaphora(AnaphoraRef::TheExiledCard),
-                    Vec::new(),
-                    dest,
-                    modifiers,
-                    Some(exact_count(ValueExpr::Const(1))),
-                )],
-                (),
-            )));
-        }
-        ts.restore(cp);
         if ts.eat_word("all") {
             let _ = ts.eat_word("the");
             let mut from = Vec::new();

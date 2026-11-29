@@ -7852,6 +7852,21 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Legendary Creature — Human Hero",
             "Deathtouch, lifelink\nWhen Cloak and Dagger enter, choose target opponent and up to one target creature they control. They reveal their hand. You may exile a nonland card from their hand or the chosen creature until Cloak and Dagger leave the battlefield.",
         ),
+        (
+            "Aladdin's Lamp",
+            "Artifact",
+            "{X}, {T}: The next time you would draw a card this turn, instead look at the top X cards of your library, put all but one of them on the bottom of your library in a random order, then draw a card. X can't be 0.",
+        ),
+        (
+            "Monstrous Emergence",
+            "Sorcery",
+            "As an additional cost to cast this spell, choose a creature you control or reveal a creature card from your hand.\nMonstrous Emergence deals damage equal to the power of the creature you chose or the card you revealed to target creature.",
+        ),
+        (
+            "Mangara's Tome",
+            "Artifact — Book",
+            "When this artifact enters, search your library for five cards, exile them in a face-down pile, and shuffle that pile. Then shuffle your library.\n{2}: The next time you would draw a card this turn, instead put the top card of the exiled pile into its owner's hand.",
+        ),
     ];
 
     for &(name, type_line, oracle_text) in must_fail_closed {

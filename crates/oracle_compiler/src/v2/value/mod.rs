@@ -1205,55 +1205,6 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                         None
                     };
                     if let Some(first_subj) = picked {
-                        let or_cp = ts.checkpoint();
-                        if ts.eat_word("or") {
-                            let is_clause_verb = |w: &str| {
-                                matches!(
-                                    w.to_ascii_lowercase().as_str(),
-                                    "'s" | "is"
-                                        | "are"
-                                        | "was"
-                                        | "were"
-                                        | "has"
-                                        | "have"
-                                        | "gets"
-                                        | "get"
-                                        | "gains"
-                                        | "gain"
-                                        | "deals"
-                                        | "deal"
-                                        | "can"
-                                        | "can't"
-                                        | "becomes"
-                                        | "become"
-                                        | "doesn't"
-                                        | "don't"
-                                )
-                            };
-                            let second_opt = if ts.eat_any_word(&["the", "that"]) {
-                                try_parse(ts, parse_object_filter)
-                                    .ok()
-                                    .filter(|_| !ts.peek_word().is_some_and(is_clause_verb))
-                                    .map(|f| SubjectRef::Group(Box::new(f)))
-                            } else {
-                                const BARE_ALT: &[(&[&str], AnaphoraRef)] = &[
-                                    (&["card"], AnaphoraRef::ThatCard),
-                                    (&["creature"], AnaphoraRef::ThatCreature),
-                                    (&["permanent"], AnaphoraRef::ThatPermanent),
-                                    (&["spell"], AnaphoraRef::ThatSpell),
-                                ];
-                                eat_table(ts, BARE_ALT)
-                                    .filter(|_| !ts.peek_word().is_some_and(is_clause_verb))
-                                    .map(SubjectRef::Anaphora)
-                            };
-                            if let Some(second_subj) = second_opt {
-                                return Ok(obj_stat(
-                                    SubjectRef::Compound(vec![first_subj, second_subj]),
-                                    stat,
-                                ));
-                            }
-                        }
-                        ts.restore(or_cp);
                         return Ok(obj_stat(first_subj, stat));
                     }
                     ts.restore(best_cp);
