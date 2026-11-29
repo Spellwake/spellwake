@@ -3523,26 +3523,51 @@ fn parse_single_clause(
         ));
     }
 
-    // Explicit `You and <player2> [each] <verb>` (`You and target opponent each create a Treasure token`)
-    // Emits the verb frame for BOTH `You` and `<player2>` (never drops `You`, and rejects `another`).
+    // Explicit `You and <player2> [each] <verb1> [(, then | and | then) <verbN>]*`
+    // (`You and target opponent each create a Treasure token`, `Cait, Cage Brawler`, `Karazikar`)
+    // Emits every chained verb frame for BOTH `You` and `<player2>` (never drops `You`, rejects
+    // `another`, and returns `None` as propagated actor so trailing clauses can't silently drop `You`).
     {
         let p2_cp = ts.checkpoint();
         if ts.eat_phrase(&["you", "and"])
             && let Ok(other) = try_parse(ts, parse_player_ref)
         {
             let _ = ts.eat_word("each");
-            let verb_cp = ts.checkpoint();
-            if let Ok((you_body, _)) = try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::You))
-            {
-                let end_pos = ts.pos;
-                ts.restore(verb_cp);
-                if let Ok((other_body, _)) = try_parse(ts, |s| parse_player_verb_frame(s, other))
-                    && ts.pos == end_pos
-                {
-                    let mut combined = you_body;
-                    combined.extend(other_body);
-                    return Ok((combined, Some(other)));
+            let mut combined = Vec::new();
+            let mut parsed_any = false;
+            loop {
+                let step_cp = ts.checkpoint();
+                if parsed_any {
+                    let had_comma = ts.eat_comma();
+                    let had_then = ts.eat_word("then");
+                    let had_and = !had_then && ts.eat_word("and");
+                    if !had_then && !had_and {
+                        ts.restore(step_cp);
+                        break;
+                    }
+                    let _ = had_comma;
                 }
+                let verb_cp = ts.checkpoint();
+                if let Ok((you_body, _)) =
+                    try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::You))
+                {
+                    let end_pos = ts.pos;
+                    ts.restore(verb_cp);
+                    if let Ok((other_body, _)) =
+                        try_parse(ts, |s| parse_player_verb_frame(s, other))
+                        && ts.pos == end_pos
+                    {
+                        combined.extend(you_body);
+                        combined.extend(other_body);
+                        parsed_any = true;
+                        continue;
+                    }
+                }
+                ts.restore(step_cp);
+                break;
+            }
+            if parsed_any {
+                return Ok((combined, None));
             }
         }
         ts.restore(p2_cp);

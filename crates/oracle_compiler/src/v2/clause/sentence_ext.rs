@@ -2406,7 +2406,9 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
                     body
                 };
                 return Ok(vec![Effect::ForEach {
-                    over: ForEachDomain::Player(PlayerRef::EachOtherPlayer),
+                    over: ForEachDomain::PlayersMatching(Box::new(SubjectRef::Anaphora(
+                        AnaphoraRef::Them,
+                    ))),
                     body: inner,
                 }]);
             }
@@ -3431,14 +3433,8 @@ pub(super) fn parse_possessive_player_clause(
     }
     ts.restore(cp);
 
-    // `each of (that player's | its controller's) opponents [may] <verb>` (`Standstill`, `Heartwood Storyteller`, `Bounty Board`)
     // `that spell or ability's controller/owner [may] <verb>` / `their controller [may] <verb>`
-    let actor_opt = if ts.eat_any_phrase(&[
-        &["each", "of", "that", "player's", "opponents"],
-        &["each", "of", "its", "controller's", "opponents"],
-    ]) {
-        Some(PlayerRef::EachOtherPlayer)
-    } else if ts.eat_phrase(&["that", "spell", "or", "ability's", "controller"]) {
+    let actor_opt = if ts.eat_phrase(&["that", "spell", "or", "ability's", "controller"]) {
         Some(PlayerRef::ThatSpellController)
     } else if ts.eat_phrase(&["that", "spell", "or", "ability's", "owner"]) {
         Some(PlayerRef::ItsOwner)

@@ -1606,8 +1606,6 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
             &[
                 &["shares", "a", "permanent", "type", "with"],
                 &["share", "a", "permanent", "type", "with"],
-                &["shares", "one", "of", "those", "types", "with"],
-                &["share", "one", "of", "those", "types", "with"],
             ],
             SharedProperty::PermanentType,
         ),

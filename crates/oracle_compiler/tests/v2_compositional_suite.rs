@@ -7261,6 +7261,81 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         mangler.faces[0].abilities
     );
 
+    // 21. Fifth-remediation deep-IR checks: Cait & Karazikar preserve BOTH `You` and `<other>` across chained verbs
+    let cait = compile_v2_strict(
+        "Cait, Cage Brawler",
+        "Legendary Creature — Human Warrior",
+        "During your turn, Cait has indestructible.\nWhenever Cait attacks, you and defending player each draw a card, then discard a card. Put two +1/+1 counters on Cait if you discarded the card with the greatest mana value among those cards or tied for greatest.",
+        &vocab,
+    );
+    assert!(
+        cait.faces[0].abilities.iter().any(|a| match a {
+            Ability::Triggered { body, .. } => {
+                let you_discard = body.iter().any(|e| {
+                    matches!(
+                        e,
+                        Effect::ZoneOp {
+                            actor: PlayerRef::You,
+                            op: ZoneOpKind::Discard { .. },
+                            ..
+                        }
+                    )
+                });
+                let def_discard = body.iter().any(|e| {
+                    matches!(
+                        e,
+                        Effect::ZoneOp {
+                            actor: PlayerRef::DefendingPlayer,
+                            op: ZoneOpKind::Discard { .. },
+                            ..
+                        }
+                    )
+                });
+                you_discard && def_discard
+            }
+            _ => false,
+        }),
+        "Cait, Cage Brawler must emit Discard for BOTH You and DefendingPlayer, got: {:#?}",
+        cait.faces[0].abilities
+    );
+
+    let karazikar = compile_v2_strict(
+        "Karazikar, the Eye Tyrant",
+        "Legendary Creature — Beholder",
+        "Whenever you attack a player, tap target creature that player controls and goad it.\nWhenever an opponent attacks another one of your opponents, you and the attacking player each draw a card and lose 1 life.",
+        &vocab,
+    );
+    assert!(
+        karazikar.faces[0].abilities.iter().any(|a| match a {
+            Ability::Triggered { body, .. } => {
+                let you_lose = body.iter().any(|e| {
+                    matches!(
+                        e,
+                        Effect::AdjustLife {
+                            player: PlayerRef::You,
+                            op: LifeOp::Lose,
+                            amount: ValueExpr::Const(1)
+                        }
+                    )
+                });
+                let active_lose = body.iter().any(|e| {
+                    matches!(
+                        e,
+                        Effect::AdjustLife {
+                            player: PlayerRef::ActivePlayer,
+                            op: LifeOp::Lose,
+                            amount: ValueExpr::Const(1)
+                        }
+                    )
+                });
+                you_lose && active_lose
+            }
+            _ => false,
+        }),
+        "Karazikar must emit Lose 1 life for BOTH You and ActivePlayer, got: {:#?}",
+        karazikar.faces[0].abilities
+    );
+
     // --- PART B: Explicit fail-closed guards for ALL purged / IR-blocked cards ---
     let must_fail_closed: &[(&str, &str, &str)] = &[
         (
@@ -7572,6 +7647,31 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Synthetic Static Unparseable Quote",
             "Enchantment — Aura",
             "Enchant creature\nEnchanted creature is a green Beast creature with \"Completely unparseable gibberish xyzzy.\"",
+        ),
+        (
+            "Heartwood Storyteller",
+            "Creature — Treefolk",
+            "Whenever a player casts a noncreature spell, each of that player's opponents may draw a card.",
+        ),
+        (
+            "Standstill",
+            "Enchantment",
+            "When a player casts a spell, sacrifice this enchantment. If you do, each of that player's opponents draws three cards.",
+        ),
+        (
+            "Bounty Board",
+            "Artifact",
+            "{T}: Add one mana of any color.\n{1}, {T}: Put a bounty counter on target creature. Activate only as a sorcery.\nWhenever a creature with a bounty counter on it dies, each of its controller's opponents draws a card and gains 2 life.",
+        ),
+        (
+            "Gauntlets of Chaos",
+            "Artifact",
+            "{5}, Sacrifice this artifact: Exchange control of target artifact, creature, or land you control and target permanent an opponent controls that shares one of those types with it. If those permanents are exchanged this way, destroy all Auras attached to them.",
+        ),
+        (
+            "Legerdemain",
+            "Sorcery",
+            "Exchange control of target artifact or creature and another target permanent that shares one of those types with it.",
         ),
     ];
 

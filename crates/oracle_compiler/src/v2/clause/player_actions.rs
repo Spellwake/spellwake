@@ -1497,34 +1497,27 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
         }
         ts.restore(ncp);
     }
-    // 7. `(A player | Another player | An opponent) of your/their choice [may] <player_verb_frame>` (`Victory Chimes`, `Stardew Valley`)
+    // 7. `(A player | Another player | An opponent) of your choice [may] <player_verb_frame>` (`Victory Chimes`)
     {
         let pcp = ts.checkpoint();
-        let domain_opt = if ts.eat_any_phrase(&[
-            &["another", "player", "of", "your", "choice"],
-            &["another", "player", "of", "their", "choice"],
-        ]) {
-            Some(PlayerRef::EachOtherPlayer)
-        } else if ts.eat_any_phrase(&[
-            &["a", "player", "of", "your", "choice"],
-            &["a", "player", "of", "their", "choice"],
-        ]) {
-            Some(PlayerRef::AnyPlayer)
-        } else if ts.eat_any_phrase(&[
-            &["an", "opponent", "of", "your", "choice"],
-            &["an", "opponent", "of", "their", "choice"],
-        ]) {
-            Some(PlayerRef::AnyOpponent)
+        let choice_spec = if ts.eat_phrase(&["another", "player", "of", "your", "choice"]) {
+            Some((PlayerRef::You, PlayerRef::EachOtherPlayer))
+        } else if ts.eat_phrase(&["a", "player", "of", "your", "choice"]) {
+            Some((PlayerRef::You, PlayerRef::AnyPlayer))
+        } else if ts.eat_phrase(&["a", "player", "of", "their", "choice"]) {
+            Some((PlayerRef::ThatPlayer, PlayerRef::AnyPlayer))
+        } else if ts.eat_phrase(&["an", "opponent", "of", "your", "choice"]) {
+            Some((PlayerRef::You, PlayerRef::AnyOpponent))
         } else {
             None
         };
-        if let Some(domain_player) = domain_opt {
+        if let Some((chooser, domain_player)) = choice_spec {
             let optional = ts.eat_word("may");
             if let Ok((body, ())) = try_parse(ts, |s| {
                 super::player_verbs::parse_player_verb_frame(s, PlayerRef::ChosenPlayer)
             }) {
                 let mut out = vec![prompt_choice(
-                    PlayerRef::You,
+                    chooser,
                     crate::v2::ir::ChoiceKind::ChooseObject(SubjectRef::Player(domain_player)),
                 )];
                 if optional {
