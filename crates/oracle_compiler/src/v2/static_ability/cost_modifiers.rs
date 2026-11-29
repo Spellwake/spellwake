@@ -278,10 +278,24 @@ pub(super) fn parse_cost_modifier(
             if let Some(costs) = cost_opt
                 && ts.eat_phrase(&["to", "cast"])
             {
-                return Ok(StaticAbility::AdditionalCost {
+                let mut final_cond = condition;
+                if let Some(c) = inline_cond {
+                    final_cond = Some(match final_cond {
+                        Some(prev) => ConditionExpr::And(Box::new(prev), Box::new(c)),
+                        None => c,
+                    });
+                }
+                let inner = StaticAbility::AdditionalCost {
                     costs,
                     optional: false,
                     spell_filter: Some(flt),
+                };
+                return Ok(match final_cond {
+                    Some(c) => StaticAbility::Conditional {
+                        condition: c,
+                        inner: Box::new(inner),
+                    },
+                    None => inner,
                 });
             }
         }

@@ -67,20 +67,6 @@ pub(super) fn parse_global_static_ability(
         });
     }
     ts.restore(cp);
-    if ts.eat_phrase(&[
-        "lands", "with", "the", "chosen", "names", "can't", "be", "played",
-    ]) {
-        return Ok(StaticAbility::CantCastSpellsMatching {
-            player: PlayerRef::EachPlayer,
-            filter: ObjectFilter {
-                any_types: CardTypeMask::LAND,
-                predicates: vec![FilterPredicate::OfChosenName],
-                ..Default::default()
-            },
-            condition,
-        });
-    }
-    ts.restore(cp);
 
     // 2b. `For each <flt>, <player assign-damage-as-unblocked clause>` (`Invasion of Ikoria`, `Ruxa`, `Siege Behemoth`)
     if ts.eat_phrase(&["for", "each"])
@@ -297,33 +283,6 @@ pub(super) fn parse_same_is_true_for(ts: &mut TokenStream<'_>) -> Option<StaticA
 
 pub(super) fn parse_trigger_doubler(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> {
     let cp = ts.checkpoint();
-    // `Room abilities of <flt | dungeons you own> trigger an additional time`
-    if ts.eat_phrase(&["room", "abilities", "of"]) {
-        let flt_opt = if ts.eat_phrase(&["dungeons", "you", "own"]) {
-            Some(ObjectFilter {
-                is_ability: true,
-                subtypes: vec!["Dungeon".to_string()],
-                owner: Some(crate::ast::ControllerRelation::You),
-                ..Default::default()
-            })
-        } else {
-            try_parse(ts, parse_object_filter).ok().map(|mut f| {
-                f.is_ability = true;
-                f
-            })
-        };
-        if let Some(filter) = flt_opt
-            && ts.eat_phrase(&["trigger", "an", "additional", "time"])
-        {
-            return Ok(StaticAbility::TriggerModifier {
-                kind: TriggerModifierKind::AdditionalOnAbility,
-                filter,
-                permanent_filter: None,
-                extra_count: 1,
-            });
-        }
-    }
-    ts.restore(cp);
 
     // `If a triggered ability of <source_filter> [or <other>] triggers [while <cond>], that ability / it triggers an additional time`
     if ts.eat_phrase(&["if", "a", "triggered", "ability", "of"]) {
@@ -415,61 +374,23 @@ pub(super) fn parse_trigger_doubler(ts: &mut TokenStream<'_>) -> PResult<StaticA
         }
     };
 
-    // `If turning <flt> face up causes a triggered ability of <perm_flt> to trigger, ...`
-    if ts.eat_phrase(&["if", "turning"])
-        && let Ok(event_filter) = try_parse(ts, parse_object_filter)
-        && ts.eat_phrase(&["face", "up"])
+    // `If you casting or copying <flt> causes a triggered ability of <perm_flt> to trigger, ...` (Veyran)
+    if ts.eat_phrase(&["if", "you", "casting", "or", "copying"])
+        && let Ok(mut event_filter) = try_parse(ts, parse_object_filter)
         && ts.eat_phrase(&["causes", "a", "triggered", "ability", "of"])
         && let Some(permanent_filter) = parse_doubler_tail(ts)
     {
+        if event_filter.controller.is_none() {
+            event_filter.controller = Some(crate::ast::ControllerRelation::You);
+        }
         return Ok(StaticAbility::TriggerModifier {
-            kind: TriggerModifierKind::AdditionalTriggers,
+            kind: TriggerModifierKind::AdditionalOnSpellCastOrCopy,
             filter: event_filter,
             permanent_filter: Some(permanent_filter),
             extra_count: 1,
         });
     }
     ts.restore(cp);
-
-    // `If you casting [or copying] <flt> causes a triggered ability of <perm_flt> to trigger, ...`
-    if ts.eat_phrase(&["if", "you", "casting"]) {
-        let _ = ts.eat_phrase(&["or", "copying"]);
-        if let Ok(mut event_filter) = try_parse(ts, parse_object_filter)
-            && ts.eat_phrase(&["causes", "a", "triggered", "ability", "of"])
-            && let Some(permanent_filter) = parse_doubler_tail(ts)
-        {
-            if event_filter.controller.is_none() {
-                event_filter.controller = Some(crate::ast::ControllerRelation::You);
-            }
-            return Ok(StaticAbility::TriggerModifier {
-                kind: TriggerModifierKind::AdditionalOnSpellCastOrCopy,
-                filter: event_filter,
-                permanent_filter: Some(permanent_filter),
-                extra_count: 1,
-            });
-        }
-    }
-    ts.restore(cp);
-
-    // `If <player> drawing a card causes a triggered ability of <perm_flt> to trigger, ...`
-    if ts.eat_word("if")
-        && try_parse(ts, crate::v2::filter::parse_player_ref).is_ok()
-        && ts.eat_phrase(&["drawing", "a", "card"])
-        && ts.eat_phrase(&["causes", "a", "triggered", "ability", "of"])
-        && let Some(permanent_filter) = parse_doubler_tail(ts)
-    {
-        return Ok(StaticAbility::TriggerModifier {
-            kind: TriggerModifierKind::AdditionalTriggers,
-            filter: ObjectFilter {
-                any_card: true,
-                ..Default::default()
-            },
-            permanent_filter: Some(permanent_filter),
-            extra_count: 1,
-        });
-    }
-    ts.restore(cp);
-
     if ts.eat_word("if")
         && let Ok(mut event_filter) = try_parse(ts, parse_object_filter)
     {

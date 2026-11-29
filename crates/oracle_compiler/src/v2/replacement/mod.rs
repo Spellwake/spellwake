@@ -198,91 +198,6 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                 }
                 ts.restore(bcp);
             }
-            // `As ~ enters, choose <flt> it could be attached to. If you do, it enters attached to <subj>.`
-            {
-                let gcp = ts.checkpoint();
-                if ts.eat_word("choose")
-                    && let Ok(flt) = try_parse(ts, parse_object_filter)
-                    && ts.eat_phrase(&["it", "could", "be", "attached", "to"])
-                    && ts.eat_period()
-                    && ts.eat_phrase(&["if", "you", "do"])
-                    && ts.eat_comma()
-                    && ts.eat_phrase(&["it", "enters", "attached", "to"])
-                    && let Ok(tgt_subj) = try_parse(ts, parse_subject_ref)
-                    && eat_period_eof(ts)
-                {
-                    return Ok(Replacement::AsEnters(vec![
-                        crate::v2::ir::Effect::PromptChoice {
-                            chooser: PlayerRef::You,
-                            kind: crate::v2::ir::ChoiceKind::ChooseObject(SubjectRef::Group(
-                                Box::new(flt),
-                            )),
-                        },
-                        crate::v2::ir::Effect::IfPrevious {
-                            succeeded: true,
-                            body: vec![crate::v2::ir::Effect::MutateObject {
-                                subject: SubjectRef::SelfObject,
-                                mutation: crate::v2::ir::ObjectMutation::AttachTo(Box::new(
-                                    tgt_subj,
-                                )),
-                                duration: crate::v2::ir::Duration::Instant,
-                            }],
-                        },
-                    ]));
-                }
-                ts.restore(gcp);
-            }
-            // `As ~ enters or is turned face up, you may choose <flt>. If you do, until ~ is turned face down, it becomes a copy of that creature[, except ...]` (`Vesuvan Shapeshifter`)
-            {
-                let vcp = ts.checkpoint();
-                if ts.eat_phrase(&["you", "may", "choose"])
-                    && let Ok(flt) = try_parse(ts, parse_object_filter)
-                    && ts.eat_period()
-                    && ts.eat_phrase(&["if", "you", "do"])
-                    && ts.eat_comma()
-                    && ts.eat_word("until")
-                    && (ts.eat_tilde() || ts.eat_word("it"))
-                    && ts.eat_phrase(&["is", "turned", "face", "down"])
-                    && ts.eat_comma()
-                    && ts.eat_phrase(&["it", "becomes", "a", "copy", "of", "that", "creature"])
-                {
-                    let exceptions = crate::v2::clause::tokens::parse_copy_exceptions(ts);
-                    if eat_period_eof(ts) {
-                        return Ok(Replacement::AsEnters(vec![
-                            crate::v2::ir::Effect::Optional {
-                                actor: PlayerRef::You,
-                                body: vec![crate::v2::ir::Effect::PromptChoice {
-                                    chooser: PlayerRef::You,
-                                    kind: crate::v2::ir::ChoiceKind::ChooseObject(
-                                        SubjectRef::Group(Box::new(flt)),
-                                    ),
-                                }],
-                            },
-                            crate::v2::ir::Effect::IfPrevious {
-                                succeeded: true,
-                                body: vec![crate::v2::ir::Effect::MutateObject {
-                                    subject: SubjectRef::SelfObject,
-                                    mutation: crate::v2::ir::ObjectMutation::BecomeCopy {
-                                        source: Box::new(SubjectRef::Anaphora(
-                                            crate::v2::ir::AnaphoraRef::ThatCreature,
-                                        )),
-                                        exceptions,
-                                    },
-                                    duration: crate::v2::ir::Duration::ForAsLongAs(Box::new(
-                                        crate::v2::ir::ConditionExpr::Not(Box::new(
-                                            crate::v2::ir::ConditionExpr::SubjectState {
-                                                subject: Box::new(SubjectRef::SelfObject),
-                                                state: crate::v2::ir::ObjectStateKind::FaceDown,
-                                            },
-                                        )),
-                                    )),
-                                }],
-                            },
-                        ]));
-                    }
-                }
-                ts.restore(vcp);
-            }
             // `As ~ enters, choose <choice1> [and <choice2>]`
             {
                 let ch_cp = ts.checkpoint();
@@ -404,130 +319,6 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                             }
                         }
                     }
-                    // `~'s power becomes <val_p> and its toughness becomes <val_t>`
-                    {
-                        let mut dts = ts.sub_stream(sl, crate::v2::ir::ParseStage::Effect);
-                        if dts.eat_tilde()
-                            && dts.eat_phrase(&["'s", "power", "becomes"])
-                            && let Ok(p_val) = try_parse(&mut dts, parse_value_expr)
-                            && dts.eat_phrase(&["and", "its", "toughness", "becomes"])
-                        {
-                            let sac_flt = ObjectFilter {
-                                any_types: crate::ast::CardTypeMask::CREATURE,
-                                predicates: vec![
-                                    crate::v2::ir::FilterPredicate::AffectedByPriorAction(
-                                        crate::v2::ir::PriorActionKind::SacrificedThisWay,
-                                    ),
-                                ],
-                                ..Default::default()
-                            };
-                            let t_val = if dts.eat_phrase(&["their", "total", "toughness"]) {
-                                Some(ValueExpr::AggregateStat {
-                                    op: crate::v2::ir::AggregateOp::Sum,
-                                    stat: crate::ast::StatKind::Toughness,
-                                    filter: Box::new(sac_flt),
-                                })
-                            } else {
-                                try_parse(&mut dts, parse_value_expr).ok()
-                            };
-                            if let Some(toughness) = t_val
-                                && dts.is_eof()
-                            {
-                                body.push(crate::v2::ir::Effect::MutateObject {
-                                    subject: SubjectRef::SelfObject,
-                                    mutation: crate::v2::ir::ObjectMutation::SetDynamicBasePT {
-                                        power: p_val,
-                                        toughness,
-                                        add_types: crate::ast::CardTypeMask::EMPTY,
-                                        keep_existing_types: true,
-                                    },
-                                    duration: crate::v2::ir::Duration::Permanent,
-                                });
-                                ts.commit_substream_eof(end, &dts);
-                                let _ = ts.eat_period();
-                                s_idx += 1;
-                                continue;
-                            }
-                        }
-                    }
-                    // `If (the coin | it) comes up (heads | tails), ~ enters as a P/T <types> [with <kws>]` (`Molten Sentry`)
-                    {
-                        let mut mts = ts.sub_stream(sl, crate::v2::ir::ParseStage::Effect);
-                        if mts.eat_word("if")
-                            && (mts.eat_phrase(&["the", "coin", "comes", "up"])
-                                || mts.eat_phrase(&["it", "comes", "up"]))
-                        {
-                            let is_heads = if mts.eat_word("heads") {
-                                Some(true)
-                            } else if mts.eat_word("tails") {
-                                Some(false)
-                            } else {
-                                None
-                            };
-                            if let Some(heads) = is_heads
-                                && mts.eat_comma()
-                                && (mts.eat_tilde() || mts.eat_word("it"))
-                                && mts.eat_phrase(&["enters", "as"])
-                                && {
-                                    let _ = mts.eat_any_word(&["a", "an"]);
-                                    true
-                                }
-                                && let Some((p, t)) = mts.next_base_pt()
-                            {
-                                let mut subtypes = Vec::new();
-                                let mut add_types = crate::ast::CardTypeMask::EMPTY;
-                                while let Some(w) = mts.peek_word() {
-                                    let low = w.to_ascii_lowercase();
-                                    if let Some(ct) = crate::vocab::lookup_card_type(&low) {
-                                        mts.next_word();
-                                        add_types = add_types.union(ct);
-                                    } else if let Some(sub) = mts.vocab.lookup_subtype(&low) {
-                                        mts.next_word();
-                                        subtypes.push(sub.to_string());
-                                    } else {
-                                        break;
-                                    }
-                                }
-                                let keywords = if mts.eat_word("with") {
-                                    try_parse(&mut mts, crate::v2::filter::parse_keyword_list)
-                                        .map(|(k, _)| k)
-                                        .unwrap_or_default()
-                                } else {
-                                    Vec::new()
-                                };
-                                if mts.is_eof() {
-                                    let base = crate::v2::ir::ConditionExpr::Flag(
-                                        crate::v2::ir::ConditionFlag::WonCoinFlip,
-                                    );
-                                    let cond = if heads {
-                                        base
-                                    } else {
-                                        crate::v2::ir::ConditionExpr::Not(Box::new(base))
-                                    };
-                                    body.push(crate::v2::ir::Effect::BranchCondition {
-                                        condition: cond,
-                                        then_body: vec![crate::v2::ir::Effect::MutateObject {
-                                            subject: SubjectRef::SelfObject,
-                                            mutation:
-                                                crate::v2::ir::ObjectMutation::BecomeCreatureTypes {
-                                                    subtypes,
-                                                    add_types,
-                                                    keep_existing_types: false,
-                                                    base_pt: Some((p, t)),
-                                                    keywords,
-                                                },
-                                            duration: crate::v2::ir::Duration::Permanent,
-                                        }],
-                                        else_body: Vec::new(),
-                                    });
-                                    ts.commit_substream_eof(end, &mts);
-                                    let _ = ts.eat_period();
-                                    s_idx += 1;
-                                    continue;
-                                }
-                            }
-                        }
-                    }
                     let mut rts = ts.sub_stream(sl, crate::v2::ir::ParseStage::Replacement);
                     if let Ok(rep) = parse_replacement(&mut rts)
                         && rts.is_eof()
@@ -568,32 +359,8 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
         ts.restore(cp);
     }
 
-    // 0a0. `As <flt> enters, <effect_sentence>` (`Displaced Dinosaurs`)
-    {
-        let acp = ts.checkpoint();
-        if ts.eat_word("as")
-            && let Ok(flt) = try_parse(ts, parse_object_filter)
-            && ts.eat_word("enters")
-            && ts.eat_comma()
-            && let Some(instead) = parse_effect_sentences_commit(ts)
-            && !instead.is_empty()
-            && eat_period_eof(ts)
-        {
-            return Ok(Replacement::EventInstead {
-                event: TriggerEvent::ZoneChange {
-                    from: None,
-                    exclude_from: None,
-                    to: Some(crate::v2::ir::ZoneKind::Battlefield),
-                    subject: SubjectRef::Group(Box::new(flt)),
-                },
-                instead,
-            });
-        }
-        ts.restore(acp);
-    }
-
     // 0a1. `[You may] reveal the first card you draw (each turn | on each of your turns) [as you draw it]. Whenever you reveal <flt> this way, <body...>`
-    // (`Keranos, God of Storms`, `Primitive Etchings`, `Rowen`, `Inquisitor Eisenhorn`, `God-Eternal Kefnet`)
+    // (`Keranos, God of Storms`, `Primitive Etchings`, `Rowen`, `Inquisitor Eisenhorn`)
     {
         let rcp = ts.checkpoint();
         let optional = ts.eat_phrase(&["you", "may"]);
@@ -649,65 +416,6 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                                 let _ = ts.eat_period();
                                 continue;
                             }
-                            // `copy that card and you may cast the copy` (`God-Eternal Kefnet`)
-                            let mut ksub = ts.sub_stream(sl, crate::v2::ir::ParseStage::Effect);
-                            if ksub.eat_phrase(&["copy", "that", "card", "and"])
-                                && ksub.eat_phrase(&["you", "may", "cast", "the", "copy"])
-                                && ksub.is_eof()
-                            {
-                                branch_body.push(crate::v2::ir::Effect::CopyObject {
-                                    actor: PlayerRef::You,
-                                    subject: SubjectRef::Anaphora(
-                                        crate::v2::ir::AnaphoraRef::ThatCard,
-                                    ),
-                                    count: ValueExpr::Const(1),
-                                    modifiers: crate::v2::ir::EntryModifiers::default(),
-                                    exceptions: Vec::new(),
-                                });
-                                branch_body.push(crate::v2::ir::Effect::Optional {
-                                    actor: PlayerRef::You,
-                                    body: vec![crate::v2::ir::Effect::MutatePlayer {
-                                        player: PlayerRef::You,
-                                        mutation:
-                                            crate::v2::ir::PlayerMutation::GrantPlayPermission {
-                                                cast_only: true,
-                                                subject: Box::new(SubjectRef::Anaphora(
-                                                    crate::v2::ir::AnaphoraRef::TheCopy,
-                                                )),
-                                                free: false,
-                                            },
-                                        duration: crate::v2::ir::Duration::Instant,
-                                    }],
-                                });
-                                ts.commit_substream_eof(end, &ksub);
-                                let _ = ts.eat_period();
-                                continue;
-                            }
-                            // `That copy costs {M} less to cast` (`God-Eternal Kefnet`)
-                            let mut csub = ts.sub_stream(sl, crate::v2::ir::ParseStage::Static);
-                            if csub.eat_phrase(&["that", "copy", "costs"])
-                                && let Some(delta) = csub.eat_mana_cost()
-                                && csub.eat_phrase(&["less", "to", "cast"])
-                                && csub.is_eof()
-                            {
-                                branch_body.push(crate::v2::ir::Effect::ApplyContinuous {
-                                    effect: Box::new(crate::v2::ir::StaticAbility::CostModifier {
-                                        subject: ObjectFilter {
-                                            any_spell: true,
-                                            ..Default::default()
-                                        },
-                                        delta,
-                                        less: true,
-                                        scale: None,
-                                        min_mana: None,
-                                        condition: None,
-                                    }),
-                                    duration: crate::v2::ir::Duration::Instant,
-                                });
-                                ts.commit_substream_eof(end, &csub);
-                                let _ = ts.eat_period();
-                                continue;
-                            }
                             branch_body.clear();
                             break;
                         }
@@ -725,7 +433,7 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                         });
                     }
                     if !branches.is_empty() && eat_period_eof(ts) {
-                        let mut seq = vec![crate::v2::ir::Effect::ZoneOp {
+                        let mut reveal_and_branches = vec![crate::v2::ir::Effect::ZoneOp {
                             actor: PlayerRef::You,
                             op: crate::v2::ir::ZoneOpKind::Reveal,
                             subject: SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatCard),
@@ -735,13 +443,28 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                             except: None,
                             count: None,
                         }];
-                        seq.extend(branches);
+                        reveal_and_branches.extend(branches);
+                        let mut instead = vec![crate::v2::ir::Effect::ZoneOp {
+                            actor: PlayerRef::You,
+                            op: crate::v2::ir::ZoneOpKind::Draw,
+                            subject: SubjectRef::Player(PlayerRef::You),
+                            from: Vec::new(),
+                            to: None,
+                            modifiers: crate::v2::ir::EntryModifiers::default(),
+                            except: None,
+                            count: Some(crate::v2::ir::CountSpec {
+                                count: ValueExpr::Const(1),
+                                up_to: false,
+                                any_number: false,
+                            }),
+                        }];
+                        instead.extend(wrap_optional(optional, reveal_and_branches));
                         let inner = Replacement::EventInstead {
                             event: TriggerEvent::NthCardDrawn {
                                 player: PlayerRef::You,
                                 nth: 1,
                             },
-                            instead: wrap_optional(optional, seq),
+                            instead,
                         };
                         let cond = your_turn_only.then_some(crate::v2::ir::ConditionExpr::Flag(
                             crate::v2::ir::ConditionFlag::IsYourTurn,
@@ -838,35 +561,6 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
         ts.restore(cp);
     }
 
-    // 0b2. `You may have ~ enter tapped. If you do, <effs>` (`Mariposa Military Base`)
-    {
-        let cp = ts.checkpoint();
-        if ts.eat_phrase(&["you", "may", "have"])
-            && ts.eat_tilde()
-            && ts.eat_phrase(&["enter", "tapped"])
-            && ts.eat_period()
-            && ts.eat_phrase(&["if", "you", "do"])
-            && ts.eat_comma()
-            && let Some(effs) = parse_effect_sentences_commit(ts)
-            && !effs.is_empty()
-            && eat_period_eof(ts)
-        {
-            let mut body = vec![crate::v2::ir::Effect::MutateObject {
-                subject: SubjectRef::SelfObject,
-                mutation: crate::v2::ir::ObjectMutation::Tap,
-                duration: crate::v2::ir::Duration::Instant,
-            }];
-            body.extend(effs);
-            return Ok(Replacement::AsEnters(vec![
-                crate::v2::ir::Effect::Optional {
-                    actor: PlayerRef::You,
-                    body,
-                },
-            ]));
-        }
-        ts.restore(cp);
-    }
-
     // 0c. `[All] damage that would ...`
     {
         let cp = ts.checkpoint();
@@ -933,37 +627,6 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
             && let Ok(PlayerRef::You) = try_parse(ts, crate::v2::filter::parse_player_ref)
             && ts.eat_word("would")
         {
-            // `The first time you would draw a card each turn except the first card <p> draw during each of your draw steps, <p> draw <N> cards instead.`
-            {
-                let rcp = ts.checkpoint();
-                if ts.eat_phrase(&["draw", "a", "card", "each", "turn"])
-                    && ts.eat_word("except")
-                    && ts.eat_phrase(&["the", "first", "card"])
-                    && try_parse(ts, crate::v2::filter::parse_player_ref).is_ok()
-                    && ts.eat_any_word(&["draw", "draws"])
-                    && ts.eat_phrase(&["during", "each", "of", "your", "draw", "steps"])
-                    && ts.eat_comma()
-                    && try_parse(ts, crate::v2::filter::parse_player_ref).is_ok()
-                    && ts.eat_any_word(&["draw", "draws"])
-                    && let Some(n) = ts.next_number(false)
-                    && n >= 2
-                    && let Ok(factor) = u8::try_from(n)
-                    && ts.eat_phrase(&["cards", "instead"])
-                    && eat_period_eof(ts)
-                {
-                    return Ok(Replacement::ConditionalEnters {
-                        condition: first_time_cond(),
-                        inner: Box::new(Replacement::PlayerRule {
-                            player: PlayerRef::You,
-                            rule: crate::v2::ir::PlayerReplacementKind::DrawMultiply {
-                                factor,
-                                except_first_draw_step: true,
-                            },
-                        }),
-                    });
-                }
-                ts.restore(rcp);
-            }
             let ev = if ts.eat_phrase(&["draw", "a", "card"]) {
                 Some(TriggerEvent::PlayerAction {
                     player: PlayerRef::You,
@@ -999,54 +662,16 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
             {
                 let optional = ts.eat_phrase(&["you", "may"]);
                 let m_cp = ts.checkpoint();
-                if ts.eat_word("instead") {
-                    if let Some(instead) = parse_effect_sentences_commit(ts) {
-                        return Ok(Replacement::ConditionalEnters {
-                            condition: cond,
-                            inner: Box::new(Replacement::EventInstead {
-                                event,
-                                instead: wrap_optional(optional, instead),
-                            }),
-                        });
-                    }
-                    // `choose <flt> and create that many tokens that are copies of <subj>`
-                    let ecp = ts.checkpoint();
-                    if ts.eat_word("choose")
-                        && let Ok(flt) = try_parse(ts, parse_object_filter)
-                        && ts.eat_word("and")
-                        && ts.eat_phrase(&["create", "that", "many", "tokens"])
-                        && ts.eat_phrase(&["that", "are", "copies", "of"])
-                        && let Ok(copy_src) = try_parse(ts, parse_subject_ref)
-                        && eat_period_eof(ts)
-                    {
-                        let body = vec![
-                            crate::v2::ir::Effect::PromptChoice {
-                                chooser: PlayerRef::You,
-                                kind: crate::v2::ir::ChoiceKind::ChooseObject(SubjectRef::Group(
-                                    Box::new(flt),
-                                )),
-                            },
-                            crate::v2::ir::Effect::CreateToken {
-                                controller: PlayerRef::You,
-                                count: ValueExpr::PriorActionCount(
-                                    crate::v2::ir::PriorActionKind::ThatMany,
-                                ),
-                                spec: crate::v2::ir::TokenSpec::CopyOf {
-                                    source: Box::new(copy_src),
-                                    exceptions: Vec::new(),
-                                },
-                                modifiers: crate::v2::ir::EntryModifiers::default(),
-                            },
-                        ];
-                        return Ok(Replacement::ConditionalEnters {
-                            condition: cond,
-                            inner: Box::new(Replacement::EventInstead {
-                                event,
-                                instead: wrap_optional(optional, body),
-                            }),
-                        });
-                    }
-                    ts.restore(ecp);
+                if ts.eat_word("instead")
+                    && let Some(instead) = parse_effect_sentences_commit(ts)
+                {
+                    return Ok(Replacement::ConditionalEnters {
+                        condition: cond,
+                        inner: Box::new(Replacement::EventInstead {
+                            event,
+                            instead: wrap_optional(optional, instead),
+                        }),
+                    });
                 }
                 ts.restore(m_cp);
                 if let Ok(instead) = parse_instead_clause(ts)
@@ -1538,34 +1163,6 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
         }
     }
 
-    // 4. `<flt> enter as a copy of <subj>` (`Essence of the Wild`, `Infinite Reflection`)
-    {
-        let cp = ts.checkpoint();
-        if let Ok(flt) = try_parse(ts, parse_object_filter)
-            && ts.eat_phrase(&["enter", "as", "a", "copy", "of"])
-            && let Ok(source) = try_parse(ts, parse_subject_ref)
-            && eat_period_eof(ts)
-        {
-            return Ok(Replacement::EventInstead {
-                event: TriggerEvent::ZoneChange {
-                    from: None,
-                    exclude_from: None,
-                    to: Some(crate::v2::ir::ZoneKind::Battlefield),
-                    subject: SubjectRef::Group(Box::new(flt)),
-                },
-                instead: vec![crate::v2::ir::Effect::MutateObject {
-                    subject: SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It),
-                    mutation: crate::v2::ir::ObjectMutation::BecomeCopy {
-                        source: Box::new(source),
-                        exceptions: Vec::new(),
-                    },
-                    duration: crate::v2::ir::Duration::Permanent,
-                }],
-            });
-        }
-        ts.restore(cp);
-    }
-
     Err(ts.err("expected replacement effect"))
 }
 
@@ -1907,7 +1504,6 @@ fn parse_as_enters_characteristic_choice(
         also_opponent = true;
     } else {
         ts.restore(lead_cp);
-        let _ = ts.eat_word("secretly");
         if !ts.eat_word("choose") {
             return None;
         }

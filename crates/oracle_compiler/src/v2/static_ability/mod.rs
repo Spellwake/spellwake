@@ -52,6 +52,89 @@ pub(super) fn wrap_compound(mut parts: Vec<StaticAbility>) -> StaticAbility {
     }
 }
 
+pub(super) fn bound_player_for_inner_cond(player: PlayerRef) -> PlayerRef {
+    match player {
+        PlayerRef::EachPlayer
+        | PlayerRef::EachOpponent
+        | PlayerRef::EachOtherPlayer
+        | PlayerRef::EachOtherOpponent
+        | PlayerRef::AnyPlayer
+        | PlayerRef::AnyOpponent => PlayerRef::ThatPlayer,
+        other => other,
+    }
+}
+
+fn primary_subject_of_static(st: &StaticAbility) -> Option<&SubjectRef> {
+    match st {
+        StaticAbility::ContinuousModifyPT { subject, .. }
+        | StaticAbility::GrantKeywords { subject, .. }
+        | StaticAbility::GrantAbility { subject, .. }
+        | StaticAbility::SetSubtypes { subject, .. }
+        | StaticAbility::SetCardTypes { subject, .. }
+        | StaticAbility::RemoveAllAbilities { subject, .. }
+        | StaticAbility::SetBasePT { subject, .. }
+        | StaticAbility::EntersWithCountersStatic { subject, .. }
+        | StaticAbility::SubjectRule { subject, .. } => Some(subject),
+        StaticAbility::RuleRestriction {
+            subject: Some(subject),
+            ..
+        }
+        | StaticAbility::ZoneCastPermission {
+            subject: Some(subject),
+            ..
+        } => Some(subject),
+        StaticAbility::Conditional { inner, .. } | StaticAbility::BindVariable { inner, .. } => {
+            primary_subject_of_static(inner)
+        }
+        StaticAbility::Compound(items) => items.iter().find_map(primary_subject_of_static),
+        _ => None,
+    }
+}
+
+fn rewrite_anaphora_subject_ref(subj: &mut SubjectRef, target: &SubjectRef) {
+    if matches!(
+        subj,
+        SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It | crate::v2::ir::AnaphoraRef::Them)
+    ) {
+        *subj = target.clone();
+    }
+}
+
+fn rewrite_anaphora_subject_in_static(st: &mut StaticAbility, target: &SubjectRef) {
+    match st {
+        StaticAbility::ContinuousModifyPT { subject, .. }
+        | StaticAbility::GrantKeywords { subject, .. }
+        | StaticAbility::GrantAbility { subject, .. }
+        | StaticAbility::SetSubtypes { subject, .. }
+        | StaticAbility::SetCardTypes { subject, .. }
+        | StaticAbility::RemoveAllAbilities { subject, .. }
+        | StaticAbility::SetBasePT { subject, .. }
+        | StaticAbility::EntersWithCountersStatic { subject, .. }
+        | StaticAbility::SubjectRule { subject, .. } => {
+            rewrite_anaphora_subject_ref(subject, target);
+        }
+        StaticAbility::RuleRestriction {
+            subject: Some(subject),
+            ..
+        }
+        | StaticAbility::ZoneCastPermission {
+            subject: Some(subject),
+            ..
+        } => {
+            rewrite_anaphora_subject_ref(subject, target);
+        }
+        StaticAbility::Conditional { inner, .. } | StaticAbility::BindVariable { inner, .. } => {
+            rewrite_anaphora_subject_in_static(inner, target);
+        }
+        StaticAbility::Compound(items) => {
+            for item in items {
+                rewrite_anaphora_subject_in_static(item, target);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Eat an optional trailing mana-ability exclusion clause (`unless they're mana abilities`,
 /// `except mana abilities`, `that aren't mana abilities`).
 pub(crate) fn eat_except_mana_abilities(ts: &mut TokenStream<'_>) -> bool {
@@ -160,9 +243,12 @@ fn parse_activation_cost_modifier_static(
     }
     ts.restore(cp);
 
-    // 2. `~'s equip ability costs {M} less/more to activate [if it targets <flt>]`
+    // 2. `~'s equip ability costs / equip abilities cost {M} less/more to activate [if it targets <flt>]`
     if ts.eat_tilde()
-        && ts.eat_phrase(&["'s", "equip", "ability", "costs"])
+        && ts.eat_any_phrase(&[
+            &["'s", "equip", "ability", "costs"],
+            &["'s", "equip", "abilities", "cost"],
+        ])
         && let Some(delta) = ts.eat_mana_cost()
     {
         let less = if ts.eat_phrase(&["less", "to", "activate"]) {
@@ -684,12 +770,61 @@ fn try_trailing_unless(
     }
 }
 
+fn bind_active_player_anaphora(st: &mut StaticAbility) {
+    match st {
+        StaticAbility::ZoneCastPermission { player, filter, .. } => {
+            if *player == PlayerRef::ThatPlayer {
+                *player = PlayerRef::ActivePlayer;
+            }
+            if let Some(f) = filter
+                && f.controller == Some(crate::ast::ControllerRelation::ThatPlayer)
+            {
+                f.controller = Some(crate::ast::ControllerRelation::ActivePlayer);
+            }
+        }
+        StaticAbility::FilterRule { filter, .. } => {
+            if filter.controller == Some(crate::ast::ControllerRelation::ThatPlayer) {
+                filter.controller = Some(crate::ast::ControllerRelation::ActivePlayer);
+            }
+        }
+        StaticAbility::PlayerRestriction { player, .. }
+        | StaticAbility::VisibilityRule { player, .. }
+        | StaticAbility::AdditionalLandPlayStatic { player, .. } => {
+            if *player == PlayerRef::ThatPlayer {
+                *player = PlayerRef::ActivePlayer;
+            }
+        }
+        StaticAbility::Compound(parts) => {
+            for p in parts {
+                bind_active_player_anaphora(p);
+            }
+        }
+        StaticAbility::Conditional { inner, .. } | StaticAbility::BindVariable { inner, .. } => {
+            bind_active_player_anaphora(inner);
+        }
+        _ => {}
+    }
+}
+
 pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> {
+    let mut during_each_players_turn = false;
+    let mut st = parse_static_ability_inner(ts, &mut during_each_players_turn)?;
+    if during_each_players_turn {
+        bind_active_player_anaphora(&mut st);
+    }
+    Ok(st)
+}
+
+fn parse_static_ability_inner(
+    ts: &mut TokenStream<'_>,
+    during_each_players_turn: &mut bool,
+) -> PResult<StaticAbility> {
     // Optional leading (possibly stacked!) `During your turn, `, `As long as <condition>, `, or `If <condition>, `
     let mut condition: Option<ConditionExpr> = None;
     loop {
         let lcp = ts.checkpoint();
         if ts.eat_phrase(&["during", "each", "player's", "turn"]) && ts.eat_comma() {
+            *during_each_players_turn = true;
             continue;
         }
         ts.restore(lcp);
@@ -804,10 +939,20 @@ pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> 
             let mut else_ts = ts.sub_stream(else_slice, ts.stage);
             if let Ok(first_st) = parse_static_core(&mut body_ts, Some(cond_expr.clone()))
                 && body_ts.is_eof()
-                && let Ok(else_st) =
+                && let Ok(mut else_st) =
                     parse_static_core(&mut else_ts, Some(ConditionExpr::Not(Box::new(cond_expr))))
                 && else_ts.is_eof()
             {
+                if let Some(subj) = primary_subject_of_static(&first_st)
+                    && !matches!(
+                        subj,
+                        SubjectRef::Anaphora(
+                            crate::v2::ir::AnaphoraRef::It | crate::v2::ir::AnaphoraRef::Them
+                        )
+                    )
+                {
+                    rewrite_anaphora_subject_in_static(&mut else_st, subj);
+                }
                 ts.commit_substream_eof(ts.tokens.len(), &else_ts);
                 return Ok(StaticAbility::Compound(vec![first_st, else_st]));
             }
@@ -1060,23 +1205,22 @@ fn find_otherwise_split(
 fn parse_retain_attachment_sentence(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
     let rcp = ts.checkpoint();
     if ts.eat_phrase(&["this", "effect", "doesn't", "remove"]) {
-        if ts.eat_tilde() {
-            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
-        }
-        let acp = ts.checkpoint();
-        if try_parse(ts, parse_object_filter).is_ok()
-            && ts.eat_phrase(&["that", "are", "already", "attached", "to", "it"])
+        if ts.eat_tilde()
+            || (ts.eat_phrase(&["auras", "already", "attached", "to"])
+                && (ts.eat_word("it") || ts.eat_tilde()))
+            || ts.eat_phrase(&["auras", "that", "are", "already", "attached", "to", "it"])
         {
             return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
         }
-        ts.restore(acp);
-        if ts.eat_phrase(&["auras", "already", "attached", "to"])
-            && opt(ts, parse_subject_ref).is_some()
-        {
-            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
-        }
-        ts.restore(acp);
         if ts.eat_word("auras") {
+            let acp = ts.checkpoint();
+            if ts.eat_phrase(&["and", "equipment"]) {
+                let _ = ts.eat_phrase(&["you", "control"]);
+                if ts.eat_phrase(&["that", "are", "already", "attached", "to", "it"]) {
+                    return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+                }
+                ts.restore(acp);
+            }
             return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
         }
     }
@@ -1089,40 +1233,6 @@ fn parse_if_you_cast_a_spell_this_way(
     condition: Option<ConditionExpr>,
 ) -> Option<StaticAbility> {
     let acp = ts.checkpoint();
-    // `If/When you cast a/an <flt> this way, it gains (<kws> [until end of turn] | "<quoted>")`
-    if ts.eat_any_phrase(&[&["if", "you", "cast"], &["when", "you", "cast"]])
-        && let Ok(flt) = try_parse(ts, parse_object_filter)
-        && ts.eat_phrase(&["this", "way"])
-        && ts.eat_comma()
-        && ts.eat_phrase(&["it", "gains"])
-    {
-        let cast_cond = Some(and_cond(
-            condition.clone(),
-            ConditionExpr::EventCheck(EventCheckKind::PriorObjectEvent(
-                crate::v2::ir::PriorActionKind::CastThisWay,
-            )),
-        ));
-        if let Some(quoted) = ts.next_quoted()
-            && let Ok(ability) = ts.compile_quoted_permanent_ability(quoted)
-        {
-            return Some(StaticAbility::GrantAbility {
-                subject: SubjectRef::Group(Box::new(flt)),
-                ability: Box::new(ability),
-                condition: cast_cond,
-            });
-        }
-        if let Ok((keywords, _)) = try_parse(ts, parse_keyword_list)
-            && !keywords.is_empty()
-        {
-            let _ = ts.eat_phrase(&["until", "end", "of", "turn"]);
-            return Some(StaticAbility::GrantKeywords {
-                subject: SubjectRef::Group(Box::new(flt)),
-                keywords,
-                condition: cast_cond,
-            });
-        }
-    }
-    ts.restore(acp);
     if ts.eat_phrase(&["if", "you", "cast", "a", "spell", "this", "way"]) && ts.eat_comma() {
         if ts.eat_phrase(&[
             "you", "may", "cast", "it", "as", "though", "it", "had", "flash",
@@ -1288,6 +1398,7 @@ fn lookup_cost_formula_keyword(word: &str) -> Option<crate::v2::ir::KeywordKind>
         "harmonize" => Some(KeywordKind::Harmonize),
         "sneak" => Some(KeywordKind::Sneak),
         "warp" => Some(KeywordKind::Warp),
+        "embalm" => Some(KeywordKind::Embalm),
         _ => None,
     }
 }
@@ -2300,7 +2411,7 @@ fn parse_static_core_inner(
                     && ts.eat_phrase(&["each", "turn"])
                 {
                     let cast_cond = ConditionExpr::PlayerTurnEvent {
-                        player,
+                        player: bound_player_for_inner_cond(player),
                         event: crate::v2::ir::TurnEventKind::SpellCast,
                         filter: Some(Box::new(flt.clone())),
                         min_count: n,
@@ -2868,10 +2979,9 @@ fn parse_static_core_inner(
         return Ok(st);
     }
 
-    // 0d. `[Combat] damage [that would be dealt by <subj>] can't be prevented`
+    // 0d. `Damage [that would be dealt by <subj>] can't be prevented`
     {
         let dcp = ts.checkpoint();
-        let _ = ts.eat_word("combat");
         if ts.eat_word("damage") {
             let subj = if ts.eat_phrase(&["that", "would", "be", "dealt", "by"]) {
                 try_parse(ts, parse_subject_ref).ok()

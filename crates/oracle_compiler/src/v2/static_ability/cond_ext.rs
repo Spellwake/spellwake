@@ -105,6 +105,29 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
         });
     }
 
+    // `<player> (has|have) drawn [more than] <N> [or more] (cards|card) this turn` (`Even the Score`)
+    {
+        let dcp = ts.checkpoint();
+        if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && (ts.eat_any_phrase(&[&["has", "drawn"], &["have", "drawn"]]) || ts.eat_word("drew"))
+        {
+            let more_than = ts.eat_phrase(&["more", "than"]);
+            if let Some(n) = ts.next_number(false) {
+                let _ = ts.eat_phrase(&["or", "more"]);
+                if ts.eat_any_word(&["cards", "card"]) && ts.eat_phrase(&["this", "turn"]) {
+                    let min_val = if more_than { n.saturating_add(1) } else { n };
+                    return Ok(ConditionExpr::PlayerTurnEvent {
+                        player,
+                        event: TurnEventKind::CardDrawn,
+                        filter: None,
+                        min_count: u16::try_from(min_val.max(1)).unwrap_or(u16::MAX),
+                    });
+                }
+            }
+        }
+        ts.restore(dcp);
+    }
+
     // `~'s power is negative`
     if ts.eat_tilde() && ts.eat_phrase(&["'s", "power", "is", "negative"]) {
         return Ok(ConditionExpr::Compare {
@@ -130,17 +153,6 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
                 kind: SubjectConditionKind::EnteredThisTurn,
             }),
         ));
-    }
-    ts.restore(cp);
-
-    // `(it's | ~ is) paired with a creature with soulbond` (`Flowering Lumberknot`)
-    if (ts.eat_phrase(&["it's", "paired"]) || (ts.eat_tilde() && ts.eat_phrase(&["is", "paired"])))
-        && ts.eat_phrase(&["with", "a", "creature", "with", "soulbond"])
-    {
-        return Ok(ConditionExpr::SubjectState {
-            subject: Box::new(SubjectRef::SelfObject),
-            state: ObjectStateKind::Paired,
-        });
     }
     ts.restore(cp);
 
@@ -413,7 +425,7 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
     }
     ts.restore(cp);
 
-    // `at least <N> other <flt> attack/block`
+    // `at least <N> [other] <flt> attack/block`
     if ts.eat_phrase(&["at", "least"])
         && let Some(n) = ts.next_number(false)
         && let Ok(mut flt) = try_parse(ts, parse_object_filter)
@@ -427,7 +439,6 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
         };
         if let Some(combat) = combat {
             flt.combat = Some(combat);
-            flt.flags = flt.flags.union(FilterFlags::EXCLUDE_SELF);
             return Ok(ConditionExpr::Compare {
                 lhs: Box::new(ValueExpr::Count(Box::new(flt))),
                 op: CompareOp::Ge,
@@ -483,19 +494,44 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
             None
         };
         if let Some(op) = op_opt
-            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
         {
-            flt.controller = Some(match player {
-                PlayerRef::You => ControllerRelation::You,
-                PlayerRef::ThatPlayer => ControllerRelation::ThatPlayer,
-                PlayerRef::AnyOpponent | PlayerRef::EachOpponent => ControllerRelation::Opponent,
-                _ => ControllerRelation::ThatPlayer,
-            });
-            return Ok(ConditionExpr::Compare {
-                lhs: Box::new(ValueExpr::Count(Box::new(flt))),
-                op,
-                rhs: Box::new(ValueExpr::Const(n)),
-            });
+            let is_singular_player = matches!(
+                player,
+                PlayerRef::You
+                    | PlayerRef::ThatPlayer
+                    | PlayerRef::DefendingPlayer
+                    | PlayerRef::ActivePlayer
+                    | PlayerRef::TargetPlayer
+                    | PlayerRef::TargetOpponent
+                    | PlayerRef::EnchantedPlayer
+            );
+            match op {
+                CompareOp::Ge => {
+                    if let Ok(min_count) = u16::try_from(n)
+                        && min_count >= 1
+                    {
+                        return Ok(ConditionExpr::Controls {
+                            player,
+                            filter: Box::new(flt),
+                            min_count,
+                        });
+                    }
+                }
+                CompareOp::Le if is_singular_player => {
+                    if let Some(next_n) = n.checked_add(1)
+                        && let Ok(min_count) = u16::try_from(next_n)
+                        && min_count >= 1
+                    {
+                        return Ok(ConditionExpr::Not(Box::new(ConditionExpr::Controls {
+                            player,
+                            filter: Box::new(flt),
+                            min_count,
+                        })));
+                    }
+                }
+                _ => {}
+            }
         }
     }
     ts.restore(cp);
@@ -522,17 +558,12 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
     }
     ts.restore(cp);
 
-    // `<flt> was exiled with ~['s <kw> ability]`
+    // `<flt> was exiled with ~['s delve ability]`
     if let Ok(mut flt) = try_parse(ts, parse_object_filter)
         && ts.eat_phrase(&["was", "exiled", "with"])
         && ts.eat_tilde()
     {
-        let kcp = ts.checkpoint();
-        if ts.eat_word("'s") && ts.next_word().is_some() && ts.eat_word("ability") {
-            // consumed optional `'s <kw> ability`
-        } else {
-            ts.restore(kcp);
-        }
+        let _ = ts.eat_phrase(&["'s", "delve", "ability"]);
         flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
         return Ok(ConditionExpr::Compare {
             lhs: Box::new(ValueExpr::Count(Box::new(flt))),
@@ -928,39 +959,6 @@ pub(crate) fn parse_static_value_expr(ts: &mut TokenStream<'_>) -> PResult<Value
             player,
             stat: crate::ast::PlayerStatKind::CardsInHand,
         });
-    }
-    ts.restore(cp);
-    // `half the highest life total among your opponents[, rounded up/down]` (`Malignus`)
-    if ts.eat_phrase(&["half", "the", "highest", "life", "total"])
-        && ts.eat_phrase(&["among", "your", "opponents"])
-    {
-        let rounding = if ts.eat_rounded_modifier() == Some(true) {
-            crate::ast::Rounding::Up
-        } else {
-            crate::ast::Rounding::Down
-        };
-        return Ok(ValueExpr::Div {
-            expr: Box::new(ValueExpr::PlayerStat {
-                player: PlayerRef::HighestLifePlayer,
-                stat: crate::ast::PlayerStatKind::LifeTotal,
-            }),
-            denom: 2,
-            rounding,
-        });
-    }
-    ts.restore(cp);
-    // `<N> minus the number of those card types` (`Winter, Misanthropic Guide`)
-    if let Some(n) = ts.next_number(false)
-        && ts.eat_phrase(&["minus", "the", "number", "of"])
-        && ts.eat_phrase(&["those", "card", "types"])
-    {
-        return Ok(ValueExpr::Sub(
-            Box::new(ValueExpr::Const(n)),
-            Box::new(ValueExpr::DistinctCardTypes(crate::v2::ir::ZoneRef {
-                zone: crate::v2::ir::ZoneKind::Graveyard,
-                owner: crate::v2::ir::ZoneOwner::You,
-            })),
-        ));
     }
     ts.restore(cp);
     // `the number of cards in <zone> that are instant cards, sorcery cards, and/or have an Adventure`
