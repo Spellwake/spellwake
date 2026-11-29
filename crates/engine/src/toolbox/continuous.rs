@@ -87,20 +87,33 @@ impl ContinuousPayload {
     #[must_use]
     pub fn uses_target(&self) -> bool {
         match self {
-            Self::Static(_)
-            | Self::ResolvedParts(_)
-            | Self::DoublePt { .. }
-            | Self::CombatAction(_)
-            | Self::Emblem(_) => false,
+            Self::Static(_) | Self::DoublePt { .. } | Self::CombatAction(_) | Self::Emblem(_) => {
+                false
+            }
+            Self::ResolvedParts(parts) => parts.0.iter().any(|part| match part {
+                crate::characteristics::ResolvedPartSpec::ModifyPTExpr { power, toughness }
+                | crate::characteristics::ResolvedPartSpec::SetPTExpr { power, toughness } => {
+                    power.uses_target() || toughness.uses_target()
+                }
+                crate::characteristics::ResolvedPartSpec::SetPower(expr)
+                | crate::characteristics::ResolvedPartSpec::SetToughness(expr) => {
+                    expr.uses_target()
+                }
+                _ => false,
+            }),
             Self::TemporaryRule(rule) => rule.uses_target(),
             Self::PreventDamage(spec) => {
                 use crate::damage::{PreventionRecipientSpec, PreventionSourceSpec};
                 matches!(
-                    spec.source,
+                    &spec.source,
                     PreventionSourceSpec::TargetPermanent
                         | PreventionSourceSpec::AllPermanentTargets
                         | PreventionSourceSpec::CreaturesOtherThanTarget
                         | PreventionSourceSpec::TargetSpell
+                ) || matches!(
+                    &spec.source,
+                    PreventionSourceSpec::Filter(f)
+                        if matches!(f.controller, crate::program::ControllerFilter::TargetPlayer)
                 ) || matches!(spec.recipient, PreventionRecipientSpec::Target)
             }
             Self::DynamicBoost {

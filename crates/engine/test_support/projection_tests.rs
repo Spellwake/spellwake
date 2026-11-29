@@ -147,6 +147,7 @@ fn current_root_projection_retains_all_locals_and_chosen_occurrences_after_compl
     let second = vocabulary.resolve_label("Cat").unwrap();
     let program = Program {
         cannot_be_copied: false,
+        any_number_in_deck: false,
         conditional_flash: None,
         activation_cost_reductions: std::collections::BTreeMap::new(),
         activation_target_cost_reductions: std::collections::BTreeMap::new(),

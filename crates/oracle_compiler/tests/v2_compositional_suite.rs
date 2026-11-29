@@ -1938,7 +1938,7 @@ fn v2_wave5_compositional_grammar_deep_ir_assertions() {
 
     // Deep IR spot assertions on consolidated orthogonal primitives:
 
-    // 1. Isshin -> StaticAbility::TriggerModifier(AdditionalTriggers)
+    // 1. Isshin -> StaticAbility::TriggerModifier(AdditionalOnAttacks)
     let isshin = compile_v2_strict(
         "Isshin, Two Heavens as One",
         "Legendary Creature — Human Samurai",
@@ -1948,7 +1948,7 @@ fn v2_wave5_compositional_grammar_deep_ir_assertions() {
     assert!(matches!(
         isshin.faces[0].statics.as_slice(),
         [StaticAbility::TriggerModifier {
-            kind: TriggerModifierKind::AdditionalTriggers,
+            kind: TriggerModifierKind::AdditionalOnAttacks,
             extra_count: 1,
             ..
         }]
@@ -3934,7 +3934,7 @@ fn v2_wave10_compositional_grammar_deep_ir_assertions() {
         )
     ));
 
-    // 6. Ranger-Captain of Eos -> Activated ability applying CantBeCast on noncreature spells
+    // 6. Ranger-Captain of Eos -> Activated ability applying CantCastSpellsMatching for opponents
     let ranger = compile_v2_strict(
         "Ranger-Captain of Eos",
         "Creature - Human Soldier",
@@ -3949,8 +3949,8 @@ fn v2_wave10_compositional_grammar_deep_ir_assertions() {
                 [Effect::ApplyContinuous { effect, .. }]
                     if matches!(
                         effect.as_ref(),
-                        StaticAbility::RuleRestriction {
-                            rule: RuleRestrictionKind::CantBeCast,
+                        StaticAbility::CantCastSpellsMatching {
+                            player: PlayerRef::EachOpponent,
                             ..
                         }
                     )

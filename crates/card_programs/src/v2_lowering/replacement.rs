@@ -3479,6 +3479,68 @@ fn lower_replacement_effect_subject(
     }
 }
 
+/// Strip an exhaustive `AnyOf([permanent, spell, card (not on the battlefield)])` predicate
+/// (e.g. Sanctifier en-Vec: "a black or red permanent, spell, or card not on the battlefield")
+/// when lowering a graveyard-from-anywhere replacement with `ZoneObjectKind::Either`.
+fn strip_exhaustive_object_kind_any_of(f: &v2::ObjectFilter) -> Option<v2::ObjectFilter> {
+    let is_plain_kind_branch = |b: &v2::ObjectFilter| {
+        b.all_types.is_empty()
+            && b.any_types.is_empty()
+            && b.forbidden_types.is_empty()
+            && b.required_supertypes.is_empty()
+            && b.forbidden_supertypes.is_empty()
+            && b.subtypes.is_empty()
+            && b.forbidden_subtypes.is_empty()
+            && b.any_colors.is_empty()
+            && b.forbidden_colors.is_empty()
+            && b.color_arity.is_none()
+            && b.controller.is_none()
+            && b.owner.is_none()
+            && b.zones.is_empty()
+            && b.combat.is_none()
+            && b.tapped.is_none()
+            && b.token.is_none()
+            && b.required_keywords.is_empty()
+            && b.forbidden_keywords.is_empty()
+            && b.stat_bounds.is_empty()
+            && b.predicates.is_empty()
+            && !b.is_ability
+    };
+    let idx = f.predicates.iter().position(|pred| {
+        let v2::FilterPredicate::AnyOf(branches) = pred else {
+            return false;
+        };
+        if branches.len() != 3 {
+            return false;
+        }
+        let mut has_perm = false;
+        let mut has_spell = false;
+        let mut has_card = false;
+        for b in branches {
+            if !is_plain_kind_branch(b) {
+                return false;
+            }
+            if b.any_permanent && !b.any_spell && !b.any_card && b.flags.is_empty() {
+                has_perm = true;
+            } else if b.any_spell && !b.any_permanent && !b.any_card && b.flags.is_empty() {
+                has_spell = true;
+            } else if b.any_card
+                && !b.any_permanent
+                && !b.any_spell
+                && (b.flags.is_empty() || b.flags == v2::FilterFlags::NOT_ON_BATTLEFIELD)
+            {
+                has_card = true;
+            } else {
+                return false;
+            }
+        }
+        has_perm && has_spell && has_card
+    })?;
+    let mut cleaned = f.clone();
+    cleaned.predicates.remove(idx);
+    Some(cleaned)
+}
+
 fn try_lower_zone_replacement(
     event: &v2::TriggerEvent,
     instead: &[v2::Effect],
@@ -3685,7 +3747,15 @@ fn try_lower_zone_replacement(
             {
                 ZoneReplacementSubject::DamagedBySourceThisTurn
             } else {
-                let ef = lower_object_filter(f, ctx)?;
+                let cleaned_f = if orig_dest == PublicZoneDestination::Graveyard
+                    && actions == ZoneActionPredicate::Any
+                    && objects == ZoneObjectKind::Either
+                {
+                    strip_exhaustive_object_kind_any_of(f)
+                } else {
+                    None
+                };
+                let ef = lower_object_filter(cleaned_f.as_ref().unwrap_or(f), ctx)?;
                 ZoneReplacementSubject::Matching {
                     filter: Box::new(ef),
                     owner_relation: None,

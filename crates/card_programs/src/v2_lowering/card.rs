@@ -28,10 +28,10 @@ use spellwake_engine::{
     program::{
         BodyTarget, CardType, CastTimingRestriction, CounterTriggerKind, DieRollBand, Disturb,
         EnchantmentSubtype, ExecutableBody, GrowthKeyword, Instruction, ModalUniqueness,
-        ObjectClause, ObjectFilter, PlayerRelation, Program, ProgramKind, SelfFlashPermission,
-        SourceRelation, SpellModes, SpellSubtype, SplitCard, StatusTriggerKind, TriggerCondition,
-        TriggerEvent, TriggerGrouping, TriggerSpec, TriggerZone, TriggeredAbility,
-        ValueExpr as EngineValueExpr,
+        ObjectClause, ObjectFilter, PlayerRelation, Program, ProgramKind, ResolvingPlayer,
+        SelfFlashPermission, SourceRelation, SpellModes, SpellSubtype, SplitCard,
+        StatusTriggerKind, TriggerCondition, TriggerEvent, TriggerGrouping, TriggerSpec,
+        TriggerZone, TriggeredAbility, ValueExpr as EngineValueExpr,
     },
     toolbox::{
         ApplyContinuousSpec, CounterOp, MutateObjectSpec, ObjectMutation, ObjectQuery,
@@ -48,16 +48,17 @@ use spellwake_oracle_compiler::{
 };
 
 use crate::v2_lowering::{
-    atoms::lower_step,
+    atoms::{lower_step, target_is_object_like},
     card_meta::{FaceMetaOptions, build_base_program, parse_color_indicator, parse_type_line},
     condition::lower_resolution_condition,
     cost::{
-        combine_restrictions, extract_modal_choice, lower_activated_ability,
-        lower_activation_restrictions, lower_modal_choice_spec, lower_v2_fixed_mana_cost,
+        combine_restrictions, extract_conditional_modal_choice, extract_modal_choice,
+        lower_activated_ability, lower_activation_restrictions,
+        lower_conditional_modal_choice_spec, lower_modal_choice_spec, lower_v2_fixed_mana_cost,
         lower_v2_mana_cost,
     },
-    ctx::{LowerCtx, cached_oracle_vocab},
-    effect::lower_effect_body,
+    ctx::{BodyAcc, LowerCtx, cached_oracle_vocab},
+    effect::{lower_effect_body, lower_effects_into},
     error::{LowerResult, LoweringError},
     keywords::{apply_face_keyword, lower_granted_keywords, simple_keyword_ability},
     replacement::lower_replacement_into_program,
@@ -132,9 +133,13 @@ fn lower_granted_face_inner(
                 cost,
                 body,
                 restrictions,
-            } => lower_activated_ability(cost, body, restrictions, &mut scratch, ctx)?,
+            } => {
+                let fused = fuse_create_token_grant_ability(body);
+                lower_activated_ability(cost, &fused, restrictions, &mut scratch, ctx)?;
+            }
             v2::Ability::Triggered { trigger, body } => {
-                let lowered = lower_triggered_ability(trigger, body, ctx)?;
+                let fused = fuse_create_token_grant_ability(body);
+                let lowered = lower_triggered_ability(trigger, &fused, ctx)?;
                 scratch.triggered.extend(lowered);
             }
             v2::Ability::Loyalty { .. }
@@ -367,6 +372,166 @@ fn populate_kicker_costs(
     }
 }
 
+fn is_created_token_anaphora(subject: &v2::SubjectRef) -> bool {
+    matches!(
+        subject,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+                | v2::AnaphoraRef::Them
+                | v2::AnaphoraRef::ThatToken
+                | v2::AnaphoraRef::ThatCreature
+                | v2::AnaphoraRef::ThatPermanent
+                | v2::AnaphoraRef::ThatObject
+                | v2::AnaphoraRef::ThoseCreatures
+                | v2::AnaphoraRef::ThosePermanents
+                | v2::AnaphoraRef::TheCopy
+                | v2::AnaphoraRef::TheCopies
+        )
+    )
+}
+
+/// Fuse `[CreateToken(Creature), MutateObject(token_anaphora, GrantAbility(face), Permanent|Instant)]`
+/// into `TokenSpec::Creature.abilities` whenever `face` carries static abilities so the token's
+/// own `Program` hosts those static abilities natively (CR 707.2).
+fn fuse_create_token_grant_ability(effects: &[v2::Effect]) -> Vec<v2::Effect> {
+    let mut out = Vec::with_capacity(effects.len());
+    let mut i = 0;
+    while i < effects.len() {
+        let mut current = fuse_create_token_grant_ability_in_effect(&effects[i]);
+        if let v2::Effect::CreateToken {
+            spec: v2::TokenSpec::Creature { abilities, .. },
+            ..
+        } = &mut current
+        {
+            while let Some(v2::Effect::MutateObject {
+                subject,
+                mutation: v2::ObjectMutation::GrantAbility(face),
+                duration: v2::Duration::Permanent | v2::Duration::Instant,
+            }) = effects.get(i + 1)
+                && is_created_token_anaphora(subject)
+                && !face.statics.is_empty()
+            {
+                abilities.push(face.as_ref().clone());
+                i += 1;
+            }
+        }
+        out.push(current);
+        i += 1;
+    }
+    out
+}
+
+fn fuse_create_token_grant_ability_in_effect(eff: &v2::Effect) -> v2::Effect {
+    match eff {
+        v2::Effect::PromptChoice { chooser, kind } => {
+            let new_kind = match kind {
+                v2::ChoiceKind::Modal { count, modes } => v2::ChoiceKind::Modal {
+                    count: *count,
+                    modes: modes
+                        .iter()
+                        .map(|m| v2::ModalMode {
+                            body: fuse_create_token_grant_ability(&m.body),
+                        })
+                        .collect(),
+                },
+                v2::ChoiceKind::Spree { modes } => v2::ChoiceKind::Spree {
+                    modes: modes
+                        .iter()
+                        .map(|m| v2::SpreeMode {
+                            cost: m.cost.clone(),
+                            body: fuse_create_token_grant_ability(&m.body),
+                        })
+                        .collect(),
+                },
+                v2::ChoiceKind::VillainousChoice { options } => v2::ChoiceKind::VillainousChoice {
+                    options: options
+                        .iter()
+                        .map(|opt| fuse_create_token_grant_ability(opt))
+                        .collect(),
+                },
+                v2::ChoiceKind::ChooseBranch(branches) => v2::ChoiceKind::ChooseBranch(
+                    branches
+                        .iter()
+                        .map(|b| fuse_create_token_grant_ability(b))
+                        .collect(),
+                ),
+                other => other.clone(),
+            };
+            v2::Effect::PromptChoice {
+                chooser: *chooser,
+                kind: new_kind,
+            }
+        }
+        v2::Effect::Optional { actor, body } => v2::Effect::Optional {
+            actor: *actor,
+            body: fuse_create_token_grant_ability(body),
+        },
+        v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } => v2::Effect::BranchCondition {
+            condition: condition.clone(),
+            then_body: fuse_create_token_grant_ability(then_body),
+            else_body: fuse_create_token_grant_ability(else_body),
+        },
+        v2::Effect::IfPrevious { succeeded, body } => v2::Effect::IfPrevious {
+            succeeded: *succeeded,
+            body: fuse_create_token_grant_ability(body),
+        },
+        v2::Effect::ReflexiveTrigger(body) => {
+            v2::Effect::ReflexiveTrigger(fuse_create_token_grant_ability(body))
+        }
+        v2::Effect::ReplacePrevious(body) => {
+            v2::Effect::ReplacePrevious(fuse_create_token_grant_ability(body))
+        }
+        v2::Effect::Unless {
+            body,
+            payer,
+            cost,
+            condition,
+        } => v2::Effect::Unless {
+            body: fuse_create_token_grant_ability(body),
+            payer: *payer,
+            cost: cost.clone(),
+            condition: condition.clone(),
+        },
+        v2::Effect::UnlessEffect { body, unless } => v2::Effect::UnlessEffect {
+            body: fuse_create_token_grant_ability(body),
+            unless: fuse_create_token_grant_ability(unless),
+        },
+        v2::Effect::ForEach { over, body } => v2::Effect::ForEach {
+            over: over.clone(),
+            body: fuse_create_token_grant_ability(body),
+        },
+        v2::Effect::BindVariable { var, expr, body } => v2::Effect::BindVariable {
+            var: *var,
+            expr: expr.clone(),
+            body: fuse_create_token_grant_ability(body),
+        },
+        v2::Effect::DelayedTrigger { trigger, body } => v2::Effect::DelayedTrigger {
+            trigger: trigger.clone(),
+            body: fuse_create_token_grant_ability(body),
+        },
+        v2::Effect::ScopedDuration { duration, body } => v2::Effect::ScopedDuration {
+            duration: duration.clone(),
+            body: if matches!(
+                duration,
+                v2::Duration::Permanent | v2::Duration::ForTheRestOfTheGame
+            ) {
+                fuse_create_token_grant_ability(body)
+            } else {
+                body.clone()
+            },
+        },
+        v2::Effect::StartingWith { player, body } => v2::Effect::StartingWith {
+            player: *player,
+            body: fuse_create_token_grant_ability(body),
+        },
+        other => other.clone(),
+    }
+}
+
 fn clear_ctx_body_state(ctx: &mut LowerCtx<'_>) {
     ctx.in_trigger = false;
     ctx.has_object_target = false;
@@ -569,6 +734,7 @@ fn lower_face_v2_inner(
                 spell_exec_effects.push(eff.clone());
             }
         }
+        spell_exec_effects = fuse_create_token_grant_ability(&spell_exec_effects);
         let has_spell_delayed_trigger = compiled
             .abilities
             .iter()
@@ -835,15 +1001,22 @@ fn lower_face_v2_inner(
                 body,
                 restrictions,
             } => {
-                if let Some(lvl) = extract_class_level_up_level(body) {
-                    lower_activated_ability(cost, body, restrictions, &mut program, &mut ctx)?;
+                let fused_body = fuse_create_token_grant_ability(body);
+                if let Some(lvl) = extract_class_level_up_level(&fused_body) {
+                    lower_activated_ability(
+                        cost,
+                        &fused_body,
+                        restrictions,
+                        &mut program,
+                        &mut ctx,
+                    )?;
                     if is_class {
                         current_class_level = Some(lvl);
                     }
                     continue;
                 }
                 let prev_act_len = program.activated.len();
-                lower_activated_ability(cost, body, restrictions, &mut program, &mut ctx)?;
+                lower_activated_ability(cost, &fused_body, restrictions, &mut program, &mut ctx)?;
                 if is_class && let Some(lvl) = current_class_level {
                     for added in &program.activated[prev_act_len..] {
                         let existing = program.activation_restrictions.remove(&added.id);
@@ -858,11 +1031,12 @@ fn lower_face_v2_inner(
                 }
             }
             v2::Ability::Triggered { trigger, body } => {
+                let fused_body = fuse_create_token_grant_ability(body);
                 if is_spell && let Some((step, own_step_only)) = extract_spell_delayed_step(trigger)
                 {
                     clear_ctx_body_state(&mut ctx);
                     let engine_step = lower_step(step)?;
-                    let sub_body = lower_effect_body(body, &mut ctx)?;
+                    let sub_body = lower_effect_body(&fused_body, &mut ctx)?;
                     append_spell_delayed_instructions(
                         &mut program,
                         vec![Instruction::ScheduleDelayedStepTrigger {
@@ -875,7 +1049,7 @@ fn lower_face_v2_inner(
                 }
                 if is_spell && is_spell_delayed_event_trigger(trigger) {
                     clear_ctx_body_state(&mut ctx);
-                    let lowered = lower_triggered_ability(trigger, body, &mut ctx)?;
+                    let lowered = lower_triggered_ability(trigger, &fused_body, &mut ctx)?;
                     let instrs = lowered
                         .into_iter()
                         .map(|ta| Instruction::ScheduleDelayedEventTrigger {
@@ -892,7 +1066,7 @@ fn lower_face_v2_inner(
                 if is_spell {
                     clear_ctx_body_state(&mut ctx);
                 }
-                let mut lowered = lower_triggered_ability(trigger, body, &mut ctx)?;
+                let mut lowered = lower_triggered_ability(trigger, &fused_body, &mut ctx)?;
                 if trigger
                     .intervening_if
                     .as_ref()
@@ -928,10 +1102,12 @@ fn lower_face_v2_inner(
                 program.triggered.extend(lowered);
             }
             v2::Ability::Loyalty { delta, body } => {
-                lower_loyalty_ability(*delta, body, &mut program, &mut ctx)?;
+                let fused_body = fuse_create_token_grant_ability(body);
+                lower_loyalty_ability(*delta, &fused_body, &mut program, &mut ctx)?;
             }
             v2::Ability::SagaChapter { chapters, body } => {
-                lower_saga_chapter_ability(chapters, body, &mut program, &mut ctx)?;
+                let fused_body = fuse_create_token_grant_ability(body);
+                lower_saga_chapter_ability(chapters, &fused_body, &mut program, &mut ctx)?;
             }
             v2::Ability::TableRow {
                 min,
@@ -1771,12 +1947,20 @@ fn lower_spell_effects_v2(
         ));
     }
 
-    // 2. Standard modal spell (`Choose one - ...`, with optional prefix/suffix).
-    if let Some((prefix_effs, choice_count, modes, suffix_effs)) = extract_modal_choice(effects) {
+    // 2. Standard or world-conditional modal spell ("Choose one - ...", with optional prefix/suffix).
+    if let Some(mc) = extract_conditional_modal_choice(effects) {
+        let prefix_effs = mc.prefix;
+        let modes = mc.modes;
+        let suffix_effs = mc.suffix;
         if modes.len() < 2 {
             return Err(LoweringError::Unsupported("v2:spell:modal-too-few"));
         }
-        let modal_spec = lower_modal_choice_spec(choice_count, modes.len())?;
+        let modal_spec = lower_conditional_modal_choice_spec(
+            mc.base_count,
+            mc.conditional_alt,
+            modes.len(),
+            ctx,
+        )?;
         let prefix = if prefix_effs.is_empty() {
             None
         } else {
@@ -2216,9 +2400,13 @@ fn lower_case_solved(
                 cost,
                 body,
                 restrictions,
-            } => lower_activated_ability(cost, body, restrictions, program, ctx)?,
+            } => {
+                let fused = fuse_create_token_grant_ability(body);
+                lower_activated_ability(cost, &fused, restrictions, program, ctx)?;
+            }
             v2::Ability::Triggered { trigger, body } => {
-                let lowered = lower_triggered_ability(trigger, body, ctx)?;
+                let fused = fuse_create_token_grant_ability(body);
+                let lowered = lower_triggered_ability(trigger, &fused, ctx)?;
                 program.triggered.extend(lowered);
             }
             v2::Ability::Loyalty { .. }
@@ -2454,32 +2642,40 @@ fn body_has_empty_die_roll(body: &ExecutableBody) -> bool {
     })
 }
 
-fn find_die_roll_in_trigger(program: &Program) -> Option<bool> {
+fn find_die_roll_context(program: &Program) -> Option<(bool, BodyTarget)> {
     if let ProgramKind::Spell(spell) = &program.kind {
         if body_has_empty_die_roll(&spell.body) {
-            return Some(false);
+            return Some((false, spell.body.target));
         }
-        if let Some(modes) = &spell.modes
-            && (modes.prefix.as_deref().is_some_and(body_has_empty_die_roll)
-                || modes.suffix.as_deref().is_some_and(body_has_empty_die_roll)
-                || modes.additional.iter().any(body_has_empty_die_roll))
-        {
-            return Some(false);
+        if let Some(modes) = &spell.modes {
+            if let Some(p) = modes.prefix.as_deref()
+                && body_has_empty_die_roll(p)
+            {
+                return Some((false, p.target));
+            }
+            if let Some(s) = modes.suffix.as_deref()
+                && body_has_empty_die_roll(s)
+            {
+                return Some((false, s.target));
+            }
+            if let Some(m) = modes.additional.iter().find(|b| body_has_empty_die_roll(b)) {
+                return Some((false, m.target));
+            }
         }
     }
-    if program
+    if let Some(tr) = program
         .triggered
         .iter()
-        .any(|tr| body_has_empty_die_roll(&tr.body))
+        .find(|tr| body_has_empty_die_roll(&tr.body))
     {
-        return Some(true);
+        return Some((true, tr.body.target));
     }
-    if program
+    if let Some(act) = program
         .activated
         .iter()
-        .any(|act| body_has_empty_die_roll(&act.body))
+        .find(|act| body_has_empty_die_roll(&act.body))
     {
-        return Some(false);
+        return Some((false, act.body.target));
     }
     None
 }
@@ -2526,12 +2722,79 @@ fn attach_die_roll_bands(program: &mut Program, bands: &[DieRollBand]) -> bool {
     attached
 }
 
+fn lower_die_roll_band_body(
+    effs: &[v2::Effect],
+    enclosing_target: BodyTarget,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ExecutableBody> {
+    let fused_effs = fuse_create_token_grant_ability(effs);
+    if enclosing_target == BodyTarget::None {
+        return lower_effect_body(&fused_effs, ctx);
+    }
+    if fused_effs.is_empty() {
+        return Err(LoweringError::Unsupported("v2:empty-effect-body"));
+    }
+    let prev_has_obj = ctx.has_object_target;
+    let prev_player_target = ctx.last_player_target;
+    let prev_last_moved = ctx.last_moved_binding;
+    let prev_last_unchosen = ctx.last_unchosen_binding;
+    let prev_last_succeeded = ctx.last_succeeded_binding;
+    let prev_self = ctx.self_antecedent;
+    let prev_delayed = ctx.delayed_tag_key.clone();
+    let prev_damage_self = ctx.last_damage_was_self;
+    let prev_zone_put = ctx.last_zone_put;
+    let prev_cf_depth = ctx.inside_control_flow_depth;
+
+    ctx.has_object_target = target_is_object_like(enclosing_target);
+    ctx.last_player_target = matches!(enclosing_target, BodyTarget::Player { .. })
+        .then_some(ResolvingPlayer::TargetPlayer);
+    ctx.last_moved_binding = None;
+    ctx.last_unchosen_binding = None;
+    ctx.last_succeeded_binding = None;
+    ctx.self_antecedent = false;
+    ctx.delayed_tag_key = None;
+    ctx.last_damage_was_self = false;
+    ctx.last_zone_put = None;
+    ctx.inside_control_flow_depth = 0;
+
+    let mut band_acc = BodyAcc::new();
+    band_acc.target = enclosing_target;
+    band_acc.target_set = true;
+    let res = lower_effects_into(&fused_effs, &mut band_acc, ctx);
+
+    ctx.has_object_target = prev_has_obj;
+    ctx.last_player_target = prev_player_target;
+    ctx.last_moved_binding = prev_last_moved;
+    ctx.last_unchosen_binding = prev_last_unchosen;
+    ctx.last_succeeded_binding = prev_last_succeeded;
+    ctx.self_antecedent = prev_self;
+    ctx.delayed_tag_key = prev_delayed;
+    ctx.last_damage_was_self = prev_damage_self;
+    ctx.last_zone_put = prev_zone_put;
+    ctx.inside_control_flow_depth = prev_cf_depth;
+
+    res?;
+    if band_acc.target != enclosing_target
+        || band_acc.target_bounds.is_some()
+        || band_acc.up_to_one
+        || band_acc.x_target_count
+        || band_acc.up_to_x_target_count
+    {
+        return Err(LoweringError::Unsupported("v2:ability:table-row-target"));
+    }
+    // Engine validation requires each die-roll band body to carry BodyTarget::None and inherits
+    // the enclosing body's target during validation and resolution.
+    band_acc.target = BodyTarget::None;
+    band_acc.target_set = false;
+    band_acc.into_body()
+}
+
 fn lower_die_roll_table_rows(
     table_rows: &[(u16, Option<u16>, bool, &v2::TableRowPayload)],
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    let Some(in_trigger) = find_die_roll_in_trigger(program) else {
+    let Some((in_trigger, enclosing_target)) = find_die_roll_context(program) else {
         return Err(LoweringError::Unsupported("v2:ability:table-row"));
     };
     let mut bands = Vec::with_capacity(table_rows.len());
@@ -2551,8 +2814,7 @@ fn lower_die_roll_table_rows(
             ctx.in_trigger = prev_in_trigger;
             return Err(LoweringError::Unsupported("v2:ability:table-row"));
         };
-        let body_res = lower_effect_body(effs, ctx);
-        let body = match body_res {
+        let body = match lower_die_roll_band_body(effs, enclosing_target, ctx) {
             Ok(b) => b,
             Err(err) => {
                 ctx.in_trigger = prev_in_trigger;

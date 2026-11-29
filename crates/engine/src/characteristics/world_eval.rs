@@ -2683,6 +2683,35 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .is_some_and(|s| s.cast_from_exile),
             )
             .into(),
+            EventValueKind::DistinctCardTypesCastThisTurn => RulesInteger::from_usize(
+                ctx.state
+                    .cast_spell_types_this_turn
+                    .get(&ctx.controller)
+                    .map_or(0, BTreeMap::len),
+            ),
+            EventValueKind::DistinctCardTypesSacrificedThisTurn => {
+                let mut types = BTreeSet::new();
+                if let Some(records) = ctx.state.sacrificed_this_turn.get(&ctx.controller) {
+                    for rec in records {
+                        for ct in [
+                            CardType::Artifact,
+                            CardType::Battle,
+                            CardType::Creature,
+                            CardType::Enchantment,
+                            CardType::Instant,
+                            CardType::Kindred,
+                            CardType::Land,
+                            CardType::Planeswalker,
+                            CardType::Sorcery,
+                        ] {
+                            if rec.types.contains(ct) {
+                                types.insert(ct);
+                            }
+                        }
+                    }
+                }
+                RulesInteger::from_usize(types.len())
+            }
             EventValueKind::CastFromGraveyard => i64::from(
                 ctx.state
                     .cast_summaries
@@ -4007,6 +4036,202 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     }
                 }
                 RulesInteger::from_usize(distinct.len())
+            }
+            PlayerStatExpr::DistinctCardTypesMatching { zone, filter } => {
+                let target_zones: Vec<ObjectZone> = match zone {
+                    ValueZone::Battlefield => vec![ObjectZone::Battlefield],
+                    ValueZone::Graveyard(rp) => resolve_world_player(ctx, *rp)
+                        .map(|s| vec![ObjectZone::Graveyard(s)])
+                        .unwrap_or_default(),
+                    ValueZone::Hand(rp) => resolve_world_player(ctx, *rp)
+                        .map(|s| vec![ObjectZone::Hand(s)])
+                        .unwrap_or_default(),
+                    ValueZone::Library(rp) => resolve_world_player(ctx, *rp)
+                        .map(|s| vec![ObjectZone::Library(s)])
+                        .unwrap_or_default(),
+                    ValueZone::AllGraveyards => ctx
+                        .participants
+                        .iter()
+                        .copied()
+                        .map(ObjectZone::Graveyard)
+                        .collect(),
+                    ValueZone::AllHands => ctx
+                        .participants
+                        .iter()
+                        .copied()
+                        .map(ObjectZone::Hand)
+                        .collect(),
+                    ValueZone::OpponentsHands => opponents().map(ObjectZone::Hand).collect(),
+                    ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                };
+                let owner_filter = match zone {
+                    ValueZone::Exile(Some(rp)) => resolve_world_player(ctx, *rp),
+                    _ => None,
+                };
+                let linked_only = matches!(zone, ValueZone::LinkedExile);
+                let mut distinct: BTreeSet<CardType> = BTreeSet::new();
+                for o in ctx.objects.values() {
+                    if !target_zones.contains(&o.zone) {
+                        continue;
+                    }
+                    if let Some(req_owner) = owner_filter
+                        && o.owner != req_owner
+                    {
+                        continue;
+                    }
+                    if linked_only
+                        && !(ctx
+                            .state
+                            .linked_exiles
+                            .get(&ctx.source)
+                            .is_some_and(|ids| ids.contains(&o.object))
+                            || ctx
+                                .state
+                                .imprinted_cards
+                                .get(&ctx.source)
+                                .is_some_and(|ids| ids.contains(&o.object))
+                            || ctx
+                                .state
+                                .ability_donors_in_exile
+                                .get(&ctx.source)
+                                .is_some_and(|ids| ids.contains(&o.object)))
+                    {
+                        continue;
+                    }
+                    if !matches_world_object_filter(ctx, **filter, o) {
+                        continue;
+                    }
+                    distinct.extend(o.current_types.iter().copied());
+                }
+                RulesInteger::from_usize(distinct.len())
+            }
+            PlayerStatExpr::OpponentsAttackedThisCombat => {
+                let opp_set: BTreeSet<SeatId> = opponents().collect();
+                let defenders: BTreeSet<SeatId> = ctx
+                    .combat
+                    .map(|c| {
+                        c.attackers()
+                            .filter(|a| opp_set.contains(&a.defender()))
+                            .map(crate::combat::AttackingCreature::defender)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                RulesInteger::from_usize(defenders.len())
+            }
+            PlayerStatExpr::OpponentsBelowHalfStartingLife => {
+                let Some(life) = ctx.life else {
+                    return 0.into();
+                };
+                let count = opponents()
+                    .filter(|&opp| {
+                        let Some(cur) = life.get(opp) else {
+                            return false;
+                        };
+                        let Some(start) = life.starting_total(opp) else {
+                            return false;
+                        };
+                        cur.times(&2.into()) < *start
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::PlayersWithAtLeastTwoMoreLandsThanController => {
+                let my_lands = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.has_type(CardType::Land)
+                    })
+                    .count();
+                let count = ctx
+                    .participants
+                    .iter()
+                    .copied()
+                    .filter(|&seat| {
+                        let seat_lands = ctx
+                            .objects
+                            .values()
+                            .filter(|o| {
+                                o.zone == ObjectZone::Battlefield
+                                    && o.controller == Some(seat)
+                                    && o.has_type(CardType::Land)
+                            })
+                            .count();
+                        seat_lands >= my_lands + 2
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::OpponentsWithMoreCreaturesThanController => {
+                let my_creatures = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.has_type(CardType::Creature)
+                    })
+                    .count();
+                let count = opponents()
+                    .filter(|&opp| {
+                        let opp_creatures = ctx
+                            .objects
+                            .values()
+                            .filter(|o| {
+                                o.zone == ObjectZone::Battlefield
+                                    && o.controller == Some(opp)
+                                    && o.has_type(CardType::Creature)
+                            })
+                            .count();
+                        opp_creatures > my_creatures
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::PlayerCounterTotal { players, kind } => {
+                let seat_count = |seat: SeatId| match kind {
+                    CounterKind::Experience => ctx
+                        .state
+                        .experience
+                        .get(&seat)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into()),
+                    _ => ctx
+                        .state
+                        .player_counters
+                        .get(kind)
+                        .and_then(|m| m.get(&seat))
+                        .cloned()
+                        .unwrap_or_else(|| 0.into()),
+                };
+                let mut total = RulesInteger::from(0);
+                match players {
+                    crate::program::AffectedPlayers::EachPlayer => {
+                        for &seat in ctx.participants {
+                            total = total.plus(&seat_count(seat));
+                        }
+                    }
+                    crate::program::AffectedPlayers::EachOpponent => {
+                        for seat in opponents() {
+                            total = total.plus(&seat_count(seat));
+                        }
+                    }
+                    crate::program::AffectedPlayers::EachOtherPlayer => {
+                        for &seat in ctx.participants {
+                            if seat != ctx.controller {
+                                total = total.plus(&seat_count(seat));
+                            }
+                        }
+                    }
+                    crate::program::AffectedPlayers::One(role) => {
+                        if let Some(seat) = resolve_world_player(ctx, *role) {
+                            total = total.plus(&seat_count(seat));
+                        }
+                    }
+                }
+                total
             }
         },
     }

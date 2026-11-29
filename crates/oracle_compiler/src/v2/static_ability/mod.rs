@@ -2961,8 +2961,8 @@ fn parse_static_core_inner(
         if ts.eat_phrase(&["it's", "a"]) || ts.eat_phrase(&["it's", "an"]) {
             let mut base_pt = ts.next_base_pt();
             let mut colors = crate::ast::ColorMask::EMPTY;
+            let mut card_types = crate::ast::CardTypeMask::EMPTY;
             let mut subtypes = Vec::new();
-            let mut saw_type = false;
             while let Some(w) = ts.peek_word() {
                 let low = w.to_ascii_lowercase();
                 if let Some(c) = crate::vocab::lookup_color(&low) {
@@ -2981,9 +2981,9 @@ fn parse_static_core_inner(
                     }
                     ts.restore(acp);
                     break;
-                } else if crate::vocab::lookup_card_type(&low).is_some() {
+                } else if let Some(ct) = crate::vocab::lookup_card_type(&low) {
                     ts.next_word();
-                    saw_type = true;
+                    card_types = card_types.union(ct);
                 } else if let Some(sub) = ts.vocab.lookup_subtype(&low) {
                     ts.next_word();
                     subtypes.push(sub.to_string());
@@ -2991,7 +2991,7 @@ fn parse_static_core_inner(
                     break;
                 }
             }
-            if saw_type || !subtypes.is_empty() {
+            if !card_types.is_empty() || !subtypes.is_empty() {
                 let mut parts = Vec::new();
                 let subj = SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It);
                 if base_pt.is_none()
@@ -3044,11 +3044,20 @@ fn parse_static_core_inner(
                         toughness,
                     });
                 }
-                parts.push(StaticAbility::SetSubtypes {
-                    subject: subj.clone(),
-                    subtypes,
-                    keep_existing,
-                });
+                if !card_types.is_empty() {
+                    parts.push(StaticAbility::SetCardTypes {
+                        subject: subj.clone(),
+                        card_types,
+                        keep_existing,
+                    });
+                }
+                if !subtypes.is_empty() {
+                    parts.push(StaticAbility::SetSubtypes {
+                        subject: subj.clone(),
+                        subtypes,
+                        keep_existing,
+                    });
+                }
                 loop {
                     let t2 = ts.checkpoint();
                     let _ = ts.eat_comma();

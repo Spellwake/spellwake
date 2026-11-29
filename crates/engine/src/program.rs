@@ -2716,10 +2716,12 @@ impl Instruction {
                 .as_ref()
                 .is_some_and(crate::toolbox::PlayerSelector::uses_target),
             Self::StackOp(spec) => spec.uses_target(),
-            Self::ScheduleDelayedStepTrigger { .. }
-            | Self::EmitReflexiveTrigger { .. }
-            | Self::FixedTargetClause(..)
-            | Self::Jump { .. } => false,
+            Self::ScheduleDelayedStepTrigger { body, .. } => {
+                body.instructions.iter().any(Self::uses_mode_target)
+            }
+            Self::EmitReflexiveTrigger { .. } | Self::FixedTargetClause(..) | Self::Jump { .. } => {
+                false
+            }
         }
     }
     /// Whether this operation can be the single effect of an optional wrapper.
@@ -3265,7 +3267,17 @@ pub enum AnyTargetKind {
 pub enum StackTargetKind {
     AnyEntry,
     TargetingControlledPermanent,
-    ControlledAbility { colorless_source: bool },
+    ControlledAbility {
+        colorless_source: bool,
+    },
+    /// Activated and/or triggered ability filtered by controller, kind, and source characteristics.
+    FilteredAbility {
+        controller: ControllerFilter,
+        activated_only: bool,
+        triggered_only: bool,
+        source_types: CardTypeMask,
+        colorless_source: bool,
+    },
 }
 
 /// The body's admission gate is independent of its instruction order.
@@ -6435,18 +6447,42 @@ impl ExecutableBody {
                                     _ => DefinitionError::ContinuousEffect,
                                 },
                             )?;
+                            let mut parts_fam: Option<OperandFamily> = None;
                             for part in &parts.0 {
-                                if let crate::characteristics::ResolvedPartSpec::SetPower(expr)
-                                | crate::characteristics::ResolvedPartSpec::SetToughness(
-                                    expr,
-                                ) = part
-                                {
-                                    expr.validate_amount(
-                                        &defined_slots,
-                                        context,
-                                        &facts,
-                                        vocabulary,
-                                    )?;
+                                match part {
+                                    crate::characteristics::ResolvedPartSpec::SetPower(expr)
+                                    | crate::characteristics::ResolvedPartSpec::SetToughness(
+                                        expr,
+                                    ) => {
+                                        expr.validate_amount(
+                                            &defined_slots,
+                                            context,
+                                            &facts,
+                                            vocabulary,
+                                        )?;
+                                        parts_fam = merge_family(
+                                            parts_fam,
+                                            expr.required_operand_family(self.target)?,
+                                        )?;
+                                    }
+                                    crate::characteristics::ResolvedPartSpec::SetPTExpr {
+                                        power,
+                                        toughness,
+                                    }
+                                    | crate::characteristics::ResolvedPartSpec::ModifyPTExpr {
+                                        power,
+                                        toughness,
+                                    } => {
+                                        parts_fam = merge_family(
+                                            parts_fam,
+                                            power.required_operand_family(self.target)?,
+                                        )?;
+                                        parts_fam = merge_family(
+                                            parts_fam,
+                                            toughness.required_operand_family(self.target)?,
+                                        )?;
+                                    }
+                                    _ => {}
                                 }
                             }
                             let is_pair = matches!(
@@ -6478,7 +6514,7 @@ impl ExecutableBody {
                             {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
-                            if matches!(
+                            let sel_fam = if matches!(
                                 spec.selector,
                                 Some(
                                     crate::toolbox::ObjectQuery::Targets
@@ -6488,7 +6524,8 @@ impl ExecutableBody {
                                 Some(OperandFamily::Permanent)
                             } else {
                                 None
-                            }
+                            };
+                            merge_family(sel_fam, parts_fam)?
                         }
                         crate::toolbox::ContinuousPayload::SkipStep { player, .. } => {
                             validate_toolbox_player_selector(
@@ -7012,13 +7049,16 @@ impl ExecutableBody {
                         self.target,
                         facts.definitely_exiled_target,
                     )?;
-                    if inner.validate_in(vocabulary, context).is_err() {
+                    if inner
+                        .validate_in_with_facts(vocabulary, context, facts.clone())
+                        .is_err()
+                    {
                         if self.target == BodyTarget::None || inner.target != BodyTarget::None {
-                            inner.validate_in(vocabulary, context)?;
+                            inner.validate_in_with_facts(vocabulary, context, facts.clone())?;
                         } else {
                             let mut inherited = inner.as_ref().clone();
                             inherited.target = self.target;
-                            inherited.validate_in(vocabulary, context)?;
+                            inherited.validate_in_with_facts(vocabulary, context, facts.clone())?;
                             family = merge_family(family, inherited_target_family(self.target))?;
                         }
                     }
@@ -7087,13 +7127,16 @@ impl ExecutableBody {
                             }
                         }
                     }
-                    if inner.validate_in(vocabulary, context).is_err() {
+                    if inner
+                        .validate_in_with_facts(vocabulary, context, facts.clone())
+                        .is_err()
+                    {
                         if self.target == BodyTarget::None || inner.target != BodyTarget::None {
-                            inner.validate_in(vocabulary, context)?;
+                            inner.validate_in_with_facts(vocabulary, context, facts.clone())?;
                         } else {
                             let mut inherited = inner.as_ref().clone();
                             inherited.target = self.target;
-                            inherited.validate_in(vocabulary, context)?;
+                            inherited.validate_in_with_facts(vocabulary, context, facts.clone())?;
                             family = merge_family(family, inherited_target_family(self.target))?;
                         }
                     }
@@ -7226,7 +7269,10 @@ impl ExecutableBody {
                         ) => {
                             if matches!(
                                 self.target,
-                                BodyTarget::StackEntry(StackTargetKind::ControlledAbility { .. })
+                                BodyTarget::StackEntry(
+                                    StackTargetKind::ControlledAbility { .. }
+                                        | StackTargetKind::FilteredAbility { .. }
+                                )
                             ) {
                                 Some(OperandFamily::StackEntry)
                             } else {
@@ -7320,7 +7366,7 @@ impl ExecutableBody {
                                     BodyContext::TriggerBound {
                                         condition,
                                         grouping: TriggerGrouping::EachOccurrence
-                                    } if *condition == TriggerSpec::self_cast()
+                                    } if condition.event == TriggerSpec::self_cast().event
                                 ) || self.target != BodyTarget::None
                                     || self.instructions
                                         != [
@@ -8522,12 +8568,24 @@ impl ExecutableBody {
                 if let Some(f) = source {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
+                    if f.has_target_player() {
+                        fam = toolbox_merge_family(fam, Some(OperandFamily::Player))?;
+                    }
+                    if f.uses_target_permanent() {
+                        fam = toolbox_merge_family(fam, Some(OperandFamily::Permanent))?;
+                    }
                 }
                 if let crate::characteristics::StaticDamageRecipient::MatchingPermanent(f) =
                     recipient
                 {
                     f.validate_vocabulary(vocabulary)
                         .map_err(|_| DefinitionError::InvalidInstruction)?;
+                    if f.has_target_player() {
+                        fam = toolbox_merge_family(fam, Some(OperandFamily::Player))?;
+                    }
+                    if f.uses_target_permanent() {
+                        fam = toolbox_merge_family(fam, Some(OperandFamily::Permanent))?;
+                    }
                 }
                 if matches!(
                     recipient,
@@ -9488,6 +9546,8 @@ pub struct Program {
     pub cannot_be_countered: bool,
     /// Whether this spell has a printed ability preventing it from being copied (CR 707.10).
     pub cannot_be_copied: bool,
+    /// CR 113.6a deck-construction permission: a deck can have any number of cards with this name.
+    pub any_number_in_deck: bool,
     /// Optional self-flash permission (world condition or additional mana cost to cast at instant timing).
     pub conditional_flash: Option<SelfFlashPermission>,
     /// Number of {X} symbols in the printed mana cost, each sharing the announced value.
@@ -9815,6 +9875,7 @@ impl Program {
         Self {
             cannot_be_countered: false,
             cannot_be_copied: false,
+            any_number_in_deck: false,
             conditional_flash: None,
             card_types,
             creature_subtypes,

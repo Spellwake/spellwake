@@ -910,6 +910,9 @@ pub(crate) fn lower_extra_cost_atom(
             }
         }
         v2::Cost::Or(a, b) => {
+            if let Some(combined) = try_lower_behold_or_cost(a, b, ctx)? {
+                return Ok(combined);
+            }
             let left = lower_extra_cost_atom(a, ctx)?;
             let right = lower_extra_cost_atom(b, ctx)?;
             Ok(ExtraActivationCost::Either(Box::new(left), Box::new(right)))
@@ -983,6 +986,66 @@ pub(crate) fn lower_extra_cost_atom(
             Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
         }
     }
+}
+
+fn try_lower_behold_or_cost(
+    a: &v2::Cost,
+    b: &v2::Cost,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<ExtraActivationCost>> {
+    let pair = match (a, b) {
+        (
+            v2::Cost::RevealFromHand { count, filter },
+            v2::Cost::ChooseObject(v2::SubjectRef::Group(choose_f)),
+        )
+        | (
+            v2::Cost::ChooseObject(v2::SubjectRef::Group(choose_f)),
+            v2::Cost::RevealFromHand { count, filter },
+        ) => (count, filter, choose_f.as_ref()),
+        _ => return Ok(None),
+    };
+    let (count, rev_f, choose_f) = pair;
+    if !matches!(count, v2::ValueExpr::Const(1)) {
+        return Ok(None);
+    }
+    if rev_f.controller.is_some()
+        || rev_f.any_spell
+        || rev_f.is_ability
+        || !rev_f.zones.iter().all(|z| {
+            z.zone == v2::ZoneKind::Hand
+                && matches!(z.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+        })
+    {
+        return Ok(None);
+    }
+    if choose_f.controller != Some(ControllerRelation::You)
+        || !choose_f.zones.is_empty()
+        || choose_f.any_card
+        || choose_f.any_spell
+        || choose_f.is_ability
+    {
+        return Ok(None);
+    }
+    let mut rev_norm = rev_f.clone();
+    rev_norm.zones.clear();
+    rev_norm.any_card = false;
+    let mut choose_norm = choose_f.clone();
+    choose_norm.controller = None;
+    choose_norm.any_permanent = false;
+    let (Ok(rev_ef), Ok(choose_ef)) = (
+        lower_object_filter(&rev_norm, ctx),
+        lower_object_filter(&choose_norm, ctx),
+    ) else {
+        return Ok(None);
+    };
+    if rev_ef != choose_ef {
+        return Ok(None);
+    }
+    Ok(Some(ExtraActivationCost::RevealHand {
+        filter: rev_ef,
+        count: NonZeroU8::MIN,
+        allow_controlled: true,
+    }))
 }
 
 fn is_process_exiled_card_cost(subject: &v2::SubjectRef, dest: &v2::ZoneDest) -> bool {
@@ -3428,6 +3491,169 @@ pub(crate) fn lower_modal_choice_spec(
             "v2:modal:unsupported-choice-count",
         )),
     }
+}
+
+/// Extracted top-level modal choice together with an optional world-conditional alternate count
+/// (e.g. "Choose one. If <cond>, [you may] choose one or more / both instead.").
+pub(crate) struct ConditionalModalChoice<'a> {
+    pub prefix: &'a [v2::Effect],
+    pub base_count: v2::ChoiceCount,
+    pub modes: &'a [v2::ModalMode],
+    pub suffix: &'a [v2::Effect],
+    pub conditional_alt: Option<(&'a v2::ConditionExpr, v2::ChoiceCount, bool)>,
+}
+
+fn extract_modal_choice_eff(eff: &v2::Effect) -> Option<(v2::ChoiceCount, &[v2::ModalMode], bool)> {
+    match eff {
+        v2::Effect::PromptChoice {
+            chooser: v2::PlayerRef::You,
+            kind: v2::ChoiceKind::Modal { count, modes },
+        } => Some((*count, modes.as_slice(), false)),
+        v2::Effect::Optional {
+            actor: v2::PlayerRef::You,
+            body,
+        } => {
+            if let [
+                v2::Effect::PromptChoice {
+                    chooser: v2::PlayerRef::You,
+                    kind: v2::ChoiceKind::Modal { count, modes },
+                },
+            ] = body.as_slice()
+            {
+                Some((*count, modes.as_slice(), true))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn extract_replace_modal_count(body: &[v2::Effect]) -> Option<(v2::ChoiceCount, bool)> {
+    match body {
+        [v2::Effect::ReplacePrevious(inner)] => {
+            let [eff] = inner.as_slice() else {
+                return None;
+            };
+            let (count, modes, opt) = extract_modal_choice_eff(eff)?;
+            modes.is_empty().then_some((count, opt))
+        }
+        [
+            v2::Effect::Optional {
+                actor: v2::PlayerRef::You,
+                body: opt_body,
+            },
+        ] => {
+            let [v2::Effect::ReplacePrevious(inner)] = opt_body.as_slice() else {
+                return None;
+            };
+            let [eff] = inner.as_slice() else {
+                return None;
+            };
+            let (count, modes, _) = extract_modal_choice_eff(eff)?;
+            modes.is_empty().then_some((count, true))
+        }
+        _ => None,
+    }
+}
+
+/// Extract a top-level modal choice, including world-conditional maximum overrides emitted either
+/// as `[PromptChoice(Modal), BranchCondition { then: [ReplacePrevious(Modal)], else: [] }]` or
+/// `BranchCondition { then: [PromptChoice(Modal)], else: [PromptChoice(Modal)] }`.
+pub(crate) fn extract_conditional_modal_choice(
+    effects: &[v2::Effect],
+) -> Option<ConditionalModalChoice<'_>> {
+    for (idx, eff) in effects.iter().enumerate() {
+        if let v2::Effect::PromptChoice {
+            chooser: v2::PlayerRef::You,
+            kind: v2::ChoiceKind::Modal { count, modes },
+        } = eff
+            && !modes.is_empty()
+            && let Some(v2::Effect::BranchCondition {
+                condition,
+                then_body,
+                else_body,
+            }) = effects.get(idx + 1)
+            && else_body.is_empty()
+            && let Some((alt_count, alt_opt)) = extract_replace_modal_count(then_body)
+        {
+            return Some(ConditionalModalChoice {
+                prefix: &effects[..idx],
+                base_count: *count,
+                modes: modes.as_slice(),
+                suffix: &effects[idx + 2..],
+                conditional_alt: Some((condition, alt_count, alt_opt)),
+            });
+        }
+        if let v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } = eff
+            && let [then_eff] = then_body.as_slice()
+            && let [else_eff] = else_body.as_slice()
+            && let Some((alt_count, then_modes, alt_opt)) = extract_modal_choice_eff(then_eff)
+            && let Some((base_count, else_modes, base_opt)) = extract_modal_choice_eff(else_eff)
+            && !base_opt
+            && !else_modes.is_empty()
+            && then_modes == else_modes
+        {
+            return Some(ConditionalModalChoice {
+                prefix: &effects[..idx],
+                base_count,
+                modes: else_modes,
+                suffix: &effects[idx + 1..],
+                conditional_alt: Some((condition, alt_count, alt_opt)),
+            });
+        }
+    }
+    extract_modal_choice(effects).map(|(prefix, base_count, modes, suffix)| {
+        ConditionalModalChoice {
+            prefix,
+            base_count,
+            modes,
+            suffix,
+            conditional_alt: None,
+        }
+    })
+}
+
+/// Lower a base [`v2::ChoiceCount`] plus an optional world-conditional maximum override into a
+/// [`ModalChoiceSpec`]. Fails closed when the condition is not world-evaluable or when the
+/// alternate count cannot be represented cleanly by `SpellModes.conditional_maximum`.
+pub(crate) fn lower_conditional_modal_choice_spec(
+    base_count: v2::ChoiceCount,
+    conditional_alt: Option<(&v2::ConditionExpr, v2::ChoiceCount, bool)>,
+    mode_len: usize,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ModalChoiceSpec> {
+    let mut spec = lower_modal_choice_spec(base_count, mode_len)?;
+    if let Some((cond, alt_count, alt_optional)) = conditional_alt {
+        let alt_spec = lower_modal_choice_spec(alt_count, mode_len)?;
+        let min_compatible = if alt_optional {
+            alt_spec.min >= spec.min && alt_spec.min <= spec.max.saturating_add(1)
+        } else {
+            alt_spec.min == spec.min
+        };
+        if spec.conditional_maximum.is_some()
+            || alt_spec.conditional_maximum.is_some()
+            || alt_spec.allow_repeat != spec.allow_repeat
+            || alt_spec.uniqueness != spec.uniqueness
+            || alt_spec.max <= spec.max
+            || (!spec.allow_repeat && usize::from(alt_spec.max) > mode_len)
+            || !min_compatible
+        {
+            return Err(LoweringError::Unsupported(
+                "v2:modal:conditional-count-mismatch",
+            ));
+        }
+        let rc = lower_resolution_condition(cond, ctx)?;
+        if !rc.is_world_evaluable() {
+            return Err(LoweringError::Unsupported("v2:modal:conditional-nonworld"));
+        }
+        spec.conditional_maximum = Some((Box::new(rc), alt_spec.max));
+    }
+    Ok(spec)
 }
 
 /// Ensure unused imports remain clean even when helper paths evolve.

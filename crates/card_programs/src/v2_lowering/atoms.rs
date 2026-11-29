@@ -17,8 +17,8 @@ use spellwake_engine::{
         ColorMask as EngineColorMask, CombatFilter, Comparison, ControllerFilter, EffectManaYield,
         ImpulsePlayDuration, Instruction, ObjectClause, ObjectFilter as EngineObjectFilter,
         ObjectFilterFlags, ObjectStatKind, ResolvingPlayer, SourceZoneFilter, SourceZoneKind,
-        Supertype, SupertypeMask as EngineSupertypeMask, TargetZone, ValueExpr as EngineValueExpr,
-        ValueZone,
+        StackTargetKind, Supertype, SupertypeMask as EngineSupertypeMask, TargetZone,
+        ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::{
         BindingId, GraveyardSemantics, LibraryOrderPos, ObjectQuery, PlayerSelector, QueryZone,
@@ -2646,74 +2646,167 @@ fn lower_target_object_filter(
         if !only_stack_or_empty {
             return Err(LoweringError::Unsupported("v2:target:ability-non-stack"));
         }
-        let only_non_mana_pred = filter
-            .predicates
-            .iter()
-            .all(|p| matches!(p, v2::FilterPredicate::NotManaAbility));
-        if filter.all_types.is_empty()
-            && filter.any_types.is_empty()
-            && filter.forbidden_types.is_empty()
+        let no_unsupported_outer = filter.forbidden_types.is_empty()
+            && filter.required_supertypes.is_empty()
+            && filter.forbidden_supertypes.is_empty()
             && filter.subtypes.is_empty()
             && filter.forbidden_subtypes.is_empty()
             && filter.any_colors.is_empty()
             && filter.forbidden_colors.is_empty()
-            && filter.flags.is_empty()
+            && filter.owner.is_none()
+            && filter.combat.is_none()
+            && filter.tapped.is_none()
+            && filter.token.is_none()
+            && filter.required_keywords.is_empty()
+            && filter.forbidden_keywords.is_empty()
             && filter.stat_bounds.is_empty()
+            && filter.flags.is_empty()
+            && !filter.any_permanent
+            && !filter.any_card;
+        if !no_unsupported_outer {
+            return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
+        }
+
+        let extra_preds: Vec<&v2::FilterPredicate> = filter
+            .predicates
+            .iter()
+            .filter(|p| !matches!(p, v2::FilterPredicate::NotManaAbility))
+            .collect();
+
+        // Preserve "ability that targets a permanent you control" target kind first.
+        if filter.all_types.is_empty()
+            && filter.any_types.is_empty()
+            && filter.controller.is_none()
+            && filter.color_arity.is_none()
+            && let [v2::FilterPredicate::TargetsSubject(subj)] = extra_preds.as_slice()
+            && let v2::SubjectRef::Group(tf) | v2::SubjectRef::Each(tf) | v2::SubjectRef::All(tf) =
+                subj.as_ref()
+            && tf.any_permanent
+            && tf.controller == Some(ast::ControllerRelation::You)
+            && tf.owner.is_none()
+            && tf.all_types.is_empty()
+            && tf.any_types.is_empty()
+            && tf.forbidden_types.is_empty()
+            && tf.required_supertypes.is_empty()
+            && tf.forbidden_supertypes.is_empty()
+            && tf.subtypes.is_empty()
+            && tf.forbidden_subtypes.is_empty()
+            && tf.any_colors.is_empty()
+            && tf.forbidden_colors.is_empty()
+            && tf.color_arity.is_none()
+            && tf.zones.is_empty()
+            && tf.combat.is_none()
+            && tf.tapped.is_none()
+            && tf.token.is_none()
+            && tf.required_keywords.is_empty()
+            && tf.forbidden_keywords.is_empty()
+            && tf.stat_bounds.is_empty()
+            && tf.flags.is_empty()
+            && tf.predicates.is_empty()
         {
-            if only_non_mana_pred {
-                return match (filter.controller, filter.color_arity) {
-                    (Some(ast::ControllerRelation::You), None) => {
-                        Ok(BodyTarget::controlled_ability(false))
-                    }
-                    (Some(ast::ControllerRelation::You), Some(ast::ColorArity::Colorless)) => {
-                        Ok(BodyTarget::controlled_ability(true))
-                    }
-                    (None, None) => Ok(BodyTarget::SINGLE_STACK_ENTRY),
-                    _ => Err(LoweringError::Unsupported("v2:target:filtered-ability")),
-                };
+            return Ok(BodyTarget::STACK_ENTRY_TARGETING_CONTROLLED_PERMANENT);
+        }
+
+        let extract_disjunctive_types =
+            |all_t: ast::CardTypeMask, any_t: ast::CardTypeMask| -> Option<EngineCardTypeMask> {
+                if !all_t.is_empty() && (!any_t.is_empty() || all_t.0.count_ones() > 1) {
+                    return None;
+                }
+                Some(lower_engine_type_mask(all_t.union(any_t)))
+            };
+
+        let controller = match filter.controller {
+            None => ControllerFilter::Any,
+            Some(ast::ControllerRelation::You) => ControllerFilter::You,
+            Some(ast::ControllerRelation::NotYou) => ControllerFilter::NotYou,
+            Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents) => {
+                ControllerFilter::Opponent
             }
-            if filter.controller.is_none()
-                && filter.color_arity.is_none()
-                && let Some(v2::FilterPredicate::TargetsSubject(subj)) = filter
-                    .predicates
-                    .iter()
-                    .find(|p| !matches!(p, v2::FilterPredicate::NotManaAbility))
-                && filter
-                    .predicates
-                    .iter()
-                    .filter(|p| !matches!(p, v2::FilterPredicate::NotManaAbility))
-                    .count()
-                    == 1
-                && let v2::SubjectRef::Group(tf)
-                | v2::SubjectRef::Each(tf)
-                | v2::SubjectRef::All(tf) = subj.as_ref()
-                && tf.any_permanent
-                && tf.controller == Some(ast::ControllerRelation::You)
-                && tf.owner.is_none()
-                && tf.all_types.is_empty()
-                && tf.any_types.is_empty()
-                && tf.forbidden_types.is_empty()
-                && tf.required_supertypes.is_empty()
-                && tf.forbidden_supertypes.is_empty()
-                && tf.subtypes.is_empty()
-                && tf.forbidden_subtypes.is_empty()
-                && tf.any_colors.is_empty()
-                && tf.forbidden_colors.is_empty()
-                && tf.color_arity.is_none()
-                && tf.zones.is_empty()
-                && tf.combat.is_none()
-                && tf.tapped.is_none()
-                && tf.token.is_none()
-                && tf.required_keywords.is_empty()
-                && tf.forbidden_keywords.is_empty()
-                && tf.stat_bounds.is_empty()
-                && tf.flags.is_empty()
-                && tf.predicates.is_empty()
-            {
-                return Ok(BodyTarget::STACK_ENTRY_TARGETING_CONTROLLED_PERMANENT);
+            Some(_) => return Err(LoweringError::Unsupported("v2:target:filtered-ability")),
+        };
+
+        let mut colorless_source = match filter.color_arity {
+            None => false,
+            Some(ast::ColorArity::Colorless) => true,
+            Some(_) => return Err(LoweringError::Unsupported("v2:target:filtered-ability")),
+        };
+
+        let Some(mut source_types) = extract_disjunctive_types(filter.all_types, filter.any_types)
+        else {
+            return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
+        };
+
+        match extra_preds.as_slice() {
+            [] => {}
+            [v2::FilterPredicate::TargetsSubject(subj)] => {
+                // `from a <type/colorless> source` attaches `TargetsSubject(Group(src_flt))`
+                // where the noun `source` sets `any_permanent = true`.
+                let v2::SubjectRef::Group(tf) = subj.as_ref() else {
+                    return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
+                };
+                let tf_clean = tf.any_permanent
+                    && tf.controller.is_none()
+                    && tf.owner.is_none()
+                    && tf.forbidden_types.is_empty()
+                    && tf.required_supertypes.is_empty()
+                    && tf.forbidden_supertypes.is_empty()
+                    && tf.subtypes.is_empty()
+                    && tf.forbidden_subtypes.is_empty()
+                    && tf.any_colors.is_empty()
+                    && tf.forbidden_colors.is_empty()
+                    && tf.zones.is_empty()
+                    && tf.combat.is_none()
+                    && tf.tapped.is_none()
+                    && tf.token.is_none()
+                    && tf.required_keywords.is_empty()
+                    && tf.forbidden_keywords.is_empty()
+                    && tf.stat_bounds.is_empty()
+                    && tf.flags.is_empty()
+                    && tf.predicates.is_empty()
+                    && !tf.any_card
+                    && !tf.any_spell
+                    && !tf.is_ability;
+                if !tf_clean {
+                    return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
+                }
+                let Some(tf_types) = extract_disjunctive_types(tf.all_types, tf.any_types) else {
+                    return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
+                };
+                let tf_colorless = match tf.color_arity {
+                    None => false,
+                    Some(ast::ColorArity::Colorless) => true,
+                    Some(_) => {
+                        return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
+                    }
+                };
+                if tf_types.is_empty() && !tf_colorless {
+                    return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
+                }
+                if !source_types.is_empty() && !tf_types.is_empty() && source_types != tf_types {
+                    return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
+                }
+                if source_types.is_empty() {
+                    source_types = tf_types;
+                }
+                colorless_source |= tf_colorless;
+            }
+            _ => return Err(LoweringError::Unsupported("v2:target:filtered-ability")),
+        }
+
+        if source_types.is_empty() {
+            match (controller, colorless_source) {
+                (ControllerFilter::Any, false) => return Ok(BodyTarget::SINGLE_STACK_ENTRY),
+                (ControllerFilter::You, c) => return Ok(BodyTarget::controlled_ability(c)),
+                _ => {}
             }
         }
-        return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
+        return Ok(BodyTarget::StackEntry(StackTargetKind::FilteredAbility {
+            controller,
+            activated_only: false,
+            triggered_only: false,
+            source_types,
+            colorless_source,
+        }));
     }
 
     if filter.any_spell && filter.any_permanent {

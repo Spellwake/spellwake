@@ -935,6 +935,12 @@ pub enum CastPermissionMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TriggerModifierKind {
     AdditionalTriggers,
+    AdditionalOnEnters,
+    AdditionalOnDies,
+    AdditionalOnEntersOrLeaves,
+    AdditionalOnAttacks,
+    AdditionalOnSpellCastOrCopy,
+    AdditionalOnCombatDamageToPlayer,
     EntersDontTrigger,
     AdditionalOnAbility,
 }

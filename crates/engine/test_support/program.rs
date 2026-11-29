@@ -8249,6 +8249,7 @@ pub fn decode_for_owner(
         .collect::<Result<Vec<_>, String>>()?;
     let program = Program {
         cannot_be_copied: false,
+        any_number_in_deck: false,
         conditional_flash: None,
         activation_cost_reductions: BTreeMap::new(),
         activation_target_cost_reductions: BTreeMap::new(),
@@ -10767,6 +10768,20 @@ pub fn body(value: &ExecutableBody) -> Value {
             StackTargetKind::ControlledAbility { colorless_source } => {
                 json!({"tag":"ControlledAbility","colorless_source":colorless_source})
             }
+            StackTargetKind::FilteredAbility {
+                controller,
+                activated_only,
+                triggered_only,
+                source_types,
+                colorless_source,
+            } => json!({
+                "tag": "FilteredAbility",
+                "controller": format!("{controller:?}"),
+                "activated_only": activated_only,
+                "triggered_only": triggered_only,
+                "source_types": format!("{source_types:?}"),
+                "colorless_source": colorless_source,
+            }),
         },
     };
     let instructions = value

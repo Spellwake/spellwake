@@ -35,6 +35,7 @@ const BOB: SeatId = SeatId(1);
 
 fn test_vocab() -> Arc<CreatureTypeVocabulary> {
     let mut members = vec![
+        "Army".to_string(),
         "Assassin".to_string(),
         "Bear".to_string(),
         "Beast".to_string(),
@@ -8897,5 +8898,449 @@ fn stage4a_mega_wave_a4_9_exsanguinate_detain_excess_damage_endure_and_pact_live
         object(&game, 8).zone(),
         ObjectZone::Graveyard(BOB),
         "Slaughter Pact must destroy nonblack Squire for {{0}}"
+    );
+}
+
+#[test]
+fn stage4a_mega_wave_a4_10_free_cast_doubler_any_number_pay_life_and_counters_live_gameplay() {
+    let vocab = test_vocab();
+
+    // 1. Verify iconic A4-10 newly lowered staples bind & validate cleanly.
+    let deadly_rollick = compile_card(
+        &vocab,
+        "Deadly Rollick",
+        "Instant",
+        Some("{3}{B}"),
+        None,
+        "If you control a commander, you may cast this spell without paying its mana cost.\nExile target creature.",
+    );
+    assert!(deadly_rollick.conditional_cost.is_some());
+
+    let relentless_rats = compile_card(
+        &vocab,
+        "Relentless Rats",
+        "Creature \u{2014} Beast",
+        Some("{1}{B}{B}"),
+        Some(("2", "2")),
+        "This creature gets +1/+1 for each other creature on the battlefield named Relentless Rats.\nA deck can have any number of cards named Relentless Rats.",
+    );
+    assert!(
+        relentless_rats.any_number_in_deck,
+        "Relentless Rats must set any_number_in_deck = true"
+    );
+
+    let _flawless = compile_card(
+        &vocab,
+        "Flawless Maneuver",
+        "Instant",
+        Some("{2}{W}"),
+        None,
+        "If you control a commander, you may cast this spell without paying its mana cost.\nCreatures you control gain indestructible until end of turn.",
+    );
+    let _bowmasters = compile_card(
+        &vocab,
+        "Orcish Bowmasters",
+        "Creature \u{2014} Orc Warrior",
+        Some("{1}{B}"),
+        Some(("1", "1")),
+        "Flash\nWhen this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, this creature deals 1 damage to any target. Then amass Orcs 1.",
+    );
+    let _counterbalance = compile_card(
+        &vocab,
+        "Counterbalance",
+        "Enchantment",
+        Some("{U}{U}"),
+        None,
+        "Whenever an opponent casts a spell, you may reveal the top card of your library. If you do, counter that spell if it has the same mana value as the revealed card.",
+    );
+    let _curator = compile_card(
+        &vocab,
+        "Keen-Eyed Curator",
+        "Creature \u{2014} Beast",
+        Some("{G}{G}"),
+        Some(("3", "3")),
+        "As long as there are four or more card types among cards exiled with this creature, it gets +4/+4 and has trample.\n{1}: Exile target card from a graveyard.",
+    );
+    let _wail = compile_card(
+        &vocab,
+        "Wail of the Forgotten",
+        "Sorcery",
+        Some("{U}{B}"),
+        None,
+        "Descend 8 \u{2014} Choose one. If there are eight or more permanent cards in your graveyard as you cast this spell, choose one or more instead.\n\u{2022} Return target nonland permanent to its owner's hand.\n\u{2022} Target opponent discards a card.\n\u{2022} Look at the top three cards of your library. Put one of them into your hand and the rest into your graveyard.",
+    );
+    let _hope = compile_card(
+        &vocab,
+        "Hope Estheim",
+        "Legendary Creature \u{2014} Human Wizard",
+        Some("{W}{U}"),
+        Some(("2", "2")),
+        "Lifelink\nAt the beginning of your end step, each opponent mills X cards, where X is the amount of life you gained this turn.",
+    );
+    let _quartzwood = compile_card(
+        &vocab,
+        "Quartzwood Crasher",
+        "Creature \u{2014} Beast",
+        Some("{2}{R}{G}{G}"),
+        Some(("6", "6")),
+        "Trample\nWhenever one or more creatures you control with trample deal combat damage to a player, create an X/X green Beast creature token with trample, where X is the amount of damage those creatures dealt to that player.",
+    );
+    let _bloodbraid = compile_card(
+        &vocab,
+        "Bloodbraid Marauder",
+        "Creature \u{2014} Human Berserker",
+        Some("{1}{R}"),
+        Some(("3", "1")),
+        "This creature can't block.\nDelirium \u{2014} This spell has cascade as long as there are four or more card types among cards in your graveyard.",
+    );
+    let _searing_blaze = compile_card(
+        &vocab,
+        "Searing Blaze",
+        "Instant",
+        Some("{R}{R}"),
+        None,
+        "Searing Blaze deals 1 damage to target player or planeswalker and 1 damage to target creature that player or that planeswalker's controller controls.\nLandfall \u{2014} If you had a land enter the battlefield under your control this turn, Searing Blaze deals 3 damage to that player or planeswalker and 3 damage to that creature instead.",
+    );
+    let _aethersnatch = compile_card(
+        &vocab,
+        "Aethersnatch",
+        "Instant",
+        Some("{4}{U}{U}"),
+        None,
+        "Gain control of target spell. You may choose new targets for it.",
+    );
+    let _drivnod = compile_card(
+        &vocab,
+        "Drivnod, Carnage Dominus",
+        "Legendary Creature \u{2014} Zombie",
+        Some("{3}{B}{B}"),
+        Some(("8", "3")),
+        "If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+    );
+    let _gandalf = compile_card(
+        &vocab,
+        "Gandalf the White",
+        "Legendary Creature \u{2014} Human Wizard",
+        Some("{3}{W}{W}"),
+        Some(("4", "5")),
+        "Flash\nYou may cast legendary spells and artifact spells as though they had flash.\nIf a legendary permanent or an artifact entering or leaving the battlefield causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+    );
+    let _nimble = compile_card(
+        &vocab,
+        "Nimble Obstructionist",
+        "Creature \u{2014} Bird Wizard",
+        Some("{2}{U}"),
+        Some(("3", "1")),
+        "Flash\nFlying\nCycling {2}{U}\nWhen you cycle this card, counter target activated or triggered ability you don't control.",
+    );
+    let _conflux = compile_card(
+        &vocab,
+        "Conflux",
+        "Sorcery",
+        Some("{3}{W}{U}{B}{R}{G}"),
+        None,
+        "Search your library for a white card, a blue card, a black card, a red card, and a green card. Reveal those cards, put them into your hand, then shuffle.",
+    );
+    let _sanctifier = compile_card(
+        &vocab,
+        "Sanctifier en-Vec",
+        "Creature \u{2014} Human Cleric",
+        Some("{W}{W}"),
+        Some(("2", "2")),
+        "Protection from black and from red\nWhen this creature enters, exile all cards that are black or red from all graveyards.\nIf a black or red permanent, spell, or card not on the battlefield would be put into a graveyard, exile it instead.",
+    );
+    let _so_tiny = compile_card(
+        &vocab,
+        "So Tiny",
+        "Enchantment \u{2014} Aura",
+        Some("{U}"),
+        None,
+        "Flash\nEnchant creature\nEnchanted creature gets -2/-0. It gets -6/-0 instead as long as its controller has seven or more cards in their graveyard.",
+    );
+
+    // 2. Live GameState execution of headline A4-10 mechanics:
+    //    (a) Mogg Salvage conditional free cast when Alice controls Mountain and Bob controls Island.
+    //    (b) Glademuse ("if it's not their turn") drawing Bob a card when Bob casts an instant on Alice's turn.
+    //    (c) PayAnyAmountLife ("Pay any amount of life. Draw that many cards.") deducting life and drawing exact count.
+    //    (d) Player counter removal ("Each opponent loses all counters.") clearing Bob's poison counters.
+    let mogg_salvage = compile_card(
+        &vocab,
+        "Mogg Salvage",
+        "Instant",
+        Some("{2}{R}"),
+        None,
+        "If an opponent controls an Island and you control a Mountain, you may cast this spell without paying its mana cost.\nDestroy target artifact.",
+    );
+    let glademuse = compile_card(
+        &vocab,
+        "Glademuse",
+        "Creature \u{2014} Beast",
+        Some("{2}{G}"),
+        Some(("2", "4")),
+        "Whenever a player casts a spell, if it's not their turn, that player draws a card.",
+    );
+    let pay_life_draw = compile_card(
+        &vocab,
+        "Blood Bargain Test",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "Pay any amount of life. Draw that many cards.",
+    );
+    let poison_spell = compile_card(
+        &vocab,
+        "Toxic Dart Test",
+        "Sorcery",
+        Some("{G}"),
+        None,
+        "Target opponent gets two poison counters.",
+    );
+    let purge_counters = compile_card(
+        &vocab,
+        "Counter Purge Test",
+        "Sorcery",
+        Some("{W}"),
+        None,
+        "Each opponent loses all counters.",
+    );
+    let mountain = compile_card(
+        &vocab,
+        "Mountain",
+        "Basic Land \u{2014} Mountain",
+        None,
+        None,
+        "",
+    );
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "",
+    );
+    let relic = compile_card(&vocab, "Sol Ring Test", "Artifact", Some("{1}"), None, "");
+    let bob_instant = compile_card(
+        &vocab,
+        "Healing Salve Test",
+        "Instant",
+        Some("{W}"),
+        None,
+        "You gain 1 life.",
+    );
+    let filler = compile_card(
+        &vocab,
+        "Plains",
+        "Basic Land \u{2014} Plains",
+        None,
+        None,
+        "",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: mountain,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: relic,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: mogg_salvage,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: glademuse,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bob_instant,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: pay_life_draw,
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: poison_spell,
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: purge_counters,
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(11),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: filler.clone(),
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: filler,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 1),
+            (ALICE, ManaType::Green, 1),
+            (ALICE, ManaType::White, 1),
+            (BOB, ManaType::White, 1),
+        ],
+    );
+
+    // (a) Mogg Salvage cast for FREE ({0} mana) destroying Bob's Sol Ring Test (#3).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 4).id(),
+            target: Some(TargetRef::Object(object(&game, 3).id())),
+            payment: CastingPayment {
+                use_alternative: true,
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Alice passes priority to Bob while Mogg Salvage is on stack.
+    game = pass(&game);
+
+    // (b) Bob casts Healing Salve Test (#6) on ALICE's turn -> Glademuse triggers ("if it's not their turn")!
+    let bob_hand_before = hand_count(&game, BOB);
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game, 6).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Glademuse trigger resolves -> Bob draws 1 card!
+    assert_eq!(
+        hand_count(&game, BOB),
+        bob_hand_before - 1 + 1,
+        "Glademuse must draw Bob a card when Bob casts a spell on Alice's turn"
+    );
+    game = resolve_top(&game); // Healing Salve resolves (+1 life to Bob).
+    game = resolve_top(&game); // Mogg Salvage resolves -> destroys Bob's Artifact!
+    assert_eq!(
+        object(&game, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Mogg Salvage cast for free via conditional cost must destroy Bob's artifact"
+    );
+
+    // (c) PayAnyAmountLife ("Pay any amount of life. Draw that many cards."):
+    // Alice pays 2 life and draws 2 cards from library.
+    let alice_life_before = life(&game, ALICE);
+    let alice_hand_before = hand_count(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 7).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game); // Prompts PromptChoice(Number) for amount of life to pay
+    let pending = game
+        .pending_decision()
+        .expect("PayAnyAmountLife must prompt for number of life to pay");
+    assert!(matches!(pending.frame(), RuleFrame::PromptChoice(_)));
+    game = reply(
+        &game,
+        DecisionReply::PromptChoice(PromptChoiceReply::Number(2.into())),
+    );
+    assert_eq!(
+        life(&game, ALICE),
+        alice_life_before.minus(&2.into()),
+        "PayAnyAmountLife choosing 2 must deduct 2 life from Alice"
+    );
+    assert_eq!(
+        hand_count(&game, ALICE),
+        alice_hand_before - 1 + 2,
+        "PayAnyAmountLife followed by Draw(ThatMany) must draw exactly 2 cards"
+    );
+
+    // (d) Player counter removal: give Bob 2 poison counters, then cast "Each opponent loses all counters."
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 8).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution().poison_counters(BOB),
+        2.into(),
+        "Bob must have 2 poison counters before counter purge"
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 9).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        game.execution().poison_counters(BOB),
+        0.into(),
+        "Each opponent loses all counters must clear Bob's poison counters to 0"
     );
 }

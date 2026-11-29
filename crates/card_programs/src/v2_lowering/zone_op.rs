@@ -113,6 +113,14 @@ pub(crate) fn lower_zone_op(
                 let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
                 acc.register_target(target, t_count)?;
                 ctx.has_object_target = true;
+            } else if !acc.target_set
+                && !ctx.in_trigger
+                && !ctx.is_spell_body
+                && ctx.last_moved_binding.is_none()
+                && matches!(subject, v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+            {
+                // Self-referential activated ability such as "This creature's owner shuffles it into their library."
+                ctx.self_antecedent = true;
             }
             if let Ok(rp) = atoms::lower_resolving_player(actor, acc, ctx) {
                 ctx.last_player_target = Some(rp);
@@ -1127,10 +1135,81 @@ fn lower_search_library(
         return Err(LoweringError::Unsupported("v2:search-library-with-except"));
     }
 
-    let source = lower_search_source(from, acc, ctx)?;
+    let source = lower_search_source(actor, from, acc, ctx)?;
+    let destination = lower_search_destination(to, modifiers)?;
+
+    // Multi-clause library searches ("a white card, a blue card, ... and a green card") whose
+    // filter is a pure `AnyOf` with >2 branches lower to sequential `SearchLibrary` instructions
+    // when each branch finds up to one card into an order-independent non-library destination.
+    if let Some((branches, subj_count)) = extract_search_multi_any_of(subject) {
+        let eff_count = count.or(subj_count);
+        let single_per_branch = !exact
+            && eff_count
+                .is_none_or(|cs| !cs.any_number && value::lower_value_const(&cs.count) == Some(1));
+        let dest_order_independent = matches!(
+            destination,
+            SearchDestination::Hand
+                | SearchDestination::Graveyard
+                | SearchDestination::Exile { .. }
+                | SearchDestination::Battlefield { .. }
+        );
+        if single_per_branch && dest_order_independent {
+            let searcher_for_count = if is_multi_player_ref(actor) {
+                ResolvingPlayer::LoopPlayer
+            } else {
+                atoms::lower_resolving_player(actor, acc, ctx)?
+            };
+            let search_count =
+                lower_search_count(eff_count, exact, source, searcher_for_count, acc, ctx)?;
+            let mut branch_matchers = Vec::with_capacity(branches.len());
+            for branch in branches {
+                let branch_subj = v2::SubjectRef::Group(Box::new(branch.clone()));
+                let (matcher, b_count, b_pair) = lower_search_matcher(&branch_subj, acc, ctx)?;
+                if b_count.is_some() || b_pair.is_some() {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:any-of-arity"));
+                }
+                branch_matchers.push(matcher);
+            }
+            let dest_zone = search_dest_zone_kind(destination);
+            let mut instructions = Vec::with_capacity(branch_matchers.len());
+            for matcher in branch_matchers {
+                instructions.push(Instruction::SearchLibrary {
+                    filter: Box::new(LibrarySearch {
+                        searcher: searcher_for_count,
+                        source,
+                        matcher,
+                        mana_value: None,
+                        count: search_count.clone(),
+                        pair_constraint: None,
+                        destination,
+                        reveal,
+                    }),
+                });
+            }
+            if is_multi_player_ref(actor) {
+                let group_sel = atoms::lower_player_ref(actor, acc, ctx)?;
+                acc.push(Instruction::ForEachPlayerQuery {
+                    selector: Box::new(group_sel),
+                    bind_player: BindingId::LOOP_PLAYER,
+                    body: Box::new(ExecutableBody::new(BodyTarget::None, instructions)),
+                });
+            } else {
+                for ins in instructions {
+                    acc.push(ins);
+                }
+            }
+            if let Some(zk) = dest_zone {
+                ctx.last_zone_put = Some((
+                    zk,
+                    crate::v2_lowering::ctx::ZonePutTracker::LastActionSucceeded,
+                ));
+            }
+            return Ok(());
+        }
+    }
+
     let (matcher, subj_count, pair_constraint) = lower_search_matcher(subject, acc, ctx)?;
     let eff_count = count.or(subj_count);
-    let destination = lower_search_destination(to, modifiers)?;
 
     if is_multi_player_ref(actor) {
         let search_count = lower_search_count(
@@ -1229,7 +1308,7 @@ pub(crate) fn lower_split_search_library(
     if except.is_some() {
         return Err(LoweringError::Unsupported("v2:search-library-with-except"));
     }
-    let source = lower_search_source(from, acc, ctx)?;
+    let source = lower_search_source(actor, from, acc, ctx)?;
     let (matcher, subj_count, pair_constraint) = lower_search_matcher(subject, acc, ctx)?;
     let eff_count = count.or(subj_count);
     if is_multi_player_ref(actor) {
@@ -2450,7 +2529,19 @@ fn build_source_query(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ObjectQuery> {
     effect::register_subject_filter_player_targets(subject, acc, ctx)?;
-    let mut query = if from.is_empty() {
+    let mut query = if let Some((branches, _)) = extract_search_multi_any_of(subject) {
+        let mut parts = Vec::with_capacity(branches.len());
+        for branch in branches {
+            if from.is_empty() {
+                let branch_subj = v2::SubjectRef::Group(Box::new(branch.clone()));
+                parts.push(atoms::lower_subject_to_query(&branch_subj, acc, ctx)?);
+            } else {
+                let ef = atoms::lower_object_filter_resolving_attached_target(branch, acc, ctx)?;
+                parts.push(scan_zones_with_filter(from, ef, acc, ctx)?);
+            }
+        }
+        ObjectQuery::Union(parts)
+    } else if from.is_empty() {
         atoms::lower_subject_to_query(subject, acc, ctx)?
     } else {
         match subject {
@@ -2462,8 +2553,12 @@ fn build_source_query(
                 scan_zones_with_filter(from, ef, acc, ctx)?
             }
             v2::SubjectRef::HandOf(p) => {
-                let ps = atoms::lower_player_ref(*p, acc, ctx)?;
-                ObjectQuery::zone(QueryZone::Hand(Box::new(ps)), EngineObjectFilter::any())
+                if from.len() > 1 {
+                    scan_zones_with_filter(from, EngineObjectFilter::any(), acc, ctx)?
+                } else {
+                    let ps = atoms::lower_player_ref(*p, acc, ctx)?;
+                    ObjectQuery::zone(QueryZone::Hand(Box::new(ps)), EngineObjectFilter::any())
+                }
             }
             v2::SubjectRef::TargetObject {
                 filter: f,
@@ -2908,6 +3003,23 @@ fn should_loop_zone_op_per_player(
     ) {
         return false;
     }
+    if matches!(op, v2::ZoneOpKind::Mill | v2::ZoneOpKind::Draw) {
+        let has_per_player_dep = from
+            .iter()
+            .any(|z| matches!(z.owner, v2::ZoneOwner::ThatPlayer))
+            || to.is_some_and(|d| {
+                matches!(d.owner, v2::ZoneOwner::ThatPlayer)
+                    || matches!(d.under_control, Some(v2::ZoneOwner::ThatPlayer))
+            })
+            || (!matches!(subject, v2::SubjectRef::Player(p) if *p == actor)
+                && subject_references_player_or_that_player(subject, actor))
+            || count
+                .is_some_and(|cs| value_expr_references_player_or_that_player(&cs.count, actor));
+        let draw_up_to = matches!(op, v2::ZoneOpKind::Draw)
+            && (count.is_some_and(|cs| cs.up_to)
+                || matches!(subject, v2::SubjectRef::Counted { count: cs, .. } if cs.up_to));
+        return has_per_player_dep || draw_up_to;
+    }
     let has_that_player = from
         .iter()
         .any(|z| matches!(z.owner, v2::ZoneOwner::ThatPlayer))
@@ -2960,6 +3072,7 @@ fn rewrite_loop_zone_owner(mut z: v2::ZoneRef, actor: v2::PlayerRef) -> v2::Zone
 }
 
 fn lower_search_source(
+    actor: v2::PlayerRef,
     from: &[v2::ZoneRef],
     acc: &mut BodyAcc,
     ctx: &LowerCtx<'_>,
@@ -2973,10 +3086,25 @@ fn lower_search_source(
             return Err(LoweringError::Unsupported("v2:search-non-library-zone"));
         }
         return match z.owner {
-            v2::ZoneOwner::Default
-            | v2::ZoneOwner::You
-            | v2::ZoneOwner::ThatPlayer
-            | v2::ZoneOwner::EachPlayer => Ok(SearchSource::OwnLibrary),
+            v2::ZoneOwner::Default | v2::ZoneOwner::You | v2::ZoneOwner::EachPlayer => {
+                Ok(SearchSource::OwnLibrary)
+            }
+            v2::ZoneOwner::ThatPlayer => {
+                if actor != v2::PlayerRef::ThatPlayer && !is_multi_player_ref(actor) {
+                    if ctx.in_loop_player {
+                        return Ok(SearchSource::MultiZone {
+                            owner: ResolvingPlayer::LoopPlayer,
+                            graveyard: false,
+                            hand: false,
+                            library: true,
+                        });
+                    }
+                    if ctx.last_player_target == Some(ResolvingPlayer::TargetPlayer) {
+                        return Ok(SearchSource::TargetPlayerLibrary);
+                    }
+                }
+                Ok(SearchSource::OwnLibrary)
+            }
             v2::ZoneOwner::TargetOpponent => {
                 acc.register_target(BodyTarget::SINGLE_OPPONENT, v2::TargetCount::Exact(1))?;
                 Ok(SearchSource::TargetOpponentLibrary)
@@ -3034,7 +3162,9 @@ fn lower_search_source(
             ResolvingPlayer::TargetPlayer
         }
         v2::ZoneOwner::ThatPlayer => {
-            if ctx.last_player_target == Some(ResolvingPlayer::TargetPlayer) {
+            if ctx.in_loop_player {
+                ResolvingPlayer::LoopPlayer
+            } else if ctx.last_player_target == Some(ResolvingPlayer::TargetPlayer) {
                 ResolvingPlayer::TargetPlayer
             } else if ctx.has_object_target {
                 ResolvingPlayer::TargetController
@@ -3301,6 +3431,39 @@ fn try_named_search_matcher(
     }
 
     Ok(None)
+}
+
+fn extract_search_multi_any_of(
+    subject: &v2::SubjectRef,
+) -> Option<(&[v2::ObjectFilter], Option<&v2::CountSpec>)> {
+    let (f, count_opt) = match subject {
+        v2::SubjectRef::Counted { filter: f, count } => (f.as_ref(), Some(count)),
+        v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Group(f) => {
+            (f.as_ref(), None)
+        }
+        _ => return None,
+    };
+    if f.predicates.len() != 1 {
+        return None;
+    }
+    let v2::FilterPredicate::AnyOf(branches) = &f.predicates[0] else {
+        return None;
+    };
+    if branches.len() <= 2 {
+        return None;
+    }
+    let mut rest = f.clone();
+    rest.predicates.clear();
+    if (rest.is_empty() || is_any_card_only_filter(&rest))
+        && rest.zones.is_empty()
+        && !rest.any_permanent
+        && !rest.any_spell
+        && !rest.is_ability
+    {
+        Some((branches.as_slice(), count_opt))
+    } else {
+        None
+    }
 }
 
 fn is_any_card_only_filter(f: &v2::ObjectFilter) -> bool {

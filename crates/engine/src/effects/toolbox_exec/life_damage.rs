@@ -106,6 +106,7 @@ impl EffectWindow {
                 }
                 if let Some(cursor) = self.resolution_cursor_mut() {
                     cursor.results.last_action_succeeded = all_paid;
+                    cursor.results.last_action_count = Some(total_changed.clone());
                 }
             }
             LifeOp::Drain {
@@ -1121,11 +1122,17 @@ impl EffectWindow {
                             if cost.is_positive() {
                                 let after = before.minus(&cost);
                                 let before_snapshot = self.rules_snapshot(None)?;
-                                let map = self
-                                    .characteristics
-                                    .player_counters
-                                    .entry(*kind)
-                                    .or_default();
+                                let map = match kind {
+                                    crate::effects::CounterKind::Poison => &mut self.poison,
+                                    crate::effects::CounterKind::Experience => {
+                                        &mut self.characteristics.experience
+                                    }
+                                    _ => self
+                                        .characteristics
+                                        .player_counters
+                                        .entry(*kind)
+                                        .or_default(),
+                                };
                                 if after.is_positive() {
                                     map.insert(actor, after.clone());
                                 } else {

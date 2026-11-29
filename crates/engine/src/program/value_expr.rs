@@ -454,6 +454,24 @@ pub enum PlayerStatExpr {
         zone: ValueZone,
         filter: Box<ObjectFilter>,
     },
+    /// Number of distinct card types among objects matching `filter` in `zone` (e.g. Keen-Eyed Curator, Loot).
+    DistinctCardTypesMatching {
+        zone: ValueZone,
+        filter: Box<ObjectFilter>,
+    },
+    /// Number of active opponents currently being attacked by controller's creatures.
+    OpponentsAttackedThisCombat,
+    /// Number of active opponents whose life total is strictly less than half their starting life total.
+    OpponentsBelowHalfStartingLife,
+    /// Number of active players who control at least two more lands than the resolving controller.
+    PlayersWithAtLeastTwoMoreLandsThanController,
+    /// Number of active opponents who control more creatures than the resolving controller.
+    OpponentsWithMoreCreaturesThanController,
+    /// Total counters of `kind` across all players in `players` (e.g. poison counters among opponents, rad counters among players).
+    PlayerCounterTotal {
+        players: super::AffectedPlayers,
+        kind: crate::effects::CounterKind,
+    },
     /// Maximum number of cards in any active opponent's graveyard (0 if no opponents).
     OpponentMaxGraveyardSize,
     /// Number of cards `ResolvingPlayer` has drawn this turn.
@@ -557,6 +575,12 @@ pub enum EventValueKind {
     DamageDealtThisResolution,
     /// Total excess damage dealt during the current resolution (e.g. "equal to the excess damage dealt this way").
     ExcessDamageDealtThisResolution,
+    /// Number of distinct card types among objects moved/discarded/milled by the immediately preceding action (`last_action_lki`).
+    DistinctCardTypesInLastMoved,
+    /// Number of distinct card types among spells the resolving controller cast this turn.
+    DistinctCardTypesCastThisTurn,
+    /// Number of distinct card types among permanents the resolving controller sacrificed this turn.
+    DistinctCardTypesSacrificedThisTurn,
     /// `1` if damage was dealt during this resolution (optionally combat-only).
     DealtDamageThisWay {
         combat_only: bool,
@@ -1023,11 +1047,22 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
                 | PlayerStatExpr::PlayersBeingAttacked
                 | PlayerStatExpr::PlayersWithMoreLandsThanController
+                | PlayerStatExpr::OpponentsAttackedThisCombat
+                | PlayerStatExpr::OpponentsBelowHalfStartingLife
+                | PlayerStatExpr::PlayersWithAtLeastTwoMoreLandsThanController
+                | PlayerStatExpr::OpponentsWithMoreCreaturesThanController
                 | PlayerStatExpr::OpponentMaxGraveyardSize => true,
+                PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
+                    super::AffectedPlayers::EachPlayer
+                    | super::AffectedPlayers::EachOpponent
+                    | super::AffectedPlayers::EachOtherPlayer => true,
+                    super::AffectedPlayers::One(p) => world_player(*p),
+                },
                 PlayerStatExpr::FilteredCounterTotal { filter, .. } => {
                     world_filter(filter.as_ref())
                 }
-                PlayerStatExpr::DistinctManaValuesMatching { zone, filter } => {
+                PlayerStatExpr::DistinctManaValuesMatching { zone, filter }
+                | PlayerStatExpr::DistinctCardTypesMatching { zone, filter } => {
                     let zone_ok = match zone {
                         ValueZone::Battlefield
                         | ValueZone::AllGraveyards
@@ -1118,6 +1153,8 @@ impl ValueExpr {
                     | EventValueKind::PaidAlternative
                     | EventValueKind::KickerCount(_)
                     | EventValueKind::AdditionalCostPaid
+                    | EventValueKind::DistinctCardTypesCastThisTurn
+                    | EventValueKind::DistinctCardTypesSacrificedThisTurn
             ),
             Self::Scale { expr, .. } | Self::DivConst { expr, .. } => expr.is_world_evaluable(),
             Self::Add(a, b) | Self::Sub(a, b) => a.is_world_evaluable() && b.is_world_evaluable(),
@@ -1258,11 +1295,22 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
                 | PlayerStatExpr::PlayersBeingAttacked
                 | PlayerStatExpr::PlayersWithMoreLandsThanController
+                | PlayerStatExpr::OpponentsAttackedThisCombat
+                | PlayerStatExpr::OpponentsBelowHalfStartingLife
+                | PlayerStatExpr::PlayersWithAtLeastTwoMoreLandsThanController
+                | PlayerStatExpr::OpponentsWithMoreCreaturesThanController
                 | PlayerStatExpr::OpponentMaxGraveyardSize => true,
+                PlayerStatExpr::PlayerCounterTotal { players, .. } => match players {
+                    super::AffectedPlayers::EachPlayer
+                    | super::AffectedPlayers::EachOpponent
+                    | super::AffectedPlayers::EachOtherPlayer => true,
+                    super::AffectedPlayers::One(p) => trig_player(*p),
+                },
                 PlayerStatExpr::FilteredCounterTotal { filter, .. } => {
                     world_filter(filter.as_ref())
                 }
-                PlayerStatExpr::DistinctManaValuesMatching { zone, filter } => {
+                PlayerStatExpr::DistinctManaValuesMatching { zone, filter }
+                | PlayerStatExpr::DistinctCardTypesMatching { zone, filter } => {
                     let zone_ok = match zone {
                         ValueZone::Battlefield
                         | ValueZone::AllGraveyards
@@ -1614,6 +1662,7 @@ impl ValueExpr {
         match self {
             Self::Count {
                 zone,
+                filter,
                 controller_scope,
                 ..
             } => {
@@ -1627,6 +1676,8 @@ impl ValueExpr {
                     )
                 };
                 controller_scope.is_some_and(role_uses)
+                    || filter.has_target_player()
+                    || filter.uses_target_permanent()
                     || matches!(
                         zone,
                         ValueZone::Hand(r) | ValueZone::Graveyard(r) | ValueZone::Library(r)
@@ -1680,7 +1731,8 @@ impl ValueExpr {
                                     if role_uses(*p)
                             )
                     }
-                    PlayerStatExpr::DistinctManaValuesMatching { zone, filter } => {
+                    PlayerStatExpr::DistinctManaValuesMatching { zone, filter }
+                    | PlayerStatExpr::DistinctCardTypesMatching { zone, filter } => {
                         filter.has_target_player()
                             || filter.uses_target_permanent()
                             || matches!(
@@ -1691,6 +1743,9 @@ impl ValueExpr {
                                     | ValueZone::Exile(Some(p))
                                     if role_uses(*p)
                             )
+                    }
+                    PlayerStatExpr::FilteredCounterTotal { filter, .. } => {
+                        filter.has_target_player() || filter.uses_target_permanent()
                     }
                     PlayerStatExpr::IsInStep {
                         player: Some(r), ..
@@ -1946,7 +2001,8 @@ impl ValueExpr {
                     }
                     Ok(out)
                 }
-                PlayerStatExpr::DistinctManaValuesMatching { zone, filter } => {
+                PlayerStatExpr::DistinctManaValuesMatching { zone, filter }
+                | PlayerStatExpr::DistinctCardTypesMatching { zone, filter } => {
                     let mut out = None;
                     if let ValueZone::Hand(r)
                     | ValueZone::Graveyard(r)
@@ -1955,6 +2011,16 @@ impl ValueExpr {
                     {
                         merge(&mut out, role_family(*r)?)?;
                     }
+                    if filter.has_target_player() {
+                        merge(&mut out, Some(OperandFamily::Player))?;
+                    }
+                    if filter.uses_target_permanent() {
+                        merge(&mut out, Some(OperandFamily::Permanent))?;
+                    }
+                    Ok(out)
+                }
+                PlayerStatExpr::FilteredCounterTotal { filter, .. } => {
+                    let mut out = None;
                     if filter.has_target_player() {
                         merge(&mut out, Some(OperandFamily::Player))?;
                     }
@@ -2671,9 +2737,15 @@ impl ValueExpr {
                 | PlayerStatExpr::OpponentsDealtCombatDamageThisTurn
                 | PlayerStatExpr::PlayersBeingAttacked
                 | PlayerStatExpr::PlayersWithMoreLandsThanController
+                | PlayerStatExpr::OpponentsAttackedThisCombat
+                | PlayerStatExpr::OpponentsBelowHalfStartingLife
+                | PlayerStatExpr::PlayersWithAtLeastTwoMoreLandsThanController
+                | PlayerStatExpr::OpponentsWithMoreCreaturesThanController
+                | PlayerStatExpr::PlayerCounterTotal { .. }
                 | PlayerStatExpr::OpponentMaxGraveyardSize => Ok(()),
                 PlayerStatExpr::FilteredCounterTotal { filter, .. }
-                | PlayerStatExpr::DistinctManaValuesMatching { filter, .. } => filter
+                | PlayerStatExpr::DistinctManaValuesMatching { filter, .. }
+                | PlayerStatExpr::DistinctCardTypesMatching { filter, .. } => filter
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction),
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
@@ -2972,7 +3044,13 @@ impl ValueExpr {
                         condition,
                         grouping,
                     } = context
-                        && is_single_event_grouping(grouping)
+                        && (is_single_event_grouping(grouping)
+                            || matches!(
+                                grouping,
+                                TriggerGrouping::OneOrMoreTogether
+                                    | TriggerGrouping::OneOrMoreOnceEachTurn
+                                    | TriggerGrouping::OneOrMoreByPlayer
+                            ))
                         && trigger_event_all(&condition.event, &|event| {
                             matches!(event, TriggerEvent::DealsDamage { .. })
                         })
@@ -2987,10 +3065,7 @@ impl ValueExpr {
                         context,
                         BodyContext::TriggerBound {
                             condition: TriggerSpec {
-                                event: TriggerEvent::DealtDamage {
-                                    linked_player: false,
-                                    ..
-                                },
+                                event: TriggerEvent::DealtDamage { .. },
                                 ..
                             },
                             ..
@@ -3038,6 +3113,9 @@ impl ValueExpr {
                 | EventValueKind::DamagePreventedThisWay
                 | EventValueKind::DamageDealtThisResolution
                 | EventValueKind::ExcessDamageDealtThisResolution
+                | EventValueKind::DistinctCardTypesInLastMoved
+                | EventValueKind::DistinctCardTypesCastThisTurn
+                | EventValueKind::DistinctCardTypesSacrificedThisTurn
                 | EventValueKind::DealtDamageThisWay { .. }
                 | EventValueKind::SharesCardTypeWithLinkedExile(_) => Ok(()),
             },
@@ -3330,6 +3408,9 @@ impl ValueExpr {
                 | EventValueKind::DamagePreventedThisWay
                 | EventValueKind::DamageDealtThisResolution
                 | EventValueKind::ExcessDamageDealtThisResolution
+                | EventValueKind::DistinctCardTypesInLastMoved
+                | EventValueKind::DistinctCardTypesCastThisTurn
+                | EventValueKind::DistinctCardTypesSacrificedThisTurn
                 | EventValueKind::DealtDamageThisWay { .. }
                 | EventValueKind::SharesCardTypeWithLinkedExile(_) => Ok(()),
             },

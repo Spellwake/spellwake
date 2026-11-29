@@ -29,7 +29,9 @@ use crate::v2_lowering::{
     error::{LowerResult, LoweringError},
     filter::{lower_object_filter, lower_permanent_selector, scan_filter_player_target},
     value::{
-        lookup_party_roles, lower_value_expr, lower_value_object_ref, scan_value_expr_player_target,
+        lookup_party_roles, lower_value_expr, lower_value_object_ref,
+        scan_value_expr_player_target, simplify_any_of_predicates,
+        try_lower_graveyard_arrivals_count,
     },
 };
 
@@ -426,12 +428,84 @@ fn try_lower_player_pair_extremum(
     }
 }
 
+const fn is_quantified_player_ref(player: v2::PlayerRef) -> bool {
+    matches!(
+        player,
+        v2::PlayerRef::AnyPlayer
+            | v2::PlayerRef::EachPlayer
+            | v2::PlayerRef::AnyOpponent
+            | v2::PlayerRef::EachOpponent
+            | v2::PlayerRef::EachOtherPlayer
+            | v2::PlayerRef::EachOtherOpponent
+    )
+}
+
+fn try_lower_most_player_stat_compare(
+    lhs: &v2::ValueExpr,
+    op: ast::CompareOp,
+    rhs: &v2::ValueExpr,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<Option<ResolutionCondition>> {
+    let (player, stat, allow_tie) = match (lhs, op, rhs) {
+        (
+            v2::ValueExpr::PlayerStat { player, stat: s1 },
+            ast::CompareOp::Gt | ast::CompareOp::Ge,
+            v2::ValueExpr::PlayerStat {
+                player: v2::PlayerRef::EachOtherPlayer,
+                stat: s2,
+            },
+        ) if s1 == s2 && !is_quantified_player_ref(*player) => {
+            (*player, *s1, op == ast::CompareOp::Ge)
+        }
+        (
+            v2::ValueExpr::PlayerStat {
+                player: v2::PlayerRef::EachOtherPlayer,
+                stat: s1,
+            },
+            ast::CompareOp::Lt | ast::CompareOp::Le,
+            v2::ValueExpr::PlayerStat { player, stat: s2 },
+        ) if s1 == s2 && !is_quantified_player_ref(*player) => {
+            (*player, *s1, op == ast::CompareOp::Le)
+        }
+        _ => return Ok(None),
+    };
+    let rp = lower_world_resolving_player(player, ctx)?;
+    let expr = match stat {
+        ast::PlayerStatKind::LifeTotal => PlayerStatExpr::PlayerHasMostLife {
+            player: rp,
+            allow_tie,
+        },
+        ast::PlayerStatKind::CardsInHand => PlayerStatExpr::PlayerControlsMost {
+            player: rp,
+            zone: ValueZone::Hand(ResolvingPlayer::Controller),
+            filter: Box::new(EngineObjectFilter::any()),
+            allow_tie,
+        },
+        ast::PlayerStatKind::CardsInGraveyard => PlayerStatExpr::PlayerControlsMost {
+            player: rp,
+            zone: ValueZone::Graveyard(ResolvingPlayer::Controller),
+            filter: Box::new(EngineObjectFilter::any()),
+            allow_tie,
+        },
+        ast::PlayerStatKind::CardsInLibrary => PlayerStatExpr::PlayerControlsMost {
+            player: rp,
+            zone: ValueZone::Library(ResolvingPlayer::Controller),
+            filter: Box::new(EngineObjectFilter::any()),
+            allow_tie,
+        },
+    };
+    Ok(Some(rc_ge_one(EngineValueExpr::PlayerStat(expr))))
+}
+
 fn lower_compare_condition(
     lhs: &v2::ValueExpr,
     op: ast::CompareOp,
     rhs: &v2::ValueExpr,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ResolutionCondition> {
+    if let Some(rc) = try_lower_most_player_stat_compare(lhs, op, rhs, ctx)? {
+        return Ok(rc);
+    }
     let lhs_opp = opponent_expr_existential(lhs);
     let rhs_opp = opponent_expr_existential(rhs);
     if let (Some(existential), None) = (lhs_opp, rhs_opp) {
@@ -1593,6 +1667,17 @@ pub(crate) fn lower_resolution_condition(
             lower_subject_state_condition(subject, *state, ctx)
         }
         v2::ConditionExpr::SubjectMatches { subject, filter } => {
+            if filter.flags == v2::FilterFlags::NOT_ON_BATTLEFIELD
+                && is_resolved_self_subject(subject, ctx)
+            {
+                let mut probe = filter.as_ref().clone();
+                probe.flags = v2::FilterFlags::EMPTY;
+                if probe.is_empty() {
+                    return Ok(rc_eq_zero(EngineValueExpr::SourceState(
+                        SourceStateExpr::InZone(SourceZoneKind::Battlefield),
+                    )));
+                }
+            }
             if let Some((subj_flt, min_count)) = extract_group_or_counted_subject(subject)
                 && let Some(merged) = try_intersect_v2_filters(subj_flt, filter)
             {
@@ -1611,7 +1696,8 @@ pub(crate) fn lower_resolution_condition(
                 )?));
             }
             let subj = lower_match_object_ref(subject, ctx)?;
-            let obj_filter = lower_object_filter(filter, ctx)?;
+            let simplified = simplify_any_of_predicates(filter);
+            let obj_filter = lower_object_filter(&simplified, ctx)?;
             Ok(rc_ge_one(EngineValueExpr::object_matches(subj, obj_filter)))
         }
         v2::ConditionExpr::SubjectAttachedTo { subject, target } => {
@@ -1639,12 +1725,23 @@ pub(crate) fn lower_resolution_condition(
             other,
             stat,
         } => {
-            let stat_kind = stat.map(lower_stat_kind).ok_or(LoweringError::Unsupported(
+            let stat = stat.ok_or(LoweringError::Unsupported(
                 "v2:cond:greater-stat-unspecified",
             ))?;
-            let lhs =
-                EngineValueExpr::object_stat(lower_value_object_ref(subject, ctx)?, stat_kind);
-            let rhs = EngineValueExpr::object_stat(lower_value_object_ref(other, ctx)?, stat_kind);
+            let lhs = lower_value_expr(
+                &v2::ValueExpr::ObjectStat {
+                    subject: subject.clone(),
+                    stat,
+                },
+                ctx,
+            )?;
+            let rhs = lower_value_expr(
+                &v2::ValueExpr::ObjectStat {
+                    subject: other.clone(),
+                    stat,
+                },
+                ctx,
+            )?;
             Ok(ResolutionCondition {
                 left: lhs,
                 comparison: Comparison::Greater,
@@ -1808,7 +1905,10 @@ pub(crate) fn lower_resolution_condition(
             zone,
             min_count,
         } => {
-            let mut cleaned = filter.as_ref().clone();
+            if let Some(arrivals) = try_lower_graveyard_arrivals_count(filter, *zone, ctx)? {
+                return Ok(rc_ge_u16(arrivals, *min_count));
+            }
+            let mut cleaned = simplify_any_of_predicates(filter);
             cleaned.zones.clear();
             let linked_exile = zone.zone == v2::ZoneKind::Exile
                 && cleaned.flags.contains(v2::FilterFlags::EXILED_WITH_SELF);
@@ -2086,6 +2186,22 @@ pub(crate) fn lower_resolution_condition(
                     controller_scope: None,
                 }))
             }
+            v2::PriorActionKind::ExcessDamageThisWay
+                if filter.is_empty() && (ctx.last_damage_was_self || !ctx.in_trigger) =>
+            {
+                Ok(rc_ge_one(EngineValueExpr::EventValue(
+                    EventValueKind::ExcessDamageDealtThisResolution,
+                )))
+            }
+            v2::PriorActionKind::NotChosenThisWay
+                if let Some(binding) = ctx.last_unchosen_binding =>
+            {
+                let obj_filter = lower_object_filter(filter, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::BoundCount {
+                    binding,
+                    filter: Some(Box::new(obj_filter)),
+                }))
+            }
             _ => Err(LoweringError::Unsupported("v2:cond:prior-action-matched")),
         },
         v2::ConditionExpr::ColoredManaSpent { color, min_count } => {
@@ -2103,7 +2219,7 @@ pub(crate) fn lower_resolution_condition(
                 u16::from(*min_count),
             ))
         }
-        v2::ConditionExpr::Flag(flag) => lower_condition_flag(*flag),
+        v2::ConditionExpr::Flag(flag) => lower_condition_flag(*flag, ctx),
         v2::ConditionExpr::PlayerCheck { player, kind } => {
             lower_player_check_condition(*player, *kind, ctx)
         }
@@ -2356,6 +2472,23 @@ fn lower_controls_more_than_condition(
     filter: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ResolutionCondition> {
+    if other == v2::PlayerRef::EachOtherPlayer
+        && !is_quantified_player_ref(player)
+        && filter.controller.is_none()
+    {
+        let mut cleaned = filter.clone();
+        cleaned.zones.clear();
+        let obj_filter = lower_object_filter(&cleaned, ctx)?;
+        let rp = lower_world_resolving_player(player, ctx)?;
+        return Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::PlayerControlsMost {
+                player: rp,
+                zone: ValueZone::Battlefield,
+                filter: Box::new(obj_filter),
+                allow_tie: false,
+            },
+        )));
+    }
     let is_opp_quant =
         |p: v2::PlayerRef| matches!(p, v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent);
     if is_opp_quant(player) && is_opp_quant(other) {
@@ -2588,9 +2721,20 @@ fn lower_shares_type_condition(
         _ => None,
     };
     if let Some(stat) = shared_stat {
-        let stat_kind = lower_stat_kind(stat);
-        let lhs = EngineValueExpr::object_stat(lower_value_object_ref(subject, ctx)?, stat_kind);
-        let rhs = EngineValueExpr::object_stat(lower_value_object_ref(other, ctx)?, stat_kind);
+        let lhs = lower_value_expr(
+            &v2::ValueExpr::ObjectStat {
+                subject: Box::new(subject.clone()),
+                stat,
+            },
+            ctx,
+        )?;
+        let rhs = lower_value_expr(
+            &v2::ValueExpr::ObjectStat {
+                subject: Box::new(other.clone()),
+                stat,
+            },
+            ctx,
+        )?;
         return Ok(ResolutionCondition {
             left: lhs,
             comparison: Comparison::Equal,
@@ -3166,7 +3310,10 @@ fn lower_permanent_entered_this_turn_condition(
     ))
 }
 
-fn lower_condition_flag(flag: v2::ConditionFlag) -> LowerResult<ResolutionCondition> {
+fn lower_condition_flag(
+    flag: v2::ConditionFlag,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<ResolutionCondition> {
     match flag {
         v2::ConditionFlag::PermanentDiedThisTurn => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
             PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
@@ -3274,7 +3421,27 @@ fn lower_condition_flag(flag: v2::ConditionFlag) -> LowerResult<ResolutionCondit
             )))
         }
         v2::ConditionFlag::IsTheirTurn | v2::ConditionFlag::IsNotTheirTurn => {
-            Err(LoweringError::Unsupported("v2:cond:their-turn"))
+            let role = if ctx.in_loop_player {
+                ResolvingPlayer::LoopPlayer
+            } else if let Some(rp) = ctx.last_player_target {
+                rp
+            } else if ctx.in_trigger {
+                if ctx.trigger_has_participant {
+                    ResolvingPlayer::UniqueRelatedPlayer
+                } else {
+                    ResolvingPlayer::TriggerSubjectController
+                }
+            } else if ctx.has_object_target {
+                ResolvingPlayer::TargetController
+            } else {
+                return Err(LoweringError::Unsupported("v2:cond:their-turn"));
+            };
+            let expr = EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerIsActivePlayer(role));
+            if matches!(flag, v2::ConditionFlag::IsTheirTurn) {
+                Ok(rc_ge_one(expr))
+            } else {
+                Ok(rc_eq_zero(expr))
+            }
         }
         v2::ConditionFlag::HasEnduringStory => Err(LoweringError::Unsupported(
             "v2:cond:flag:has-enduring-story",
@@ -3564,18 +3731,19 @@ fn lower_player_check_condition(
         v2::PlayerConditionKind::SurveilledThisTurn => Err(LoweringError::Unsupported(
             "v2:cond:player:surveilled-this-turn",
         )),
-        v2::PlayerConditionKind::LifeAtMostHalfStarting => {
-            if player != v2::PlayerRef::You {
-                return Err(LoweringError::Unsupported(
-                    "v2:cond:player:life-at-most-half-starting-other",
-                ));
-            }
-            Ok(ResolutionCondition {
+        v2::PlayerConditionKind::LifeAtMostHalfStarting => match player {
+            v2::PlayerRef::You => Ok(ResolutionCondition {
                 left: EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLife).scaled(2),
                 comparison: Comparison::LessOrEqual,
                 right: EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerStartingLife),
-            })
-        }
+            }),
+            v2::PlayerRef::AnyOpponent => Ok(rc_ge_one(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::OpponentsBelowHalfStartingLife,
+            ))),
+            _ => Err(LoweringError::Unsupported(
+                "v2:cond:player:life-at-most-half-starting-other",
+            )),
+        },
     }
 }
 

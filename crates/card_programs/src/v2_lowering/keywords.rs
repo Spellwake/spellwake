@@ -10,8 +10,8 @@ use std::num::NonZeroU8;
 use spellwake_contracts::names::EnglishCardName;
 use spellwake_engine::{
     activated::{
-        ActivatedAbility, ActivatedAbilityId, ActivationRestriction, ExtraActivationCost,
-        HandDiscardKeyword, PowerAbility, SourceCost,
+        ActivatedAbility, ActivatedAbilityId, ActivationRestriction, CounterCostDelta,
+        ExtraActivationCost, HandDiscardKeyword, LifeCostAmount, PowerAbility, SourceCost,
     },
     attachment::{AttachAbility, AttachmentKind, EnchantRestriction},
     characteristics::{
@@ -842,6 +842,35 @@ pub(crate) fn lower_granted_keywords(
                     ),
                 });
             }
+            (v2::KeywordKind::Firebending, Some(v2::KeywordParam::VariableXBound(expr))) => {
+                let prev_self = ctx.self_antecedent;
+                ctx.self_antecedent = true;
+                let amount_res = lower_value_expr(expr, ctx);
+                ctx.self_antecedent = prev_self;
+                let amount = amount_res?;
+                out.extra_triggers.push(TriggeredAbility {
+                    id: ctx.alloc_triggered_id(),
+                    condition: TriggerSpec::attacks(
+                        ObjectFilter::self_object(),
+                        AttackTriggerMode::Individual {
+                            capture_defender: false,
+                        },
+                    ),
+                    grouping: TriggerGrouping::EachOccurrence,
+                    body: ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::MutatePlayer(Box::new(
+                            MutatePlayerSpec::add_mana(
+                                ResolvingPlayer::Controller,
+                                EffectManaYield::RetainedUntilEndOfCombat {
+                                    kind: ManaType::Red,
+                                    amount,
+                                },
+                            ),
+                        ))],
+                    ),
+                });
+            }
             (
                 v2::KeywordKind::LivingWeapon
                 | v2::KeywordKind::ForMirrodin
@@ -1365,16 +1394,14 @@ pub(crate) fn apply_face_keyword(
 
         // Cycling <cost>
         v2::KeywordKind::Cycling => {
-            let (mana, hybrids, snow) =
-                extract_mana_with_hybrids_snow(&spec.param, "v2:kw:cycling-cost")?;
+            let (mana, hybrids, extra_costs) =
+                extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:cycling-cost")?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
                 program.activation_hybrid_symbols.insert(id, hybrids);
             }
-            if let Some(nz) = NonZeroU8::new(snow) {
-                program
-                    .extra_activation_costs
-                    .insert(id, vec![ExtraActivationCost::PaySnowMana(nz)]);
+            if !extra_costs.is_empty() {
+                program.extra_activation_costs.insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility::cycling(id, mana));
             Ok(())
@@ -1382,16 +1409,17 @@ pub(crate) fn apply_face_keyword(
 
         // Basic landcycling <cost>
         v2::KeywordKind::BasicLandcycling => {
-            let (mana, hybrids, snow) =
-                extract_mana_with_hybrids_snow(&spec.param, "v2:kw:basic-landcycling-cost")?;
+            let (mana, hybrids, extra_costs) = extract_keyword_activation_cost_param(
+                &spec.param,
+                ctx,
+                "v2:kw:basic-landcycling-cost",
+            )?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
                 program.activation_hybrid_symbols.insert(id, hybrids);
             }
-            if let Some(nz) = NonZeroU8::new(snow) {
-                program
-                    .extra_activation_costs
-                    .insert(id, vec![ExtraActivationCost::PaySnowMana(nz)]);
+            if !extra_costs.is_empty() {
+                program.extra_activation_costs.insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility::typecycling(
                 id,
@@ -1408,19 +1436,15 @@ pub(crate) fn apply_face_keyword(
                     "v2:kw:typecycling-untyped-prefix",
                 ));
             };
-            let (mana, hybrids, snow) = extract_mana_with_hybrids_snow(
-                &Some(v2::KeywordParam::Cost(costs.clone())),
-                "v2:kw:typecycling-cost",
-            )?;
+            let (mana, hybrids, extra_costs) =
+                extract_keyword_activation_cost(costs, ctx, "v2:kw:typecycling-cost")?;
             let matcher = lower_typecycling_search_matcher(flt, ctx)?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
                 program.activation_hybrid_symbols.insert(id, hybrids);
             }
-            if let Some(nz) = NonZeroU8::new(snow) {
-                program
-                    .extra_activation_costs
-                    .insert(id, vec![ExtraActivationCost::PaySnowMana(nz)]);
+            if !extra_costs.is_empty() {
+                program.extra_activation_costs.insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility::typecycling(
                 id,
@@ -1531,16 +1555,14 @@ pub(crate) fn apply_face_keyword(
 
         // Unearth <cost>
         v2::KeywordKind::Unearth => {
-            let (mana, hybrids, snow) =
-                extract_mana_with_hybrids_snow(&spec.param, "v2:kw:unearth-cost")?;
+            let (mana, hybrids, extra_costs) =
+                extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:unearth-cost")?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
                 program.activation_hybrid_symbols.insert(id, hybrids);
             }
-            if let Some(nz) = NonZeroU8::new(snow) {
-                program
-                    .extra_activation_costs
-                    .insert(id, vec![ExtraActivationCost::PaySnowMana(nz)]);
+            if !extra_costs.is_empty() {
+                program.extra_activation_costs.insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility::unearth(id, mana));
             program
@@ -2410,16 +2432,14 @@ pub(crate) fn apply_face_keyword(
 
         // Outlast / LevelUp / Scavenge / Transmute / Transfigure / Reinforce / Encore / Embalm / Eternalize
         v2::KeywordKind::Outlast => {
-            let (mana, hybrids, snow) =
-                extract_mana_with_hybrids_snow(&spec.param, "v2:kw:outlast-cost")?;
+            let (mana, hybrids, extra_costs) =
+                extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:outlast-cost")?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
                 program.activation_hybrid_symbols.insert(id, hybrids);
             }
-            if let Some(nz) = NonZeroU8::new(snow) {
-                program
-                    .extra_activation_costs
-                    .insert(id, vec![ExtraActivationCost::PaySnowMana(nz)]);
+            if !extra_costs.is_empty() {
+                program.extra_activation_costs.insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility {
                 id,
@@ -2442,16 +2462,14 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::LevelUp => {
-            let (mana, hybrids, snow) =
-                extract_mana_with_hybrids_snow(&spec.param, "v2:kw:level-up-cost")?;
+            let (mana, hybrids, extra_costs) =
+                extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:level-up-cost")?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
                 program.activation_hybrid_symbols.insert(id, hybrids);
             }
-            if let Some(nz) = NonZeroU8::new(snow) {
-                program
-                    .extra_activation_costs
-                    .insert(id, vec![ExtraActivationCost::PaySnowMana(nz)]);
+            if !extra_costs.is_empty() {
+                program.extra_activation_costs.insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility {
                 id,
@@ -2474,8 +2492,8 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::Scavenge => {
-            let (mana, hybrids, snow) =
-                extract_mana_with_hybrids_snow(&spec.param, "v2:kw:scavenge-cost")?;
+            let (mana, hybrids, extra_costs) =
+                extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:scavenge-cost")?;
             let power = match program
                 .permanent()
                 .and_then(|p| p.printed_pt.as_ref())
@@ -2492,10 +2510,8 @@ pub(crate) fn apply_face_keyword(
             if !hybrids.is_empty() {
                 program.activation_hybrid_symbols.insert(id, hybrids);
             }
-            if let Some(nz) = NonZeroU8::new(snow) {
-                program
-                    .extra_activation_costs
-                    .insert(id, vec![ExtraActivationCost::PaySnowMana(nz)]);
+            if !extra_costs.is_empty() {
+                program.extra_activation_costs.insert(id, extra_costs);
             }
             program
                 .activation_restrictions
@@ -2521,16 +2537,14 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::Transmute => {
-            let (mana, hybrids, snow) =
-                extract_mana_with_hybrids_snow(&spec.param, "v2:kw:transmute-cost")?;
+            let (mana, hybrids, extra_costs) =
+                extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:transmute-cost")?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
                 program.activation_hybrid_symbols.insert(id, hybrids);
             }
-            if let Some(nz) = NonZeroU8::new(snow) {
-                program
-                    .extra_activation_costs
-                    .insert(id, vec![ExtraActivationCost::PaySnowMana(nz)]);
+            if !extra_costs.is_empty() {
+                program.extra_activation_costs.insert(id, extra_costs);
             }
             program
                 .activated
@@ -2541,16 +2555,14 @@ pub(crate) fn apply_face_keyword(
             Ok(())
         }
         v2::KeywordKind::Transfigure if !is_spell => {
-            let (mana, hybrids, snow) =
-                extract_mana_with_hybrids_snow(&spec.param, "v2:kw:transfigure-cost")?;
+            let (mana, hybrids, extra_costs) =
+                extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:transfigure-cost")?;
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
                 program.activation_hybrid_symbols.insert(id, hybrids);
             }
-            if let Some(nz) = NonZeroU8::new(snow) {
-                program
-                    .extra_activation_costs
-                    .insert(id, vec![ExtraActivationCost::PaySnowMana(nz)]);
+            if !extra_costs.is_empty() {
+                program.extra_activation_costs.insert(id, extra_costs);
             }
             program.activated.push(ActivatedAbility {
                 id,
@@ -2585,17 +2597,30 @@ pub(crate) fn apply_face_keyword(
             if *n == 0 {
                 return Err(LoweringError::Unsupported("v2:kw:reinforce-zero"));
             }
-            let mana = extract_fixed_mana_from_costs(costs, "v2:kw:reinforce-cost")?;
-            program.activated.push(ActivatedAbility::reinforce(
-                ctx.alloc_activated_id(),
-                mana,
-                i64::from(*n).into(),
-            ));
+            let (mana, hybrids, extra_costs) =
+                extract_keyword_activation_cost(costs, ctx, "v2:kw:reinforce-cost")?;
+            let id = ctx.alloc_activated_id();
+            if !hybrids.is_empty() {
+                program.activation_hybrid_symbols.insert(id, hybrids);
+            }
+            if !extra_costs.is_empty() {
+                program.extra_activation_costs.insert(id, extra_costs);
+            }
+            program
+                .activated
+                .push(ActivatedAbility::reinforce(id, mana, i64::from(*n).into()));
             Ok(())
         }
         v2::KeywordKind::Encore => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:encore-cost")?;
+            let (mana, hybrids, extra_costs) =
+                extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:encore-cost")?;
             let id = ctx.alloc_activated_id();
+            if !hybrids.is_empty() {
+                program.activation_hybrid_symbols.insert(id, hybrids);
+            }
+            if !extra_costs.is_empty() {
+                program.extra_activation_costs.insert(id, extra_costs);
+            }
             program.activated.push(ActivatedAbility {
                 id,
                 mana_cost: mana,
@@ -3315,22 +3340,96 @@ fn extract_single_fixed_or_hybrid_mana(
     Ok(out)
 }
 
-fn extract_mana_with_hybrids_snow(
-    param: &Option<v2::KeywordParam>,
+fn extra_cost_uses_x(cost: &ExtraActivationCost) -> bool {
+    match cost {
+        ExtraActivationCost::PayLife(LifeCostAmount::ChosenX)
+        | ExtraActivationCost::SourceCounter {
+            delta: CounterCostDelta::RemoveX,
+            ..
+        }
+        | ExtraActivationCost::RemovePermanentCounters {
+            count: None,
+            all: false,
+            ..
+        }
+        | ExtraActivationCost::SacrificePermanent { count: None, .. }
+        | ExtraActivationCost::TapPermanent { count: None, .. }
+        | ExtraActivationCost::DiscardCards {
+            count: None,
+            whole_hand: false,
+            ..
+        }
+        | ExtraActivationCost::ExileObjects { count: None, .. }
+        | ExtraActivationCost::RemoveCountersAmong { count: None, .. }
+        | ExtraActivationCost::ExileTopLibrary { count: None, .. }
+        | ExtraActivationCost::SacrificeAnyNumber(_)
+        | ExtraActivationCost::ExileAnyNumber { .. } => true,
+        ExtraActivationCost::PayEnergyExpr(expr) => expr.is_chosen_x(),
+        ExtraActivationCost::Either(a, b) => extra_cost_uses_x(a) || extra_cost_uses_x(b),
+        _ => false,
+    }
+}
+
+fn extract_keyword_activation_cost(
+    costs: &[v2::Cost],
+    ctx: &mut LowerCtx<'_>,
     err: &'static str,
-) -> LowerResult<(ManaCost, Vec<spellwake_engine::mana::HybridSymbol>, u8)> {
+) -> LowerResult<(
+    ManaCost,
+    Vec<spellwake_engine::mana::HybridSymbol>,
+    Vec<ExtraActivationCost>,
+)> {
+    if costs.is_empty() {
+        return Err(LoweringError::Unsupported(err));
+    }
+    let mut mana = ManaCost::free();
+    let mut hybrids = Vec::new();
+    let mut snow_mana: u8 = 0;
+    let mut extra_costs = Vec::new();
+    for atom in costs {
+        match atom {
+            v2::Cost::Mana(mc) if !crate::v2_lowering::cost::is_energy_only_mana_symbols(mc) => {
+                let (part, x, hybs, snow) =
+                    lower_v2_mana_cost(mc).map_err(|_| LoweringError::Unsupported(err))?;
+                if x != 0 {
+                    return Err(LoweringError::Unsupported(err));
+                }
+                merge_mana_cost(&mut mana, &part);
+                hybrids.extend(hybs);
+                snow_mana = snow_mana
+                    .checked_add(snow)
+                    .ok_or(LoweringError::Unsupported(err))?;
+            }
+            v2::Cost::PayAnyAmountLife => return Err(LoweringError::Unsupported(err)),
+            other => {
+                let lowered = lower_extra_cost_atom(other, ctx)
+                    .map_err(|_| LoweringError::Unsupported(err))?;
+                if is_battlefield_only_source_cost(&lowered) || extra_cost_uses_x(&lowered) {
+                    return Err(LoweringError::Unsupported(err));
+                }
+                extra_costs.push(lowered);
+            }
+        }
+    }
+    if let Some(nz) = NonZeroU8::new(snow_mana) {
+        extra_costs.push(ExtraActivationCost::PaySnowMana(nz));
+    }
+    Ok((mana, hybrids, extra_costs))
+}
+
+fn extract_keyword_activation_cost_param(
+    param: &Option<v2::KeywordParam>,
+    ctx: &mut LowerCtx<'_>,
+    err: &'static str,
+) -> LowerResult<(
+    ManaCost,
+    Vec<spellwake_engine::mana::HybridSymbol>,
+    Vec<ExtraActivationCost>,
+)> {
     let Some(v2::KeywordParam::Cost(costs)) = param else {
         return Err(LoweringError::Unsupported(err));
     };
-    let [v2::Cost::Mana(mc)] = costs.as_slice() else {
-        return Err(LoweringError::Unsupported(err));
-    };
-    let (mana, x, hybrids, snow) =
-        lower_v2_mana_cost(mc).map_err(|_| LoweringError::Unsupported(err))?;
-    if x != 0 {
-        return Err(LoweringError::Unsupported(err));
-    }
-    Ok((mana, hybrids, snow))
+    extract_keyword_activation_cost(costs, ctx, err)
 }
 
 fn lower_kicker_cost(

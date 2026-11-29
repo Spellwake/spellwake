@@ -11124,6 +11124,58 @@ impl EffectWindow {
                                 || self.targeting_entry_colors(ability, evaluated).is_empty())
                     }))
                 }
+                StackTargetKind::FilteredAbility {
+                    controller: ctrl_filter,
+                    activated_only,
+                    triggered_only,
+                    source_types,
+                    colorless_source,
+                } => {
+                    matches!(target, TargetRef::Stack(id) if self.window.entries().iter().any(|ability| {
+                        if ability.id() != id {
+                            return false;
+                        }
+                        let source_id = match ability.kind() {
+                            StackKind::ActivatedAbility { source } if !triggered_only => {
+                                source.id()
+                            }
+                            StackKind::TriggeredAbility { source } if !activated_only => {
+                                source.id()
+                            }
+                            _ => return false,
+                        };
+                        let ctrl_ok = match ctrl_filter {
+                            crate::program::ControllerFilter::Any => true,
+                            crate::program::ControllerFilter::You => {
+                                ability.controller() == controller
+                            }
+                            crate::program::ControllerFilter::Opponent
+                            | crate::program::ControllerFilter::NotYou => {
+                                ability.controller() != controller
+                            }
+                            _ => false,
+                        };
+                        if !ctrl_ok {
+                            return false;
+                        }
+                        if colorless_source
+                            && !self.targeting_entry_colors(ability, evaluated).is_empty()
+                        {
+                            return false;
+                        }
+                        if !source_types.is_empty() {
+                            let has_type = evaluated.get(source_id).is_some_and(|obj| {
+                                obj.current_types.iter().any(|t| {
+                                    source_types.contains(*t)
+                                })
+                            });
+                            if !has_type {
+                                return false;
+                            }
+                        }
+                        true
+                    }))
+                }
                 StackTargetKind::TargetingControlledPermanent => self
                     .stack_entry_targets_controlled_permanent(target, controller, evaluated, None),
                 StackTargetKind::AnyEntry => {

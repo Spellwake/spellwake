@@ -223,9 +223,9 @@ pub(super) fn parse_subject_cant(
                 parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn)
             };
             let base = apply_continuous(
-                StaticAbility::RuleRestriction {
-                    subject: Some(SubjectRef::Group(Box::new(flt))),
-                    rule: RuleRestrictionKind::CantBeCast,
+                StaticAbility::CantCastSpellsMatching {
+                    player,
+                    filter: flt,
                     condition: None,
                 },
                 duration,

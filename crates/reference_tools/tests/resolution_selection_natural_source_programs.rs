@@ -100,6 +100,7 @@ fn expected(helper: &Helper) -> Program {
     // production BasicLand constructor or a clone of a teaching definition.
     Program {
         cannot_be_copied: false,
+        any_number_in_deck: false,
         conditional_flash: None,
         activation_cost_reductions: std::collections::BTreeMap::new(),
         activation_target_cost_reductions: std::collections::BTreeMap::new(),

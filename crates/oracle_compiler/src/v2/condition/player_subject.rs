@@ -251,20 +251,8 @@ pub(super) fn parse_player_or_subject_condition(
                             &["cards", "in", "your", "graveyard"],
                             &["card", "in", "their", "graveyard"],
                         ]) {
-                            let zone = ZoneRef {
-                                zone: ZoneKind::Graveyard,
-                                owner: if player == PlayerRef::You {
-                                    ZoneOwner::You
-                                } else {
-                                    ZoneOwner::ThatPlayer
-                                },
-                            };
                             return Ok(cmp_cond(
-                                ValueExpr::Count(Box::new(ObjectFilter {
-                                    any_card: true,
-                                    zones: vec![zone],
-                                    ..Default::default()
-                                })),
+                                player_stat_val(player, PlayerStatKind::CardsInGraveyard),
                                 op,
                                 ValueExpr::Const(n),
                             ));

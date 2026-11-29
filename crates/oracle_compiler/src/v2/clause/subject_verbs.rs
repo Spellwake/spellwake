@@ -947,7 +947,8 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
 
     // 4. `<subj> enters tapped [and attacking [that player/opponent]] [dur]` / `<subj> enters with <N> [additional] <kind> counters on it`
     if ts.eat_any_phrase(&[&["enters", "tapped"], &["enter", "tapped"]]) {
-        if ts.eat_phrase(&["and", "attacking"]) {
+        let and_attacking = ts.eat_phrase(&["and", "attacking"]);
+        if and_attacking {
             let _ = ts.eat_any_phrase(&[
                 &["that", "opponent"],
                 &["that", "player"],
@@ -956,6 +957,16 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             ]);
         }
         let duration = parse_trailing_duration(ts).unwrap_or(Duration::Instant);
+        if !and_attacking && !matches!(duration, Duration::Instant) {
+            return Ok(vec![apply_continuous(
+                StaticAbility::SubjectRule {
+                    subject,
+                    rule: SubjectStaticRule::EntersTapped,
+                    condition: None,
+                },
+                duration,
+            )]);
+        }
         return Ok(vec![apply_replacement(
             Replacement::EntersTapped { unless: None },
             duration,

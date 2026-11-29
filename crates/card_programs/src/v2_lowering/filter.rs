@@ -1282,7 +1282,11 @@ fn apply_flags_to_clause(
             .union(ObjectFilterFlags::DEALT_DAMAGE_THIS_TURN);
     }
     if take(v2::FilterFlags::DIED_THIS_TURN) {
-        clause.flags = clause.flags.union(ObjectFilterFlags::DIED_THIS_TURN);
+        if take(v2::FilterFlags::NOT_ON_BATTLEFIELD) {
+            clause.flags = clause.flags.union(ObjectFilterFlags::PUT_INTO_GY_THIS_TURN);
+        } else {
+            clause.flags = clause.flags.union(ObjectFilterFlags::DIED_THIS_TURN);
+        }
     }
     if take(v2::FilterFlags::ENTERED_THIS_TURN) {
         clause.flags = clause.flags.union(ObjectFilterFlags::ENTERED_THIS_TURN);
@@ -2139,6 +2143,17 @@ fn apply_combat_targets_subject(
             }
             _ => {}
         },
+        CombatFilter::Any
+            if clause
+                .flags
+                .contains(ObjectFilterFlags::DEALT_DAMAGE_THIS_TURN)
+                && is_self_combat_ref(subj, ctx) =>
+        {
+            clause.flags = clause
+                .flags
+                .union(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_TURN);
+            return Ok(());
+        }
         _ => {}
     }
     Err(LoweringError::Unsupported("v2:filter:pred:targets-subject"))
@@ -2698,11 +2713,8 @@ fn apply_excluded_group_filter(
         && ex.forbidden_supertypes.is_empty()
         && ex.forbidden_subtypes.is_empty()
         && ex.forbidden_colors.is_empty()
-        && ex.color_arity.is_none()
-        && ex.controller.is_none()
         && ex.owner.is_none()
         && ex.zones.is_empty()
-        && ex.combat.is_none()
         && ex.forbidden_keywords.is_empty()
         && ex.stat_bounds.is_empty();
     if !no_extra {
@@ -2712,6 +2724,9 @@ fn apply_excluded_group_filter(
     let has_supertypes = !ex.required_supertypes.is_empty();
     let has_subs = !ex.subtypes.is_empty();
     let has_colors = !ex.any_colors.is_empty();
+    let has_color_arity = ex.color_arity.is_some();
+    let has_controller = ex.controller.is_some();
+    let has_combat = ex.combat.is_some();
     let has_preds = !ex.predicates.is_empty();
     let has_kws = !ex.required_keywords.is_empty();
     let has_token = ex.token.is_some();
@@ -2721,6 +2736,9 @@ fn apply_excluded_group_filter(
         + u8::from(has_supertypes)
         + u8::from(has_subs)
         + u8::from(has_colors)
+        + u8::from(has_color_arity)
+        + u8::from(has_controller)
+        + u8::from(has_combat)
         + u8::from(has_preds)
         + u8::from(has_kws)
         + u8::from(has_token)
@@ -2730,6 +2748,44 @@ fn apply_excluded_group_filter(
         return Err(LoweringError::Unsupported(
             "v2:filter:pred:multi-axis-exclude",
         ));
+    }
+    if let Some(arity) = ex.color_arity {
+        let inverted = match arity {
+            ast::ColorArity::Colorless => ObjectColorFilter::Colored,
+            ast::ColorArity::Colored => ObjectColorFilter::Colorless,
+            ast::ColorArity::Multicolored | ast::ColorArity::Monocolored => {
+                return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+            }
+        };
+        if clause.color != ObjectColorFilter::Any && clause.color != inverted {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+        clause.color = inverted;
+        return Ok(());
+    }
+    if let Some(ctrl) = ex.controller {
+        let inverted = match ctrl {
+            ast::ControllerRelation::You => ControllerFilter::NotYou,
+            ast::ControllerRelation::NotYou => ControllerFilter::You,
+            _ => {
+                return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+            }
+        };
+        if clause.controller != ControllerFilter::Any && clause.controller != inverted {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+        clause.controller = inverted;
+        return Ok(());
+    }
+    if let Some(combat) = ex.combat {
+        if combat != ast::CombatState::Attacking {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+        if clause.combat != CombatFilter::Any && clause.combat != CombatFilter::NotAttacking {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+        clause.combat = CombatFilter::NotAttacking;
+        return Ok(());
     }
     if has_supertypes {
         if ex.required_supertypes == ast::SupertypeMask::HISTORIC {
@@ -2785,6 +2841,12 @@ fn apply_excluded_group_filter(
                 return Ok(());
             }
             [v2::FilterPredicate::NamedSelf] => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::DIFFERENT_NAME_FROM_SOURCE);
+                return Ok(());
+            }
+            [v2::FilterPredicate::Named(name)] if name.eq_ignore_ascii_case(ctx.face_name) => {
                 clause.flags = clause
                     .flags
                     .union(ObjectFilterFlags::DIFFERENT_NAME_FROM_SOURCE);
@@ -3576,6 +3638,15 @@ fn apply_excluded_group_to_selector(
                 sel.name = NameFilter::DifferentFromSource;
                 return Ok(());
             }
+            [v2::FilterPredicate::Named(name)] if name.eq_ignore_ascii_case(ctx.face_name) => {
+                if sel.name != NameFilter::Any && sel.name != NameFilter::DifferentFromSource {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.name = NameFilter::DifferentFromSource;
+                return Ok(());
+            }
             _ => {}
         }
     }
@@ -4073,6 +4144,19 @@ fn lower_filter_to_permanent_selector(
                 sel.controller = ControllerSelector::SourceController;
                 sel.owner = Some(OwnerSelector::SourceController);
             }
+            v2::FilterPredicate::NotOwnedByController
+                if sel.controller == ControllerSelector::SourceController
+                    && (sel.owner.is_none() || sel.owner == Some(OwnerSelector::Opponents)) =>
+            {
+                sel.owner = Some(OwnerSelector::Opponents);
+            }
+            v2::FilterPredicate::AnyOf(branches) => {
+                if !try_apply_single_axis_any_of_to_selector(&mut sel, branches, ctx)? {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+            }
             v2::FilterPredicate::AttackedPlayerThisTurn(v2::PlayerRef::You)
                 if sel.combat_role == Some(CombatSelector::Attacking) =>
             {
@@ -4128,6 +4212,127 @@ fn lower_filter_to_permanent_selector(
     }
 
     Ok(sel)
+}
+
+fn try_apply_single_axis_any_of_to_selector(
+    sel: &mut PermanentSelector,
+    branches: &[v2::ObjectFilter],
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<bool> {
+    if branches.len() < 2 {
+        return Ok(false);
+    }
+    let has_only_core_fields = |b: &v2::ObjectFilter| {
+        b.forbidden_types.is_empty()
+            && b.required_supertypes.is_empty()
+            && b.forbidden_supertypes.is_empty()
+            && b.forbidden_subtypes.is_empty()
+            && b.forbidden_colors.is_empty()
+            && b.color_arity.is_none()
+            && b.controller.is_none()
+            && b.owner.is_none()
+            && b.zones.is_empty()
+            && b.combat.is_none()
+            && b.tapped.is_none()
+            && b.token.is_none()
+            && b.forbidden_keywords.is_empty()
+            && b.stat_bounds.is_empty()
+            && b.flags.is_empty()
+            && b.predicates.is_empty()
+            && !b.any_permanent
+            && !b.any_card
+            && !b.any_spell
+            && !b.is_ability
+    };
+    if !branches.iter().all(has_only_core_fields) {
+        return Ok(false);
+    }
+
+    // 1. Disjunctive pure card types -> `sel.any_types`.
+    if sel.any_types.is_empty()
+        && branches.iter().all(|b| {
+            (!b.any_types.is_empty() || !b.all_types.is_empty())
+                && (b.all_types.is_empty()
+                    || (b.any_types.is_empty() && b.all_types.0.count_ones() == 1))
+                && b.subtypes.is_empty()
+                && b.any_colors.is_empty()
+                && b.required_keywords.is_empty()
+        })
+    {
+        for b in branches {
+            sel.any_types
+                .extend(lower_card_type_set(b.all_types.union(b.any_types)));
+        }
+        return Ok(true);
+    }
+
+    // 2. Disjunctive pure subtypes -> `sel.any_subtypes`.
+    if sel.any_subtypes.is_empty()
+        && branches.iter().all(|b| {
+            b.all_types.is_empty()
+                && b.any_types.is_empty()
+                && !b.subtypes.is_empty()
+                && (b.subtypes.len() == 1 || b.subtypes_match_any)
+                && b.any_colors.is_empty()
+                && b.required_keywords.is_empty()
+        })
+    {
+        let mut collected = BTreeSet::new();
+        for b in branches {
+            for raw in &b.subtypes {
+                for sub in resolve_subtype_or_batch(raw, ast::CardTypeMask::EMPTY, ctx)? {
+                    collected.insert(single_subtype_to_selector(sub)?);
+                }
+            }
+        }
+        if !collected.is_empty() {
+            sel.any_subtypes.extend(collected);
+            return Ok(true);
+        }
+    }
+
+    // 3. Disjunctive pure keywords -> `sel.any_required_keywords`.
+    if sel.any_required_keywords.is_empty()
+        && branches.iter().all(|b| {
+            b.all_types.is_empty()
+                && b.any_types.is_empty()
+                && b.subtypes.is_empty()
+                && b.any_colors.is_empty()
+                && !b.required_keywords.is_empty()
+                && (b.required_keywords.len() == 1 || b.keywords_match_any)
+        })
+    {
+        let mut collected = BTreeSet::new();
+        for b in branches {
+            for &kw in &b.required_keywords {
+                collected.insert(lower_keyword_kind_plain(kw)?);
+            }
+        }
+        if !collected.is_empty() {
+            sel.any_required_keywords.extend(collected);
+            return Ok(true);
+        }
+    }
+
+    // 4. Disjunctive pure colors -> `sel.color`.
+    if sel.color == ColorFilter::Any
+        && branches.iter().all(|b| {
+            b.all_types.is_empty()
+                && b.any_types.is_empty()
+                && b.subtypes.is_empty()
+                && !b.any_colors.is_empty()
+                && b.required_keywords.is_empty()
+        })
+    {
+        let mut mask = ast::ColorMask::EMPTY;
+        for b in branches {
+            mask = mask.union(b.any_colors);
+        }
+        sel.color = lower_selector_color(mask, ast::ColorMask::EMPTY, None)?;
+        return Ok(true);
+    }
+
+    Ok(false)
 }
 
 fn color_set_bitmask(colors: &BTreeSet<Color>) -> u8 {

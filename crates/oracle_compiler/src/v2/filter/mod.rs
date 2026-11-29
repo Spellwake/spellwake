@@ -1444,8 +1444,17 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
                     .push(FilterPredicate::AffectedByPriorAction(kind));
             }
             "permanent" | "permanents" | "source" | "sources" => {
-                ts.next_word();
-                flt.any_permanent = true;
+                if ts.eat_phrase(&["permanent", "spell"]) || ts.eat_phrase(&["permanent", "spells"])
+                {
+                    flt.any_spell = true;
+                    flt.forbidden_types = flt
+                        .forbidden_types
+                        .union(CardTypeMask::INSTANT)
+                        .union(CardTypeMask::SORCERY);
+                } else {
+                    ts.next_word();
+                    flt.any_permanent = true;
+                }
             }
             "card" | "cards" => {
                 ts.next_word();

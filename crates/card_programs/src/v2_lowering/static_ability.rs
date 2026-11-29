@@ -29,16 +29,19 @@ use spellwake_engine::{
     program::{
         AdditionalCastCost, AffectedPlayers, AttackCostSymbol, AttackRequirement,
         AttackTriggerMode, BodyTarget, CardType, CastReduction, CastTimingRestriction,
-        ColorMask as EngineColorMask, DynamicStatAnchor, ExecutableBody, GraveyardSelfCast,
-        Instruction, NextSpellCastKeyword, ObjectFilter, PlayerRelation, PlayerStatExpr, Program,
-        ProgramKind, ResolvingPlayer, SelfFlashPermission, SpellFilter, TemporaryRuleKind,
-        TriggerCondition, TriggerGrouping, TriggerSpec, TriggeredAbility,
+        ColorMask as EngineColorMask, Comparison, ConditionalCastCost, ControllerFilter,
+        DynamicStatAnchor, ExecutableBody, GraveyardSelfCast, Instruction, NextSpellCastKeyword,
+        ObjectClause, ObjectFilter, PlayerRelation, PlayerStatExpr, Program, ProgramKind,
+        ResolutionCondition, ResolvingPlayer, SelfFlashPermission, SourceStateExpr, SpellFilter,
+        TemporaryRuleKind, TriggerCondition, TriggerGrouping, TriggerSpec, TriggeredAbility,
         ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::{ApplyContinuousSpec, MutateObjectSpec, ObjectMutation, ObjectQuery, TapStateOp},
 };
 use spellwake_oracle_compiler::{
-    ast::{CardTypeMask as AstCardTypeMask, ColorMask as AstColorMask, ControllerRelation},
+    ast::{
+        CardTypeMask as AstCardTypeMask, ColorMask as AstColorMask, CombatState, ControllerRelation,
+    },
     v2::ir as v2,
 };
 
@@ -605,6 +608,83 @@ pub(crate) fn lower_static_into_program(
                 return Ok(());
             }
         }
+        v2::StaticAbility::SetCardTypes {
+            subject:
+                subj @ (v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)),
+            card_types,
+            keep_existing,
+        } => {
+            if let Some(parts) = try_split_any_of_filter_idempotent(f) {
+                for part in parts {
+                    lower_static_into_program(
+                        &v2::StaticAbility::SetCardTypes {
+                            subject: rebuild_group_subject(subj, part),
+                            card_types: *card_types,
+                            keep_existing: *keep_existing,
+                        },
+                        program,
+                        ctx,
+                    )?;
+                }
+                return Ok(());
+            }
+        }
+        v2::StaticAbility::SetSubtypes {
+            subject:
+                subj @ (v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)),
+            subtypes,
+            keep_existing,
+        } => {
+            if let Some(parts) = try_split_any_of_filter_idempotent(f) {
+                for part in parts {
+                    lower_static_into_program(
+                        &v2::StaticAbility::SetSubtypes {
+                            subject: rebuild_group_subject(subj, part),
+                            subtypes: subtypes.clone(),
+                            keep_existing: *keep_existing,
+                        },
+                        program,
+                        ctx,
+                    )?;
+                }
+                return Ok(());
+            }
+        }
+        v2::StaticAbility::SubjectRule {
+            subject:
+                subj @ (v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)),
+            rule,
+            condition,
+        } if matches!(
+            rule,
+            v2::SubjectStaticRule::CanAttackWithDefender
+                | v2::SubjectStaticRule::DoesntUntap
+                | v2::SubjectStaticRule::MustAttack
+                | v2::SubjectStaticRule::EntersTapped
+                | v2::SubjectStaticRule::EntersUntapped
+                | v2::SubjectStaticRule::AssignDamageAsUnblocked
+                | v2::SubjectStaticRule::AllMustBlock
+                | v2::SubjectStaticRule::RemoveTypes(_)
+                | v2::SubjectStaticRule::SetColors { .. }
+                | v2::SubjectStaticRule::LoseKeywords(_)
+                | v2::SubjectStaticRule::CantHaveOrGainKeywords(_)
+        ) =>
+        {
+            if let Some(parts) = try_split_any_of_filter_idempotent(f) {
+                for part in parts {
+                    lower_static_into_program(
+                        &v2::StaticAbility::SubjectRule {
+                            subject: rebuild_group_subject(subj, part),
+                            rule: rule.clone(),
+                            condition: condition.clone(),
+                        },
+                        program,
+                        ctx,
+                    )?;
+                }
+                return Ok(());
+            }
+        }
         _ => {}
     }
 
@@ -666,10 +746,18 @@ pub(crate) fn lower_static_into_program(
             ) {
                 ctx.attached_host_antecedent = true;
             }
-            let pair_res = lower_static_pt_pair(*power, *toughness, scale.as_deref(), ctx);
+            let has_chosen_player = program_has_entry_chosen_player(program);
+            let pair_res =
+                lower_static_pt_pair(*power, *toughness, scale.as_deref(), has_chosen_player, ctx);
+            let cond_res = if pair_res.is_ok() {
+                lower_opt_static_cond(condition.as_ref(), ctx)
+            } else {
+                Ok(None)
+            };
             ctx.self_antecedent = prev_self_ant;
             ctx.attached_host_antecedent = prev_host_ant;
             let pair = pair_res?;
+            let cond = cond_res?;
             let mut parts = Vec::new();
             let zero_delta = matches!(
                 (&pair.power, &pair.toughness),
@@ -683,7 +771,6 @@ pub(crate) fn lower_static_into_program(
                 let granted = lower_granted_keywords(grant_keywords, ctx)?;
                 append_granted_keywords_static(&mut parts, granted);
             }
-            let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
             push_static_ability(
                 program,
                 StaticContinuousAbility::Battlefield {
@@ -769,6 +856,49 @@ pub(crate) fn lower_static_into_program(
             keep_existing,
         } => lower_set_card_types_into_program(subject, *card_types, *keep_existing, program, ctx),
         v2::StaticAbility::Conditional { condition, inner } => {
+            // "If ~ hasn't been exerted this turn, you may exert it as it attacks." (Combat Celebrant)
+            if matches!(
+                condition,
+                v2::ConditionExpr::Not(inner_c)
+                    if matches!(
+                        inner_c.as_ref(),
+                        v2::ConditionExpr::Flag(v2::ConditionFlag::FirstTimeEachTurn)
+                    )
+            ) && matches!(
+                inner.as_ref(),
+                v2::StaticAbility::GlobalFlag(v2::StaticFlagKind::MayExertOnAttack)
+            ) {
+                let not_exerted_cond = TriggerCondition::Eval(Box::new(ResolutionCondition {
+                    left: EngineValueExpr::SourceState(SourceStateExpr::ExertedThisTurn),
+                    comparison: Comparison::Equal,
+                    right: EngineValueExpr::literal(0),
+                }));
+                program.triggered.push(TriggeredAbility {
+                    id: ctx.alloc_triggered_id(),
+                    condition: TriggerSpec::attacks(
+                        ObjectFilter::self_object(),
+                        AttackTriggerMode::Individual {
+                            capture_defender: false,
+                        },
+                    )
+                    .only_if(not_exerted_cond),
+                    grouping: TriggerGrouping::EachOccurrence,
+                    body: ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![
+                            Instruction::OptionalSequence {
+                                chooser: ResolvingPlayer::Controller,
+                                instructions: 1,
+                            },
+                            Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                                ObjectQuery::Source,
+                                ObjectMutation::TapState(TapStateOp::Exert),
+                            ))),
+                        ],
+                    ),
+                });
+                return Ok(());
+            }
             if let v2::StaticAbility::AlternativeCost(costs) = inner.as_ref() {
                 return lower_conditional_alternative_cast_costs(condition, costs, program, ctx);
             }
@@ -813,16 +943,22 @@ pub(crate) fn lower_static_into_program(
                 subject,
                 zone,
                 mode,
-                condition: None,
+                condition: inner_cond,
             } = inner.as_ref()
             {
+                let merged_cond = match inner_cond {
+                    Some(ic) => {
+                        v2::ConditionExpr::And(Box::new(condition.clone()), Box::new(ic.clone()))
+                    }
+                    None => condition.clone(),
+                };
                 return lower_zone_cast_permission_into_program(
                     *player,
                     filter.as_ref(),
                     subject.as_ref(),
                     zone.as_ref(),
                     mode,
-                    Some(condition),
+                    Some(&merged_cond),
                     program,
                     ctx,
                 );
@@ -928,12 +1064,21 @@ pub(crate) fn lower_static_into_program(
             if power.is_none() && toughness.is_none() {
                 return Err(LoweringError::Unsupported("v2:static-empty-dynamic-pt"));
             }
+            let has_chosen_player = program_has_entry_chosen_player(program);
             let p_expr = match power {
-                Some(expr) => Some(Box::new(lower_world_numeric_expr(expr, ctx)?)),
+                Some(expr) => Some(Box::new(lower_world_numeric_expr(
+                    expr,
+                    has_chosen_player,
+                    ctx,
+                )?)),
                 None => None,
             };
             let t_expr = match toughness {
-                Some(expr) => Some(Box::new(lower_world_numeric_expr(expr, ctx)?)),
+                Some(expr) => Some(Box::new(lower_world_numeric_expr(
+                    expr,
+                    has_chosen_player,
+                    ctx,
+                )?)),
                 None => None,
             };
             push_static_ability(
@@ -1177,11 +1322,18 @@ pub(crate) fn lower_static_into_program(
             cost,
             per_creature,
         } => {
-            if !*per_creature {
+            let effective_mana = if *per_creature {
+                match cost {
+                    v2::Cost::Mana(mc) => Some(mc),
+                    _ => None,
+                }
+            } else if let Some(mc) = extract_per_attacker_scaled_mana(cost, target) {
+                Some(mc)
+            } else {
                 return Err(LoweringError::Unsupported(
                     "v2:static-attack-tax-not-per-creature",
                 ));
-            }
+            };
             let protect_player = match target {
                 v2::SubjectRef::Player(v2::PlayerRef::You) => true,
                 v2::SubjectRef::Compound(parts) if is_you_and_your_planeswalkers(parts) => true,
@@ -1194,26 +1346,21 @@ pub(crate) fn lower_static_into_program(
                     return Err(LoweringError::Unsupported("v2:static-attack-tax-target"));
                 }
             };
-            let symbol = match cost {
-                v2::Cost::Mana(mc)
-                    if matches!(
-                        mc.symbols.as_slice(),
-                        [v2::ManaSymbol::Phyrexian(inner)]
-                            if matches!(inner.as_ref(), v2::ManaSymbol::White)
-                    ) =>
-                {
-                    AttackCostSymbol::WhitePhyrexian
-                }
-                v2::Cost::Mana(mc) => {
-                    let n = lower_pure_generic_mana_u8(mc, "v2:static-attack-tax-cost")?;
-                    if n == 1 {
-                        AttackCostSymbol::OneGeneric
-                    } else {
-                        AttackCostSymbol::Generic(n)
-                    }
-                }
-                _ => {
-                    return Err(LoweringError::Unsupported("v2:static-attack-tax-cost"));
+            let Some(mc) = effective_mana else {
+                return Err(LoweringError::Unsupported("v2:static-attack-tax-cost"));
+            };
+            let symbol = if matches!(
+                mc.symbols.as_slice(),
+                [v2::ManaSymbol::Phyrexian(inner)]
+                    if matches!(inner.as_ref(), v2::ManaSymbol::White)
+            ) {
+                AttackCostSymbol::WhitePhyrexian
+            } else {
+                let n = lower_pure_generic_mana_u8(mc, "v2:static-attack-tax-cost")?;
+                if n == 1 {
+                    AttackCostSymbol::OneGeneric
+                } else {
+                    AttackCostSymbol::Generic(n)
                 }
             };
             push_attack_requirement(
@@ -2011,14 +2158,183 @@ fn lower_opt_static_cond(
     }
 }
 
+fn program_has_entry_chosen_player(program: &Program) -> bool {
+    matches!(
+        &program.kind,
+        ProgramKind::Permanent(perm)
+            if matches!(
+                perm.entry_tap,
+                Some(EntryTap::ChooseOpponent | EntryTap::ChoosePlayer)
+            )
+    )
+}
+
+fn rewrite_chosen_player_controller_in_v2_expr(expr: &v2::ValueExpr) -> v2::ValueExpr {
+    match expr {
+        v2::ValueExpr::Count(f) => {
+            let mut cloned = (**f).clone();
+            if cloned.controller == Some(ControllerRelation::ChosenPlayer) {
+                cloned.controller = Some(ControllerRelation::ThatPlayer);
+            }
+            v2::ValueExpr::Count(Box::new(cloned))
+        }
+        v2::ValueExpr::Add(a, b) => v2::ValueExpr::Add(
+            Box::new(rewrite_chosen_player_controller_in_v2_expr(a)),
+            Box::new(rewrite_chosen_player_controller_in_v2_expr(b)),
+        ),
+        v2::ValueExpr::Sub(a, b) => v2::ValueExpr::Sub(
+            Box::new(rewrite_chosen_player_controller_in_v2_expr(a)),
+            Box::new(rewrite_chosen_player_controller_in_v2_expr(b)),
+        ),
+        v2::ValueExpr::Mul(a, b) => v2::ValueExpr::Mul(
+            Box::new(rewrite_chosen_player_controller_in_v2_expr(a)),
+            Box::new(rewrite_chosen_player_controller_in_v2_expr(b)),
+        ),
+        v2::ValueExpr::Div {
+            expr: inner,
+            denom,
+            rounding,
+        } => v2::ValueExpr::Div {
+            expr: Box::new(rewrite_chosen_player_controller_in_v2_expr(inner)),
+            denom: *denom,
+            rounding: *rounding,
+        },
+        other => other.clone(),
+    }
+}
+
+fn bind_chosen_player_in_world_expr(expr: &mut EngineValueExpr) {
+    match expr {
+        EngineValueExpr::Count {
+            zone: ValueZone::Battlefield,
+            filter,
+            controller_scope: scope @ None,
+        } => match filter.as_mut() {
+            ObjectFilter::Clause(c) if c.controller == ControllerFilter::RelatedPlayer => {
+                c.controller = ControllerFilter::Any;
+                *scope = Some(ResolvingPlayer::SourceChosenPlayer);
+            }
+            ObjectFilter::Either(a, b)
+                if a.controller == ControllerFilter::RelatedPlayer
+                    && b.controller == ControllerFilter::RelatedPlayer =>
+            {
+                a.controller = ControllerFilter::Any;
+                b.controller = ControllerFilter::Any;
+                *scope = Some(ResolvingPlayer::SourceChosenPlayer);
+            }
+            _ => {}
+        },
+        EngineValueExpr::Scale { expr: inner, .. }
+        | EngineValueExpr::DivConst { expr: inner, .. } => {
+            bind_chosen_player_in_world_expr(inner);
+        }
+        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) => {
+            bind_chosen_player_in_world_expr(a);
+            bind_chosen_player_in_world_expr(b);
+        }
+        EngineValueExpr::Conditional {
+            left,
+            right,
+            then_value,
+            else_value,
+            ..
+        } => {
+            bind_chosen_player_in_world_expr(left);
+            bind_chosen_player_in_world_expr(right);
+            bind_chosen_player_in_world_expr(then_value);
+            bind_chosen_player_in_world_expr(else_value);
+        }
+        _ => {}
+    }
+}
+
+fn extract_per_attacker_scaled_mana<'a>(
+    cost: &'a v2::Cost,
+    target: &v2::SubjectRef,
+) -> Option<&'a v2::ManaCost> {
+    let v2::Cost::ScaledMana {
+        base,
+        scale: v2::ValueExpr::Count(f),
+    } = cost
+    else {
+        return None;
+    };
+    let creature_only = (f.any_types == AstCardTypeMask::CREATURE && f.all_types.is_empty())
+        || (f.all_types == AstCardTypeMask::CREATURE && f.any_types.is_empty());
+    if !creature_only
+        || f.controller != Some(ControllerRelation::ThatPlayer)
+        || f.combat != Some(CombatState::Attacking)
+        || !f.forbidden_types.is_empty()
+        || !f.required_supertypes.is_empty()
+        || !f.forbidden_supertypes.is_empty()
+        || !f.subtypes.is_empty()
+        || !f.forbidden_subtypes.is_empty()
+        || !f.any_colors.is_empty()
+        || !f.forbidden_colors.is_empty()
+        || f.color_arity.is_some()
+        || f.owner.is_some()
+        || !f.zones.is_empty()
+        || f.tapped.is_some()
+        || f.token.is_some()
+        || !f.required_keywords.is_empty()
+        || !f.forbidden_keywords.is_empty()
+        || !f.stat_bounds.is_empty()
+        || !f.flags.is_empty()
+        || f.any_permanent
+        || f.any_card
+        || f.any_spell
+        || f.is_ability
+    {
+        return None;
+    }
+    let [v2::FilterPredicate::TargetsSubject(scale_target)] = f.predicates.as_slice() else {
+        return None;
+    };
+    let targets_match = match (target, scale_target.as_ref()) {
+        (
+            v2::SubjectRef::Player(v2::PlayerRef::You),
+            v2::SubjectRef::Player(v2::PlayerRef::You),
+        ) => true,
+        (v2::SubjectRef::Compound(a), v2::SubjectRef::Compound(b)) => {
+            is_you_and_your_planeswalkers(a) && is_you_and_your_planeswalkers(b)
+        }
+        (
+            v2::SubjectRef::All(a) | v2::SubjectRef::Each(a) | v2::SubjectRef::Group(a),
+            v2::SubjectRef::All(b) | v2::SubjectRef::Each(b) | v2::SubjectRef::Group(b),
+        ) => is_your_planeswalkers_filter(a) && is_your_planeswalkers_filter(b),
+        _ => false,
+    };
+    targets_match.then_some(base)
+}
+
 fn lower_world_numeric_expr(
     expr: &v2::ValueExpr,
+    has_chosen_player: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<NumericExpression> {
     if let Some(n) = lower_value_const(expr) {
         return Ok(NumericExpression::Literal(RulesInteger::from(i64::from(n))));
     }
-    let ve = lower_value_expr(expr, ctx)?;
+    let bind_chosen = has_chosen_player
+        && ctx.last_player_target.is_none()
+        && !ctx.in_trigger
+        && !ctx.in_loop_player
+        && !ctx.has_object_target;
+    let prev_player = ctx.last_player_target;
+    if bind_chosen {
+        ctx.last_player_target = Some(ResolvingPlayer::SourceChosenPlayer);
+    }
+    let lowered = if bind_chosen {
+        let rewritten = rewrite_chosen_player_controller_in_v2_expr(expr);
+        lower_value_expr(&rewritten, ctx)
+    } else {
+        lower_value_expr(expr, ctx)
+    };
+    ctx.last_player_target = prev_player;
+    let mut ve = lowered?;
+    if bind_chosen {
+        bind_chosen_player_in_world_expr(&mut ve);
+    }
     if !ve.is_world_evaluable() {
         return Err(LoweringError::Unsupported("v2:static-nonworld-value-expr"));
     }
@@ -2029,6 +2345,7 @@ fn lower_static_pt_pair(
     power: v2::PtDelta,
     toughness: v2::PtDelta,
     scale: Option<&v2::ValueExpr>,
+    has_chosen_player: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<NumericPair> {
     match scale {
@@ -2055,7 +2372,7 @@ fn lower_static_pt_pair(
             })
         }
         Some(scale_expr) => {
-            let base = lower_world_numeric_expr(scale_expr, ctx)?;
+            let base = lower_world_numeric_expr(scale_expr, has_chosen_player, ctx)?;
             let scale_axis = |delta: v2::PtDelta| -> NumericExpression {
                 match delta {
                     v2::PtDelta::Fixed(0) => NumericExpression::Literal(RulesInteger::from(0)),
@@ -2174,6 +2491,27 @@ fn lower_grant_keywords_into_program(
             trig.condition = trig.condition.only_if(TriggerCondition::Eval(Box::new(rc)));
         }
         program.triggered.push(trig);
+        return Ok(());
+    }
+
+    // Self-scoped conditional flash (e.g. "This spell has flash as long as ...").
+    if matches!(subject, v2::SubjectRef::SelfObject)
+        && let [kw] = keywords
+        && kw.kind == v2::KeywordKind::Flash
+        && kw.param.is_none()
+        && let Some(cond) = condition
+    {
+        let rc = lower_resolution_condition(cond, ctx)?;
+        if !rc.is_world_evaluable() {
+            return Err(LoweringError::Unsupported("v2:static-self-flash-nonworld"));
+        }
+        if program
+            .conditional_flash
+            .replace(SelfFlashPermission::Condition(Box::new(rc)))
+            .is_some()
+        {
+            return Err(LoweringError::Unsupported("v2:static-duplicate-self-flash"));
+        }
         return Ok(());
     }
 
@@ -4982,6 +5320,69 @@ fn lower_visibility_rule_into_program(
     )
 }
 
+fn is_bare_any_spell_filter(f: &v2::ObjectFilter) -> bool {
+    f.any_spell
+        && f.all_types.is_empty()
+        && f.any_types.is_empty()
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.controller.is_none()
+        && f.owner.is_none()
+        && f.zones.is_empty()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+        && !f.any_permanent
+        && !f.any_card
+        && !f.is_ability
+}
+
+fn is_controls_commander_condition(cond: &v2::ConditionExpr) -> bool {
+    let v2::ConditionExpr::Controls {
+        player: v2::PlayerRef::You,
+        filter,
+        min_count: 1,
+    } = cond
+    else {
+        return false;
+    };
+    filter.flags == v2::FilterFlags::IS_COMMANDER
+        && filter.all_types.is_empty()
+        && filter.any_types.is_empty()
+        && filter.forbidden_types.is_empty()
+        && filter.required_supertypes.is_empty()
+        && filter.forbidden_supertypes.is_empty()
+        && filter.subtypes.is_empty()
+        && filter.forbidden_subtypes.is_empty()
+        && filter.any_colors.is_empty()
+        && filter.forbidden_colors.is_empty()
+        && filter.color_arity.is_none()
+        && filter.controller.is_none()
+        && filter.owner.is_none()
+        && filter.zones.is_empty()
+        && filter.combat.is_none()
+        && filter.tapped.is_none()
+        && filter.token.is_none()
+        && filter.required_keywords.is_empty()
+        && filter.forbidden_keywords.is_empty()
+        && filter.stat_bounds.is_empty()
+        && filter.predicates.is_empty()
+        && !filter.any_card
+        && !filter.any_spell
+        && !filter.is_ability
+}
+
 #[allow(clippy::too_many_arguments)]
 fn lower_zone_cast_permission_into_program(
     player: v2::PlayerRef,
@@ -4993,22 +5394,51 @@ fn lower_zone_cast_permission_into_program(
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    let cond = lower_opt_static_cond(condition, ctx)?;
+    let is_spell_face = !matches!(program.kind, ProgramKind::Permanent(_));
+    let is_self_cast_target = zone.is_none()
+        && player == v2::PlayerRef::You
+        && (filter.is_none() || filter.is_some_and(is_bare_any_spell_filter))
+        && (matches!(subject, Some(v2::SubjectRef::SelfObject))
+            || (subject.is_none() && is_spell_face));
     match mode {
         v2::CastPermissionMode::AsThoughFlash { extra_cost } => {
-            let is_self = matches!(subject, Some(v2::SubjectRef::SelfObject))
-                || (subject.is_none() && filter.is_none() && player == v2::PlayerRef::You);
+            let is_self = is_self_cast_target
+                || (subject.is_none()
+                    && zone.is_none()
+                    && player == v2::PlayerRef::You
+                    && (filter.is_none()
+                        || (filter.is_some_and(is_bare_any_spell_filter) && extra_cost.is_some())));
             if is_self {
                 match (extra_cost.as_deref(), condition) {
                     (Some(v2::Cost::Mana(mc)), None) => {
                         let mana = lower_v2_fixed_mana_cost(mc)?;
-                        program.conditional_flash = Some(SelfFlashPermission::PayExtraMana(mana));
+                        if program
+                            .conditional_flash
+                            .replace(SelfFlashPermission::PayExtraMana(mana))
+                            .is_some()
+                        {
+                            return Err(LoweringError::Unsupported(
+                                "v2:static-duplicate-self-flash",
+                            ));
+                        }
                         return Ok(());
                     }
                     (None, Some(c)) => {
                         let rc = lower_resolution_condition(c, ctx)?;
-                        program.conditional_flash =
-                            Some(SelfFlashPermission::Condition(Box::new(rc)));
+                        if !rc.is_world_evaluable() {
+                            return Err(LoweringError::Unsupported(
+                                "v2:static-self-flash-nonworld",
+                            ));
+                        }
+                        if program
+                            .conditional_flash
+                            .replace(SelfFlashPermission::Condition(Box::new(rc)))
+                            .is_some()
+                        {
+                            return Err(LoweringError::Unsupported(
+                                "v2:static-duplicate-self-flash",
+                            ));
+                        }
                         return Ok(());
                     }
                     (None, None) => {
@@ -5025,6 +5455,7 @@ fn lower_zone_cast_permission_into_program(
                     "v2:static-flash-permission-extra-cost",
                 ));
             }
+            let cond = lower_opt_static_cond(condition, ctx)?;
             let any_player = match player {
                 v2::PlayerRef::You => false,
                 v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => true,
@@ -5055,11 +5486,11 @@ fn lower_zone_cast_permission_into_program(
             lands,
             spells,
         } => lower_play_from_zone_permission(
-            player, filter, subject, zone, *top_only, *lands, *spells, false, condition, cond,
-            program, ctx,
+            player, filter, subject, zone, *top_only, *lands, *spells, false, condition, program,
+            ctx,
         ),
         v2::CastPermissionMode::CastFromZone => lower_play_from_zone_permission(
-            player, filter, subject, zone, false, false, true, false, condition, cond, program, ctx,
+            player, filter, subject, zone, false, false, true, false, condition, program, ctx,
         ),
         v2::CastPermissionMode::OncePerTurn { free, alt_cost } => {
             if alt_cost.is_some() {
@@ -5069,11 +5500,12 @@ fn lower_zone_cast_permission_into_program(
             }
             if !*free && zone.is_some() {
                 return lower_play_from_zone_permission(
-                    player, filter, subject, zone, false, false, true, true, condition, cond,
-                    program, ctx,
+                    player, filter, subject, zone, false, false, true, true, condition, program,
+                    ctx,
                 );
             }
             if *free && zone.is_none() {
+                let cond = lower_opt_static_cond(condition, ctx)?;
                 let each_player = match player {
                     v2::PlayerRef::You => false,
                     v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => true,
@@ -5111,6 +5543,7 @@ fn lower_zone_cast_permission_into_program(
                     "v2:static-first-spell-free-with-zone",
                 ));
             }
+            let cond = lower_opt_static_cond(condition, ctx)?;
             let each_player = match player {
                 v2::PlayerRef::You => false,
                 v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => true,
@@ -5141,6 +5574,37 @@ fn lower_zone_cast_permission_into_program(
             )
         }
         v2::CastPermissionMode::WithoutPaying => {
+            if is_self_cast_target {
+                let cc = match condition {
+                    Some(c) if is_controls_commander_condition(c) => {
+                        ConditionalCastCost::ControlsCommander(ManaCost::free())
+                    }
+                    Some(c) => {
+                        let rc = lower_resolution_condition(c, ctx)?;
+                        if !rc.is_world_evaluable() {
+                            return Err(LoweringError::Unsupported(
+                                "v2:cost:alt-cast-nonworld-cond",
+                            ));
+                        }
+                        ConditionalCastCost::Condition {
+                            condition: Box::new(rc),
+                            mana: ManaCost::free(),
+                        }
+                    }
+                    None => ConditionalCastCost::Alternative {
+                        condition: None,
+                        mana: ManaCost::free(),
+                        extra: Vec::new(),
+                    },
+                };
+                if program.conditional_cost.replace(cc).is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:cost:duplicate-conditional-cost",
+                    ));
+                }
+                return Ok(());
+            }
+            let cond = lower_opt_static_cond(condition, ctx)?;
             if let Some(zr) = zone {
                 if zr.zone == v2::ZoneKind::Exile
                     && player == v2::PlayerRef::You
@@ -5209,6 +5673,12 @@ fn lower_zone_cast_permission_into_program(
             )
         }
         v2::CastPermissionMode::AlternativeCost(costs) => {
+            if is_self_cast_target {
+                return match condition {
+                    Some(c) => lower_conditional_alternative_cast_costs(c, costs, program, ctx),
+                    None => lower_alternative_cast_costs(costs, program, ctx),
+                };
+            }
             if let Some(zr) = zone {
                 if zr.zone == v2::ZoneKind::Graveyard
                     && matches!(zr.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
@@ -5275,6 +5745,7 @@ fn lower_zone_cast_permission_into_program(
                 }
                 return Err(LoweringError::Unsupported("v2:static-alt-cost-with-zone"));
             }
+            let cond = lower_opt_static_cond(condition, ctx)?;
             let [v2::Cost::Mana(mc)] = costs.as_slice() else {
                 return Err(LoweringError::Unsupported("v2:static-zone-cast-alt-cost"));
             };
@@ -5320,7 +5791,6 @@ fn lower_play_from_zone_permission(
     spells: bool,
     once_each_turn: bool,
     raw_cond: Option<&v2::ConditionExpr>,
-    static_cond: Option<StaticSourceCondition>,
     program: &mut Program,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
@@ -5367,6 +5837,8 @@ fn lower_play_from_zone_permission(
     if !lands && !spells {
         return Err(LoweringError::Unsupported("v2:static-play-from-zone-kind"));
     }
+
+    let static_cond = lower_opt_static_cond(raw_cond, ctx)?;
 
     let ef = match filter {
         Some(f) => lower_object_filter(f, ctx)?,
@@ -5562,9 +6034,169 @@ fn lower_trigger_modifier_into_program(
                 None,
             )
         }
+        v2::TriggerModifierKind::AdditionalOnEnters
+        | v2::TriggerModifierKind::AdditionalOnDies
+        | v2::TriggerModifierKind::AdditionalOnEntersOrLeaves
+        | v2::TriggerModifierKind::AdditionalOnAttacks
+        | v2::TriggerModifierKind::AdditionalOnSpellCastOrCopy
+        | v2::TriggerModifierKind::AdditionalOnCombatDamageToPlayer => {
+            if extra_count == 0 {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-trigger-modifier-zero",
+                ));
+            }
+            if let Some(pf) = permanent_filter
+                && let Some(parts) = try_split_disjoint_any_of_filter(pf)
+            {
+                for part in parts {
+                    lower_trigger_modifier_into_program(
+                        kind,
+                        filter,
+                        Some(&part),
+                        extra_count,
+                        program,
+                        ctx,
+                    )?;
+                }
+                return Ok(());
+            }
+            let (triggering_source, exclude_self) = match permanent_filter {
+                None => (None, false),
+                Some(pf) if pf.is_empty() => (None, false),
+                Some(pf) => {
+                    if matches!(
+                        pf.controller,
+                        Some(
+                            ControllerRelation::Opponent
+                                | ControllerRelation::Opponents
+                                | ControllerRelation::NotYou
+                        )
+                    ) {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-trigger-modifier-opponent-source",
+                        ));
+                    }
+                    let is_pure_self_ref = pf.all_types.is_empty()
+                        && pf.any_types.is_empty()
+                        && pf.forbidden_types.is_empty()
+                        && pf.required_supertypes.is_empty()
+                        && pf.forbidden_supertypes.is_empty()
+                        && pf.subtypes.is_empty()
+                        && pf.forbidden_subtypes.is_empty()
+                        && pf.any_colors.is_empty()
+                        && pf.forbidden_colors.is_empty()
+                        && pf.color_arity.is_none()
+                        && pf.controller.is_none()
+                        && pf.owner.is_none()
+                        && pf.zones.is_empty()
+                        && pf.combat.is_none()
+                        && pf.tapped.is_none()
+                        && pf.token.is_none()
+                        && pf.required_keywords.is_empty()
+                        && pf.forbidden_keywords.is_empty()
+                        && pf.stat_bounds.is_empty()
+                        && pf.flags.is_empty()
+                        && !pf.any_permanent
+                        && !pf.any_card
+                        && !pf.any_spell
+                        && !pf.is_ability
+                        && pf.predicates.as_slice() == [v2::FilterPredicate::NamedSelf];
+                    let sel = if is_pure_self_ref {
+                        PermanentSelector {
+                            controller: ControllerSelector::SourceItself,
+                            ..PermanentSelector::default()
+                        }
+                    } else {
+                        lower_permanent_selector(&v2::SubjectRef::All(Box::new(pf.clone())), ctx)?
+                    };
+                    (Some(sel), pf.flags.contains(v2::FilterFlags::EXCLUDE_SELF))
+                }
+            };
+            let (event, exclude_sacrifice_triggers) = match kind {
+                v2::TriggerModifierKind::AdditionalOnEnters => {
+                    let ef = lower_object_filter(filter, ctx)?;
+                    (TriggerMultiplierEvent::Enters(ef), false)
+                }
+                v2::TriggerModifierKind::AdditionalOnDies => {
+                    let ef = lower_object_filter(filter, ctx)?;
+                    (TriggerMultiplierEvent::Dies(ef), true)
+                }
+                v2::TriggerModifierKind::AdditionalOnEntersOrLeaves => {
+                    let ef = lower_object_filter(filter, ctx)?;
+                    (
+                        TriggerMultiplierEvent::AnyOf(vec![
+                            TriggerMultiplierEvent::Enters(ef),
+                            TriggerMultiplierEvent::LeavesBattlefield(ef),
+                        ]),
+                        false,
+                    )
+                }
+                v2::TriggerModifierKind::AdditionalOnAttacks => {
+                    let ef = lower_object_filter(filter, ctx)?;
+                    (TriggerMultiplierEvent::Attacks(ef), false)
+                }
+                v2::TriggerModifierKind::AdditionalOnSpellCastOrCopy => {
+                    let sf = lower_spell_filter(filter, ctx)?;
+                    (TriggerMultiplierEvent::SpellCastOrCopy(sf), false)
+                }
+                v2::TriggerModifierKind::AdditionalOnCombatDamageToPlayer => {
+                    let types = filter.all_types.union(filter.any_types);
+                    let types_ok = types.is_empty() || types == AstCardTypeMask::CREATURE;
+                    let ctrl_ok = matches!(filter.controller, None | Some(ControllerRelation::You));
+                    let no_extra = filter.forbidden_types.is_empty()
+                        && filter.required_supertypes.is_empty()
+                        && filter.forbidden_supertypes.is_empty()
+                        && filter.subtypes.is_empty()
+                        && filter.forbidden_subtypes.is_empty()
+                        && filter.any_colors.is_empty()
+                        && filter.forbidden_colors.is_empty()
+                        && filter.color_arity.is_none()
+                        && filter.owner.is_none()
+                        && filter.zones.is_empty()
+                        && filter.combat.is_none()
+                        && filter.tapped.is_none()
+                        && filter.token.is_none()
+                        && filter.required_keywords.is_empty()
+                        && filter.forbidden_keywords.is_empty()
+                        && filter.stat_bounds.is_empty()
+                        && filter.flags.is_empty()
+                        && filter.predicates.is_empty()
+                        && !filter.any_card
+                        && !filter.any_spell
+                        && !filter.is_ability;
+                    if !(types_ok && ctrl_ok && no_extra) {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-trigger-modifier-damage-source-filter",
+                        ));
+                    }
+                    (
+                        TriggerMultiplierEvent::DealsDamage {
+                            combat_only: true,
+                            to_player_only: true,
+                        },
+                        false,
+                    )
+                }
+                _ => unreachable!("guarded by outer match"),
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::AdditionalTrigger(Box::new(TriggerMultiplierRule {
+                        additional: extra_count,
+                        event,
+                        triggering_source,
+                        exclude_self,
+                        exclude_sacrifice_triggers,
+                    })),
+                },
+                None,
+            )
+        }
         v2::TriggerModifierKind::AdditionalTriggers => {
-            // `v2::TriggerModifierKind::AdditionalTriggers` collapses entering, dying,
-            // attacking, and combat-damage trigger doublers without recording the event kind.
+            // `v2::TriggerModifierKind::AdditionalTriggers` represents events without a dedicated
+            // trigger multiplier event kind (such as turning face up or drawing a card).
             let _ = permanent_filter;
             Err(LoweringError::Unsupported(
                 "v2:static-trigger-modifier-event-unspecified",
@@ -6074,9 +6706,10 @@ fn lower_global_flag_into_program(
         v2::StaticFlagKind::LoyaltyAsInstant => Err(LoweringError::Unsupported(
             "v2:static-flag-loyalty-as-instant",
         )),
-        v2::StaticFlagKind::AnyNumberInDeck => Err(LoweringError::Unsupported(
-            "v2:static-flag-any-number-in-deck",
-        )),
+        v2::StaticFlagKind::AnyNumberInDeck => {
+            program.any_number_in_deck = true;
+            Ok(())
+        }
         v2::StaticFlagKind::DraftFaceUp => {
             Err(LoweringError::Unsupported("v2:static-flag-draft-face-up"))
         }
@@ -6477,6 +7110,72 @@ fn lower_temp_rule_restriction(
             )));
             Ok(())
         }
+        v2::RuleRestrictionKind::ActivatedAbilitiesCantBeActivated { except_mana }
+            if matches!(
+                subject,
+                Some(v2::SubjectRef::All(_) | v2::SubjectRef::Each(_) | v2::SubjectRef::Group(_))
+            ) =>
+        {
+            let non_mana_only = *except_mana
+                || matches!(
+                    subject,
+                    Some(
+                        v2::SubjectRef::All(f)
+                            | v2::SubjectRef::Each(f)
+                            | v2::SubjectRef::Group(f)
+                    ) if f.predicates.contains(&v2::FilterPredicate::NotManaAbility)
+                );
+            let Some(subj) = subject else {
+                return Err(LoweringError::Unsupported(
+                    "v2:temp-rule-restriction-no-subject",
+                ));
+            };
+            let sel = lower_subject_to_permanent_selector(subj, ctx)?;
+            if !selector_allowed_in_spell_temp_static(&sel) {
+                return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
+            }
+            let restriction = if non_mana_only {
+                StaticRestriction::PreventMatchingNonManaActivations(Box::new(sel))
+            } else {
+                StaticRestriction::PreventMatchingActivations(Box::new(sel))
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
+                        id: ctx.alloc_static_id(),
+                        rule: restriction,
+                    }),
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
+        v2::RuleRestrictionKind::CantBecomeUntapped
+            if matches!(
+                subject,
+                Some(v2::SubjectRef::All(_) | v2::SubjectRef::Each(_) | v2::SubjectRef::Group(_))
+            ) =>
+        {
+            let Some(subj) = subject else {
+                return Err(LoweringError::Unsupported(
+                    "v2:temp-rule-restriction-no-subject",
+                ));
+            };
+            let sel = lower_subject_to_permanent_selector(subj, ctx)?;
+            if !selector_allowed_in_spell_temp_static(&sel) {
+                return Err(LoweringError::Unsupported("v2:temp-static-unsupported"));
+            }
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
+                        id: ctx.alloc_static_id(),
+                        rule: StaticRestriction::CannotBeUntapped(Box::new(sel)),
+                    }),
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
         v2::RuleRestrictionKind::CantBeCopied => {
             Err(LoweringError::Unsupported("v2:temp-rule-cant-be-copied"))
         }
@@ -6805,8 +7504,48 @@ fn lower_activation_cost_modifier_into_program(
                 let ef = lower_object_filter(&stripped, ctx)?;
                 ActivatedCostScope::GraveyardCardFilter(Box::new(ef))
             } else if filter.zones.is_empty() {
-                let ef = lower_object_filter(filter, ctx)?;
-                ActivatedCostScope::PermanentFilter(Box::new(ef))
+                let target_positions: Vec<usize> = filter
+                    .predicates
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, p)| {
+                        matches!(p, v2::FilterPredicate::TargetsSubject(_)).then_some(i)
+                    })
+                    .collect();
+                if let [idx] = target_positions.as_slice()
+                    && let v2::FilterPredicate::TargetsSubject(tgt_subj) = &filter.predicates[*idx]
+                {
+                    let mut stripped = filter.as_ref().clone();
+                    stripped.predicates.remove(*idx);
+                    let src_ef = lower_object_filter(&stripped, ctx)?;
+                    let tgt_ef = match tgt_subj.as_ref() {
+                        v2::SubjectRef::SelfObject => ObjectFilter::self_object(),
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::EnchantedCreature
+                            | v2::AnaphoraRef::EquippedCreature
+                            | v2::AnaphoraRef::EnchantedPermanent,
+                        ) => ObjectFilter::Clause(ObjectClause::any().attached_to_self()),
+                        v2::SubjectRef::Group(tf)
+                        | v2::SubjectRef::All(tf)
+                        | v2::SubjectRef::Each(tf)
+                            if tf.zones.is_empty() =>
+                        {
+                            lower_object_filter(tf, ctx)?
+                        }
+                        _ => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:filter:pred:targets-subject",
+                            ));
+                        }
+                    };
+                    ActivatedCostScope::PermanentAndTargeting {
+                        source: Box::new(src_ef),
+                        target: Box::new(tgt_ef),
+                    }
+                } else {
+                    let ef = lower_object_filter(filter, ctx)?;
+                    ActivatedCostScope::PermanentFilter(Box::new(ef))
+                }
             } else {
                 return Err(LoweringError::Unsupported("v2:static-activation-cost-zone"));
             }

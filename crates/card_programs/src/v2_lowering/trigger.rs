@@ -37,6 +37,7 @@ use crate::v2_lowering::{
     effect::{derive_difference_expr, lower_effect_body, rewrite_difference_in_effects},
     error::{LowerResult, LoweringError},
     filter::{lower_object_filter, lower_spell_filter},
+    value::simplify_any_of_predicates,
 };
 
 /// Lower a `v2::TriggerSpec` and effect body into one or more engine [`TriggeredAbility`] records.
@@ -100,6 +101,57 @@ pub(crate) fn lower_triggered_ability(
         };
         &merged_spec_storage
     };
+
+    if effective_spec.events.len() > 1
+        && !inline_once_each_turn
+        && effective_spec.events.iter().any(|ev| {
+            matches!(
+                ev,
+                v2::TriggerEvent::PlayerAction {
+                    action: v2::PlayerTriggerKind::CardDrawn,
+                    ..
+                }
+            )
+        })
+    {
+        let (hit_except, rest_cond) = extract_conjunct(
+            effective_spec.intervening_if.clone(),
+            &is_except_first_draw_step_cond,
+        );
+        if hit_except.is_some() {
+            let mut draw_events = Vec::new();
+            let mut other_events = Vec::new();
+            for ev in &effective_spec.events {
+                if matches!(
+                    ev,
+                    v2::TriggerEvent::PlayerAction {
+                        action: v2::PlayerTriggerKind::CardDrawn,
+                        ..
+                    }
+                ) {
+                    draw_events.push(ev.clone());
+                } else {
+                    other_events.push(ev.clone());
+                }
+            }
+            let mut split_out = Vec::new();
+            if !other_events.is_empty() {
+                let other_spec = v2::TriggerSpec {
+                    events: other_events,
+                    intervening_if: rest_cond,
+                };
+                split_out.extend(lower_triggered_ability(&other_spec, &exec_effects, ctx)?);
+            }
+            for draw_ev in draw_events {
+                let draw_spec = v2::TriggerSpec {
+                    events: vec![draw_ev],
+                    intervening_if: effective_spec.intervening_if.clone(),
+                };
+                split_out.extend(lower_triggered_ability(&draw_spec, &exec_effects, ctx)?);
+            }
+            return Ok(split_out);
+        }
+    }
 
     let (specs, mut grouping, _world_cond) =
         match lower_trigger_events_inner(effective_spec, true, ctx) {
@@ -1702,9 +1754,16 @@ fn lower_single_trigger_event(
                 TriggerGrouping::EachOccurrence,
             ))
         }
-        v2::TriggerEvent::KeywordCostPaid { .. } => {
-            Err(LoweringError::Unsupported("v2:trigger-keyword-cost-paid"))
-        }
+        v2::TriggerEvent::KeywordCostPaid { keyword } => match keyword {
+            v2::KeywordKind::Gift => Ok((
+                vec![EngineTriggerSpec::player_action(
+                    PlayerRelation::Controller,
+                    PlayerTriggerAction::GaveGift,
+                )],
+                TriggerGrouping::EachOccurrence,
+            )),
+            _ => Err(LoweringError::Unsupported("v2:trigger-keyword-cost-paid")),
+        },
         v2::TriggerEvent::PlayerShufflesLibrary { player } => {
             let rel = lower_trigger_player_relation(*player)?;
             Ok((
@@ -2104,6 +2163,47 @@ fn apply_spell_cast_keywords(
     Ok(sf)
 }
 
+fn lower_spell_cast_any_of_filter(
+    filter: &v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<(SpellFilter, Option<TriggerCondition>)> {
+    let any_of_indices: Vec<usize> = filter
+        .predicates
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| {
+            matches!(p, v2::FilterPredicate::AnyOf(subs) if subs.len() >= 3).then_some(i)
+        })
+        .collect();
+    let [idx] = any_of_indices.as_slice() else {
+        return Err(LoweringError::Unsupported("v2:filter:pred:any-of-arity"));
+    };
+    let v2::FilterPredicate::AnyOf(subs) = &filter.predicates[*idx] else {
+        return Err(LoweringError::Unsupported("v2:filter:pred:any-of-arity"));
+    };
+    let mut base = filter.clone();
+    base.predicates.remove(*idx);
+    let sf = lower_spell_filter(&base, ctx)?;
+    let mut combined: Option<TriggerCondition> = None;
+    for sub in subs {
+        let sub_ef = lower_object_filter(sub, ctx)?;
+        let rc = ResolutionCondition {
+            left: EngineValueExpr::object_matches(MatchObjectRef::TriggerSubject, sub_ef),
+            comparison: Comparison::GreaterOrEqual,
+            right: EngineValueExpr::literal(RulesInteger::from(1)),
+        };
+        if !rc.is_trigger_world_evaluable() {
+            return Err(LoweringError::Unsupported("v2:filter:pred:any-of-arity"));
+        }
+        let arm = TriggerCondition::Eval(Box::new(rc));
+        combined = Some(match combined {
+            None => arm,
+            Some(prev) => TriggerCondition::Or(Box::new(prev), Box::new(arm)),
+        });
+    }
+    Ok((sf, combined))
+}
+
 fn lower_spell_cast_event(
     caster: v2::PlayerRef,
     spell: Option<&v2::ObjectFilter>,
@@ -2128,21 +2228,34 @@ fn lower_spell_cast_event(
         })
         .in_zone(TriggerZone::Stack));
     }
-    let mut sf = match spell {
-        Some(f) => lower_spell_filter(f, ctx)?,
-        None => SpellFilter::any(),
+    let (mut sf, any_of_cond) = match spell {
+        Some(f) => {
+            let simplified = simplify_any_of_predicates(f);
+            match lower_spell_filter(&simplified, ctx) {
+                Ok(sf) => (sf, None),
+                Err(LoweringError::Unsupported("v2:filter:pred:any-of-arity")) => {
+                    lower_spell_cast_any_of_filter(&simplified, ctx)?
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        None => (SpellFilter::any(), None),
     };
     if from_outside_hand {
         sf = sf.not_from_owners_hand();
     }
     sf = apply_spell_cast_keywords(sf, extra_keywords)?;
-    Ok(EngineTriggerSpec::new(EngineTriggerEvent::SpellCast {
+    let mut spec = EngineTriggerSpec::new(EngineTriggerEvent::SpellCast {
         caster: scope,
         filter: sf,
         self_cast: false,
         include_copy,
         min_mana_value: None,
-    }))
+    });
+    if let Some(cond) = any_of_cond {
+        spec.intervening_if = Some(cond);
+    }
+    Ok(spec)
 }
 
 fn lower_attacks_trigger(

@@ -193,14 +193,28 @@ pub(super) fn try_parse_extended_post_modifier(
     }
     if ts.eat_any_phrase(&[
         &["that", "player", "has", "drawn", "this", "turn"],
-        &["an", "opponent", "has", "drawn", "this", "turn"],
         &["they", "drew", "this", "way"],
-        &["you", "drew", "this", "way"],
         &["that", "player", "drew", "this", "way"],
         &["they", "drew", "this", "turn"],
         &["that", "player", "drew", "this", "turn"],
+    ]) {
+        if flt.owner.is_none() {
+            flt.owner = Some(ControllerRelation::OwnerThatPlayer);
+        }
+        flt.predicates.push(FilterPredicate::DrawnThisTurn);
+        return Ok(true);
+    }
+    if ts.eat_any_phrase(&[
+        &["an", "opponent", "has", "drawn", "this", "turn"],
         &["an", "opponent", "drew", "this", "turn"],
     ]) {
+        if flt.owner.is_none() {
+            flt.owner = Some(ControllerRelation::OwnerOpponent);
+        }
+        flt.predicates.push(FilterPredicate::DrawnThisTurn);
+        return Ok(true);
+    }
+    if ts.eat_phrase(&["you", "drew", "this", "way"]) {
         flt.predicates.push(FilterPredicate::DrawnThisTurn);
         return Ok(true);
     }

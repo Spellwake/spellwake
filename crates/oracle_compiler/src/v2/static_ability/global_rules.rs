@@ -442,7 +442,7 @@ pub(super) fn parse_trigger_doubler(ts: &mut TokenStream<'_>) -> PResult<StaticA
                 event_filter.controller = Some(crate::ast::ControllerRelation::You);
             }
             return Ok(StaticAbility::TriggerModifier {
-                kind: TriggerModifierKind::AdditionalTriggers,
+                kind: TriggerModifierKind::AdditionalOnSpellCastOrCopy,
                 filter: event_filter,
                 permanent_filter: Some(permanent_filter),
                 extra_count: 1,
@@ -484,15 +484,25 @@ pub(super) fn parse_trigger_doubler(ts: &mut TokenStream<'_>) -> PResult<StaticA
         } else {
             ts.restore(ocp);
         }
-        let matched_event = (ts.eat_any_phrase(&[
-            &["entering", "or", "leaving", "the", "battlefield"],
-            &["entering", "the", "battlefield"],
-            &["dealing", "combat", "damage", "to", "a", "player"],
-        ]) || ts.eat_any_word(&["entering", "dying", "attacking"]))
-            && ts.eat_phrase(&["causes", "a", "triggered", "ability", "of"]);
-        if matched_event && let Some(permanent_filter) = parse_doubler_tail(ts) {
+        let kind_opt = if ts.eat_phrase(&["entering", "or", "leaving", "the", "battlefield"]) {
+            Some(TriggerModifierKind::AdditionalOnEntersOrLeaves)
+        } else if ts.eat_phrase(&["entering", "the", "battlefield"]) || ts.eat_word("entering") {
+            Some(TriggerModifierKind::AdditionalOnEnters)
+        } else if ts.eat_phrase(&["dealing", "combat", "damage", "to", "a", "player"]) {
+            Some(TriggerModifierKind::AdditionalOnCombatDamageToPlayer)
+        } else if ts.eat_word("dying") {
+            Some(TriggerModifierKind::AdditionalOnDies)
+        } else if ts.eat_word("attacking") {
+            Some(TriggerModifierKind::AdditionalOnAttacks)
+        } else {
+            None
+        };
+        if let Some(kind) = kind_opt
+            && ts.eat_phrase(&["causes", "a", "triggered", "ability", "of"])
+            && let Some(permanent_filter) = parse_doubler_tail(ts)
+        {
             return Ok(StaticAbility::TriggerModifier {
-                kind: TriggerModifierKind::AdditionalTriggers,
+                kind,
                 filter: event_filter,
                 permanent_filter: Some(permanent_filter),
                 extra_count: 1,
