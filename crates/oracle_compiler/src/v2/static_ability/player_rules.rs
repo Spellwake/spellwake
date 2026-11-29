@@ -1526,22 +1526,6 @@ pub(super) fn parse_player_static_ability(
                             break;
                         }
                         let mut mode = CastPermissionMode::CastFromZone;
-                        let mut kw_filter: Option<ObjectFilter> = None;
-                        // `using its <kw> ability` (`Brokkos`, `Detective's Phoenix`, `Sabin`, `Timeline Culler`)
-                        {
-                            let ucp = ts.checkpoint();
-                            if ts.eat_phrase(&["using", "its"])
-                                && let Ok(kw) = try_parse(ts, crate::v2::filter::parse_keyword_kind)
-                                && ts.eat_word("ability")
-                            {
-                                kw_filter = Some(ObjectFilter {
-                                    required_keywords: vec![kw],
-                                    ..Default::default()
-                                });
-                            } else {
-                                ts.restore(ucp);
-                            }
-                        }
                         if ts.eat_word("by") {
                             let costs = parse_cost_list(ts).unwrap_or_default();
                             let _ = ts
@@ -1588,7 +1572,7 @@ pub(super) fn parse_player_static_ability(
                             .copied()
                             .map(|zone| StaticAbility::ZoneCastPermission {
                                 player,
-                                filter: kw_filter.clone(),
+                                filter: None,
                                 subject: Some(SubjectRef::SelfObject),
                                 zone: Some(zone),
                                 mode: mode.clone(),

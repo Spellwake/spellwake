@@ -604,11 +604,6 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     ]));
                 }
                 ts.restore(p_cp);
-                let first_target = SubjectRef::TargetObject {
-                    filter: Box::new(flt),
-                    count,
-                    another,
-                };
                 if ts.eat_any_phrase(&[&["or", "suspended", "card"], &["or", "suspended", "cards"]])
                 {
                     let mut susp_flt = ObjectFilter {
@@ -617,15 +612,20 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                         ..Default::default()
                     };
                     super::post_modifiers::parse_filter_post_modifiers(ts, &mut susp_flt)?;
-                    return Ok(SubjectRef::Compound(vec![
-                        first_target,
-                        SubjectRef::TargetObject {
-                            filter: Box::new(susp_flt),
-                            count,
-                            another,
-                        },
-                    ]));
+                    return Ok(SubjectRef::TargetObject {
+                        filter: Box::new(ObjectFilter {
+                            predicates: vec![FilterPredicate::AnyOf(vec![flt, susp_flt])],
+                            ..Default::default()
+                        }),
+                        count,
+                        another,
+                    });
                 }
+                let first_target = SubjectRef::TargetObject {
+                    filter: Box::new(flt),
+                    count,
+                    another,
+                };
                 // Support `<target1>[, <target2>, ...][,] [and | and/or] [up to <N> | another | <N>] [other] target <fltN>`
                 let mut targets = vec![first_target];
                 loop {

@@ -7922,6 +7922,16 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Artifact",
             "Each opponent who controls more creatures than you can't play creature cards. The same is true for artifacts, enchantments, and lands.",
         ),
+        (
+            "Detective's Phoenix",
+            "Creature — Phoenix",
+            "Bestow {R}, Collect evidence 6\nFlying, haste\nYou may cast this card from your graveyard using its bestow ability.\nEnchanted creature gets +2/+2 and has flying and haste.",
+        ),
+        (
+            "Brokkos, Apex of Forever",
+            "Legendary Creature — Nightmare Beast Elemental",
+            "Mutate {2}{U/B}{G}{G}\nTrample\nYou may cast this card from your graveyard using its mutate ability.",
+        ),
     ];
 
     for &(name, type_line, oracle_text) in must_fail_closed {
@@ -8057,5 +8067,56 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
     assert!(
         !triska_json.contains("\"player\":\"EachPlayer\",\"mutation\":{\"Action\":\"LoseGame\"}"),
         "Triskaidekaphobia must NOT make EachPlayer lose the game when one player has 13 life: {triska_json}"
+    );
+
+    // Round 12 positive deep-IR guards:
+    // 1. `Jhoira's Timebug` emits a single disjunctive `TargetObject` with `FilterPredicate::AnyOf`
+    //    (NOT a 2-target conjunctive `SubjectRef::Compound`).
+    let timebug = compile_card_v2(
+        &CardInput {
+            oracle_id: "Jhoira's Timebug",
+            name: "Jhoira's Timebug",
+            layout: "normal",
+            faces: vec![FaceInput {
+                name: "Jhoira's Timebug",
+                type_line: "Artifact Creature — Insect",
+                oracle_text: "{T}: Choose target permanent you control or suspended card you own. If that permanent or card has a time counter on it, you may remove a time counter from it or put another time counter on it.",
+            }],
+        },
+        &vocab,
+    );
+    assert!(
+        timebug.strictly_compiled,
+        "Jhoira's Timebug must compile strictly"
+    );
+    let timebug_json = serde_json::to_string(&timebug.faces[0].abilities).unwrap();
+    assert!(
+        timebug_json.contains("\"AnyOf\"") && !timebug_json.contains("\"Compound\""),
+        "Jhoira's Timebug must use single disjunctive TargetObject with AnyOf, got: {timebug_json}"
+    );
+
+    // 2. `Amplifire` propagates `UntilYourNextTurn` onto inner `SetDynamicBasePT` (never `Permanent`)
+    let amplifire = compile_card_v2(
+        &CardInput {
+            oracle_id: "Amplifire",
+            name: "Amplifire",
+            layout: "normal",
+            faces: vec![FaceInput {
+                name: "Amplifire",
+                type_line: "Creature — Elemental",
+                oracle_text: "At the beginning of your upkeep, reveal cards from the top of your library until you reveal a creature card. Until your next turn, this creature's base power becomes twice that card's power and its base toughness becomes twice that card's toughness. Put the revealed cards on the bottom of your library in a random order.",
+            }],
+        },
+        &vocab,
+    );
+    assert!(
+        amplifire.strictly_compiled,
+        "Amplifire must compile strictly"
+    );
+    let amplifire_json = serde_json::to_string(&amplifire.faces[0].abilities).unwrap();
+    assert!(
+        amplifire_json.contains("\"SetDynamicBasePT\"")
+            && !amplifire_json.contains("\"duration\":\"Permanent\""),
+        "Amplifire must propagate UntilYourNextTurn onto inner SetDynamicBasePT, got: {amplifire_json}"
     );
 }

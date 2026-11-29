@@ -961,32 +961,38 @@ fn tokens_have_explicit_eot(tokens: &[Token<'_>]) -> bool {
     has_until_eot || has_this_turn
 }
 
-fn propagate_scoped_duration(effects: &mut [Effect], duration: &Duration) {
+fn propagate_scoped_duration(effects: &mut [Effect], duration: &Duration, overwrite_eot: bool) {
     for eff in effects {
         match eff {
             Effect::MutateObject {
                 duration: inner_dur,
                 ..
             }
+            | Effect::MutatePlayer {
+                duration: inner_dur,
+                ..
+            }
             | Effect::ApplyContinuous {
                 duration: inner_dur,
                 ..
-            } if *inner_dur == Duration::UntilEndOfTurn => {
+            } if *inner_dur == Duration::Permanent
+                || (overwrite_eot && *inner_dur == Duration::UntilEndOfTurn) =>
+            {
                 *inner_dur = duration.clone();
             }
             Effect::Optional { body, .. }
             | Effect::IfPrevious { body, .. }
             | Effect::ForEach { body, .. }
             | Effect::BindVariable { body, .. } => {
-                propagate_scoped_duration(body, duration);
+                propagate_scoped_duration(body, duration, overwrite_eot);
             }
             Effect::BranchCondition {
                 then_body,
                 else_body,
                 ..
             } => {
-                propagate_scoped_duration(then_body, duration);
-                propagate_scoped_duration(else_body, duration);
+                propagate_scoped_duration(then_body, duration, overwrite_eot);
+                propagate_scoped_duration(else_body, duration, overwrite_eot);
             }
             _ => {}
         }
@@ -1942,7 +1948,10 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             if let Some(duration) = scoped_dur
                 && ts.eat_comma()
             {
-                let body = parse_sentence_top(ts)?;
+                let body_start = ts.pos;
+                let mut body = parse_sentence_top(ts)?;
+                let overwrite_eot = !tokens_have_explicit_eot(&ts.tokens[body_start..ts.pos]);
+                propagate_scoped_duration(&mut body, &duration, overwrite_eot);
                 return Ok(vec![Effect::ScopedDuration { duration, body }]);
             }
         }
@@ -1981,11 +1990,9 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         if ts.eat_phrase(phrase) && ts.eat_comma() {
             let body_start = ts.pos;
             let mut body = parse_sentence_top(ts)?;
-            if *duration != Duration::UntilEndOfTurn
-                && !tokens_have_explicit_eot(&ts.tokens[body_start..ts.pos])
-            {
-                propagate_scoped_duration(&mut body, duration);
-            }
+            let overwrite_eot = *duration != Duration::UntilEndOfTurn
+                && !tokens_have_explicit_eot(&ts.tokens[body_start..ts.pos]);
+            propagate_scoped_duration(&mut body, duration, overwrite_eot);
             return Ok(vec![Effect::ScopedDuration {
                 duration: duration.clone(),
                 body,
