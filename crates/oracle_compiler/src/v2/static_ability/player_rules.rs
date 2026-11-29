@@ -283,69 +283,6 @@ pub(super) fn parse_player_static_ability(
                         }
                     }
                     ts.restore(wcp);
-                    let _ = ts.eat_word("who");
-                    // `who controls more <flt> than you can't (cast|play) <flt2> [. The same is true for <types>.]` (`Ward of Bones`)
-                    if ts.eat_phrase(&["controls", "more"])
-                        && let Ok(count_flt) = try_parse(ts, parse_object_filter)
-                        && ts.eat_phrase(&["than", "you", "can't"])
-                        && ts.eat_any_word(&["cast", "play"])
-                        && let Ok(cast_flt) = try_parse(ts, parse_object_filter)
-                    {
-                        let more_cond = ConditionExpr::ControlsMoreThan {
-                            player,
-                            other: PlayerRef::You,
-                            filter: Box::new(count_flt),
-                        };
-                        let mut parts = vec![StaticAbility::CantCastSpellsMatching {
-                            player,
-                            filter: cast_flt,
-                            condition: Some(and_cond(condition.clone(), more_cond)),
-                        }];
-                        let scp = ts.checkpoint();
-                        if ts.eat_period() && ts.eat_phrase(&["the", "same", "is", "true", "for"]) {
-                            let mut extra_types = Vec::new();
-                            while let Some(w) = ts.peek_word() {
-                                if let Some(ct) =
-                                    crate::vocab::lookup_card_type(&w.to_ascii_lowercase())
-                                {
-                                    ts.next_word();
-                                    extra_types.push(ct);
-                                    let _ = ts.eat_comma();
-                                    let _ = ts.eat_word("and");
-                                } else {
-                                    break;
-                                }
-                            }
-                            if !extra_types.is_empty() {
-                                for ct in extra_types {
-                                    let cflt = ObjectFilter {
-                                        any_types: ct,
-                                        ..Default::default()
-                                    };
-                                    let sflt = ObjectFilter {
-                                        any_types: ct,
-                                        any_spell: true,
-                                        ..Default::default()
-                                    };
-                                    let mc = ConditionExpr::ControlsMoreThan {
-                                        player,
-                                        other: PlayerRef::You,
-                                        filter: Box::new(cflt),
-                                    };
-                                    parts.push(StaticAbility::CantCastSpellsMatching {
-                                        player,
-                                        filter: sflt,
-                                        condition: Some(and_cond(condition.clone(), mc)),
-                                    });
-                                }
-                            } else {
-                                ts.restore(scp);
-                            }
-                        } else {
-                            ts.restore(scp);
-                        }
-                        return Ok(wrap_compound(parts));
-                    }
                 }
                 ts.restore(wcp);
             }

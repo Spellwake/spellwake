@@ -510,7 +510,7 @@ pub(super) fn parse_player_or_subject_condition(
                 if ts.eat_word("exactly")
                     && let Some(n) = ts.next_number(false)
                     && let Ok(mut flt) = try_parse(ts, parse_object_filter)
-                    && ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]])
+                    && ts.eat_phrase(&["this", "turn"])
                 {
                     flt.flags = flt.flags.union(FilterFlags::ATTACKED_THIS_TURN);
                     if flt.controller.is_none() {
@@ -550,7 +550,7 @@ pub(super) fn parse_player_or_subject_condition(
                     1
                 };
                 if let Ok(mut flt) = try_parse(ts, parse_object_filter)
-                    && ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]])
+                    && ts.eat_phrase(&["this", "turn"])
                 {
                     flt.flags = flt.flags.union(FilterFlags::ATTACKED_THIS_TURN);
                     return Ok(ConditionExpr::Controls {
@@ -561,9 +561,9 @@ pub(super) fn parse_player_or_subject_condition(
                 }
                 ts.restore(acp);
             }
-            // `<player> (was|were) attacked [this turn|this combat] by [<N> or more] <flt> [this turn|this combat]`
+            // `<player> (was|were) attacked [this turn] by [<N> or more] <flt> [this turn]`
             if ts.eat_any_phrase(&[&["was", "attacked"], &["were", "attacked"]]) {
-                let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
+                let _ = ts.eat_phrase(&["this", "turn"]);
                 if ts.eat_word("by") {
                     let _ = ts.eat_phrase(&["at", "least"]);
                     let min_n = if let Some(n) = ts.next_number(false) {
@@ -573,7 +573,7 @@ pub(super) fn parse_player_or_subject_condition(
                         1
                     };
                     if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
-                        let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
+                        let _ = ts.eat_phrase(&["this", "turn"]);
                         flt.predicates
                             .push(FilterPredicate::AttackedPlayerThisTurn(player));
                         return Ok(cmp_cond(

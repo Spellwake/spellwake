@@ -488,59 +488,6 @@ pub(super) fn parse_player_verb_frame(
                 return Ok((out, ()));
             }
             ts.restore(cant_cp);
-            if ts.eat_phrase(&["can't", "play", "lands"]) {
-                let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
-                let base = apply_continuous(
-                    StaticAbility::CantCastSpellsMatching {
-                        player: actor,
-                        filter: ObjectFilter {
-                            any_types: crate::ast::CardTypeMask::LAND,
-                            ..Default::default()
-                        },
-                        condition: None,
-                    },
-                    duration,
-                );
-                let mut out = {
-                    let icp = ts.checkpoint();
-                    if ts.eat_word("if")
-                        && let Ok(cond) = try_parse(ts, crate::v2::condition::parse_condition)
-                    {
-                        vec![Effect::BranchCondition {
-                            condition: cond,
-                            then_body: vec![base],
-                            else_body: Vec::new(),
-                        }]
-                    } else {
-                        ts.restore(icp);
-                        vec![base]
-                    }
-                };
-                let acp = ts.checkpoint();
-                if ts.eat_phrase(&["and", "can't"])
-                    && let Ok(more) = try_parse(ts, |s| {
-                        super::subject_combat::parse_subject_cant(s, SubjectRef::Player(actor))
-                    })
-                {
-                    let icp2 = ts.checkpoint();
-                    if ts.eat_word("if")
-                        && let Ok(cond2) = try_parse(ts, crate::v2::condition::parse_condition)
-                    {
-                        out.push(Effect::BranchCondition {
-                            condition: cond2,
-                            then_body: more,
-                            else_body: Vec::new(),
-                        });
-                    } else {
-                        ts.restore(icp2);
-                        out.extend(more);
-                    }
-                } else {
-                    ts.restore(acp);
-                }
-                return Ok((out, ()));
-            }
-            ts.restore(cant_cp);
             if ts.eat_phrase(&["can't", "attack"])
                 && let Ok(first_tgt) = try_parse(ts, parse_subject_ref)
             {

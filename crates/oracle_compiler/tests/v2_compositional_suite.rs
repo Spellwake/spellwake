@@ -7917,6 +7917,11 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Creature — Goblin Pirate",
             "Haste\nWhenever you attack, if a Pirate and a Vehicle attacked this combat, draw three cards, then discard two cards.",
         ),
+        (
+            "Ward of Bones",
+            "Artifact",
+            "Each opponent who controls more creatures than you can't play creature cards. The same is true for artifacts, enchantments, and lands.",
+        ),
     ];
 
     for &(name, type_line, oracle_text) in must_fail_closed {
@@ -8024,5 +8029,33 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         ),
         "Louisoix's Sacrifice must emit single TargetObject with FilterPredicate::AnyOf, got: {:#?}",
         louisoix.faces[0].spell_effects
+    );
+
+    // 3. `Triskaidekaphobia` binds inner lose-game actor to `PlayerRef::ThatPlayer` inside `ForEach(Player(EachPlayer))`
+    let triska = compile_card_v2(
+        &CardInput {
+            oracle_id: "Triskaidekaphobia",
+            name: "Triskaidekaphobia",
+            layout: "normal",
+            faces: vec![FaceInput {
+                name: "Triskaidekaphobia",
+                type_line: "Enchantment",
+                oracle_text: "At the beginning of your upkeep, choose one —\n• Each player with exactly 13 life loses the game, then each player gains 1 life.\n• Each player with exactly 13 life loses the game, then each player loses 1 life.",
+            }],
+        },
+        &vocab,
+    );
+    assert!(
+        triska.strictly_compiled,
+        "Triskaidekaphobia must compile strictly"
+    );
+    let triska_json = serde_json::to_string(&triska.faces[0].abilities).unwrap();
+    assert!(
+        triska_json.contains("\"player\":\"ThatPlayer\",\"mutation\":{\"Action\":\"LoseGame\"}"),
+        "Triskaidekaphobia inner LoseGame must target ThatPlayer, got: {triska_json}"
+    );
+    assert!(
+        !triska_json.contains("\"player\":\"EachPlayer\",\"mutation\":{\"Action\":\"LoseGame\"}"),
+        "Triskaidekaphobia must NOT make EachPlayer lose the game when one player has 13 life: {triska_json}"
     );
 }

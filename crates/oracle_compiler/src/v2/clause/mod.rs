@@ -3871,7 +3871,8 @@ fn parse_single_clause(
                 if ts.eat_phrase(&["with", "exactly"])
                     && let Some(n) = ts.next_number(false)
                     && ts.eat_word("life")
-                    && let Ok((body, _)) = try_parse(ts, |s| parse_player_verb_frame(s, player))
+                    && let Ok((body, _)) =
+                        try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
                 {
                     let branch = Effect::BranchCondition {
                         condition: crate::v2::ir::ConditionExpr::Compare {

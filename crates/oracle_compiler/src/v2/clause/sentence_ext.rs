@@ -2854,11 +2854,16 @@ pub(super) fn parse_player_relative_clause(
         && let Ok(src_flt) = try_parse(ts, parse_object_filter)
         && ts.eat_phrase(&["this", "turn"])
     {
-        let body_opt = if let Ok((b, ())) = try_parse(ts, |s| parse_player_verb_frame(s, player)) {
+        let body_opt = if let Ok((b, ())) =
+            try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
+        {
             Some(b)
         } else if ts.eat_word("can't") {
             try_parse(ts, |s| {
-                super::subject_combat::parse_subject_cant(s, SubjectRef::Player(player))
+                super::subject_combat::parse_subject_cant(
+                    s,
+                    SubjectRef::Player(PlayerRef::ThatPlayer),
+                )
             })
             .ok()
         } else {
