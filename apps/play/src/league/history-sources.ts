@@ -12,6 +12,8 @@ export type HistoryMatch = {
   games: { you: number; them: number } | null;
   /** When the match started, as an instant. */
   startedAt: string;
+  /** Whether the viewer went first in Game 1, when known. */
+  wentFirst?: boolean | null;
 };
 
 /** A match in the list; its facts are null while they are still being read. */

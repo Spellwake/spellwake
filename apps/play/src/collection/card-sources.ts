@@ -321,3 +321,36 @@ export function orderPrintings(
       a.finish.localeCompare(b.finish),
   );
 }
+
+/**
+ * Count copies of this Oracle card owned across printings other than `currentPrintingId`.
+ * Reflects Spellwake's paper-true legality rule: any owned printing satisfies format legality.
+ */
+export function otherPrintingsOwned(
+  card: OwnedCard,
+  currentPrintingId: string,
+): { copies: number; printingCount: number } {
+  let copies = 0;
+  let printingCount = 0;
+  for (const printing of card.printings) {
+    if (printing.id === currentPrintingId || printing.copies <= 0) continue;
+    copies += printing.copies;
+    printingCount += 1;
+  }
+  return { copies, printingCount };
+}
+
+/** Terse note surfaced when copies of the same card are owned in alternate printings. */
+export function otherPrintingLabel(
+  card: OwnedCard,
+  currentPrintingId: string,
+): string | null {
+  const { copies, printingCount } = otherPrintingsOwned(
+    card,
+    currentPrintingId,
+  );
+  if (copies <= 0 || printingCount <= 0) return null;
+  return printingCount === 1
+    ? `Also own ${copies} in another printing`
+    : `Also own ${copies} in ${printingCount} other printings`;
+}

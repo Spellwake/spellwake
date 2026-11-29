@@ -16,6 +16,11 @@ use uuid::Uuid;
 
 /// Domain prefix for deterministic SHA-256 counter-mode `EntropyTape` derivation.
 pub const ENTROPY_TAPE_KDF_DOMAIN: &str = "spellwake-entropy-v1:tape:";
+/// Domain prefix for deterministic committed Game 1 opening d20 play/draw rolls.
+pub const ENTROPY_OPENING_D20_DOMAIN: &str = "spellwake-entropy-v1:opening-d20:";
+
+/// Unbiased u32 rejection limit for uniform d20 rolls: `floor(2^32 / 20) * 20`.
+const OPENING_D20_REJECTION_LIMIT: u32 = 4_294_967_280;
 
 /// Typed error when verifying a game's cryptographic commit-reveal shuffle bundle.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +29,7 @@ pub enum ShuffleProofError {
     UnsupportedAlgorithm(String),
     CommitmentMismatch,
     NonContiguousTape,
+    OpeningRollReplayMismatch,
     ShuffleReplayMismatch { index: usize },
     DrawReplayMismatch { index: usize },
 }
@@ -40,6 +46,9 @@ impl fmt::Display for ShuffleProofError {
             }
             Self::NonContiguousTape => {
                 f.write_str("entropy draw records do not cover [0..final_position] contiguously")
+            }
+            Self::OpeningRollReplayMismatch => {
+                f.write_str("committed opening d20 play/draw roll does not match master seed")
             }
             Self::ShuffleReplayMismatch { index } => {
                 write!(
@@ -156,6 +165,101 @@ pub struct VerifiedDrawEntry {
     pub after: Option<Vec<u64>>,
 }
 
+/// Deterministically derive one unbiased d20 roll (`1..=20`) from the pre-game
+/// committed `(game_id, master_seed_hex)` for `(round_index, seat_pos)`.
+///
+/// Matches Postgres `app.derive_committed_opening_d20` and the browser Web Crypto
+/// verifier bit-for-bit.
+#[must_use]
+pub fn derive_opening_d20_roll(
+    game_id: Uuid,
+    master_seed_hex: &str,
+    round_index: usize,
+    seat_pos: usize,
+) -> u8 {
+    let game_str = game_id.hyphenated().to_string();
+    let mut attempt = 0u32;
+    loop {
+        let mut hasher = Sha256::new();
+        hasher.update(ENTROPY_OPENING_D20_DOMAIN.as_bytes());
+        hasher.update(game_str.as_bytes());
+        hasher.update(b":");
+        hasher.update(master_seed_hex.as_bytes());
+        hasher.update(b":");
+        hasher.update(round_index.to_string().as_bytes());
+        hasher.update(b":");
+        hasher.update(seat_pos.to_string().as_bytes());
+        hasher.update(b":");
+        hasher.update(attempt.to_string().as_bytes());
+        let digest = hasher.finalize();
+        let word = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]);
+        if word < OPENING_D20_REJECTION_LIMIT {
+            return u8::try_from((word % 20) + 1).expect("d20 roll always fits in u8");
+        }
+        attempt = attempt
+            .checked_add(1)
+            .expect("opening d20 rejection attempt overflow");
+    }
+}
+
+/// Deterministically replay all Game 1 opening d20 tiebreaker rounds for ordered `seat_ids`,
+/// returning `(roll_rounds, chooser_seat_id)`.
+///
+/// # Errors
+/// Returns [`ShuffleProofError::OpeningRollReplayMismatch`] if `seat_ids` has fewer than 2
+/// or more than 6 seats, or contains duplicate seat IDs.
+pub fn replay_opening_d20_rolls(
+    game_id: Uuid,
+    master_seed_hex: &str,
+    seat_ids: &[Uuid],
+) -> Result<(Vec<Vec<u8>>, Uuid), ShuffleProofError> {
+    if !(2..=6).contains(&seat_ids.len()) {
+        return Err(ShuffleProofError::OpeningRollReplayMismatch);
+    }
+    let unique_count = seat_ids
+        .iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    if unique_count != seat_ids.len() {
+        return Err(ShuffleProofError::OpeningRollReplayMismatch);
+    }
+
+    let mut contenders: Vec<Uuid> = seat_ids.to_vec();
+    let mut rounds: Vec<Vec<u8>> = Vec::new();
+    let mut round_index = 0usize;
+
+    while contenders.len() > 1 {
+        let round_rolls: Vec<u8> = (0..contenders.len())
+            .map(|seat_pos| {
+                derive_opening_d20_roll(game_id, master_seed_hex, round_index, seat_pos)
+            })
+            .collect();
+        let highest = round_rolls.iter().copied().max().unwrap_or(0);
+        contenders = contenders
+            .into_iter()
+            .zip(&round_rolls)
+            .filter_map(|(seat, &face)| (face == highest).then_some(seat))
+            .collect();
+        rounds.push(round_rolls);
+        round_index = round_index.saturating_add(1);
+    }
+
+    let chooser = contenders
+        .first()
+        .copied()
+        .ok_or(ShuffleProofError::OpeningRollReplayMismatch)?;
+    Ok((rounds, chooser))
+}
+
+/// Wire proof payload for Game 1 committed opening d20 play/draw rolls.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpeningRollProof {
+    pub seat_ids: Vec<Uuid>,
+    pub roll_rounds: Vec<Vec<u8>>,
+    pub chooser_seat_id: Uuid,
+}
+
 /// Post-match revealed commit-reveal proof bundle for one completed game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -166,6 +270,8 @@ pub struct ShuffleProofBundle {
     pub master_seed: String,
     pub final_entropy_position: usize,
     pub draws: Vec<VerifiedDrawEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening_roll: Option<OpeningRollProof>,
 }
 
 /// Summary returned after verifying a complete [`ShuffleProofBundle`].
@@ -174,6 +280,7 @@ pub struct ShuffleProofBundle {
 pub struct ShuffleVerificationResult {
     pub commitment_verified: bool,
     pub contiguous_tape_verified: bool,
+    pub opening_roll_verified: bool,
     pub shuffles_verified: usize,
     pub random_draws_verified: usize,
     pub final_entropy_position: usize,
@@ -183,7 +290,8 @@ pub struct ShuffleVerificationResult {
 ///
 /// # Errors
 /// Rejects malformed seeds, mismatched SHA-256 commitments, non-contiguous tape spans,
-/// or any shuffle / coin-flip / uniform-index draw whose replay diverges from the tape.
+/// tampered Game 1 opening d20 rolls, or any shuffle / coin-flip / uniform-index draw
+/// whose replay diverges from the tape.
 pub fn verify_shuffle_proof(
     bundle: &ShuffleProofBundle,
 ) -> Result<ShuffleVerificationResult, ShuffleProofError> {
@@ -197,6 +305,17 @@ pub fn verify_shuffle_proof(
     if expected_commitment != bundle.seed_commitment {
         return Err(ShuffleProofError::CommitmentMismatch);
     }
+
+    let opening_roll_verified = if let Some(opening) = &bundle.opening_roll {
+        let (expected_rounds, expected_chooser) =
+            replay_opening_d20_rolls(bundle.game_id, &bundle.master_seed, &opening.seat_ids)?;
+        if expected_rounds != opening.roll_rounds || expected_chooser != opening.chooser_seat_id {
+            return Err(ShuffleProofError::OpeningRollReplayMismatch);
+        }
+        true
+    } else {
+        false
+    };
 
     let engine_records: Vec<EntropyDrawRecord> = bundle
         .draws
@@ -263,6 +382,7 @@ pub fn verify_shuffle_proof(
     Ok(ShuffleVerificationResult {
         commitment_verified: true,
         contiguous_tape_verified: true,
+        opening_roll_verified,
         shuffles_verified,
         random_draws_verified,
         final_entropy_position: bundle.final_entropy_position,
@@ -304,12 +424,22 @@ mod tests {
         let (coin, end2) = replay_flip_coin(&words, end1).unwrap();
         let (pick, end3) = replay_uniform_index(&words, end2, 7).unwrap();
 
+        let seat_a = Uuid::parse_str("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa").unwrap();
+        let seat_b = Uuid::parse_str("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb").unwrap();
+        let (opening_rounds, opening_chooser) =
+            replay_opening_d20_rolls(game_id, master_seed, &[seat_a, seat_b]).unwrap();
+
         let bundle = ShuffleProofBundle {
             game_id,
             algorithm: SHUFFLE_ALGORITHM.to_owned(),
             seed_commitment: commitment.clone(),
             master_seed: master_seed.to_owned(),
             final_entropy_position: end3,
+            opening_roll: Some(OpeningRollProof {
+                seat_ids: vec![seat_a, seat_b],
+                roll_rounds: opening_rounds.clone(),
+                chooser_seat_id: opening_chooser,
+            }),
             draws: vec![
                 VerifiedDrawEntry {
                     kind: WireDrawKind::Shuffle,
@@ -344,8 +474,21 @@ mod tests {
         let result = verify_shuffle_proof(&bundle).unwrap();
         assert!(result.commitment_verified);
         assert!(result.contiguous_tape_verified);
+        assert!(result.opening_roll_verified);
         assert_eq!(result.shuffles_verified, 1);
         assert_eq!(result.random_draws_verified, 2);
+
+        // Tampering with the committed opening d20 roll fails verification.
+        let mut bad_opening = bundle.clone();
+        bad_opening.opening_roll.as_mut().unwrap().chooser_seat_id = if opening_chooser == seat_a {
+            seat_b
+        } else {
+            seat_a
+        };
+        assert_eq!(
+            verify_shuffle_proof(&bad_opening),
+            Err(ShuffleProofError::OpeningRollReplayMismatch)
+        );
 
         // Tampering with the revealed seed fails commitment verification.
         let mut bad_seed = bundle.clone();

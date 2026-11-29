@@ -307,25 +307,41 @@ function TermsAndConditions(): ReactElement {
         <p className={s.body}>
           Treat other players with respect everywhere on Spellwake, including
           matches, chat, trades, usernames and deck names. We don’t put up with
-          harassment, hate speech, cheating or abusing the system.
+          harassment, hate speech, cheating, draft pod collusion, rapid Turn-0/1
+          forfeit botting, deliberate client-spam exploits or abusing the
+          system.
         </p>
         <p className={s.body}>
-          If you cross that line, we reserve the right to restrict or ban your
-          account, regardless of your Patreon membership, cosmetic purchases or
-          supporter status, with no refund except where required by law. If you
-          think a ban was a mistake, you can appeal for review.
+          If you cross that line, we reserve the right to apply cooldowns,
+          forfeit matches, or restrict or ban your account, regardless of your
+          Patreon membership, cosmetic purchases or supporter status, with no
+          refund except where required by law. If you think a ban was a mistake,
+          you can appeal for review.
         </p>
       </section>
       <section className={s.part} aria-labelledby="terms-liability">
         <h4 id="terms-liability" className={s.partHeading}>
-          Availability and liability
+          Availability, server faults and liability
         </h4>
         <p className={s.body}>
           Spellwake is provided “as is” and “as available.” We work to keep
           games reliable and data safe, but we cannot guarantee uninterrupted or
-          error-free service. To the extent permitted by law, Spellwake and its
-          contributors are not liable for indirect or incidental damages, lost
-          virtual items or service interruptions.
+          error-free service or compensate for your own local network or device
+          issues.
+        </p>
+        <p className={s.body}>
+          When a verified Spellwake server crash or operational outage interrupts
+          a live Collection Play Limited, Swiss or Ante match, we pause match
+          clocks, mark unrecoverable games as no-contest, and automatically
+          restore your escrowed or burned in-game coin and pack entries without
+          penalizing honest players. Confirmed rules-engine, RNG or matchmaking
+          bugs affecting live play are disclosed publicly in our changelogs and
+          incident notes.
+        </p>
+        <p className={s.body}>
+          To the extent permitted by law, Spellwake and its contributors are not
+          liable for indirect or incidental damages, lost virtual items or
+          service interruptions.
         </p>
       </section>
       <section className={s.part} aria-labelledby="notice-wizards">

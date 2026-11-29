@@ -1163,6 +1163,13 @@
     ]
   },
   {
+    "name": "read_limited_pod_roster",
+    "arguments": "p_event uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_match_ante",
     "arguments": "p_match uuid",
     "roles": [

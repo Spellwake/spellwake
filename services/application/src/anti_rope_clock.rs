@@ -179,6 +179,132 @@ pub fn account_bo3_decision(
     }
 }
 
+/// Rolling lookback window (10 minutes) for Collection Play Turn-0/1 rapid-concede checks.
+pub const RAPID_CONCEDE_WINDOW_SECONDS: i64 = 10 * 60;
+/// Minimum number of rapid Turn-0/1 Collection Play losses within 10 minutes before cooldown applies.
+pub const RAPID_CONCEDE_THRESHOLD: usize = 3;
+
+/// Compute remaining anti-forfeit-bot cooldown seconds for Collection Play matchmaking given
+/// timestamps (UTC epoch seconds) of rapid Turn-0/1 losses in matchmade Collection Play games.
+///
+/// Mirrors Postgres `app.rapid_concede_cooldown_seconds`:
+/// - `0..=2` rapid losses in 10 minutes: `0s` (zero penalty for occasional bad mulligans)
+/// - `3` rapid losses: `120s` (2 minutes)
+/// - `4` rapid losses: `300s` (5 minutes)
+/// - `5+` rapid losses: `900s` (15 minutes)
+#[must_use]
+pub fn rapid_concede_cooldown_remaining_seconds(
+    now_epoch_secs: i64,
+    rapid_loss_epochs: &[i64],
+) -> u64 {
+    let window_start = now_epoch_secs.saturating_sub(RAPID_CONCEDE_WINDOW_SECONDS);
+    let mut recent_count: usize = 0;
+    let mut latest_loss: Option<i64> = None;
+
+    for &ts in rapid_loss_epochs {
+        if ts >= window_start && ts <= now_epoch_secs {
+            recent_count = recent_count.saturating_add(1);
+            latest_loss = Some(latest_loss.map_or(ts, |prev| prev.max(ts)));
+        }
+    }
+
+    if recent_count < RAPID_CONCEDE_THRESHOLD {
+        return 0;
+    }
+
+    let Some(latest) = latest_loss else {
+        return 0;
+    };
+
+    let cooldown_secs: i64 = match recent_count {
+        0..=2 => 0,
+        3 => 120,
+        4 => 300,
+        _ => 900,
+    };
+
+    let cooldown_end = latest.saturating_add(cooldown_secs);
+    let remaining = cooldown_end.saturating_sub(now_epoch_secs);
+    u64::try_from(remaining.max(0)).unwrap_or(0)
+}
+
+/// Non-gameplay table broadcast event kinds capped server-side to prevent hover-spam,
+/// cosmetic/animation-spam, and chat-flood client lag exploits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TableBroadcastKind {
+    HoverHighlight,
+    Emote,
+    CosmeticTrigger,
+    ChatMessage,
+}
+
+impl TableBroadcastKind {
+    /// Burst capacity (scaled by 1,000 milli-tokens for exact integer arithmetic).
+    #[must_use]
+    const fn capacity_milli(self) -> u64 {
+        match self {
+            Self::HoverHighlight => 8_000,  // burst 8 hovers
+            Self::Emote => 2_000,           // burst 2 emotes
+            Self::CosmeticTrigger => 3_000, // burst 3 cosmetic animations
+            Self::ChatMessage => 4_000,     // burst 4 chat lines
+        }
+    }
+
+    /// Refill rate in milli-tokens per second (`1_000` = 1 event/sec).
+    #[must_use]
+    const fn refill_milli_per_sec(self) -> u64 {
+        match self {
+            Self::HoverHighlight => 4_000,  // 4 hovers/sec sustained
+            Self::Emote => 500,             // 1 emote every 2s sustained
+            Self::CosmeticTrigger => 1_000, // 1 cosmetic trigger/sec sustained
+            Self::ChatMessage => 1_000,     // 1 chat message/sec sustained
+        }
+    }
+}
+
+/// Exact integer token-bucket rate limiter for one `(seat, TableBroadcastKind)` stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableBroadcastRateLimiter {
+    kind: TableBroadcastKind,
+    tokens_milli: u64,
+    last_refill_ms: u64,
+}
+
+impl TableBroadcastRateLimiter {
+    /// Create a full bucket initialized at `now_ms`.
+    #[must_use]
+    pub const fn new(kind: TableBroadcastKind, now_ms: u64) -> Self {
+        Self {
+            kind,
+            tokens_milli: kind.capacity_milli(),
+            last_refill_ms: now_ms,
+        }
+    }
+
+    /// Admit or drop one inbound client table broadcast at `now_ms`.
+    /// Returns `true` when admitted and `false` when rate-limited (dropped silently server-side).
+    pub fn allow(&mut self, now_ms: u64) -> bool {
+        let elapsed_ms = now_ms.saturating_sub(self.last_refill_ms);
+        if elapsed_ms > 0 {
+            let added = elapsed_ms.saturating_mul(self.kind.refill_milli_per_sec()) / 1_000;
+            if added > 0 {
+                self.tokens_milli = self
+                    .tokens_milli
+                    .saturating_add(added)
+                    .min(self.kind.capacity_milli());
+                self.last_refill_ms = now_ms;
+            }
+        }
+        if self.tokens_milli >= 1_000 {
+            self.tokens_milli -= 1_000;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,5 +396,62 @@ mod tests {
         let (remaining, disp) = account_bo3_decision(BO3_OVERALL_BANK_MS, 185_000, 2_000, false);
         assert_eq!(remaining, BO3_OVERALL_BANK_MS - 183_000);
         assert_eq!(disp, ClockTimeoutDisposition::AutoConcedeSeat);
+    }
+
+    #[test]
+    fn rapid_concede_cooldown_escalates_on_forfeit_bot_bursts_without_punishing_normal_play() {
+        let now = 50_000;
+        // 0, 1, or 2 Turn-0/1 losses in 10 min never trigger a cooldown.
+        assert_eq!(rapid_concede_cooldown_remaining_seconds(now, &[]), 0);
+        assert_eq!(
+            rapid_concede_cooldown_remaining_seconds(now, &[now - 120, now - 30]),
+            0
+        );
+        // 3 rapid losses -> 120s cooldown from latest loss (30s ago -> 90s remaining).
+        assert_eq!(
+            rapid_concede_cooldown_remaining_seconds(now, &[now - 400, now - 200, now - 30]),
+            90
+        );
+        // 4 rapid losses -> 300s cooldown from latest loss (60s ago -> 240s remaining).
+        assert_eq!(
+            rapid_concede_cooldown_remaining_seconds(
+                now,
+                &[now - 500, now - 300, now - 150, now - 60]
+            ),
+            240
+        );
+        // 5+ rapid losses -> 900s cooldown from latest loss (100s ago -> 800s remaining).
+        assert_eq!(
+            rapid_concede_cooldown_remaining_seconds(
+                now,
+                &[now - 550, now - 400, now - 300, now - 200, now - 100]
+            ),
+            800
+        );
+        // Expired losses outside the 10-minute lookback window do not count.
+        assert_eq!(
+            rapid_concede_cooldown_remaining_seconds(now, &[now - 700, now - 650, now - 30]),
+            0
+        );
+    }
+
+    #[test]
+    fn table_broadcast_rate_limiter_blocks_hover_and_cosmetic_spam_and_refills_cleanly() {
+        let mut hover = TableBroadcastRateLimiter::new(TableBroadcastKind::HoverHighlight, 1_000);
+        // Burst of 8 hovers admitted immediately, 9th dropped.
+        for _ in 0..8 {
+            assert!(hover.allow(1_000));
+        }
+        assert!(!hover.allow(1_000));
+        // After 250ms at 4 hovers/sec, 1 hover refills cleanly.
+        assert!(hover.allow(1_250));
+        assert!(!hover.allow(1_250));
+
+        let mut emote = TableBroadcastRateLimiter::new(TableBroadcastKind::Emote, 0);
+        assert!(emote.allow(0));
+        assert!(emote.allow(0));
+        assert!(!emote.allow(500));
+        // Emotes refill at 1 every 2,000ms.
+        assert!(emote.allow(2_000));
     }
 }
