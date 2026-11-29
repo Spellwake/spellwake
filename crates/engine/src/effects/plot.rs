@@ -43,6 +43,7 @@ impl EffectWindow {
         }
         let mut time = 0;
         let foretell_cost = ManaCost::generic(2.into());
+        let mut granted_foretell_discount: Option<u8> = None;
         let price = match action {
             ExileHandAction::Plot => {
                 validate_main_phase(&self.window, Some(turn), actor)?;
@@ -53,11 +54,22 @@ impl EffectWindow {
             }
             ExileHandAction::Foretell => {
                 crate::actions::validate_land_timing(&self.window, Some(turn), actor, true)?;
-                if !matches!(
-                    card.printed_text.exile_action,
-                    Some(ExileAction::Foretell(_))
-                ) {
-                    return Err(EffectError::InvalidCastResource);
+                let printed_foretell = !card.abilities.cast_abilities_removed
+                    && matches!(
+                        card.printed_text.exile_action,
+                        Some(ExileAction::Foretell(_))
+                    );
+                if !printed_foretell {
+                    let discount = card.keywords.iter().find_map(|kw| match kw {
+                        KeywordAbility::ForetellReduced { generic_discount } => {
+                            Some(*generic_discount)
+                        }
+                        _ => None,
+                    });
+                    let Some(discount) = discount else {
+                        return Err(EffectError::InvalidCastResource);
+                    };
+                    granted_foretell_discount = Some(discount);
                 }
                 &foretell_cost
             }
@@ -126,6 +138,11 @@ impl EffectWindow {
                 next.characteristics
                     .foretold
                     .insert(moved.after.id(), turn.position().number);
+                if let Some(discount) = granted_foretell_discount {
+                    next.characteristics
+                        .foretold_granted_discount
+                        .insert(moved.after.id(), discount);
+                }
                 (
                     EventCause::Foretell {
                         actor,

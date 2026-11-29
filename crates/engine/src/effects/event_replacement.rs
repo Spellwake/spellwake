@@ -14,6 +14,87 @@ use crate::{
     token::TokenRecipients,
 };
 
+fn is_supported_inline_player_selector(sel: &crate::toolbox::PlayerSelector) -> bool {
+    matches!(
+        sel,
+        crate::toolbox::PlayerSelector::Resolving(_)
+            | crate::toolbox::PlayerSelector::Fixed(_)
+            | crate::toolbox::PlayerSelector::Group(
+                AffectedPlayers::One(_)
+                    | AffectedPlayers::EachPlayer
+                    | AffectedPlayers::EachOpponent
+                    | AffectedPlayers::EachOtherPlayer
+            )
+            | crate::toolbox::PlayerSelector::EachOtherOpponent
+    )
+}
+
+fn is_supported_inline_query_zone(zone: &crate::toolbox::QueryZone) -> bool {
+    match zone {
+        crate::toolbox::QueryZone::Battlefield | crate::toolbox::QueryZone::Exile => true,
+        crate::toolbox::QueryZone::BattlefieldControlledBy(p)
+        | crate::toolbox::QueryZone::Library(p)
+        | crate::toolbox::QueryZone::Graveyard(p)
+        | crate::toolbox::QueryZone::Hand(p)
+        | crate::toolbox::QueryZone::ExileOwnedBy(p) => is_supported_inline_player_selector(p),
+        _ => false,
+    }
+}
+
+fn is_supported_inline_object_query(query: &crate::toolbox::ObjectQuery) -> bool {
+    match query {
+        crate::toolbox::ObjectQuery::Empty
+        | crate::toolbox::ObjectQuery::Fixed(_)
+        | crate::toolbox::ObjectQuery::Source
+        | crate::toolbox::ObjectQuery::LastMoved
+        | crate::toolbox::ObjectQuery::Revealed
+        | crate::toolbox::ObjectQuery::Bound(_)
+        | crate::toolbox::ObjectQuery::BoundFiltered { .. } => true,
+        crate::toolbox::ObjectQuery::EffectSubject(subject) => matches!(
+            subject.as_ref(),
+            EffectSubject::AbilitySource | EffectSubject::Matching(_)
+        ),
+        crate::toolbox::ObjectQuery::ZoneScan { zone, slice, .. } => {
+            is_supported_inline_query_zone(zone)
+                && matches!(
+                    slice,
+                    crate::toolbox::QuerySlice::All
+                        | crate::toolbox::QuerySlice::Top(_)
+                        | crate::toolbox::QuerySlice::Bottom(_)
+                )
+        }
+        crate::toolbox::ObjectQuery::Filtered { source, .. }
+        | crate::toolbox::ObjectQuery::Take { source, .. } => {
+            is_supported_inline_object_query(source)
+        }
+        crate::toolbox::ObjectQuery::Difference(a, b)
+        | crate::toolbox::ObjectQuery::Intersect(a, b) => {
+            is_supported_inline_object_query(a) && is_supported_inline_object_query(b)
+        }
+        crate::toolbox::ObjectQuery::Union(qs) => qs.iter().all(is_supported_inline_object_query),
+        _ => false,
+    }
+}
+
+fn is_supported_inline_condition(cond: &crate::toolbox::ConditionExpr) -> bool {
+    match cond {
+        crate::toolbox::ConditionExpr::Always(_)
+        | crate::toolbox::ConditionExpr::BoundBool(_)
+        | crate::toolbox::ConditionExpr::Resolution(_)
+        | crate::toolbox::ConditionExpr::Compare { .. } => true,
+        crate::toolbox::ConditionExpr::NonEmpty(q)
+        | crate::toolbox::ConditionExpr::AllMatch { query: q, .. }
+        | crate::toolbox::ConditionExpr::AnyMatch { query: q, .. } => {
+            is_supported_inline_object_query(q)
+        }
+        crate::toolbox::ConditionExpr::Not(inner) => is_supported_inline_condition(inner),
+        crate::toolbox::ConditionExpr::And(cs) | crate::toolbox::ConditionExpr::Or(cs) => {
+            cs.iter().all(is_supported_inline_condition)
+        }
+        crate::toolbox::ConditionExpr::HasTag { .. } => false,
+    }
+}
+
 /// Returns `true` iff every instruction in `body` is faithfully executed by
 /// `EffectWindow::run_inline_replacement_body` without requiring stack/target state.
 pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> bool {
@@ -21,70 +102,44 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
         return false;
     }
     body.instructions.iter().all(|ins| match ins {
-        Instruction::BranchCondition { condition, .. } => {
-            matches!(
-                condition.as_ref(),
-                crate::toolbox::ConditionExpr::Resolution(_)
-            )
-        }
+        Instruction::BranchCondition { condition, .. } => is_supported_inline_condition(condition),
         Instruction::Jump { .. }
         | Instruction::DrawCards(_)
         | Instruction::AdjustLife(_)
         | Instruction::MutatePlayer(_) => true,
         Instruction::ZoneOp(spec) => {
             matches!(spec.selection, crate::toolbox::ZoneSelection::All)
-                && (matches!(
-                    (&spec.source, &spec.destination),
-                    (
-                        crate::toolbox::ObjectQuery::Source,
-                        crate::toolbox::ZoneDest::Exile {
-                            delayed_return: None,
-                            ..
-                        } | crate::toolbox::ZoneDest::Graveyard { .. }
-                            | crate::toolbox::ZoneDest::Hand
-                            | crate::toolbox::ZoneDest::Library {
-                                position: crate::toolbox::LibraryOrderPos::Top
-                                    | crate::toolbox::LibraryOrderPos::Bottom
-                                    | crate::toolbox::LibraryOrderPos::NthFromTop(_)
-                            }
-                    ) | (
-                        crate::toolbox::ObjectQuery::ZoneScan {
-                            zone: crate::toolbox::QueryZone::Battlefield,
-                            ..
-                        },
-                        crate::toolbox::ZoneDest::Graveyard { .. }
-                            | crate::toolbox::ZoneDest::Hand
-                            | crate::toolbox::ZoneDest::Exile {
-                                delayed_return: None,
-                                ..
-                            }
-                    ) | (
-                        crate::toolbox::ObjectQuery::ZoneScan {
-                            zone: crate::toolbox::QueryZone::Library(_),
-                            ..
-                        },
-                        crate::toolbox::ZoneDest::Exile {
-                            face_down: true,
-                            ..
-                        }
-                    )
-                ))
+                && is_supported_inline_object_query(&spec.source)
+                && spec.bind_snapshots.is_none()
+                && spec.shuffle_library.is_none()
+                && match &spec.destination {
+                    crate::toolbox::ZoneDest::None
+                    | crate::toolbox::ZoneDest::RevealOnly
+                    | crate::toolbox::ZoneDest::Graveyard { .. }
+                    | crate::toolbox::ZoneDest::Hand => true,
+                    crate::toolbox::ZoneDest::LookOnly { viewer } => {
+                        is_supported_inline_player_selector(viewer)
+                    }
+                    crate::toolbox::ZoneDest::Exile {
+                        delayed_return: None,
+                        viewer,
+                        ..
+                    } => viewer
+                        .as_ref()
+                        .is_none_or(is_supported_inline_player_selector),
+                    crate::toolbox::ZoneDest::Library { position } => matches!(
+                        position,
+                        crate::toolbox::LibraryOrderPos::Top
+                            | crate::toolbox::LibraryOrderPos::Bottom
+                            | crate::toolbox::LibraryOrderPos::BottomRandom
+                            | crate::toolbox::LibraryOrderPos::NthFromTop(_)
+                    ),
+                    _ => false,
+                }
         }
         Instruction::MutateObject(spec) => {
-            let valid_src = match &spec.source {
-                crate::toolbox::ObjectQuery::Source
-                | crate::toolbox::ObjectQuery::ZoneScan {
-                    zone: crate::toolbox::QueryZone::Battlefield,
-                    ..
-                } => true,
-                crate::toolbox::ObjectQuery::EffectSubject(subject) => matches!(
-                    subject.as_ref(),
-                    EffectSubject::AbilitySource | EffectSubject::Matching(_)
-                ),
-                _ => false,
-            };
             matches!(spec.selection, crate::toolbox::ZoneSelection::All)
-                && valid_src
+                && is_supported_inline_object_query(&spec.source)
                 && matches!(
                     &spec.op,
                     crate::toolbox::ObjectMutation::Counters(
@@ -96,10 +151,9 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                     ))
                 )
         }
-        Instruction::ApplyContinuous(spec) => matches!(
-            &spec.payload,
-            crate::toolbox::ContinuousPayload::TemporaryRule(rule)
-                if matches!(
+        Instruction::ApplyContinuous(spec) => match &spec.payload {
+            crate::toolbox::ContinuousPayload::TemporaryRule(rule) => {
+                matches!(
                     rule.as_ref(),
                     crate::program::TemporaryRuleKind::DamageCantBePrevented
                 ) || matches!(
@@ -116,7 +170,19 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                         }
                     )
                 )
-        ),
+            }
+            crate::toolbox::ContinuousPayload::PlayPermission { player, .. } => {
+                spec.condition.is_none()
+                    && spec.as_emblem.is_none()
+                    && !spec.one_shot
+                    && is_supported_inline_player_selector(player)
+                    && spec
+                        .selector
+                        .as_ref()
+                        .is_some_and(is_supported_inline_object_query)
+            }
+            _ => false,
+        },
         Instruction::CreateTokens { creations } => creations.iter().all(|c| {
             c.base_size.is_none()
                 && matches!(
@@ -130,6 +196,16 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
 
         _ => false,
     })
+}
+
+/// Local execution environment for an inline replacement body.
+#[derive(Default)]
+struct InlineReplacementEnv {
+    bindings: BTreeMap<crate::toolbox::BindingId, Vec<ObjectId>>,
+    bool_bindings: BTreeMap<crate::toolbox::BindingId, bool>,
+    last_moved: Vec<ObjectId>,
+    revealed: Vec<ObjectId>,
+    last_action_count: Option<usize>,
 }
 
 /// Event family eligible for body-based replacement lookup via `find_event_body_replacement`.
@@ -1053,23 +1129,86 @@ impl EffectWindow {
         expr: &crate::program::ValueExpr,
         event_amount: Option<&RulesInteger>,
     ) -> Result<RulesInteger, EffectError> {
-        use crate::program::{EventValueKind, ValueExpr};
+        self.resolve_inline_value_expr_env(
+            rep,
+            expr,
+            event_amount,
+            &InlineReplacementEnv::default(),
+        )
+    }
+
+    fn resolve_inline_value_expr_env(
+        &self,
+        rep: &EventBodyReplacement,
+        expr: &crate::program::ValueExpr,
+        event_amount: Option<&RulesInteger>,
+        inline_env: &InlineReplacementEnv,
+    ) -> Result<RulesInteger, EffectError> {
+        use crate::program::{EventValueKind, MatchObjectRef, ValueExpr};
         match expr {
             ValueExpr::EventValue(EventValueKind::DamagePreventedThisWay) => {
                 Ok(event_amount.cloned().unwrap_or_else(|| 0.into()))
             }
-            ValueExpr::EventValue(EventValueKind::LastActionCount) if event_amount.is_some() => {
-                Ok(event_amount.cloned().unwrap_or_else(|| 0.into()))
+            ValueExpr::EventValue(EventValueKind::LastActionCount) => {
+                if let Some(amount) = event_amount {
+                    Ok(amount.clone())
+                } else if let Some(count) = inline_env.last_action_count {
+                    Ok(RulesInteger::from_usize(count))
+                } else {
+                    Ok(0.into())
+                }
+            }
+            ValueExpr::ObjectMatches {
+                subject: subject @ (MatchObjectRef::RevealedTop | MatchObjectRef::MovedLibraryCard),
+                filter,
+            } => {
+                let evaluated = self.evaluated_characteristics()?;
+                let candidate = match subject {
+                    MatchObjectRef::RevealedTop => inline_env.revealed.first().copied(),
+                    MatchObjectRef::MovedLibraryCard => inline_env.last_moved.first().copied(),
+                    _ => None,
+                };
+                let matched = candidate.is_some_and(|id| {
+                    self.object_passes_filter(id, **filter, rep.controller, rep.source, &evaluated)
+                });
+                Ok(RulesInteger::from(i64::from(matched)))
+            }
+            ValueExpr::BoundCount { binding, filter } => {
+                let Some(ids) = inline_env.bindings.get(binding) else {
+                    return Ok(0.into());
+                };
+                let count = if let Some(flt) = filter {
+                    let evaluated = self.evaluated_characteristics()?;
+                    ids.iter()
+                        .filter(|&&id| {
+                            self.object_passes_filter(
+                                id,
+                                **flt,
+                                rep.controller,
+                                rep.source,
+                                &evaluated,
+                            )
+                        })
+                        .count()
+                } else {
+                    ids.len()
+                };
+                Ok(RulesInteger::from_usize(count))
+            }
+            ValueExpr::QueryCount(query) => {
+                let ids = self.eval_inline_object_query(query, rep, event_amount, inline_env)?;
+                Ok(RulesInteger::from_usize(ids.len()))
             }
             ValueExpr::Scale { expr, factor } => Ok(self
-                .resolve_inline_value_expr(rep, expr, event_amount)?
+                .resolve_inline_value_expr_env(rep, expr, event_amount, inline_env)?
                 .times(factor)),
             ValueExpr::DivConst {
                 expr,
                 divisor,
                 round_up,
             } => {
-                let value = self.resolve_inline_value_expr(rep, expr, event_amount)?;
+                let value =
+                    self.resolve_inline_value_expr_env(rep, expr, event_amount, inline_env)?;
                 let d = usize::from(divisor.get());
                 if d == 2 {
                     Ok(if *round_up {
@@ -1085,13 +1224,13 @@ impl EffectWindow {
                 }
             }
             ValueExpr::Add(a, b) => {
-                let lhs = self.resolve_inline_value_expr(rep, a, event_amount)?;
-                let rhs = self.resolve_inline_value_expr(rep, b, event_amount)?;
+                let lhs = self.resolve_inline_value_expr_env(rep, a, event_amount, inline_env)?;
+                let rhs = self.resolve_inline_value_expr_env(rep, b, event_amount, inline_env)?;
                 Ok(lhs.plus(&rhs))
             }
             ValueExpr::Sub(a, b) => {
-                let lhs = self.resolve_inline_value_expr(rep, a, event_amount)?;
-                let rhs = self.resolve_inline_value_expr(rep, b, event_amount)?;
+                let lhs = self.resolve_inline_value_expr_env(rep, a, event_amount, inline_env)?;
+                let rhs = self.resolve_inline_value_expr_env(rep, b, event_amount, inline_env)?;
                 Ok(lhs.minus(&rhs))
             }
             ValueExpr::Conditional {
@@ -1101,15 +1240,335 @@ impl EffectWindow {
                 then_value,
                 else_value,
             } => {
-                let lhs = self.resolve_inline_value_expr(rep, left, event_amount)?;
-                let rhs = self.resolve_inline_value_expr(rep, right, event_amount)?;
+                let lhs =
+                    self.resolve_inline_value_expr_env(rep, left, event_amount, inline_env)?;
+                let rhs =
+                    self.resolve_inline_value_expr_env(rep, right, event_amount, inline_env)?;
                 if comparison.evaluate(&lhs, &rhs) {
-                    self.resolve_inline_value_expr(rep, then_value, event_amount)
+                    self.resolve_inline_value_expr_env(rep, then_value, event_amount, inline_env)
                 } else {
-                    self.resolve_inline_value_expr(rep, else_value, event_amount)
+                    self.resolve_inline_value_expr_env(rep, else_value, event_amount, inline_env)
                 }
             }
             _ => self.resolve_value_expr_with_source(rep.controller, expr, None, rep.source),
+        }
+    }
+
+    fn resolve_inline_players(
+        &self,
+        sel: &crate::toolbox::PlayerSelector,
+        rep: &EventBodyReplacement,
+    ) -> Result<Vec<SeatId>, EffectError> {
+        match sel {
+            crate::toolbox::PlayerSelector::Resolving(role)
+            | crate::toolbox::PlayerSelector::Group(AffectedPlayers::One(role)) => {
+                Ok(vec![self.resolve_replacement_player(*role, rep)?])
+            }
+            crate::toolbox::PlayerSelector::Fixed(seat) => Ok(vec![*seat]),
+            crate::toolbox::PlayerSelector::Group(AffectedPlayers::EachPlayer) => {
+                Ok(self.window.apnap_players()?.collect())
+            }
+            crate::toolbox::PlayerSelector::Group(
+                AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer,
+            ) => Ok(self
+                .window
+                .apnap_players()?
+                .filter(|seat| *seat != rep.controller)
+                .collect()),
+            crate::toolbox::PlayerSelector::EachOtherOpponent => Ok(self
+                .window
+                .apnap_players()?
+                .filter(|seat| *seat != rep.controller && *seat != rep.affected_player)
+                .collect()),
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    fn eval_inline_query_zone(
+        &self,
+        zone: &crate::toolbox::QueryZone,
+        rep: &EventBodyReplacement,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Result<Vec<ObjectId>, EffectError> {
+        let cards = self.window.cards();
+        match zone {
+            crate::toolbox::QueryZone::Battlefield => Ok(cards
+                .iter()
+                .filter(|obj| obj.zone() == ObjectZone::Battlefield)
+                .map(GameObject::id)
+                .collect()),
+            crate::toolbox::QueryZone::BattlefieldControlledBy(players) => {
+                let seats: BTreeSet<SeatId> = self
+                    .resolve_inline_players(players, rep)?
+                    .into_iter()
+                    .collect();
+                Ok(cards
+                    .iter()
+                    .filter(|obj| {
+                        obj.zone() == ObjectZone::Battlefield
+                            && evaluated
+                                .get(obj.id())
+                                .and_then(|c| c.controller)
+                                .or_else(|| obj.controller())
+                                .is_some_and(|c| seats.contains(&c))
+                    })
+                    .map(GameObject::id)
+                    .collect())
+            }
+            crate::toolbox::QueryZone::Exile => Ok(cards
+                .iter()
+                .filter(|obj| obj.zone() == ObjectZone::Exile)
+                .map(GameObject::id)
+                .collect()),
+            crate::toolbox::QueryZone::ExileOwnedBy(players) => {
+                let seats: BTreeSet<SeatId> = self
+                    .resolve_inline_players(players, rep)?
+                    .into_iter()
+                    .collect();
+                Ok(cards
+                    .iter()
+                    .filter(|obj| obj.zone() == ObjectZone::Exile && seats.contains(&obj.owner()))
+                    .map(GameObject::id)
+                    .collect())
+            }
+            crate::toolbox::QueryZone::Hand(players) => {
+                let seats: BTreeSet<SeatId> = self
+                    .resolve_inline_players(players, rep)?
+                    .into_iter()
+                    .collect();
+                Ok(cards
+                    .iter()
+                    .filter(|obj| {
+                        matches!(obj.zone(), ObjectZone::Hand(_)) && seats.contains(&obj.owner())
+                    })
+                    .map(GameObject::id)
+                    .collect())
+            }
+            crate::toolbox::QueryZone::Library(players) => {
+                let seats = self.resolve_inline_players(players, rep)?;
+                let mut out = Vec::new();
+                for seat in seats {
+                    out.extend(cards.library(seat).iter().copied());
+                }
+                Ok(out)
+            }
+            crate::toolbox::QueryZone::Graveyard(players) => {
+                let seats = self.resolve_inline_players(players, rep)?;
+                let mut out = Vec::new();
+                for seat in seats {
+                    out.extend(cards.graveyard(seat).iter().copied());
+                }
+                Ok(out)
+            }
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    fn eval_inline_object_query(
+        &self,
+        query: &crate::toolbox::ObjectQuery,
+        rep: &EventBodyReplacement,
+        event_amount: Option<&RulesInteger>,
+        inline_env: &InlineReplacementEnv,
+    ) -> Result<Vec<ObjectId>, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        match query {
+            crate::toolbox::ObjectQuery::Empty => Ok(Vec::new()),
+            crate::toolbox::ObjectQuery::Fixed(ids) => Ok(ids
+                .iter()
+                .copied()
+                .filter(|id| self.window.cards().get(*id).is_some())
+                .collect()),
+            crate::toolbox::ObjectQuery::Source => Ok(rep
+                .source
+                .filter(|s| self.window.cards().get(*s).is_some())
+                .into_iter()
+                .collect()),
+            crate::toolbox::ObjectQuery::LastMoved => Ok(inline_env.last_moved.clone()),
+            crate::toolbox::ObjectQuery::Revealed => Ok(inline_env.revealed.clone()),
+            crate::toolbox::ObjectQuery::Bound(b) => {
+                Ok(inline_env.bindings.get(b).cloned().unwrap_or_default())
+            }
+            crate::toolbox::ObjectQuery::BoundFiltered { binding, filter } => Ok(inline_env
+                .bindings
+                .get(binding)
+                .into_iter()
+                .flatten()
+                .copied()
+                .filter(|&id| {
+                    self.object_passes_filter(id, **filter, rep.controller, rep.source, &evaluated)
+                })
+                .collect()),
+            crate::toolbox::ObjectQuery::EffectSubject(subject) => {
+                self.inline_resolve_subject(*subject.as_ref(), rep)
+            }
+            crate::toolbox::ObjectQuery::ZoneScan {
+                zone,
+                filter,
+                slice,
+            } => {
+                let mut ids = self.eval_inline_query_zone(zone, rep, &evaluated)?;
+                match slice {
+                    crate::toolbox::QuerySlice::All => {}
+                    crate::toolbox::QuerySlice::Top(expr) => {
+                        let n = self
+                            .resolve_inline_value_expr_env(rep, expr, event_amount, inline_env)?
+                            .to_usize()
+                            .unwrap_or(0);
+                        ids.truncate(n);
+                    }
+                    crate::toolbox::QuerySlice::Bottom(expr) => {
+                        let n = self
+                            .resolve_inline_value_expr_env(rep, expr, event_amount, inline_env)?
+                            .to_usize()
+                            .unwrap_or(0);
+                        let skip = ids.len().saturating_sub(n);
+                        ids = ids.into_iter().skip(skip).collect();
+                    }
+                    crate::toolbox::QuerySlice::UntilMatch { .. } => {
+                        return Err(EffectError::InconsistentProgram);
+                    }
+                }
+                Ok(ids
+                    .into_iter()
+                    .filter(|&id| {
+                        self.object_passes_filter(
+                            id,
+                            **filter,
+                            rep.controller,
+                            rep.source,
+                            &evaluated,
+                        )
+                    })
+                    .collect())
+            }
+            crate::toolbox::ObjectQuery::Filtered { source, filter } => {
+                let ids = self.eval_inline_object_query(source, rep, event_amount, inline_env)?;
+                Ok(ids
+                    .into_iter()
+                    .filter(|&id| {
+                        self.object_passes_filter(
+                            id,
+                            **filter,
+                            rep.controller,
+                            rep.source,
+                            &evaluated,
+                        )
+                    })
+                    .collect())
+            }
+            crate::toolbox::ObjectQuery::Take { source, count } => {
+                let mut ids =
+                    self.eval_inline_object_query(source, rep, event_amount, inline_env)?;
+                let n = self
+                    .resolve_inline_value_expr_env(rep, count, event_amount, inline_env)?
+                    .to_usize()
+                    .unwrap_or(0);
+                ids.truncate(n);
+                Ok(ids)
+            }
+            crate::toolbox::ObjectQuery::Difference(left, right) => {
+                let lhs = self.eval_inline_object_query(left, rep, event_amount, inline_env)?;
+                let rhs: BTreeSet<ObjectId> = self
+                    .eval_inline_object_query(right, rep, event_amount, inline_env)?
+                    .into_iter()
+                    .collect();
+                Ok(lhs.into_iter().filter(|id| !rhs.contains(id)).collect())
+            }
+            crate::toolbox::ObjectQuery::Intersect(left, right) => {
+                let lhs = self.eval_inline_object_query(left, rep, event_amount, inline_env)?;
+                let rhs: BTreeSet<ObjectId> = self
+                    .eval_inline_object_query(right, rep, event_amount, inline_env)?
+                    .into_iter()
+                    .collect();
+                Ok(lhs.into_iter().filter(|id| rhs.contains(id)).collect())
+            }
+            crate::toolbox::ObjectQuery::Union(queries) => {
+                let mut seen = BTreeSet::new();
+                let mut out = Vec::new();
+                for q in queries {
+                    for id in self.eval_inline_object_query(q, rep, event_amount, inline_env)? {
+                        if seen.insert(id) {
+                            out.push(id);
+                        }
+                    }
+                }
+                Ok(out)
+            }
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    fn eval_inline_condition(
+        &self,
+        cond: &crate::toolbox::ConditionExpr,
+        rep: &EventBodyReplacement,
+        event_amount: Option<&RulesInteger>,
+        inline_env: &InlineReplacementEnv,
+    ) -> Result<bool, EffectError> {
+        match cond {
+            crate::toolbox::ConditionExpr::Always(b) => Ok(*b),
+            crate::toolbox::ConditionExpr::BoundBool(b) => {
+                Ok(inline_env.bool_bindings.get(b).copied().unwrap_or(false))
+            }
+            crate::toolbox::ConditionExpr::Resolution(rc) => {
+                let left =
+                    self.resolve_inline_value_expr_env(rep, &rc.left, event_amount, inline_env)?;
+                let right =
+                    self.resolve_inline_value_expr_env(rep, &rc.right, event_amount, inline_env)?;
+                Ok(rc.comparison.evaluate(&left, &right))
+            }
+            crate::toolbox::ConditionExpr::Compare { left, op, right } => {
+                let lhs =
+                    self.resolve_inline_value_expr_env(rep, left, event_amount, inline_env)?;
+                let rhs =
+                    self.resolve_inline_value_expr_env(rep, right, event_amount, inline_env)?;
+                Ok(op.evaluate(&lhs, &rhs))
+            }
+            crate::toolbox::ConditionExpr::NonEmpty(q) => Ok(!self
+                .eval_inline_object_query(q, rep, event_amount, inline_env)?
+                .is_empty()),
+            crate::toolbox::ConditionExpr::AllMatch {
+                query,
+                filter,
+                require_non_empty,
+            } => {
+                let ids = self.eval_inline_object_query(query, rep, event_amount, inline_env)?;
+                if ids.is_empty() {
+                    return Ok(!*require_non_empty);
+                }
+                let evaluated = self.evaluated_characteristics()?;
+                Ok(ids.into_iter().all(|id| {
+                    self.object_passes_filter(id, **filter, rep.controller, rep.source, &evaluated)
+                }))
+            }
+            crate::toolbox::ConditionExpr::AnyMatch { query, filter } => {
+                let ids = self.eval_inline_object_query(query, rep, event_amount, inline_env)?;
+                let evaluated = self.evaluated_characteristics()?;
+                Ok(ids.into_iter().any(|id| {
+                    self.object_passes_filter(id, **filter, rep.controller, rep.source, &evaluated)
+                }))
+            }
+            crate::toolbox::ConditionExpr::Not(inner) => {
+                Ok(!self.eval_inline_condition(inner, rep, event_amount, inline_env)?)
+            }
+            crate::toolbox::ConditionExpr::And(cs) => {
+                for c in cs {
+                    if !self.eval_inline_condition(c, rep, event_amount, inline_env)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            crate::toolbox::ConditionExpr::Or(cs) => {
+                for c in cs {
+                    if self.eval_inline_condition(c, rep, event_amount, inline_env)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            crate::toolbox::ConditionExpr::HasTag { .. } => Ok(false),
         }
     }
 
@@ -1172,6 +1631,7 @@ impl EffectWindow {
             EventCause::Instruction { instruction, .. } => *instruction,
             _ => 0,
         };
+        let mut inline_env = InlineReplacementEnv::default();
         let mut pc = 0usize;
         let mut steps = 0usize;
         while pc < rep.body.instructions.len() && steps < 256 && self.won_by_effect.is_none() {
@@ -1186,38 +1646,26 @@ impl EffectWindow {
                     condition,
                     destination,
                 } => {
-                    if let crate::toolbox::ConditionExpr::Resolution(condition) = condition.as_ref()
-                    {
-                        let left =
-                            self.resolve_inline_value_expr(rep, &condition.left, event_amount)?;
-                        let right =
-                            self.resolve_inline_value_expr(rep, &condition.right, event_amount)?;
-                        if !condition.comparison.evaluate(&left, &right) {
-                            pc = destination;
-                            continue;
-                        }
+                    if !self.eval_inline_condition(
+                        condition.as_ref(),
+                        rep,
+                        event_amount,
+                        &inline_env,
+                    )? {
+                        pc = destination;
+                        continue;
                     }
                 }
                 Instruction::AdjustLife(spec) => {
-                    let seats: Vec<SeatId> = match &spec.players {
-                        crate::toolbox::PlayerSelector::Resolving(role)
-                        | crate::toolbox::PlayerSelector::Group(AffectedPlayers::One(role)) => {
-                            vec![self.resolve_replacement_player(*role, rep)?]
-                        }
-                        crate::toolbox::PlayerSelector::Group(AffectedPlayers::EachPlayer) => {
-                            self.window.apnap_players()?.collect()
-                        }
-                        crate::toolbox::PlayerSelector::Group(AffectedPlayers::EachOpponent) => {
-                            self.window
-                                .apnap_players()?
-                                .filter(|seat| *seat != rep.controller)
-                                .collect()
-                        }
-                        _ => Vec::new(),
-                    };
+                    let seats = self.resolve_inline_players(&spec.players, rep)?;
                     match &spec.op {
                         crate::toolbox::LifeOp::Gain(expr) => {
-                            let val = self.resolve_inline_value_expr(rep, expr, event_amount)?;
+                            let val = self.resolve_inline_value_expr_env(
+                                rep,
+                                expr,
+                                event_amount,
+                                &inline_env,
+                            )?;
                             if val.is_positive() {
                                 let adjustments: BTreeMap<_, _> = seats
                                     .into_iter()
@@ -1234,7 +1682,12 @@ impl EffectWindow {
                             }
                         }
                         crate::toolbox::LifeOp::Lose(expr) => {
-                            let val = self.resolve_inline_value_expr(rep, expr, event_amount)?;
+                            let val = self.resolve_inline_value_expr_env(
+                                rep,
+                                expr,
+                                event_amount,
+                                &inline_env,
+                            )?;
                             if val.is_positive() {
                                 let adjustments: BTreeMap<_, _> = seats
                                     .into_iter()
@@ -1251,7 +1704,12 @@ impl EffectWindow {
                             }
                         }
                         crate::toolbox::LifeOp::Set(expr) => {
-                            let val = self.resolve_inline_value_expr(rep, expr, event_amount)?;
+                            let val = self.resolve_inline_value_expr_env(
+                                rep,
+                                expr,
+                                event_amount,
+                                &inline_env,
+                            )?;
                             let adjustments: BTreeMap<_, _> = seats
                                 .into_iter()
                                 .map(|p| (p, LifeAdjustment::Set(val.clone())))
@@ -1270,7 +1728,12 @@ impl EffectWindow {
                             gain_to,
                             per_loss,
                         } => {
-                            let val = self.resolve_inline_value_expr(rep, amount, event_amount)?;
+                            let val = self.resolve_inline_value_expr_env(
+                                rep,
+                                amount,
+                                event_amount,
+                                &inline_env,
+                            )?;
                             if val.is_positive() {
                                 let mut adjustments: BTreeMap<_, _> = BTreeMap::new();
                                 let mut total_lost: RulesInteger = 0.into();
@@ -1279,14 +1742,11 @@ impl EffectWindow {
                                     total_lost = total_lost.plus(&val);
                                 }
                                 let gain_amt = if *per_loss { total_lost } else { val.clone() };
-                                let gainers: Vec<SeatId> = match gain_to {
-                                    crate::toolbox::PlayerSelector::Resolving(role)
-                                    | crate::toolbox::PlayerSelector::Group(
-                                        AffectedPlayers::One(role),
-                                    ) => {
-                                        vec![self.resolve_replacement_player(*role, rep)?]
-                                    }
-                                    _ => vec![rep.controller],
+                                let gainers = self.resolve_inline_players(gain_to, rep)?;
+                                let gainers = if gainers.is_empty() {
+                                    vec![rep.controller]
+                                } else {
+                                    gainers
                                 };
                                 for g in gainers {
                                     adjustments.insert(g, LifeAdjustment::Gain(gain_amt.clone()));
@@ -1305,34 +1765,30 @@ impl EffectWindow {
                     }
                 }
                 Instruction::MutatePlayer(spec) => {
-                    let seats: Vec<SeatId> = match &spec.players {
-                        crate::toolbox::PlayerSelector::Resolving(role)
-                        | crate::toolbox::PlayerSelector::Group(AffectedPlayers::One(role)) => {
-                            vec![self.resolve_replacement_player(*role, rep)?]
-                        }
-                        crate::toolbox::PlayerSelector::Group(AffectedPlayers::EachPlayer) => {
-                            self.window.apnap_players()?.collect()
-                        }
-                        crate::toolbox::PlayerSelector::Group(AffectedPlayers::EachOpponent) => {
-                            self.window
-                                .apnap_players()?
-                                .filter(|seat| *seat != rep.controller)
-                                .collect()
-                        }
-                        _ => Vec::new(),
-                    };
+                    let seats = self.resolve_inline_players(&spec.players, rep)?;
                     match &spec.op {
                         crate::toolbox::PlayerMutation::LibraryTop(
                             crate::toolbox::LibraryTopAction::Mill(amount),
                         ) => {
-                            let player = spec
-                                .resolving_player()
-                                .unwrap_or(crate::program::ResolvingPlayer::Controller);
-                            let seat = self.resolve_replacement_player(player, rep)?;
                             let val = self
-                                .resolve_inline_value_expr(rep, amount, event_amount)?
+                                .resolve_inline_value_expr_env(
+                                    rep,
+                                    amount,
+                                    event_amount,
+                                    &inline_env,
+                                )?
                                 .max(0.into());
-                            self.inline_mill_player(seat, &val, cause.clone(), append)?;
+                            let mill_seats = if seats.is_empty() {
+                                let player = spec
+                                    .resolving_player()
+                                    .unwrap_or(crate::program::ResolvingPlayer::Controller);
+                                vec![self.resolve_replacement_player(player, rep)?]
+                            } else {
+                                seats
+                            };
+                            for seat in mill_seats {
+                                self.inline_mill_player(seat, &val, cause.clone(), append)?;
+                            }
                         }
                         crate::toolbox::PlayerMutation::Counter {
                             kind,
@@ -1340,7 +1796,12 @@ impl EffectWindow {
                             pay: false,
                         } => {
                             let val = self
-                                .resolve_inline_value_expr(rep, amount, event_amount)?
+                                .resolve_inline_value_expr_env(
+                                    rep,
+                                    amount,
+                                    event_amount,
+                                    &inline_env,
+                                )?
                                 .max(0.into());
                             if val.is_positive() {
                                 for seat in seats {
@@ -1425,26 +1886,15 @@ impl EffectWindow {
                 }
                 Instruction::DrawCards(spec) => {
                     let val = self
-                        .resolve_inline_value_expr(rep, &spec.amount, event_amount)?
+                        .resolve_inline_value_expr_env(
+                            rep,
+                            &spec.amount,
+                            event_amount,
+                            &inline_env,
+                        )?
                         .max(0.into());
                     if val.is_positive() {
-                        let seats: Vec<SeatId> = match spec.players {
-                            crate::toolbox::PlayerSelector::Resolving(role)
-                            | crate::toolbox::PlayerSelector::Group(AffectedPlayers::One(role)) => {
-                                vec![self.resolve_replacement_player(role, rep)?]
-                            }
-                            crate::toolbox::PlayerSelector::Group(AffectedPlayers::EachPlayer) => {
-                                self.window.apnap_players()?.collect()
-                            }
-                            crate::toolbox::PlayerSelector::Group(
-                                AffectedPlayers::EachOpponent,
-                            ) => self
-                                .window
-                                .apnap_players()?
-                                .filter(|seat| *seat != rep.controller)
-                                .collect(),
-                            _ => Vec::new(),
-                        };
+                        let seats = self.resolve_inline_players(&spec.players, rep)?;
                         for seat in seats {
                             if self.window.participants().contains(&seat) {
                                 let _ = self.draw_at_cuts(
@@ -1461,43 +1911,23 @@ impl EffectWindow {
                     }
                 }
                 Instruction::MutateObject(spec) => {
-                    let targets: Vec<ObjectId> = match &spec.source {
-                        crate::toolbox::ObjectQuery::Source => rep.source.into_iter().collect(),
-                        crate::toolbox::ObjectQuery::EffectSubject(subject) => {
-                            self.inline_resolve_subject(*subject.as_ref(), rep)?
-                        }
-                        crate::toolbox::ObjectQuery::ZoneScan {
-                            zone: crate::toolbox::QueryZone::Battlefield,
-                            filter,
-                            ..
-                        } => {
-                            let evaluated = self.evaluated_characteristics()?;
-                            let excluded = BTreeSet::new();
-                            evaluated
-                                .objects
-                                .values()
-                                .filter(|p| {
-                                    p.zone == ObjectZone::Battlefield
-                                        && self.matches_object_filter(
-                                            **filter,
-                                            p,
-                                            rep.controller,
-                                            rep.source,
-                                            &excluded,
-                                            &evaluated,
-                                        )
-                                })
-                                .map(|p| p.object)
-                                .collect()
-                        }
-                        _ => Vec::new(),
-                    };
+                    let targets = self.eval_inline_object_query(
+                        &spec.source,
+                        rep,
+                        event_amount,
+                        &inline_env,
+                    )?;
                     match &spec.op {
                         crate::toolbox::ObjectMutation::Counters(
                             crate::toolbox::CounterOp::Add { kind, amount },
                         ) => {
                             let val = self
-                                .resolve_inline_value_expr(rep, amount, event_amount)?
+                                .resolve_inline_value_expr_env(
+                                    rep,
+                                    amount,
+                                    event_amount,
+                                    &inline_env,
+                                )?
                                 .max(0.into());
                             if val.is_positive() {
                                 self.inline_put_permanent_counters(
@@ -1589,7 +2019,12 @@ impl EffectWindow {
                             },
                         ) => {
                             let val = self
-                                .resolve_inline_value_expr(rep, amount, event_amount)?
+                                .resolve_inline_value_expr_env(
+                                    rep,
+                                    amount,
+                                    event_amount,
+                                    &inline_env,
+                                )?
                                 .max(0.into());
                             if val.is_positive() {
                                 self.inline_remove_permanent_counters(
@@ -1615,32 +2050,136 @@ impl EffectWindow {
                         _ => {}
                     }
                 }
-                Instruction::ApplyContinuous(spec) => {
-                    if let crate::toolbox::ContinuousPayload::TemporaryRule(rule) = &spec.payload {
-                        match rule.as_ref() {
-                            crate::program::TemporaryRuleKind::DamageCantBePrevented => {
-                                self.damage_state.prevention_disallowed_this_turn = true;
+                Instruction::ApplyContinuous(spec) => match &spec.payload {
+                    crate::toolbox::ContinuousPayload::TemporaryRule(rule) => match rule.as_ref() {
+                        crate::program::TemporaryRuleKind::DamageCantBePrevented => {
+                            self.damage_state.prevention_disallowed_this_turn = true;
+                        }
+                        crate::program::TemporaryRuleKind::TemporaryStatic {
+                            ability,
+                            condition: None,
+                            one_shot: false,
+                        } if matches!(
+                            ability.as_ref(),
+                            StaticContinuousAbility::DrawRule {
+                                rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
+                                ..
                             }
-                            crate::program::TemporaryRuleKind::TemporaryStatic {
-                                ability,
-                                condition: None,
-                                one_shot: false,
-                            } if matches!(
-                                ability.as_ref(),
-                                StaticContinuousAbility::DrawRule {
-                                    rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
-                                    ..
+                        ) =>
+                        {
+                            self.characteristics
+                                .no_max_hand_size_players
+                                .insert(rep.controller);
+                        }
+                        _ => {}
+                    },
+                    crate::toolbox::ContinuousPayload::PlayPermission {
+                        player,
+                        cast_only,
+                        free,
+                        any_color,
+                        impulse_duration,
+                    } => {
+                        let grantee = self
+                            .resolve_inline_players(player, rep)?
+                            .into_iter()
+                            .next()
+                            .unwrap_or(rep.controller);
+                        let locked_objects = match &spec.selector {
+                            Some(query) => self.eval_inline_object_query(
+                                query,
+                                rep,
+                                event_amount,
+                                &inline_env,
+                            )?,
+                            None => Vec::new(),
+                        };
+                        let fallback_duration = match spec.duration {
+                            crate::characteristics::ResolvedDuration::UntilEndOfTurn
+                            | crate::characteristics::ResolvedDuration::UntilEndOfCombat => {
+                                CardPlayDuration::ThroughTurn
+                            }
+                            crate::characteristics::ResolvedDuration::ThroughControllerNextTurn
+                            | crate::characteristics::ResolvedDuration::UntilControllerNextTurn
+                            | crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                                ..
+                            }
+                            | crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                                ..
+                            } => {
+                                if self.window.active_player() == grantee {
+                                    CardPlayDuration::ThroughNextOwnTurnSkipCurrent(grantee)
+                                } else {
+                                    CardPlayDuration::ThroughNextOwnTurn(grantee)
                                 }
-                            ) =>
-                            {
-                                self.characteristics
-                                    .no_max_hand_size_players
-                                    .insert(rep.controller);
                             }
-                            _ => {}
+                            _ => CardPlayDuration::WhileInZone,
+                        };
+                        for obj in locked_objects {
+                            let Some(card) = self.window.cards().get(obj) else {
+                                continue;
+                            };
+                            if card.card_id().is_none() {
+                                continue;
+                            }
+                            let zone = match card.zone() {
+                                ObjectZone::Exile => CardPlayZone::Exile,
+                                ObjectZone::Graveyard(_) => CardPlayZone::Graveyard,
+                                ObjectZone::Hand(_) => CardPlayZone::Hand,
+                                _ => continue,
+                            };
+                            if *cast_only
+                                && self
+                                    .copiable_program(obj)
+                                    .is_some_and(|program| program.has_type(CardType::Land))
+                            {
+                                continue;
+                            }
+                            let permission = (obj, grantee);
+                            if let Some(imp_dur) = *impulse_duration {
+                                if imp_dur
+                                    == crate::program::ImpulsePlayDuration::UntilNextFromSource
+                                    && zone == CardPlayZone::Exile
+                                    && let Some(source) = rep.source
+                                {
+                                    self.exile_play_until_next.insert(source, permission);
+                                    if *free {
+                                        self.free_exiled_cards.insert(permission);
+                                    }
+                                    continue;
+                                }
+                                let play_duration =
+                                    self.map_impulse_play_duration(imp_dur, grantee);
+                                self.card_play_permissions.insert(CardPlayPermission {
+                                    zone,
+                                    object: obj,
+                                    player: grantee,
+                                    duration: play_duration,
+                                    any_color: *any_color,
+                                    free: *free,
+                                    cast_only: *cast_only,
+                                });
+                                if *free && zone == CardPlayZone::Exile {
+                                    self.free_exiled_cards.insert(permission);
+                                }
+                            } else {
+                                self.card_play_permissions.insert(CardPlayPermission {
+                                    zone,
+                                    object: obj,
+                                    player: grantee,
+                                    duration: fallback_duration,
+                                    any_color: *any_color,
+                                    free: *free,
+                                    cast_only: *cast_only,
+                                });
+                                if *free && zone == CardPlayZone::Exile {
+                                    self.free_exiled_cards.insert(permission);
+                                }
+                            }
                         }
                     }
-                }
+                    _ => {}
+                },
                 Instruction::CreateTokens { creations } => {
                     self.inline_create_tokens(
                         &creations,
@@ -1651,58 +2190,61 @@ impl EffectWindow {
                     )?;
                 }
                 Instruction::ZoneOp(spec) => {
-                    let evaluated = self.evaluated_characteristics()?;
-                    let excluded = BTreeSet::new();
-                    let targets: Vec<ObjectId> = match &spec.source {
-                        crate::toolbox::ObjectQuery::Source => rep
-                            .source
-                            .filter(|s| {
-                                self.window
-                                    .cards()
-                                    .get(*s)
-                                    .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
-                            })
-                            .into_iter()
-                            .collect(),
-                        crate::toolbox::ObjectQuery::ZoneScan {
-                            zone: crate::toolbox::QueryZone::Battlefield,
-                            filter,
-                            ..
-                        } => evaluated
-                            .objects
-                            .values()
-                            .filter(|p| {
-                                p.zone == ObjectZone::Battlefield
-                                    && self.matches_object_filter(
-                                        **filter,
-                                        p,
-                                        rep.controller,
-                                        rep.source,
-                                        &excluded,
-                                        &evaluated,
-                                    )
-                            })
-                            .map(|p| p.object)
-                            .collect(),
-                        crate::toolbox::ObjectQuery::ZoneScan {
-                            zone: crate::toolbox::QueryZone::Library(_),
-                            ..
-                        } => self
-                            .window
-                            .cards()
-                            .library(rep.controller)
-                            .first()
-                            .copied()
-                            .into_iter()
-                            .collect(),
-                        _ => Vec::new(),
-                    };
-                    match &spec.destination {
+                    let targets = self.eval_inline_object_query(
+                        &spec.source,
+                        rep,
+                        event_amount,
+                        &inline_env,
+                    )?;
+                    let result_ids: Vec<ObjectId> = match &spec.destination {
+                        crate::toolbox::ZoneDest::None => targets,
+                        crate::toolbox::ZoneDest::RevealOnly => {
+                            let library_cards: Vec<GameObject> = targets
+                                .iter()
+                                .copied()
+                                .filter_map(|id| {
+                                    self.window
+                                        .cards()
+                                        .get(id)
+                                        .filter(|c| matches!(c.zone(), ObjectZone::Library(_)))
+                                        .cloned()
+                                })
+                                .collect();
+                            if !library_cards.is_empty() {
+                                let before = self.rules_snapshot(None)?;
+                                self.emit_from(cause.clone(), &before, None, append, |_, _, _| {
+                                    Ok(library_cards
+                                        .iter()
+                                        .cloned()
+                                        .map(|object| RulesOccurrence::LibraryCardRevealed {
+                                            object,
+                                        })
+                                        .collect())
+                                })?;
+                            }
+                            inline_env.revealed = targets.clone();
+                            targets
+                        }
+                        crate::toolbox::ZoneDest::LookOnly { .. } => {
+                            inline_env.revealed = targets.clone();
+                            targets
+                        }
                         crate::toolbox::ZoneDest::Exile {
                             face_down,
+                            viewer,
                             link_to_source,
+                            link_group,
                             ..
                         } => {
+                            let viewer_seat = if let Some(v) = viewer {
+                                self.resolve_inline_players(v, rep)?
+                                    .into_iter()
+                                    .next()
+                                    .unwrap_or(rep.controller)
+                            } else {
+                                rep.controller
+                            };
+                            let mut moved_ids = Vec::with_capacity(targets.len());
                             for id in targets {
                                 if let Some(moved) = self.inline_move_object(
                                     id,
@@ -1711,20 +2253,39 @@ impl EffectWindow {
                                     cause.clone(),
                                     append,
                                 )? {
+                                    moved_ids.push(moved);
                                     if *face_down {
-                                        self.face_down_exile.insert(moved, rep.controller);
+                                        self.face_down_exile.insert(moved, viewer_seat);
                                     }
                                     if *link_to_source && let Some(src) = rep.source {
-                                        self.characteristics
+                                        let linked = self
+                                            .characteristics
                                             .linked_exiles
                                             .entry(src)
+                                            .or_default();
+                                        if !linked.contains(&moved) {
+                                            linked.push(moved);
+                                        }
+                                        self.object_tags.set(
+                                            moved,
+                                            crate::toolbox::TagKey::LinkedSource(src),
+                                            crate::toolbox::TagValue::Object(src),
+                                        );
+                                    }
+                                    if let Some(group) = link_group
+                                        && let Some(src) = rep.source
+                                    {
+                                        self.independent_exile_links
+                                            .entry((src, *group))
                                             .or_default()
-                                            .push(moved);
+                                            .insert(moved);
                                     }
                                 }
                             }
+                            moved_ids
                         }
                         crate::toolbox::ZoneDest::Graveyard { semantics } => {
+                            let evaluated = self.evaluated_characteristics()?;
                             let is_destroy = matches!(
                                 semantics,
                                 crate::toolbox::GraveyardSemantics::Destroy { .. }
@@ -1740,6 +2301,7 @@ impl EffectWindow {
                                 }
                                 _ => ZoneReason::PutLibraryCohortIntoGraveyard,
                             };
+                            let mut moved_ids = Vec::with_capacity(targets.len());
                             for id in targets {
                                 if is_destroy
                                     && evaluated.get(id).is_some_and(|p| {
@@ -1748,25 +2310,32 @@ impl EffectWindow {
                                 {
                                     continue;
                                 }
-                                let _ = self.inline_move_object(
+                                if let Some(moved) = self.inline_move_object(
                                     id,
                                     ObjectDestination::Graveyard,
                                     reason,
                                     cause.clone(),
                                     append,
-                                )?;
+                                )? {
+                                    moved_ids.push(moved);
+                                }
                             }
+                            moved_ids
                         }
                         crate::toolbox::ZoneDest::Hand => {
+                            let mut moved_ids = Vec::with_capacity(targets.len());
                             for id in targets {
-                                let _ = self.inline_move_object(
+                                if let Some(moved) = self.inline_move_object(
                                     id,
                                     ObjectDestination::Hand,
                                     ZoneReason::ReturnToOwnersHand,
                                     cause.clone(),
                                     append,
-                                )?;
+                                )? {
+                                    moved_ids.push(moved);
+                                }
                             }
+                            moved_ids
                         }
                         crate::toolbox::ZoneDest::Library { position } => {
                             let (dest, pl) = match position {
@@ -1780,11 +2349,11 @@ impl EffectWindow {
                                 }
                                 crate::toolbox::LibraryOrderPos::NthFromTop(expr) => {
                                     let n = self
-                                        .resolve_value_expr_with_source(
-                                            rep.controller,
+                                        .resolve_inline_value_expr_env(
+                                            rep,
                                             expr,
-                                            None,
-                                            rep.source,
+                                            event_amount,
+                                            &inline_env,
                                         )?
                                         .to_usize()
                                         .unwrap_or(0);
@@ -1798,17 +2367,39 @@ impl EffectWindow {
                                     return Err(EffectError::InconsistentProgram);
                                 }
                             };
+                            let mut moved_ids = Vec::with_capacity(targets.len());
                             for id in targets {
-                                let _ = self.inline_move_object(
+                                if let Some(moved) = self.inline_move_object(
                                     id,
                                     dest,
                                     ZoneReason::PutIntoOwnersLibrary(pl),
                                     cause.clone(),
                                     append,
-                                )?;
+                                )? {
+                                    moved_ids.push(moved);
+                                }
                             }
+                            moved_ids
                         }
-                        _ => {}
+                        _ => Vec::new(),
+                    };
+                    if let Some((key, val)) = &spec.tag_moved {
+                        for &id in &result_ids {
+                            self.object_tags.set(id, key.clone(), val.clone());
+                        }
+                    }
+                    inline_env.last_moved = result_ids.clone();
+                    inline_env.last_action_count = Some(result_ids.len());
+                    if let Some(binding) = spec.bind_moved {
+                        inline_env.bindings.insert(binding, result_ids.clone());
+                    }
+                    if let Some(binding) = spec.bind_unchosen {
+                        inline_env.bindings.insert(binding, Vec::new());
+                    }
+                    if let Some(binding) = spec.bind_succeeded {
+                        inline_env
+                            .bool_bindings
+                            .insert(binding, !result_ids.is_empty());
                     }
                 }
                 _ => return Err(EffectError::InconsistentProgram),

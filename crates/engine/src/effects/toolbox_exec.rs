@@ -773,9 +773,12 @@ impl EffectWindow {
                                 exceptions,
                                 self.copiable_program(recv_id),
                             );
-                            let effect = self.characteristics.add_effect(
+                            let cond_obj = (resolved_dur.is_target_bound() && recv_id != donor_id)
+                                .then_some(donor_id);
+                            let effect = self.characteristics.add_effect_with_condition(
                                 entry.id(),
                                 recv_id,
+                                cond_obj,
                                 crate::characteristics::ResolvedParts(vec![
                                     crate::characteristics::ResolvedPart::Copy(Box::new(copied)),
                                 ]),

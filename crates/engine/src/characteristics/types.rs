@@ -130,6 +130,18 @@ pub enum ResolvedDuration {
         player: SeatId,
         created_in_turn: u64,
     },
+    /// Authored duration bound to the resolving controller's next end step start.
+    UntilControllerNextEndStep,
+    /// Materialized duration expiring at the beginning of `player`'s next end step.
+    UntilPlayerNextEndStep {
+        player: SeatId,
+    },
+    /// Authored duration bound to the resolving controller's next upkeep start.
+    UntilControllerNextUpkeep,
+    /// Materialized duration expiring at the beginning of `player`'s next upkeep.
+    UntilPlayerNextUpkeep {
+        player: SeatId,
+    },
     /// Authored duration bound to the resolving controller's next turn cleanup.
     ThroughControllerNextTurn,
     /// Authored duration bound to the actual source and its current control history.
@@ -160,6 +172,15 @@ pub enum ResolvedDuration {
         controller: SeatId,
         epoch: crate::object_identity::ControlEpoch,
     },
+    /// Active for each affected object (or watched `condition_object`) while on the battlefield
+    /// with at least one counter of the given kind (CR 611.2b).
+    WhileTargetHasCounter(crate::effects::CounterKind),
+    /// Active for each affected object (or watched `condition_object`) while on the battlefield
+    /// and enchanted by at least one Aura (CR 611.2b).
+    WhileTargetEnchanted,
+    /// Active for each affected object (or watched `condition_object`) while on the battlefield
+    /// and tapped (CR 611.2b).
+    WhileTargetTapped,
     /// Expire during the given player's first cleanup after the creation turn.
     ThroughNextTurn {
         player: SeatId,
@@ -191,11 +212,25 @@ impl ResolvedDuration {
         )
     }
 
+    /// Whether this duration tracks a live per-target condition on the affected object
+    /// (or watched `condition_object`).
+    #[must_use]
+    pub const fn is_target_bound(self) -> bool {
+        matches!(
+            self,
+            Self::WhileTargetHasCounter(_) | Self::WhileTargetEnchanted | Self::WhileTargetTapped
+        )
+    }
+
     pub(crate) fn expires_at_cleanup(self, active: SeatId, turn: u64) -> bool {
         match self {
             Self::NoStatedDuration
             | Self::UntilControllerNextTurn
             | Self::UntilPlayerNextTurn { .. }
+            | Self::UntilControllerNextEndStep
+            | Self::UntilPlayerNextEndStep { .. }
+            | Self::UntilControllerNextUpkeep
+            | Self::UntilPlayerNextUpkeep { .. }
             | Self::ThroughControllerNextTurn
             | Self::WhileControllingAbilitySource
             | Self::WhileSourceControlled { .. }
@@ -204,7 +239,10 @@ impl ResolvedDuration {
             | Self::WhileAbilitySourceTapped
             | Self::WhileSourceTapped { .. }
             | Self::WhileControllingTappedAbilitySource
-            | Self::WhileSourceControlledAndTapped { .. } => false,
+            | Self::WhileSourceControlledAndTapped { .. }
+            | Self::WhileTargetHasCounter(_)
+            | Self::WhileTargetEnchanted
+            | Self::WhileTargetTapped => false,
             Self::UntilEndOfTurn | Self::UntilEndOfCombat => true,
             Self::ThroughNextTurn {
                 player,
@@ -225,6 +263,18 @@ impl ResolvedDuration {
                 created_in_turn,
             } if player == active && turn > created_in_turn
         )
+    }
+
+    // Wired by lifecycle_flow.rs step-entry expiry during integration.
+    #[allow(dead_code)]
+    pub(crate) fn expires_at_end_step_start(self, active: SeatId) -> bool {
+        matches!(self, Self::UntilPlayerNextEndStep { player } if player == active)
+    }
+
+    // Wired by lifecycle_flow.rs step-entry expiry during integration.
+    #[allow(dead_code)]
+    pub(crate) fn expires_at_upkeep_start(self, active: SeatId) -> bool {
+        matches!(self, Self::UntilPlayerNextUpkeep { player } if player == active)
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -460,6 +510,18 @@ pub enum KeywordAbility {
     Devoid,
     /// CR 702.179. A state-based action starts the controller at speed one.
     StartYourEngines,
+    /// CR 702.34: granted flashback with flashback cost equal to the card's mana cost.
+    FlashbackEqualToManaCost,
+    /// CR 702.138: granted escape with escape cost equal to the card's mana cost plus exiling
+    /// `exile` other cards from the controller's graveyard (e.g. Underworld Breach, The Master of Keys).
+    EscapeEqualToManaCost {
+        exile: u8,
+    },
+    /// CR 702.143: granted foretell with foretell cost equal to the card's mana cost reduced by
+    /// `generic_discount` generic mana (e.g. Dream Devourer).
+    ForetellReduced {
+        generic_discount: u8,
+    },
 }
 /// Scope of activated abilities suppressed on a permanent by a layer-6 ability effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -957,8 +1019,21 @@ pub enum CombatSelector {
     /// Creature currently attacking the player enchanted by the ability source Aura.
     AttackingEnchantedPlayer,
 }
+/// Physical zone scope targeted by a [`PermanentSelector`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SelectorZoneScope {
+    #[default]
+    Battlefield,
+    Hand(ControllerSelector),
+    Graveyard(ControllerSelector),
+    Library(ControllerSelector),
+    Exile(ControllerSelector),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermanentSelector {
+    /// Physical zone scanned by this selector (defaults to Battlefield).
+    pub zone_scope: SelectorZoneScope,
     /// Require that a recipient be attacking, blocking, in combat, or outside combat.
     pub combat_role: Option<CombatSelector>,
     /// Require this permanent to be untapped.
@@ -1114,6 +1189,7 @@ pub struct PermanentSelector {
 impl Default for PermanentSelector {
     fn default() -> Self {
         Self {
+            zone_scope: SelectorZoneScope::Battlefield,
             combat_role: None,
             requires_untapped: false,
             requires_tapped: false,
@@ -2249,6 +2325,11 @@ pub struct ResolvedContinuousEffect {
     pub affected: BTreeSet<ObjectId>,
     pub parts: ResolvedParts,
     pub duration: ResolvedDuration,
+    /// Optional watched permanent for target-bound durations (`WhileTargetTapped`,
+    /// `WhileTargetHasCounter`, `WhileTargetEnchanted`) when the watched object differs
+    /// from the affected object (for example Zygon Infiltrator). When `None`, each
+    /// affected object is watched individually.
+    pub condition_object: Option<ObjectId>,
 }
 /// Duration-scoped battlefield static ability installed by a resolving spell or ability (CR 611.2a).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2364,6 +2445,9 @@ pub struct PrintedAbilityRoster {
     pub face_up: Vec<usize>,
     /// Currently surviving replacement definitions, never inferred from retained text.
     pub zone_replacements: Vec<crate::program::ZoneReplacementAbilityId>,
+    /// Whether printed non-activated cast/zone abilities (flashback, escape, disturb, aftermath,
+    /// mayhem, harmonize, foretell, graveyard self-cast) were removed in Layer 6 (CR 613.1f).
+    pub cast_abilities_removed: bool,
     pub source: ObjectId,
     pub card: Option<CardId>,
     pub mana: Vec<ManaAbilityId>,
@@ -2382,6 +2466,7 @@ impl PrintedAbilityRoster {
             entry_counter_abilities: false,
             face_up: Vec::new(),
             zone_replacements: Vec::new(),
+            cast_abilities_removed: false,
             source,
             card: None,
             mana: Vec::new(),
@@ -2399,6 +2484,7 @@ impl PrintedAbilityRoster {
             AbilityRemoval::All => self.mana.clear(),
             AbilityRemoval::NonMana => {}
         }
+        self.cast_abilities_removed = true;
         self.attack_requirement = None;
         self.additional_attack_requirements.clear();
         self.combat_limits = Default::default();
@@ -2886,8 +2972,200 @@ impl ObjectCharacteristics {
             && self.granted_restrictions.is_empty()
             && !self.granted_unblockable
             && !self.doesnt_untap_during_untap_step
-            && self.printed_text.conditional_cost.is_none()
+            && (self.abilities.cast_abilities_removed
+                || self.printed_text.conditional_cost.is_none())
             && !self.defined.has_adventure
+    }
+
+    /// Evaluate non-static keyword flags (flashback, cycling, foretell, escape, etc.)
+    /// against both surviving printed abilities and Layer 6 granted keywords/abilities.
+    #[must_use]
+    pub(crate) fn matches_non_static_keyword_flags(
+        &self,
+        flags: crate::program::ObjectFilterFlags,
+    ) -> bool {
+        use crate::{
+            activated::{HandDiscardKeyword, SourceCost},
+            program::{ConditionalCastCost, EndStepCast, ExileAction, ObjectFilterFlags},
+        };
+        if flags.contains(ObjectFilterFlags::HAS_FLASHBACK) {
+            let printed =
+                !self.abilities.cast_abilities_removed && self.printed_text.flashback.is_some();
+            let granted = self.has_keyword(KeywordAbility::FlashbackEqualToManaCost);
+            if !printed && !granted {
+                return false;
+            }
+        }
+        if flags.contains(ObjectFilterFlags::HAS_CYCLING) {
+            let printed = self.printed_text.activated.iter().any(|a| {
+                self.abilities.activated.contains(&a.id)
+                    && matches!(
+                        a.source_cost,
+                        SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
+                    )
+            });
+            let granted = self.granted_activated.values().any(|a| {
+                matches!(
+                    a.source_cost,
+                    SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
+                )
+            });
+            if !printed && !granted {
+                return false;
+            }
+        }
+        if flags.contains(ObjectFilterFlags::HAS_FORETELL) {
+            let printed = !self.abilities.cast_abilities_removed
+                && matches!(
+                    self.printed_text.exile_action,
+                    Some(ExileAction::Foretell(_))
+                );
+            let granted = self
+                .keywords
+                .iter()
+                .any(|kw| matches!(kw, KeywordAbility::ForetellReduced { .. }));
+            if !printed && !granted {
+                return false;
+            }
+        }
+        if flags.contains(ObjectFilterFlags::HAS_ESCAPE) {
+            let printed = !self.abilities.cast_abilities_removed
+                && matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Escape { .. })
+                );
+            let granted = self
+                .keywords
+                .iter()
+                .any(|kw| matches!(kw, KeywordAbility::EscapeEqualToManaCost { .. }));
+            if !printed && !granted {
+                return false;
+            }
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MUTATE)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Mutate(_))
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_SUSPEND)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.exile_action,
+                    Some(ExileAction::Suspend { .. })
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_PLOT)
+            && (self.abilities.cast_abilities_removed || self.printed_text.plot.is_none())
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MADNESS)
+            && (self.abilities.cast_abilities_removed || self.printed_text.madness.is_none())
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MIRACLE)
+            && (self.abilities.cast_abilities_removed || self.printed_text.miracle.is_none())
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_DASH)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::EndStep {
+                        kind: EndStepCast::Dash,
+                        ..
+                    })
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_BLITZ)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::EndStep {
+                        kind: EndStepCast::Blitz,
+                        ..
+                    })
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_WARP)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::EndStep {
+                        kind: EndStepCast::Warp,
+                        ..
+                    })
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_EVOKE)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Evoke(_))
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_AWAKEN)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Awaken { .. })
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_FREERUNNING)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Freerunning(_))
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_PROWL)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Prowl(_))
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_BESTOW)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Bestow(_))
+                ))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_HARMONIZE)
+            && (self.abilities.cast_abilities_removed
+                || !matches!(
+                    self.printed_text.conditional_cost,
+                    Some(ConditionalCastCost::Harmonize(_))
+                ))
+        {
+            return false;
+        }
+        true
     }
 
     /// Highest chapter number among this Saga's current chapter abilities.

@@ -381,7 +381,12 @@ fn object_mana_value(
         if physical.face_down().is_some() {
             return Some(0.into());
         }
-        if physical.transformed() && ctx.state.copied_definition(object.object).is_none() {
+        if physical.transformed()
+            && ctx
+                .state
+                .copied_definition_in_world(object.object, ctx.cards, ctx.programs)
+                .is_none()
+        {
             return physical
                 .card_id()
                 .and_then(|id| ctx.programs.get(&id))
@@ -389,7 +394,7 @@ fn object_mana_value(
         }
         return ctx
             .state
-            .copiable_definition(physical, ctx.programs)
+            .copiable_definition_in_world(physical, ctx.cards, ctx.programs)
             .map(|(p, _)| p.mana_value());
     }
     Some(object.defined.mana_value.clone())
@@ -847,10 +852,7 @@ fn matches_world_clause(
     if clause.flags.contains(ObjectFilterFlags::HAS_ADVENTURE) && !p.defined.has_adventure {
         return false;
     }
-    if !p
-        .printed_text
-        .matches_non_static_keyword_flags(clause.flags)
-    {
+    if !p.matches_non_static_keyword_flags(clause.flags) {
         return false;
     }
     if clause
@@ -1968,7 +1970,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 let Some(physical) = ctx.cards.get(p.object) else {
                     continue;
                 };
-                let Some((program, _)) = ctx.state.copiable_definition(physical, ctx.programs)
+                let Some((program, _)) =
+                    ctx.state
+                        .copiable_definition_in_world(physical, ctx.cards, ctx.programs)
                 else {
                     continue;
                 };

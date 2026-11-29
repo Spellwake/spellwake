@@ -10,6 +10,7 @@ use crate::{
     program::{
         CastCopyKeyword, DefinitionError, EndStepCast, SpellFilter, StackCopyTarget, ValueExpr,
     },
+    toolbox::PlayerSelector,
 };
 use spellwake_contracts::creature_types::CreatureTypeVocabulary;
 
@@ -82,11 +83,14 @@ pub enum StackOpKind {
     },
     /// Copy selected stack object(s) `count` times.
     /// When `interactive_retarget` is true, prompts for new targets via `CopyResolution`.
+    /// When `copy_controller` is `Some`, each resolved seat creates and controls `count` copies;
+    /// when `None`, the resolving entry's controller creates and controls the copies.
     Copy {
         count: ValueExpr,
         may_choose_new_targets: bool,
         interactive_retarget: bool,
         ability_mode: bool,
+        copy_controller: Option<PlayerSelector>,
     },
     /// Change targets of a targeted stack object.
     /// When `single_target_only` is true, only applies if the stack object has a single target.
@@ -129,7 +133,17 @@ impl StackOpKind {
     #[must_use]
     pub fn uses_target(&self) -> bool {
         match self {
-            Self::Copy { count, .. } | Self::Discover { value: count } => count.uses_target(),
+            Self::Copy {
+                count,
+                copy_controller,
+                ..
+            } => {
+                count.uses_target()
+                    || copy_controller
+                        .as_ref()
+                        .is_some_and(PlayerSelector::uses_target)
+            }
+            Self::Discover { value } => value.uses_target(),
             Self::Counter { .. }
             | Self::Retarget { .. }
             | Self::GainControl
@@ -152,10 +166,25 @@ impl StackOpKind {
         &self,
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<(), DefinitionError> {
-        if let Self::Copy { count, .. } | Self::Discover { value: count } = self {
-            count
-                .validate_vocabulary(vocabulary)
-                .map_err(|_| DefinitionError::InvalidInstruction)?;
+        match self {
+            Self::Copy {
+                count,
+                copy_controller,
+                ..
+            } => {
+                count
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                if let Some(selector) = copy_controller {
+                    selector.validate_vocabulary(vocabulary)?;
+                }
+            }
+            Self::Discover { value } => {
+                value
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+            }
+            _ => {}
         }
         Ok(())
     }
@@ -237,6 +266,7 @@ impl StackOpSpec {
                 may_choose_new_targets: true,
                 interactive_retarget: true,
                 ability_mode: false,
+                copy_controller: None,
             },
         }
     }
@@ -251,6 +281,7 @@ impl StackOpSpec {
                 may_choose_new_targets: true,
                 interactive_retarget: true,
                 ability_mode: true,
+                copy_controller: None,
             },
         }
     }
@@ -262,6 +293,18 @@ impl StackOpSpec {
         count: ValueExpr,
         may_choose_new_targets: bool,
     ) -> Self {
+        Self::copy_stack_for(target, count, may_choose_new_targets, None)
+    }
+
+    /// Copy a stack object `count` times under each seat resolved by `copy_controller`
+    /// (or the resolving entry's controller when `copy_controller` is `None`).
+    #[must_use]
+    pub fn copy_stack_for(
+        target: StackCopyTarget,
+        count: ValueExpr,
+        may_choose_new_targets: bool,
+        copy_controller: Option<PlayerSelector>,
+    ) -> Self {
         Self {
             target: StackTargetSelector::CopyTarget(target),
             op: StackOpKind::Copy {
@@ -269,6 +312,7 @@ impl StackOpSpec {
                 may_choose_new_targets,
                 interactive_retarget: false,
                 ability_mode: false,
+                copy_controller,
             },
         }
     }

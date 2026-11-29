@@ -1913,6 +1913,10 @@ impl StaticContinuousAbility {
                                 }
                                 | crate::activated::SourceCost::ExileGraveyard { .. }
                                 | crate::activated::SourceCost::Power { .. }
+                                | crate::activated::SourceCost::HandDiscardSelf(
+                                    crate::activated::HandDiscardKeyword::Cycling,
+                                )
+                                | crate::activated::SourceCost::GraveyardSelf { unearth: true }
                         )
                     {
                         return Err(CharacteristicDefinitionError::InvalidKeywordGrant);

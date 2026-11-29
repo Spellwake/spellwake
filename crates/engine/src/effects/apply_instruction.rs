@@ -274,11 +274,28 @@ impl EffectWindow {
                         })
                     }
                     StackOpKind::Copy {
-                        ability_mode: true, ..
+                        ability_mode: true,
+                        copy_controller,
+                        ..
                     } => {
                         let (actor, changes) =
                             copy_choice.ok_or(EffectError::CopyChoiceRequired)?;
-                        if actor != entry.controller() {
+                        let expected_controller = match copy_controller.as_ref() {
+                            Some(selector) => {
+                                let seats = self.eval_player_selector_at(
+                                    entry.controller(),
+                                    Some(&entry),
+                                    selector,
+                                    self.resolution_cursor(),
+                                )?;
+                                let [seat] = seats.as_slice() else {
+                                    return Err(EffectError::InconsistentProgram);
+                                };
+                                *seat
+                            }
+                            None => entry.controller(),
+                        };
+                        if actor != expected_controller {
                             return Err(EffectError::WrongChooser);
                         }
                         let TargetRef::Stack(original) = target else {
@@ -302,11 +319,27 @@ impl EffectWindow {
                     }
                     StackOpKind::Copy {
                         ability_mode: false,
+                        copy_controller,
                         ..
                     } => {
                         let (actor, selected) =
                             copy_choice.ok_or(EffectError::CopyChoiceRequired)?;
-                        if actor != entry.controller() {
+                        let expected_controller = match copy_controller.as_ref() {
+                            Some(selector) => {
+                                let seats = self.eval_player_selector_at(
+                                    entry.controller(),
+                                    Some(&entry),
+                                    selector,
+                                    self.resolution_cursor(),
+                                )?;
+                                let [seat] = seats.as_slice() else {
+                                    return Err(EffectError::InconsistentProgram);
+                                };
+                                *seat
+                            }
+                            None => entry.controller(),
+                        };
+                        if actor != expected_controller {
                             return Err(EffectError::WrongChooser);
                         }
                         let TargetRef::Stack(original) = target else {

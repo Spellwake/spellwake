@@ -219,6 +219,18 @@ pub enum GiftKind {
     TappedFish,
     ExtraTurn,
 }
+/// Effect applied when a permanent enters with an option chosen via `EntryTap::ChooseOptions`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntryOptionEffect {
+    /// Store the chosen color as the permanent's entry color choice.
+    ChooseColor(crate::mana::ManaType),
+    /// Store the chosen creature type as the permanent's entry creature-type choice.
+    ChooseCreatureType(CreatureTypeId),
+    /// Enter with the listed permanent counters.
+    PutCounters(Vec<(crate::effects::CounterKind, RulesInteger)>),
+    /// Apply permanent characteristic parts to self as this permanent enters.
+    ApplySelfParts(Vec<crate::characteristics::ResolvedPart>),
+}
 /// Static counters applied as a permanent enters (CR 702.44 and 702.54).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntryCounterAbility {
@@ -271,6 +283,14 @@ pub enum EntryCounterAbility {
     GraveyardControlledSubtypePlusOne(CreatureTypeId),
     /// CR 702.38 Amplify N: reveal any number of cards from hand sharing a creature type; enter with N counters each.
     Amplify(u8),
+    /// Per-option entry effects paired 1:1 with `EntryTap::ChooseOptions(labels)`.
+    OptionChoiceEffect(Vec<EntryOptionEffect>),
+    /// Enter with `amount` counters of `kind` if the paired `EntryTap::UnlessRevealHandSubtype`
+    /// reveal-or-control condition was satisfied (without tapping when unmet).
+    RevealOrControlCounter {
+        kind: crate::effects::CounterKind,
+        amount: RulesInteger,
+    },
 }
 /// Objects counted by an ordinary spell's printed generic cost reduction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10960,6 +10980,75 @@ impl Program {
                                         vocabulary,
                                     )
                                     .is_err()
+                        }
+                        EntryCounterAbility::OptionChoiceEffect(effects) => {
+                            let expected_len = match self.permanent().and_then(|p| p.entry_tap) {
+                                Some(crate::land::EntryTap::ChooseOptions(labels)) => {
+                                    Some(labels.len())
+                                }
+                                _ => None,
+                            };
+                            if expected_len != Some(effects.len()) || effects.is_empty() {
+                                true
+                            } else {
+                                effects.iter().any(|eff| match eff {
+                                    EntryOptionEffect::ChooseColor(mana) => {
+                                        *mana == crate::mana::ManaType::Colourless
+                                    }
+                                    EntryOptionEffect::ChooseCreatureType(ct) => {
+                                        vocabulary.label(*ct).is_none()
+                                    }
+                                    EntryOptionEffect::PutCounters(bundles) => {
+                                        bundles.is_empty()
+                                            || bundles
+                                                .iter()
+                                                .any(|(k, n)| !k.is_permanent() || !n.is_positive())
+                                    }
+                                    EntryOptionEffect::ApplySelfParts(parts) => {
+                                        if parts.is_empty()
+                                            || crate::characteristics::ResolvedParts(parts.clone())
+                                                .validate()
+                                                .is_err()
+                                        {
+                                            true
+                                        } else {
+                                            parts.iter().any(|part| match part {
+                                                crate::characteristics::ResolvedPart::Type(
+                                                    change,
+                                                )
+                                                | crate::characteristics::ResolvedPart::TypeWithSubtypes {
+                                                    base: change,
+                                                    ..
+                                                } => match &change.subtypes {
+                                                    crate::characteristics::SubtypeOperation::Keep => {
+                                                        false
+                                                    }
+                                                    crate::characteristics::SubtypeOperation::Add(
+                                                        set,
+                                                    )
+                                                    | crate::characteristics::SubtypeOperation::Remove(
+                                                        set,
+                                                    )
+                                                    | crate::characteristics::SubtypeOperation::Set(
+                                                        set,
+                                                    ) => set
+                                                        .iter()
+                                                        .any(|ct| vocabulary.label(*ct).is_none()),
+                                                },
+                                                _ => false,
+                                            })
+                                        }
+                                    }
+                                })
+                            }
+                        }
+                        EntryCounterAbility::RevealOrControlCounter { kind, amount } => {
+                            !kind.is_permanent()
+                                || !amount.is_positive()
+                                || !matches!(
+                                    self.permanent().and_then(|p| p.entry_tap),
+                                    Some(crate::land::EntryTap::UnlessRevealHandSubtype { .. })
+                                )
                         }
                         _ => false,
                     }))

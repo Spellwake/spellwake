@@ -929,8 +929,10 @@ impl EffectWindow {
             let mut factors: Vec<u8> = Vec::new();
             let mut skip_first_any = false;
             let mut skip_draw = false;
-            let mut body_replacements: Vec<super::event_replacement::EventBodyReplacement> =
-                Vec::new();
+            let mut body_replacements: Vec<(
+                super::event_replacement::EventBodyReplacement,
+                Option<usize>,
+            )> = Vec::new();
             let opponents = self
                 .combat_rules
                 .opponents(self.window.participants(), player)?;
@@ -1019,11 +1021,14 @@ impl EffectWindow {
                                 related_player: None,
                                 defending_player: None,
                             };
-                            let cond_ok = condition.as_deref().is_none_or(|cond| match cond {
-                                crate::characteristics::StaticSourceCondition::Eval(rc) => {
-                                    crate::characteristics::eval_world_condition(&ctx, rc)
-                                }
-                                _ => true,
+                            let cond_ok = condition.as_deref().is_none_or(|cond| {
+                                self.eval_static_source_condition_at(
+                                    &context.evaluated,
+                                    cond,
+                                    Some(perm.object),
+                                    perm_ctrl,
+                                    Some(player),
+                                )
                             });
                             if !cond_ok {
                                 continue;
@@ -1055,7 +1060,7 @@ impl EffectWindow {
                                     let key = (Some(perm.object), *id);
                                     if !optional && !self.active_event_replacements.contains(&key) {
                                         skip_draw = true;
-                                        body_replacements.push(
+                                        body_replacements.push((
                                             super::event_replacement::EventBodyReplacement {
                                                 source: Some(perm.object),
                                                 ability: *id,
@@ -1064,7 +1069,8 @@ impl EffectWindow {
                                                 optional: false,
                                                 body: (**body).clone(),
                                             },
-                                        );
+                                            None,
+                                        ));
                                     }
                                 }
                             }
@@ -1073,19 +1079,31 @@ impl EffectWindow {
                     }
                 }
             }
-            for active in &self.temporary_rules {
+            for (rule_idx, active) in self.temporary_rules.iter().enumerate() {
                 if let Some(ab) = self.active_temporary_static(active, &context.evaluated)
                     && let crate::characteristics::StaticContinuousAbility::EventReplacement {
                         id,
                         event: crate::characteristics::ReplaceableEvent::Draw { player: rel },
+                        condition,
                         action,
-                        ..
                     } = ab
                 {
                     let applies = match rel {
                         crate::program::AffectedPlayers::One(
                             crate::program::ResolvingPlayer::Controller,
                         ) => player == active.controller,
+                        crate::program::AffectedPlayers::One(
+                            crate::program::ResolvingPlayer::ActivePlayer,
+                        ) => player == self.window.active_player(),
+                        crate::program::AffectedPlayers::One(
+                            crate::program::ResolvingPlayer::UniqueRelatedPlayer,
+                        ) => {
+                            if !active.resolved_players.is_empty() {
+                                active.resolved_players.contains(&player)
+                            } else {
+                                player == self.window.active_player()
+                            }
+                        }
                         crate::program::AffectedPlayers::EachOpponent
                         | crate::program::AffectedPlayers::EachOtherPlayer => {
                             opponents.contains(&active.controller)
@@ -1096,6 +1114,22 @@ impl EffectWindow {
                     if !applies {
                         continue;
                     }
+                    let cond_ok = condition.as_deref().is_none_or(|cond| {
+                        self.eval_static_source_condition_at(
+                            &context.evaluated,
+                            cond,
+                            active.source_object,
+                            active.controller,
+                            Some(player),
+                        )
+                    });
+                    if !cond_ok {
+                        continue;
+                    }
+                    let is_one_shot = matches!(
+                        &active.rule,
+                        crate::program::TemporaryRuleKind::TemporaryStatic { one_shot: true, .. }
+                    );
                     match action {
                         crate::characteristics::StaticReplacementAction::ModifyAmount {
                             add,
@@ -1121,7 +1155,7 @@ impl EffectWindow {
                             let key = (active.source_object, *id);
                             if !optional && !self.active_event_replacements.contains(&key) {
                                 skip_draw = true;
-                                body_replacements.push(
+                                body_replacements.push((
                                     super::event_replacement::EventBodyReplacement {
                                         source: active.source_object,
                                         ability: *id,
@@ -1130,7 +1164,8 @@ impl EffectWindow {
                                         optional: false,
                                         body: (**body).clone(),
                                     },
-                                );
+                                    is_one_shot.then_some(rule_idx),
+                                ));
                             }
                         }
                     }
@@ -1139,9 +1174,22 @@ impl EffectWindow {
             if !body_replacements.is_empty() {
                 let draws = amount.to_usize().unwrap_or(1);
                 let cause = EventCause::Draw { player, origin };
-                if let Some(rep) = body_replacements.into_iter().next() {
-                    for _ in 0..draws {
-                        self.execute_inline_replacement_body(&rep, cause.clone(), append)?;
+                if let Some((rep, one_shot_idx)) = body_replacements.into_iter().next() {
+                    if let Some(idx) = one_shot_idx {
+                        if let Some(rule) = self.temporary_rules.get_mut(idx) {
+                            rule.consumed = true;
+                        }
+                        if draws > 0 {
+                            self.execute_inline_replacement_body(&rep, cause, append)?;
+                        }
+                        if draws > 1 {
+                            let remaining = RulesInteger::from_usize(draws - 1);
+                            return self.draw_at_cuts(player, remaining, origin, append);
+                        }
+                    } else {
+                        for _ in 0..draws {
+                            self.execute_inline_replacement_body(&rep, cause.clone(), append)?;
+                        }
                     }
                 }
                 return Ok(DrawJournal::default());
@@ -1844,6 +1892,14 @@ impl EffectWindow {
                 .get(*id)
                 .is_some_and(|o| o.zone() == ObjectZone::Exile)
         });
+        self.characteristics
+            .foretold_granted_discount
+            .retain(|id, _| {
+                self.window
+                    .cards()
+                    .get(*id)
+                    .is_some_and(|o| o.zone() == ObjectZone::Exile)
+            });
         self.any_type_exile_cast.retain(|(id, _)| {
             self.window
                 .cards()

@@ -1215,6 +1215,7 @@ impl EffectWindow {
                 | crate::land::EntryTap::ChooseColor
                 | crate::land::EntryTap::ChooseColorExcept(_)
                 | crate::land::EntryTap::ChooseCreatureType
+                | crate::land::EntryTap::ChooseCardName
                 | crate::land::EntryTap::ChooseNonlandCardName
                 | crate::land::EntryTap::ChooseOpponent
                 | crate::land::EntryTap::ChoosePlayer
@@ -1340,7 +1341,8 @@ impl EffectWindow {
                 crate::land::EntryChoice::CreatureType(kind),
             ) if self.creature_vocabulary.label(kind).is_some() => {}
             (
-                crate::land::EntryTap::ChooseNonlandCardName,
+                crate::land::EntryTap::ChooseCardName
+                | crate::land::EntryTap::ChooseNonlandCardName,
                 crate::land::EntryChoice::CardName(index),
             ) if frame.card_names().get(index.0).is_some() => {}
             (

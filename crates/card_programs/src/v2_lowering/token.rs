@@ -717,6 +717,25 @@ fn emit_with_token_recipients(
     }
 }
 
+fn lower_stack_copy_controller(
+    actor: v2::PlayerRef,
+    acc: &mut BodyAcc,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<Option<PlayerSelector>> {
+    match actor {
+        v2::PlayerRef::You => Ok(None),
+        v2::PlayerRef::EachPlayer
+        | v2::PlayerRef::EachOpponent
+        | v2::PlayerRef::EachOtherPlayer
+        | v2::PlayerRef::EachOtherOpponent
+            if ctx.in_loop_player =>
+        {
+            Ok(Some(PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer)))
+        }
+        other => Ok(Some(atoms::lower_player_ref(other, acc, ctx)?)),
+    }
+}
+
 fn try_lower_stack_copy(
     actor: v2::PlayerRef,
     subject: &v2::SubjectRef,
@@ -741,9 +760,6 @@ fn try_lower_stack_copy(
         return Ok(None);
     }
 
-    if actor != v2::PlayerRef::You {
-        return Err(LoweringError::Unsupported("v2:copy-stack-non-controller"));
-    }
     if modifiers.tapped
         || modifiers.attacking
         || modifiers.face_down
@@ -763,57 +779,85 @@ fn try_lower_stack_copy(
         v2::SubjectRef::TargetObject { filter, .. } => {
             let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
             acc.register_target(target, t_count)?;
+            let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
             let is_one = value::lower_value_const(count) == Some(1);
             if filter.is_ability && !filter.any_spell {
-                if is_one {
+                if is_one && copy_controller.is_none() {
                     Ok(Some(StackOpSpec::copy_targeted_ability()))
                 } else {
-                    Ok(Some(StackOpSpec::copy_stack(
+                    Ok(Some(StackOpSpec::copy_stack_for(
                         StackCopyTarget::TargetAbility,
                         amount,
                         true,
+                        copy_controller,
                     )))
                 }
             } else if filter.is_ability && filter.any_spell {
-                Ok(Some(StackOpSpec::copy_stack(
+                Ok(Some(StackOpSpec::copy_stack_for(
                     StackCopyTarget::TargetSpellOrAbility,
                     amount,
                     true,
+                    copy_controller,
                 )))
-            } else if is_one {
+            } else if is_one && copy_controller.is_none() {
                 Ok(Some(StackOpSpec::copy_targeted_spell()))
             } else {
-                Ok(Some(StackOpSpec::copy_stack(
+                Ok(Some(StackOpSpec::copy_stack_for(
                     StackCopyTarget::TargetSpell,
                     amount,
                     true,
+                    copy_controller,
                 )))
             }
         }
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell) => {
-            if !ctx.in_trigger {
-                return Err(LoweringError::Unsupported(
+            let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
+            if ctx.in_trigger {
+                Ok(Some(StackOpSpec::copy_stack_for(
+                    StackCopyTarget::TriggeringSpell,
+                    amount,
+                    true,
+                    copy_controller,
+                )))
+            } else if ctx.has_spell_target
+                || (acc.target_set
+                    && matches!(
+                        acc.target,
+                        BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
+                    ))
+            {
+                Ok(Some(StackOpSpec::copy_stack_for(
+                    StackCopyTarget::TargetSpell,
+                    amount,
+                    true,
+                    copy_controller,
+                )))
+            } else {
+                Err(LoweringError::Unsupported(
                     "v2:copy-that-spell-outside-trigger",
-                ));
+                ))
             }
-            Ok(Some(StackOpSpec::copy_stack(
-                StackCopyTarget::TriggeringSpell,
-                amount,
-                true,
-            )))
         }
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
             if ctx.in_trigger && ctx.trigger_is_spell_cast =>
         {
-            Ok(Some(StackOpSpec::copy_stack(
+            let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
+            Ok(Some(StackOpSpec::copy_stack_for(
                 StackCopyTarget::TriggeringSpell,
                 amount,
                 true,
+                copy_controller,
             )))
         }
-        v2::SubjectRef::SelfObject if !ctx.in_trigger && ctx.is_spell_body => Ok(Some(
-            StackOpSpec::copy_stack(StackCopyTarget::ResolvingSpell, amount, true),
-        )),
+        v2::SubjectRef::SelfObject if !ctx.in_trigger && ctx.is_spell_body => {
+            let copy_controller = lower_stack_copy_controller(actor, acc, ctx)?;
+            Ok(Some(StackOpSpec::copy_stack_for(
+                StackCopyTarget::ResolvingSpell,
+                amount,
+                true,
+                copy_controller,
+            )))
+        }
         _ => Ok(None),
     }
 }

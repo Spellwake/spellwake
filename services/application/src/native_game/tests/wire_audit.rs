@@ -139,6 +139,7 @@ fn can_seed_directly_on_battlefield(prog: &Program) -> bool {
                     | EntryTap::ChooseColor
                     | EntryTap::ChooseColorExcept(_)
                     | EntryTap::ChooseCreatureType
+                    | EntryTap::ChooseCardName
                     | EntryTap::ChooseNonlandCardName
                     | EntryTap::ChooseOpponent
                     | EntryTap::ChoosePlayer
@@ -178,6 +179,7 @@ fn entry_tap_wire_supported(tap: EntryTap) -> bool {
         | EntryTap::ChooseColor
         | EntryTap::ChooseColorExcept(_)
         | EntryTap::ChooseCreatureType
+        | EntryTap::ChooseCardName
         | EntryTap::ChooseNonlandCardName
         | EntryTap::ChooseOpponent
         | EntryTap::ChoosePlayer
@@ -262,10 +264,22 @@ fn audit_program_wire_static(name: &str, program: &Program, failures: &mut Vec<S
     }
     let mut counter_kinds = Vec::new();
     for ec in &program.entry_counter_abilities {
-        let kind = match *ec {
+        match ec {
             EntryCounterAbility::FixedNamed { kind, .. }
             | EntryCounterAbility::DynamicCounter { kind, .. }
-            | EntryCounterAbility::ConditionalCounter { kind, .. } => kind,
+            | EntryCounterAbility::ConditionalCounter { kind, .. }
+            | EntryCounterAbility::RevealOrControlCounter { kind, .. } => {
+                counter_kinds.push(*kind);
+            }
+            EntryCounterAbility::OptionChoiceEffect(options) => {
+                for opt in options {
+                    if let spellwake_engine::program::EntryOptionEffect::PutCounters(pairs) = opt {
+                        for (kind, _) in pairs {
+                            counter_kinds.push(*kind);
+                        }
+                    }
+                }
+            }
             EntryCounterAbility::Devour(_)
             | EntryCounterAbility::ChosenXPlusOne
             | EntryCounterAbility::FixedPlusOne(_)
@@ -276,15 +290,16 @@ fn audit_program_wire_static(name: &str, program: &Program, failures: &mut Vec<S
             | EntryCounterAbility::ControlledAndGraveyardSubtypePlusOne(_)
             | EntryCounterAbility::GraveyardControlledSubtypePlusOne(_)
             | EntryCounterAbility::KickedOpposingNonbasicLands(_)
-            | EntryCounterAbility::Amplify(_) => CounterKind::PlusOne,
-            EntryCounterAbility::FixedMinusOne(_) => CounterKind::MinusOne,
+            | EntryCounterAbility::Amplify(_) => counter_kinds.push(CounterKind::PlusOne),
+            EntryCounterAbility::FixedMinusOne(_) => counter_kinds.push(CounterKind::MinusOne),
             EntryCounterAbility::FixedCharge(_) | EntryCounterAbility::ChargePerKicker(_) => {
-                CounterKind::Charge
+                counter_kinds.push(CounterKind::Charge);
             }
-            EntryCounterAbility::FixedLoyalty(_) => CounterKind::Loyalty,
-            EntryCounterAbility::SuspectForGreatestCreatureCount => CounterKind::Suspect,
-        };
-        counter_kinds.push(kind);
+            EntryCounterAbility::FixedLoyalty(_) => counter_kinds.push(CounterKind::Loyalty),
+            EntryCounterAbility::SuspectForGreatestCreatureCount => {
+                counter_kinds.push(CounterKind::Suspect);
+            }
+        }
     }
     if let ProgramKind::Spell(sp) = &program.kind {
         collect_body_counter_kinds(&sp.body, &mut counter_kinds);

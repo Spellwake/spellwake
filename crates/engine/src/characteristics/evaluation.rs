@@ -115,10 +115,10 @@ pub(crate) fn evaluate(
     for physical in world.cards.iter() {
         let (program, copy_timestamp) = world
             .state
-            .copiable_definition(physical, world.programs)
+            .copiable_definition_in_world(physical, world.cards, world.programs)
             .ok_or(CharacteristicInvariantError::MissingDefinition(
-            physical.id(),
-        ))?;
+                physical.id(),
+            ))?;
         let mut defined = defined(program);
         if physical.transformed()
             && physical.face_down().is_none()
@@ -300,6 +300,7 @@ pub(crate) fn evaluate(
                     .iter()
                     .map(|ability| ability.id)
                     .collect(),
+                cast_abilities_removed: false,
                 source: physical.id(),
                 card: physical.card_id(),
                 mana: program.mana.iter().map(|ability| ability.id).collect(),
@@ -549,6 +550,11 @@ pub(crate) fn evaluate(
             .affected
             .intersection(&battlefield)
             .copied()
+            .filter(|&id| {
+                world
+                    .state
+                    .is_copy_effect_live_in_world(effect, id, world.cards, world.programs)
+            })
             .collect();
         if !affected.is_empty() {
             trace.applied.push(AppliedComponent {
@@ -1324,9 +1330,59 @@ fn select_affected(
         }
         counts
     });
-    battlefield
-        .iter()
-        .copied()
+    let zone_seat_matches =
+        |sel: ControllerSelector, seat: SeatId, object: &ObjectCharacteristics| -> bool {
+            match sel {
+                ControllerSelector::Any => true,
+                ControllerSelector::SourceController
+                | ControllerSelector::OwnerIsSourceController => seat == controller,
+                ControllerSelector::Opponents | ControllerSelector::OwnerIsOpponent => {
+                    seat != controller
+                }
+                ControllerSelector::EnchantedPlayer => objects.get(&source).is_some_and(|aura| {
+                    aura.attached_to == Some(crate::targets::TargetRef::Player(seat))
+                }),
+                ControllerSelector::SourceItself => object.object == source,
+                ControllerSelector::SelfAtMaxSpeed => {
+                    object.object == source && object.controller_speed == 4
+                }
+                ControllerSelector::SourcePair => false,
+            }
+        };
+    let candidates: Vec<ObjectId> = match selector.zone_scope {
+        SelectorZoneScope::Battlefield => battlefield.iter().copied().collect(),
+        SelectorZoneScope::Hand(owner_sel) => objects
+            .values()
+            .filter(|o| {
+                matches!(o.zone, ObjectZone::Hand(seat) if zone_seat_matches(owner_sel, seat, o))
+            })
+            .map(|o| o.object)
+            .collect(),
+        SelectorZoneScope::Graveyard(owner_sel) => objects
+            .values()
+            .filter(|o| {
+                matches!(
+                    o.zone,
+                    ObjectZone::Graveyard(seat) if zone_seat_matches(owner_sel, seat, o)
+                )
+            })
+            .map(|o| o.object)
+            .collect(),
+        SelectorZoneScope::Library(owner_sel) => objects
+            .values()
+            .filter(|o| {
+                matches!(o.zone, ObjectZone::Library(seat) if zone_seat_matches(owner_sel, seat, o))
+            })
+            .map(|o| o.object)
+            .collect(),
+        SelectorZoneScope::Exile(owner_sel) => objects
+            .values()
+            .filter(|o| o.zone == ObjectZone::Exile && zone_seat_matches(owner_sel, o.owner, o))
+            .map(|o| o.object)
+            .collect(),
+    };
+    candidates
+        .into_iter()
         .filter(|id| {
             let object = &objects[id];
             (!selector.matches_source_entry_type
@@ -1716,34 +1772,43 @@ fn select_affected(
                         name_rules.different_from(&object.current_names, &[&source.current_names])
                     }),
                 }
-                && match selector.controller {
-                    ControllerSelector::Any => true,
-                    ControllerSelector::SourceController => object.controller == Some(controller),
-                    ControllerSelector::Opponents => {
-                        object.controller.is_some_and(|owner| owner != controller)
-                    }
-                    ControllerSelector::EnchantedPlayer => object.controller.is_some_and(|owner| {
-                        objects.get(&source).is_some_and(|aura| {
-                            aura.attached_to == Some(crate::targets::TargetRef::Player(owner))
-                        })
-                    }),
-
-                    ControllerSelector::SourceItself => *id == source,
-                    ControllerSelector::SourcePair => {
-                        objects[&source].paired_with.is_some_and(|partner| {
-                            (*id == source || *id == partner)
-                                && objects[&source].is_creature()
-                                && battlefield.contains(&partner)
-                                && objects.get(&partner).is_some_and(|other| {
-                                    other.is_creature() && other.controller == Some(controller)
+                && if selector.zone_scope != SelectorZoneScope::Battlefield {
+                    zone_seat_matches(selector.controller, object.owner, object)
+                } else {
+                    match selector.controller {
+                        ControllerSelector::Any => true,
+                        ControllerSelector::SourceController => {
+                            object.controller == Some(controller)
+                        }
+                        ControllerSelector::Opponents => {
+                            object.controller.is_some_and(|owner| owner != controller)
+                        }
+                        ControllerSelector::EnchantedPlayer => {
+                            object.controller.is_some_and(|owner| {
+                                objects.get(&source).is_some_and(|aura| {
+                                    aura.attached_to
+                                        == Some(crate::targets::TargetRef::Player(owner))
                                 })
-                        })
+                            })
+                        }
+
+                        ControllerSelector::SourceItself => *id == source,
+                        ControllerSelector::SourcePair => {
+                            objects[&source].paired_with.is_some_and(|partner| {
+                                (*id == source || *id == partner)
+                                    && objects[&source].is_creature()
+                                    && battlefield.contains(&partner)
+                                    && objects.get(&partner).is_some_and(|other| {
+                                        other.is_creature() && other.controller == Some(controller)
+                                    })
+                            })
+                        }
+                        ControllerSelector::SelfAtMaxSpeed => {
+                            *id == source && object.controller_speed == 4
+                        }
+                        ControllerSelector::OwnerIsSourceController => object.owner == controller,
+                        ControllerSelector::OwnerIsOpponent => object.owner != controller,
                     }
-                    ControllerSelector::SelfAtMaxSpeed => {
-                        *id == source && object.controller_speed == 4
-                    }
-                    ControllerSelector::OwnerIsSourceController => object.owner == controller,
-                    ControllerSelector::OwnerIsOpponent => object.owner != controller,
                 }
                 && selector.owner.is_none_or(|owner| match owner {
                     OwnerSelector::SourceController => object.owner == controller,
@@ -2327,14 +2392,22 @@ fn numeric(
                     .values()
                     .filter(|card| {
                         card.zone == ObjectZone::Graveyard(controller)
-                            && card.printed_text.activated.iter().any(|ab| {
+                            && (card.printed_text.activated.iter().any(|ab| {
+                                card.abilities.activated.contains(&ab.id)
+                                    && matches!(
+                                        ab.source_cost,
+                                        crate::activated::SourceCost::HandDiscardSelf(
+                                            crate::activated::HandDiscardKeyword::Cycling
+                                        )
+                                    )
+                            }) || card.granted_activated.values().any(|ab| {
                                 matches!(
                                     ab.source_cost,
                                     crate::activated::SourceCost::HandDiscardSelf(
                                         crate::activated::HandDiscardKeyword::Cycling
                                     )
                                 )
-                            })
+                            }))
                     })
                     .count(),
             ),
@@ -2646,6 +2719,50 @@ fn static_land_subtype(
         }
     }
 }
+/// Evaluate live per-object `WhileTarget*` duration predicates against the current
+/// world snapshot (CR 611.2b). `watch` is `effect.condition_object.unwrap_or(obj_id)`.
+fn is_target_duration_active(
+    duration: ResolvedDuration,
+    watch: ObjectId,
+    world: CharacteristicWorld<'_>,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    battlefield: &BTreeSet<ObjectId>,
+) -> bool {
+    let on_battlefield = || {
+        world.cards.get(watch).is_some_and(|card| {
+            card.zone() == ObjectZone::Battlefield && world.cards.phased_out_under(watch).is_none()
+        })
+    };
+    match duration {
+        ResolvedDuration::WhileTargetHasCounter(kind) => {
+            on_battlefield()
+                && world
+                    .state
+                    .permanent_counter_count(watch, kind)
+                    .is_positive()
+        }
+        ResolvedDuration::WhileTargetEnchanted => {
+            on_battlefield()
+                && battlefield.iter().any(|aid| {
+                    objects.get(aid).is_some_and(|att| {
+                        att.attached_to == Some(crate::targets::TargetRef::Object(watch))
+                            && att.has_type(CardType::Enchantment)
+                            && matches!(
+                                att.attachment_kind,
+                                Some(crate::attachment::AttachmentKind::Aura(_))
+                            )
+                    })
+                })
+        }
+        ResolvedDuration::WhileTargetTapped => world.cards.get(watch).is_some_and(|card| {
+            card.zone() == ObjectZone::Battlefield
+                && world.cards.phased_out_under(watch).is_none()
+                && card.tapped() == Some(true)
+        }),
+        _ => true,
+    }
+}
+
 fn generate(
     world: CharacteristicWorld<'_>,
     instance: Instance<'_>,
@@ -2695,14 +2812,18 @@ fn generate(
             else {
                 return Err(CharacteristicInvariantError::NoEligibleComponent);
             };
-            let (controller, sentinel, locked_objects) = match instance.origin {
-                InstanceOrigin::EmblemStatic { emblem, .. } => {
-                    (emblem.controller, ObjectId::SENTINEL, None)
-                }
+            let (controller, sentinel, locked_objects, temp_duration) = match instance.origin {
+                InstanceOrigin::EmblemStatic { emblem, .. } => (
+                    emblem.controller,
+                    ObjectId::SENTINEL,
+                    None,
+                    ResolvedDuration::NoStatedDuration,
+                ),
                 InstanceOrigin::TemporaryStatic(temp) => (
                     temp.controller,
                     temp.source_object.unwrap_or(ObjectId::SENTINEL),
                     temp.locked_objects.as_ref(),
+                    temp.duration,
                 ),
                 _ => unreachable!(),
             };
@@ -2734,6 +2855,17 @@ fn generate(
                     );
                     if let Some(locked) = locked_objects {
                         selected.retain(|id| locked.contains(id));
+                    }
+                    if temp_duration.is_target_bound() {
+                        selected.retain(|&id| {
+                            is_target_duration_active(
+                                temp_duration,
+                                id,
+                                world,
+                                objects,
+                                battlefield,
+                            )
+                        });
                     }
                     selected
                 }
@@ -3073,8 +3205,15 @@ fn generate(
             (affected, operation)
         }
         InstanceOrigin::Resolved(effect) => {
-            let affected: BTreeSet<_> =
-                effect.affected.intersection(battlefield).copied().collect();
+            let affected: BTreeSet<_> = effect
+                .affected
+                .intersection(battlefield)
+                .copied()
+                .filter(|&id| {
+                    let watch = effect.condition_object.unwrap_or(id);
+                    is_target_duration_active(effect.duration, watch, world, objects, battlefield)
+                })
+                .collect();
             let mut matching: Vec<ResolvedPart> = effect
                 .parts
                 .0

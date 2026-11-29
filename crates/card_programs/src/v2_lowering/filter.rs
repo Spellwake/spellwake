@@ -7,7 +7,7 @@ use spellwake_contracts::names::EnglishCardName;
 use spellwake_engine::{
     characteristics::{
         Color, ColorFilter, CombatSelector, ControllerSelector, KeywordAbility, NameFilter,
-        OwnerSelector, PermanentSelector, SelectorSubtype,
+        OwnerSelector, PermanentSelector, SelectorSubtype, SelectorZoneScope,
     },
     land::LandType,
     program::{
@@ -3944,9 +3944,29 @@ pub(crate) fn split_at_random(filter: &v2::ObjectFilter) -> (v2::ObjectFilter, b
     (cleaned, true)
 }
 
-/// Lower a [`v2::SubjectRef`] into a static [`PermanentSelector`].
+/// Lower a [`v2::SubjectRef`] into a battlefield-only static [`PermanentSelector`].
 pub(crate) fn lower_permanent_selector(
     subject: &v2::SubjectRef,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<PermanentSelector> {
+    lower_permanent_selector_with_zone(subject, false, ctx)
+}
+
+/// Lower a [`v2::SubjectRef`] into a static [`PermanentSelector`], permitting
+/// non-battlefield physical zone scopes (`Hand`, `Graveyard`, `Library`, `Exile`).
+///
+/// Only callers whose static effect is evaluated and enforced for non-battlefield
+/// objects by the engine should call this helper.
+pub(crate) fn lower_zoned_permanent_selector(
+    subject: &v2::SubjectRef,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<PermanentSelector> {
+    lower_permanent_selector_with_zone(subject, true, ctx)
+}
+
+fn lower_permanent_selector_with_zone(
+    subject: &v2::SubjectRef,
+    allow_non_battlefield: bool,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<PermanentSelector> {
     match subject {
@@ -3979,7 +3999,9 @@ pub(crate) fn lower_permanent_selector(
         }),
         v2::SubjectRef::Each(filter)
         | v2::SubjectRef::All(filter)
-        | v2::SubjectRef::Group(filter) => lower_filter_to_permanent_selector(filter, ctx),
+        | v2::SubjectRef::Group(filter) => {
+            lower_filter_to_permanent_selector(filter, allow_non_battlefield, ctx)
+        }
         _ => Err(LoweringError::Unsupported(
             "v2:selector:unsupported-subject",
         )),
@@ -4356,24 +4378,64 @@ fn lower_selector_power_anchor(
     }
 }
 
+fn lower_non_battlefield_zone_scope(zones: &[v2::ZoneRef]) -> LowerResult<SelectorZoneScope> {
+    if zones.is_empty() || zones.iter().all(|z| z.zone == v2::ZoneKind::Battlefield) {
+        return Ok(SelectorZoneScope::Battlefield);
+    }
+    let [zr] = zones else {
+        return Err(LoweringError::Unsupported(
+            "v2:selector:non-battlefield-zone",
+        ));
+    };
+    let owner_ctrl = match zr.owner {
+        v2::ZoneOwner::You => ControllerSelector::SourceController,
+        v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => ControllerSelector::Opponents,
+        v2::ZoneOwner::Default
+        | v2::ZoneOwner::Any
+        | v2::ZoneOwner::All
+        | v2::ZoneOwner::EachPlayer => ControllerSelector::Any,
+        _ => {
+            return Err(LoweringError::Unsupported(
+                "v2:selector:non-battlefield-zone",
+            ));
+        }
+    };
+    match zr.zone {
+        v2::ZoneKind::Hand => Ok(SelectorZoneScope::Hand(owner_ctrl)),
+        v2::ZoneKind::Graveyard => Ok(SelectorZoneScope::Graveyard(owner_ctrl)),
+        v2::ZoneKind::Library => Ok(SelectorZoneScope::Library(owner_ctrl)),
+        v2::ZoneKind::Exile => Ok(SelectorZoneScope::Exile(owner_ctrl)),
+        _ => Err(LoweringError::Unsupported(
+            "v2:selector:non-battlefield-zone",
+        )),
+    }
+}
+
 fn lower_filter_to_permanent_selector(
     filter: &v2::ObjectFilter,
+    allow_non_battlefield: bool,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<PermanentSelector> {
     if filter.is_ability || filter.any_spell {
         return Err(LoweringError::Unsupported("v2:selector:non-permanent"));
     }
-    if filter
-        .zones
-        .iter()
-        .any(|z| z.zone != v2::ZoneKind::Battlefield)
-    {
-        return Err(LoweringError::Unsupported(
-            "v2:selector:non-battlefield-zone",
-        ));
-    }
+    let zone_scope = if allow_non_battlefield {
+        lower_non_battlefield_zone_scope(&filter.zones)?
+    } else {
+        if filter
+            .zones
+            .iter()
+            .any(|z| z.zone != v2::ZoneKind::Battlefield)
+        {
+            return Err(LoweringError::Unsupported(
+                "v2:selector:non-battlefield-zone",
+            ));
+        }
+        SelectorZoneScope::Battlefield
+    };
 
     let mut sel = PermanentSelector {
+        zone_scope,
         // Card types.
         required_types: lower_card_type_set(filter.all_types),
         any_types: lower_card_type_set(filter.any_types),

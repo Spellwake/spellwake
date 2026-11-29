@@ -13191,3 +13191,682 @@ fn stage4b_mega_wave_b2_pillar2_live_gameplay() {
         "Discard a card at random: This creature gets +2/+2 until end of turn unless a player has this creature deal 4 damage to them. Activate only once each turn.",
     );
 }
+
+#[test]
+fn stage4b_mega_wave_b3_pillar3_live_gameplay() {
+    let vocab = test_vocab();
+
+    // 1. Non-controller stack copying: Chain of Smog (positive: Bob copies and controls copy; negative: Bob declines).
+    let chain_of_smog = compile_card(
+        &vocab,
+        "Chain of Smog",
+        "Sorcery",
+        Some("{1}{B}"),
+        None,
+        "Target player discards two cards. That player may copy this spell and may choose a new target for that copy.",
+    );
+    let filler_bear = compile_card(
+        &vocab,
+        "Filler Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut cos = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: chain_of_smog.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: filler_bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: filler_bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: filler_bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Black, 2)],
+        4,
+    );
+    cos = advance(
+        &cos,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&cos, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    cos = resolve_top(&cos);
+    // Bob discarded his 2 cards and now gets the OptionalEffect prompt to copy Chain of Smog!
+    let pending_copy = cos.pending_decision().expect("Bob copy optional prompt");
+    assert_eq!(
+        pending_copy.chooser(),
+        BOB,
+        "Chain of Smog: target player Bob (not caster Alice) must decide whether to copy"
+    );
+    // POSITIVE: Bob accepts copy -> Bob controls a copy of Chain of Smog on the stack!
+    cos = reply(
+        &cos,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    assert_eq!(
+        cos.execution().window().entries().len(),
+        1,
+        "Chain of Smog positive: copy must be on the stack"
+    );
+    assert_eq!(
+        cos.execution().window().entries()[0].controller(),
+        BOB,
+        "Chain of Smog positive: Bob must control the stack copy"
+    );
+
+    // NEGATIVE: Bob declines copy -> stack is empty and Alice keeps her card in hand.
+    let mut cos_neg = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: chain_of_smog,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: filler_bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: filler_bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: filler_bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Black, 2)],
+        4,
+    );
+    cos_neg = advance(
+        &cos_neg,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&cos_neg, 1).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    cos_neg = resolve_top(&cos_neg);
+    cos_neg = reply(
+        &cos_neg,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Decline),
+    );
+    assert!(
+        cos_neg.execution().window().entries().is_empty(),
+        "Chain of Smog negative: declining copy must leave stack empty"
+    );
+    assert_eq!(
+        object(&cos_neg, 4).zone(),
+        ObjectZone::Hand(ALICE),
+        "Chain of Smog negative: Alice's hand must be untouched"
+    );
+
+    // 2. Generalized ResolvedDuration::WhileTargetHasCounter: Shield Broker
+    //    Positive: Alice gains control of Bob's Bear while it has a shield counter.
+    //    Negative: Removing the shield counter (via Lightning Bolt damage replacement) immediately returns control to Bob!
+    let shield_broker = compile_card(
+        &vocab,
+        "Shield Broker",
+        "Creature \u{2014} Beast",
+        Some("{3}{U}{U}"),
+        Some(("3", "4")),
+        "When this creature enters, put a shield counter on target noncommander creature you don't control. You gain control of that creature for as long as it has a shield counter on it.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let mut sb = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: shield_broker,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: filler_bear.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 5), (ALICE, ManaType::Red, 1)],
+        4,
+    );
+    let bob_bear_id = object(&sb, 2).id();
+    sb = advance(
+        &sb,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&sb, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    sb = resolve_top(&sb); // Shield Broker enters, ETB trigger needs target
+    if sb.pending_decision().is_some() {
+        sb = reply(
+            &sb,
+            DecisionReply::TriggerTarget(TargetRef::Object(bob_bear_id)),
+        );
+    }
+    sb = resolve_top(&sb); // Resolve ETB trigger
+    assert_eq!(
+        sb.execution()
+            .current_characteristics(bob_bear_id)
+            .unwrap()
+            .unwrap()
+            .controller,
+        Some(ALICE),
+        "Shield Broker positive: Alice must control Bob's Bear while it has a shield counter"
+    );
+    // NEGATIVE: Bolt Bob's Bear -> shield counter prevents damage and is removed -> control reverts to Bob!
+    sb = advance(
+        &sb,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&sb, 3).id(),
+            target: Some(TargetRef::Object(bob_bear_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    sb = resolve_top(&sb);
+    assert_eq!(
+        object(&sb, 2).zone(),
+        ObjectZone::Battlefield,
+        "Shield Broker: shield counter must save Bear from Lightning Bolt"
+    );
+    assert_eq!(
+        sb.execution()
+            .current_characteristics(bob_bear_id)
+            .unwrap()
+            .unwrap()
+            .controller,
+        Some(BOB),
+        "Shield Broker negative: removing the shield counter must immediately return control to Bob"
+    );
+
+    // 3. Non-battlefield zone statics: Yixlid Jailer (cards in graveyards lose all abilities).
+    //    Positive: While Yixlid Jailer is on battlefield, Flashback sorcery in Alice's graveyard CANNOT be cast.
+    //    Negative: After Yixlid Jailer dies, Alice CAN cast the Flashback sorcery from her graveyard!
+    let jailer = compile_card(
+        &vocab,
+        "Yixlid Jailer",
+        "Creature \u{2014} Zombie Wizard",
+        Some("{1}{B}"),
+        Some(("2", "1")),
+        "Cards in graveyards lose all abilities.",
+    );
+    let fb_spell = compile_card(
+        &vocab,
+        "Firebolt",
+        "Sorcery",
+        Some("{R}"),
+        None,
+        "Firebolt deals 2 damage to any target.\nFlashback {4}{R}",
+    );
+    let mut yj = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: jailer,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Graveyard,
+                program: fb_spell,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 6)],
+        4,
+    );
+    let fb_id = object(&yj, 2).id();
+    let jailer_id = object(&yj, 1).id();
+    // POSITIVE: Casting Firebolt via Flashback while Yixlid Jailer is on the battlefield must fail!
+    assert!(
+        yj.advance(GameInput {
+            basis: yj.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: fb_id,
+                target: Some(TargetRef::Player(BOB)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 5)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Yixlid Jailer positive: Flashback must be suppressed while Yixlid Jailer is on battlefield"
+    );
+    // Destroy Yixlid Jailer with Lightning Bolt.
+    yj = advance(
+        &yj,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&yj, 3).id(),
+            target: Some(TargetRef::Object(jailer_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    yj = resolve_top(&yj);
+    assert_eq!(object(&yj, 1).zone(), ObjectZone::Graveyard(BOB));
+    // NEGATIVE: Now that Yixlid Jailer is gone, Firebolt CAN be cast via Flashback!
+    yj = advance(
+        &yj,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: fb_id,
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    yj = resolve_top(&yj);
+    assert_eq!(
+        life(&yj, BOB),
+        18.into(),
+        "Yixlid Jailer negative: Firebolt flashback must resolve once Yixlid Jailer leaves"
+    );
+
+    // 4. Entry CardName Choice: Gideon's Intervention.
+    //    Positive: Choosing "Lightning Bolt" prevents Bob from casting Lightning Bolt.
+    //    Negative: Bob can still cast a differently named spell (Shock).
+    let gideon = compile_card(
+        &vocab,
+        "Gideon's Intervention",
+        "Enchantment",
+        Some("{2}{W}{W}"),
+        None,
+        "As this enchantment enters, choose a card name.\nYour opponents can't cast spells with the chosen name.\nPrevent all damage that would be dealt to you and permanents you control by sources with the chosen name.",
+    );
+    let shock = compile_card(
+        &vocab,
+        "Shock",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Shock deals 2 damage to any target.",
+    );
+    let mut gi = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: gideon,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: shock,
+            },
+        ],
+        &[(ALICE, ManaType::White, 4), (BOB, ManaType::Red, 2)],
+        4,
+    );
+    gi = advance(
+        &gi,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&gi, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    gi = resolve_top(&gi);
+    let bolt_idx = match gi
+        .pending_decision()
+        .expect("entry card name prompt")
+        .frame()
+    {
+        RuleFrame::EntryChoice(frame) => frame
+            .card_names()
+            .iter()
+            .position(|n| n.as_str() == "Lightning Bolt")
+            .expect("Lightning Bolt must be in entry card names"),
+        other => panic!("expected EntryChoice frame, got {other:?}"),
+    };
+    gi = reply(
+        &gi,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::CardName(
+            spellwake_engine::land::CardNameIndex(bolt_idx),
+        )),
+    );
+    // Alice passes priority to Bob.
+    gi = pass(&gi);
+    // POSITIVE: Bob CANNOT cast Lightning Bolt!
+    assert!(
+        gi.advance(GameInput {
+            basis: gi.basis().clone(),
+            actor: BOB,
+            command: GameCommand::CastWithResources {
+                spell: object(&gi, 2).id(),
+                target: Some(TargetRef::Player(ALICE)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Red, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Gideon's Intervention positive: Bob must not be allowed to cast chosen card name Lightning Bolt"
+    );
+    // NEGATIVE: Bob CAN still cast Shock!
+    gi = advance(
+        &gi,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&gi, 3).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    gi = resolve_top(&gi);
+    assert_eq!(
+        life(&gi, ALICE),
+        18.into(),
+        "Gideon's Intervention negative: Shock (un-named) must resolve and deal 2 damage to Alice"
+    );
+
+    // 5. Generalized EventReplacement: Phytohydra (damage dealt to self -> +1/+1 counters instead)
+    //    and Eruth, Tormented Prophet (draw -> exile top 2 and play this turn).
+    let phytohydra = compile_card(
+        &vocab,
+        "Phytohydra",
+        "Creature \u{2014} Beast",
+        Some("{1}{G}{W}{W}"),
+        Some(("1", "1")),
+        "If damage would be dealt to this creature, put that many +1/+1 counters on it instead.",
+    );
+    let mut ph = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: phytohydra,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bolt,
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1)],
+        4,
+    );
+    let ph_id = object(&ph, 1).id();
+    ph = advance(
+        &ph,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&ph, 2).id(),
+            target: Some(TargetRef::Object(ph_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    ph = resolve_top(&ph);
+    assert_eq!(
+        object(&ph, 1).zone(),
+        ObjectZone::Battlefield,
+        "Phytohydra: must survive Lightning Bolt via damage-to-counters replacement"
+    );
+    assert_eq!(
+        ph.execution()
+            .counters_of_kind(ph_id, spellwake_engine::effects::CounterKind::PlusOne),
+        3.into(),
+        "Phytohydra: 3 damage must become three +1/+1 counters"
+    );
+
+    // 6. As-Enters ChooseBranch (Primal Plasma: choose 2/2 with flying).
+    let primal_plasma = compile_card(
+        &vocab,
+        "Primal Plasma",
+        "Creature \u{2014} Elemental Shapeshifter",
+        Some("{3}{U}"),
+        Some(("0", "0")),
+        "As this creature enters, it becomes your choice of a 3/3 creature, a 2/2 creature with flying, or a 1/6 creature with defender.",
+    );
+    let mut pp = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: primal_plasma,
+        }],
+        &[(ALICE, ManaType::Blue, 4)],
+        4,
+    );
+    pp = advance(
+        &pp,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&pp, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    pp = resolve_top(&pp);
+    pp = reply(
+        &pp,
+        DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::OptionIndex(1)),
+    );
+    let pp_id = object(&pp, 1).id();
+    let pp_chars = pp
+        .execution()
+        .current_characteristics(pp_id)
+        .unwrap()
+        .unwrap();
+    let pp_pt = pp_chars.power_toughness.as_ref().expect("Primal Plasma pt");
+    assert_eq!(pp_pt.derived.power, 2.into());
+    assert_eq!(pp_pt.derived.toughness, 2.into());
+    assert!(
+        pp_chars
+            .keywords
+            .contains(&spellwake_engine::characteristics::KeywordAbility::Flying),
+        "Primal Plasma option 1 must enter as 2/2 with flying"
+    );
+
+    // 7. Compile-and-validate regressions across all Pillar 3 unlocked staples.
+    let _asmodeus = compile_card(
+        &vocab,
+        "Asmodeus the Archfiend",
+        "Legendary Creature \u{2014} Giant",
+        Some("{4}{B}{B}"),
+        Some(("6", "6")),
+        "Binding Contract \u{2014} If you would draw a card, exile the top card of your library face down instead.\n{B}{B}{B}: Draw seven cards.\n{B}: Return all cards exiled with Asmodeus to their owner's hand and you lose that much life.",
+    );
+    let _tectonic = compile_card(
+        &vocab,
+        "Tectonic Reformation",
+        "Enchantment",
+        Some("{1}{R}"),
+        None,
+        "Each land card in your hand has cycling {R}.\nCycling {2}",
+    );
+    let _underworld_breach = compile_card(
+        &vocab,
+        "Underworld Breach",
+        "Enchantment",
+        Some("{1}{R}"),
+        None,
+        "Each nonland card in your graveyard has escape. The escape cost is equal to the card's mana cost plus exile three other cards from your graveyard.\nAt the beginning of the end step, sacrifice this enchantment.",
+    );
+    let _dream_devourer = compile_card(
+        &vocab,
+        "Dream Devourer",
+        "Creature \u{2014} Giant Cleric",
+        Some("{1}{B}"),
+        Some(("0", "3")),
+        "Each nonland card in your hand without foretell has foretell. Its foretell cost is equal to its mana cost reduced by {2}.\nWhenever you foretell a card, this creature gets +2/+0 until end of turn.",
+    );
+    let _rootpath = compile_card(
+        &vocab,
+        "Rootpath Purifier",
+        "Creature \u{2014} Elf Druid",
+        Some("{3}{G}"),
+        Some(("3", "4")),
+        "Lands you control and land cards in your library are basic.",
+    );
+    let _sedris = compile_card(
+        &vocab,
+        "Sedris, the Traitor King",
+        "Legendary Creature \u{2014} Zombie Warrior",
+        Some("{3}{U}{B}{R}"),
+        Some(("5", "5")),
+        "Each creature card in your graveyard has unearth {2}{B}.",
+    );
+    let _aven_mimeomancer = compile_card(
+        &vocab,
+        "Aven Mimeomancer",
+        "Creature \u{2014} Bird Wizard",
+        Some("{1}{W}{U}"),
+        Some(("3", "1")),
+        "Flying\nAt the beginning of your upkeep, you may put a feather counter on target creature. If you do, that creature has base power and toughness 3/1 and has flying for as long as it has a feather counter on it.",
+    );
+    let _rootwater = compile_card(
+        &vocab,
+        "Rootwater Matriarch",
+        "Creature \u{2014} Wizard",
+        Some("{2}{U}{U}"),
+        Some(("2", "3")),
+        "{T}: Gain control of target creature for as long as that creature is enchanted.",
+    );
+    let _mercurial = compile_card(
+        &vocab,
+        "Mercurial Transformation",
+        "Sorcery",
+        Some("{1}{U}"),
+        None,
+        "Until end of turn, target nonland permanent loses all abilities and becomes your choice of a blue Frog creature with base power and toughness 1/1 or a blue Beast creature with base power and toughness 4/4.",
+    );
+    let _grimdancer = compile_card(
+        &vocab,
+        "Grimdancer",
+        "Creature \u{2014} Beast",
+        Some("{1}{B}{B}"),
+        Some(("3", "3")),
+        "This creature enters with your choice of two different counters on it from among menace, deathtouch, and lifelink.",
+    );
+    let _bonus_round = compile_card(
+        &vocab,
+        "Bonus Round",
+        "Sorcery",
+        Some("{1}{R}{R}"),
+        None,
+        "Until end of turn, whenever a player casts an instant or sorcery spell, that player copies it and may choose new targets for the copy.",
+    );
+    let _meletis = compile_card(
+        &vocab,
+        "Meletis Charlatan",
+        "Creature \u{2014} Human Wizard",
+        Some("{2}{U}"),
+        Some(("2", "3")),
+        "{2}{U}, {T}: The controller of target instant or sorcery spell copies it. That player may choose new targets for the copy.",
+    );
+}

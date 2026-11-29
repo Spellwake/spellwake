@@ -1576,12 +1576,61 @@ fn is_source_tapped_cond(cond: &v2::ConditionExpr) -> bool {
     )
 }
 
+fn is_target_permanent_duration_subject(subject: &v2::SubjectRef) -> bool {
+    matches!(
+        subject,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+                | v2::AnaphoraRef::Them
+                | v2::AnaphoraRef::ThatCreature
+                | v2::AnaphoraRef::ThatPermanent
+                | v2::AnaphoraRef::ThatLand
+                | v2::AnaphoraRef::ThatObject
+                | v2::AnaphoraRef::ThatToken
+                | v2::AnaphoraRef::ThoseCreatures
+                | v2::AnaphoraRef::ThosePermanents
+        ) | v2::SubjectRef::TargetObject { .. }
+    )
+}
+
+/// Extract the permanent subject watched by a target-bound `ForAsLongAs` counter,
+/// enchanted, or tapped condition, if `cond` has that shape.
+pub(crate) fn for_as_long_as_target_subject(cond: &v2::ConditionExpr) -> Option<&v2::SubjectRef> {
+    match cond {
+        v2::ConditionExpr::Compare { lhs, op, rhs } => {
+            if let v2::ValueExpr::CounterCount { subject, .. } = lhs.as_ref()
+                && ((matches!(op, ast::CompareOp::Ge | ast::CompareOp::Eq)
+                    && matches!(rhs.as_ref(), v2::ValueExpr::Const(1)))
+                    || (matches!(op, ast::CompareOp::Gt)
+                        && matches!(rhs.as_ref(), v2::ValueExpr::Const(0))))
+            {
+                return Some(subject.as_ref());
+            }
+            None
+        }
+        v2::ConditionExpr::SubjectState {
+            subject,
+            state: v2::ObjectStateKind::Enchanted | v2::ObjectStateKind::Tapped,
+        } => Some(subject.as_ref()),
+        v2::ConditionExpr::Not(inner) => match inner.as_ref() {
+            v2::ConditionExpr::SubjectState {
+                subject,
+                state: v2::ObjectStateKind::Untapped,
+            } => Some(subject.as_ref()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Lower a [`v2::Duration`] into an engine [`ResolvedDuration`].
 pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration> {
     match dur {
         v2::Duration::UntilEndOfTurn => Ok(ResolvedDuration::UntilEndOfTurn),
         v2::Duration::UntilEndOfCombat => Ok(ResolvedDuration::UntilEndOfCombat),
         v2::Duration::UntilYourNextTurn => Ok(ResolvedDuration::UntilControllerNextTurn),
+        v2::Duration::UntilYourNextEndStep => Ok(ResolvedDuration::UntilControllerNextEndStep),
+        v2::Duration::UntilYourNextUpkeep => Ok(ResolvedDuration::UntilControllerNextUpkeep),
         v2::Duration::UntilEndOfNextTurn => Ok(ResolvedDuration::ThroughControllerNextTurn),
         v2::Duration::UntilSourceLeaves => Ok(ResolvedDuration::WhileAbilitySourceOnBattlefield),
         v2::Duration::Permanent | v2::Duration::ForTheRestOfTheGame => {
@@ -1606,15 +1655,46 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
             {
                 return Ok(ResolvedDuration::WhileAbilitySourceOnBattlefield);
             }
+            if let v2::ConditionExpr::Compare { lhs, op, rhs } = cond.as_ref()
+                && let v2::ValueExpr::CounterCount { subject, kind } = lhs.as_ref()
+                && is_target_permanent_duration_subject(subject)
+                && ((matches!(op, ast::CompareOp::Ge | ast::CompareOp::Eq)
+                    && matches!(rhs.as_ref(), v2::ValueExpr::Const(1)))
+                    || (matches!(op, ast::CompareOp::Gt)
+                        && matches!(rhs.as_ref(), v2::ValueExpr::Const(0))))
+            {
+                return Ok(ResolvedDuration::WhileTargetHasCounter(lower_counter_kind(
+                    kind,
+                )?));
+            }
+            if let v2::ConditionExpr::SubjectState {
+                subject,
+                state: v2::ObjectStateKind::Enchanted,
+            } = cond.as_ref()
+                && is_target_permanent_duration_subject(subject)
+            {
+                return Ok(ResolvedDuration::WhileTargetEnchanted);
+            }
+            if let v2::ConditionExpr::SubjectState {
+                subject,
+                state: v2::ObjectStateKind::Tapped,
+            } = cond.as_ref()
+                && is_target_permanent_duration_subject(subject)
+            {
+                return Ok(ResolvedDuration::WhileTargetTapped);
+            }
+            if let v2::ConditionExpr::Not(inner) = cond.as_ref()
+                && let v2::ConditionExpr::SubjectState {
+                    subject,
+                    state: v2::ObjectStateKind::Untapped,
+                } = inner.as_ref()
+                && is_target_permanent_duration_subject(subject)
+            {
+                return Ok(ResolvedDuration::WhileTargetTapped);
+            }
             Err(LoweringError::Unsupported("v2:duration:for-as-long-as"))
         }
         v2::Duration::Instant => Err(LoweringError::Unsupported("v2:duration:instant")),
-        v2::Duration::UntilYourNextEndStep => Err(LoweringError::Unsupported(
-            "v2:duration:until-next-end-step",
-        )),
-        v2::Duration::UntilYourNextUpkeep => {
-            Err(LoweringError::Unsupported("v2:duration:until-next-upkeep"))
-        }
         v2::Duration::ForAsLongAsExiled => Err(LoweringError::Unsupported(
             "v2:duration:for-as-long-as-exiled",
         )),

@@ -5256,6 +5256,8 @@ enum EntryTapWire {
     UnlessTwoBasicLands {},
     AlwaysChooseColorExcept { excluded: String },
     ChooseCreatureType {},
+    ChooseCardName {},
+    ChooseNonlandCardName {},
     ChosenOpponentControls {},
     ChooseTwoPlayers {},
     SiegeProtector {},
@@ -5283,6 +5285,8 @@ impl EntryTapWire {
             }
             Self::ChosenOpponentControls {} => EntryTap::ChosenOpponentControls,
             Self::ChooseCreatureType {} => EntryTap::ChooseCreatureType,
+            Self::ChooseCardName {} => EntryTap::ChooseCardName,
+            Self::ChooseNonlandCardName {} => EntryTap::ChooseNonlandCardName,
             Self::UnlessTwoOtherLands {} => EntryTap::UnlessTwoOtherLands,
             Self::UnlessTwoOrFewerOtherLands {} => EntryTap::UnlessTwoOrFewerOtherLands,
             Self::UnlessTwoBasicLands {} => EntryTap::UnlessTwoBasicLands,
@@ -7779,6 +7783,12 @@ fn entry_counters(values: &[spellwake_engine::program::EntryCounterAbility]) -> 
                 BloodthirstX => json!({"tag":"BloodthirstX"}),
                 Bloodthirst(n) => json!({"tag":"Bloodthirst","amount":n}),
                 Amplify(n) => json!({"tag":"Amplify","amount":n}),
+                OptionChoiceEffect(effects) => {
+                    json!({"tag":"OptionChoiceEffect","count":effects.len()})
+                }
+                RevealOrControlCounter { kind, amount } => {
+                    json!({"tag":"RevealOrControlCounter","kind":format!("{kind:?}"),"amount":amount})
+                }
             })
             .collect::<Vec<_>>()
     )
@@ -8962,6 +8972,19 @@ pub fn duration(value: ResolvedDuration) -> Value {
             player,
             created_in_turn,
         } => json!({"tag":"ThroughNextTurn","player":player.0,"created_in_turn":created_in_turn}),
+        ResolvedDuration::UntilControllerNextEndStep => json!("UntilControllerNextEndStep"),
+        ResolvedDuration::UntilPlayerNextEndStep { player } => {
+            json!({"tag":"UntilPlayerNextEndStep","player":player.0})
+        }
+        ResolvedDuration::UntilControllerNextUpkeep => json!("UntilControllerNextUpkeep"),
+        ResolvedDuration::UntilPlayerNextUpkeep { player } => {
+            json!({"tag":"UntilPlayerNextUpkeep","player":player.0})
+        }
+        ResolvedDuration::WhileTargetHasCounter(kind) => {
+            json!({"tag":"WhileTargetHasCounter","kind":format!("{kind:?}")})
+        }
+        ResolvedDuration::WhileTargetEnchanted => json!("WhileTargetEnchanted"),
+        ResolvedDuration::WhileTargetTapped => json!("WhileTargetTapped"),
     }
 }
 fn name_part<T>(value: &NameOperation<T>, operand: impl Fn(&T) -> Value) -> Value {

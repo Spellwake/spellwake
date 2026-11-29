@@ -2534,7 +2534,11 @@ impl NativeScope<'_> {
                 ))
             }
             (RuleFrame::EntryChoice(frame), PlayerChoice::Option { option })
-                if frame.rule() == spellwake_engine::land::EntryTap::ChooseNonlandCardName =>
+                if matches!(
+                    frame.rule(),
+                    spellwake_engine::land::EntryTap::ChooseCardName
+                        | spellwake_engine::land::EntryTap::ChooseNonlandCardName
+                ) =>
             {
                 let NativeReference::CardName(index) = self.reference(option)? else {
                     return Err(NativeBridgeError::WrongReferenceKind);
@@ -2542,7 +2546,11 @@ impl NativeScope<'_> {
                 DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::CardName(index))
             }
             (RuleFrame::TokenEntryChoice(frame), PlayerChoice::Option { option })
-                if frame.rule() == spellwake_engine::land::EntryTap::ChooseNonlandCardName =>
+                if matches!(
+                    frame.rule(),
+                    spellwake_engine::land::EntryTap::ChooseCardName
+                        | spellwake_engine::land::EntryTap::ChooseNonlandCardName
+                ) =>
             {
                 let NativeReference::CardName(index) = self.reference(option)? else {
                     return Err(NativeBridgeError::WrongReferenceKind);

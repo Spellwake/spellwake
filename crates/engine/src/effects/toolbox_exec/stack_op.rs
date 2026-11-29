@@ -2,8 +2,9 @@ use super::super::progress_rules::{RuleStepContext, StepOutcome};
 use super::super::*;
 use crate::occurrence::{EventCause, TriggerRelated};
 use crate::{
+    program::{AffectedPlayers, StackCopyTarget},
     stack_window::StackEntry,
-    toolbox::{StackOpKind, StackOpSpec, StackTargetSelector},
+    toolbox::{PlayerSelector, StackOpKind, StackOpSpec, StackTargetSelector},
 };
 use std::collections::BTreeSet;
 
@@ -114,7 +115,14 @@ impl EffectWindow {
                 self.advance_instruction()?;
                 Ok(StepOutcome::Continue)
             }
-            (StackTargetSelector::CopyTarget(copy_target), StackOpKind::Copy { count, .. }) => {
+            (
+                StackTargetSelector::CopyTarget(copy_target),
+                StackOpKind::Copy {
+                    count,
+                    copy_controller,
+                    ..
+                },
+            ) => {
                 let copies = self
                     .resolve_value_expr(entry.controller(), count)?
                     .max(0.into())
@@ -122,18 +130,17 @@ impl EffectWindow {
                     .unwrap_or(0)
                     .min(64);
                 let target_entry_id = match copy_target {
-                    crate::program::StackCopyTarget::ResolvingSpell => Some(entry.id()),
-                    crate::program::StackCopyTarget::TargetSpell
-                    | crate::program::StackCopyTarget::TargetAbility
-                    | crate::program::StackCopyTarget::TargetSpellOrAbility => self
+                    StackCopyTarget::ResolvingSpell => Some(entry.id()),
+                    StackCopyTarget::TargetSpell
+                    | StackCopyTarget::TargetAbility
+                    | StackCopyTarget::TargetSpellOrAbility => self
                         .instruction_target(entry)
                         .ok()
                         .and_then(|bound| match bound.choice().target {
                             TargetRef::Stack(id) => Some(id),
                             _ => None,
                         }),
-                    crate::program::StackCopyTarget::TriggeringSpell
-                    | crate::program::StackCopyTarget::TriggeringAbility => self
+                    StackCopyTarget::TriggeringSpell | StackCopyTarget::TriggeringAbility => self
                         .execution_bindings(entry.id())
                         .and_then(|b| b.trigger.as_ref())
                         .and_then(|t| t.causes.members().first())
@@ -145,6 +152,7 @@ impl EffectWindow {
                         })
                         .filter(|&id| id != entry.id()),
                 };
+                let mut created_count = 0usize;
                 if copies > 0
                     && let Some(target_id) = target_entry_id
                     && let Some(target_entry) = self
@@ -166,36 +174,77 @@ impl EffectWindow {
                             .and_then(|obj| self.copiable_program(obj))
                             .is_some_and(|program| program.cannot_be_copied);
                     if !copy_prohibited {
-                        for _ in 0..copies {
-                            let before = self.rules_snapshot(None)?;
-                            let occ = if is_spell {
-                                let Ok(copy_src) = self.capture_copy_source(target_id, 0.into())
-                                else {
-                                    break;
+                        let copy_controllers: Vec<SeatId> = match copy_controller {
+                            Some(PlayerSelector::Group(AffectedPlayers::EachOtherPlayer))
+                                if matches!(
+                                    copy_target,
+                                    StackCopyTarget::TriggeringSpell
+                                        | StackCopyTarget::TriggeringAbility
+                                ) =>
+                            {
+                                let caster = target_entry.controller();
+                                self.window
+                                    .apnap_players()?
+                                    .filter(|&seat| seat != caster)
+                                    .collect()
+                            }
+                            Some(selector) => {
+                                let resolved: BTreeSet<SeatId> = self
+                                    .eval_player_selector_at(
+                                        entry.controller(),
+                                        Some(entry),
+                                        selector,
+                                        self.resolution_cursor(),
+                                    )?
+                                    .into_iter()
+                                    .collect();
+                                self.window
+                                    .apnap_players()?
+                                    .filter(|seat| resolved.contains(seat))
+                                    .collect()
+                            }
+                            None => vec![entry.controller()],
+                        };
+                        'copy_seats: for copy_seat in copy_controllers {
+                            for _ in 0..copies {
+                                let before = self.rules_snapshot(None)?;
+                                let occ = if is_spell {
+                                    let Ok(copy_src) =
+                                        self.capture_copy_source(target_id, 0.into())
+                                    else {
+                                        break 'copy_seats;
+                                    };
+                                    self.create_copy(&copy_src, copy_seat, vec![])?
+                                } else if let Some(payload) = self.payloads.get(&target_id).cloned()
+                                {
+                                    self.create_ability_copy(
+                                        &target_entry,
+                                        payload,
+                                        copy_seat,
+                                        vec![],
+                                    )?
+                                } else {
+                                    break 'copy_seats;
                                 };
-                                self.create_copy(&copy_src, entry.controller(), vec![])?
-                            } else if let Some(payload) = self.payloads.get(&target_id).cloned() {
-                                self.create_ability_copy(
-                                    &target_entry,
-                                    payload,
-                                    entry.controller(),
-                                    vec![],
-                                )?
-                            } else {
-                                break;
-                            };
-                            self.emit_from(
-                                EventCause::Instruction {
-                                    entry: entry.id(),
-                                    instruction: index,
-                                },
-                                &before,
-                                None,
-                                ctx.append,
-                                |_, _, _| Ok(vec![occ]),
-                            )?;
+                                self.emit_from(
+                                    EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    &before,
+                                    None,
+                                    ctx.append,
+                                    |_, _, _| Ok(vec![occ]),
+                                )?;
+                                created_count += 1;
+                            }
                         }
                     }
+                }
+                if let Some(cursor) = self.resolution_cursor_mut() {
+                    cursor.results.last_action_succeeded = created_count > 0;
+                    cursor.results.last_action_count =
+                        Some(RulesInteger::from_usize(created_count));
                 }
                 self.advance_instruction()?;
                 Ok(StepOutcome::Continue)

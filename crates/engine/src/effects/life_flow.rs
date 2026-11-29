@@ -204,33 +204,13 @@ impl EffectWindow {
                                     | crate::program::AffectedPlayers::One(_) => true,
                                 };
                                 let cond_ok = condition.as_deref().is_none_or(|cond| {
-                                    active.source_object.is_some_and(|src| {
-                                        let ctx = crate::characteristics::WorldEvalCtx {
-                                            active_player: self.window.active_player(),
-                                            step: self.current_step,
-                                            participants: self.window.participants(),
-                                            life: Some(&self.life),
-                                            combat: self.combat.as_ref(),
-                                            cards: self.window.cards(),
-                                            programs: &self.programs,
-                                            state: &self.characteristics,
-                                            objects: &current.objects,
-                                            source: src,
-                                            controller: active.controller,
-                                            name_rules: &self.name_rules,
-                                            trigger_subject: None,
-                                            related_player: Some(player),
-                                            defending_player: None,
-                                        };
-                                        match cond {
-                                            crate::characteristics::StaticSourceCondition::Eval(
-                                                rc,
-                                            ) => crate::characteristics::eval_world_condition(
-                                                &ctx, rc,
-                                            ),
-                                            _ => true,
-                                        }
-                                    })
+                                    self.eval_static_source_condition_at(
+                                        &current,
+                                        cond,
+                                        active.source_object,
+                                        active.controller,
+                                        Some(player),
+                                    )
                                 });
                                 if applies && cond_ok {
                                     match action {
@@ -431,11 +411,14 @@ impl EffectWindow {
                                     related_player: Some(player),
                                     defending_player: None,
                                 };
-                                let cond_ok = condition.as_deref().is_none_or(|cond| match cond {
-                                    crate::characteristics::StaticSourceCondition::Eval(rc) => {
-                                        crate::characteristics::eval_world_condition(&ctx, rc)
-                                    }
-                                    _ => true,
+                                let cond_ok = condition.as_deref().is_none_or(|cond| {
+                                    self.eval_static_source_condition_at(
+                                        &current,
+                                        cond,
+                                        Some(source.object),
+                                        source_ctrl,
+                                        Some(player),
+                                    )
                                 });
                                 if applies && cond_ok {
                                     match action {

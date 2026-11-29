@@ -2985,6 +2985,90 @@ impl EffectWindow {
         }
     }
 
+    fn collect_program_card_names(
+        program: &Program,
+        nonland_only: bool,
+        out: &mut BTreeSet<spellwake_contracts::names::EnglishCardName>,
+    ) {
+        if !nonland_only || !program.has_type(CardType::Land) {
+            out.extend(program.names.iter().cloned());
+        }
+        for face in [
+            program.nightbound_back.as_deref(),
+            program.transform_back.as_deref(),
+            program.modal_back.as_deref(),
+            program.flip_back.as_deref(),
+            program.prototype.as_deref(),
+            program.adventure.as_deref(),
+            program.prepare_spell.as_deref(),
+            program.siege_back.as_deref(),
+            program.disturb.as_deref().map(|disturb| &disturb.back),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            Self::collect_program_card_names(face, nonland_only, out);
+        }
+        if let Some(split) = program.split.as_deref() {
+            Self::collect_program_card_names(&split.left, nonland_only, out);
+            Self::collect_program_card_names(&split.right, nonland_only, out);
+        }
+    }
+
+    /// Resolve the sorted card-name domain for an entering permanent's name-choice rule.
+    pub(super) fn entry_card_names_for(
+        &self,
+        rule: crate::land::EntryTap,
+        definition: &Program,
+    ) -> Option<Arc<crate::land::NonlandCardNames>> {
+        match rule {
+            crate::land::EntryTap::ChooseNonlandCardName => {
+                if let Some(explicit) = definition.nonland_card_names() {
+                    return Some(explicit.clone());
+                }
+                let mut names = BTreeSet::new();
+                Self::collect_program_card_names(definition, true, &mut names);
+                for program in self.programs.values() {
+                    Self::collect_program_card_names(program, true, &mut names);
+                    if let Some(table) = program.nonland_card_names() {
+                        names.extend(table.options().iter().cloned());
+                    }
+                }
+                Some(Arc::new(crate::land::NonlandCardNames::new(names)))
+            }
+            crate::land::EntryTap::ChooseCardName => {
+                let mut names = BTreeSet::new();
+                if let Some(explicit) = definition.nonland_card_names() {
+                    names.extend(explicit.options().iter().cloned());
+                }
+                Self::collect_program_card_names(definition, false, &mut names);
+                for program in self.programs.values() {
+                    Self::collect_program_card_names(program, false, &mut names);
+                    if let Some(table) = program.nonland_card_names() {
+                        names.extend(table.options().iter().cloned());
+                    }
+                }
+                Some(Arc::new(crate::land::NonlandCardNames::new(names)))
+            }
+            _ => definition.nonland_card_names().cloned(),
+        }
+    }
+
+    /// Resolve a stored `CardNameIndex` for an object on or entering the battlefield.
+    pub(super) fn resolve_entry_card_name(
+        &self,
+        object: ObjectId,
+        index: crate::land::CardNameIndex,
+    ) -> Option<spellwake_contracts::names::EnglishCardName> {
+        let definition = self.copiable_program(object)?;
+        let rule = definition
+            .permanent()
+            .and_then(|permanent| permanent.entry_tap)
+            .unwrap_or(crate::land::EntryTap::ChooseNonlandCardName);
+        self.entry_card_names_for(rule, definition)
+            .and_then(|table| table.get(index).cloned())
+    }
+
     /// True if `names` matches the card name chosen during resolution or as `source` entered.
     pub(super) fn object_matches_chosen_name(
         &self,
@@ -2994,7 +3078,10 @@ impl EffectWindow {
         if let Some(chosen) = self
             .resolution_cursor()
             .and_then(|cursor| cursor.results.chosen_card_name.as_deref())
-            && names.iter().any(|name| name.as_str() == chosen)
+            && (spellwake_contracts::names::EnglishCardName::new(chosen.to_owned())
+                .ok()
+                .is_some_and(|card_name| self.name_rules.has_name(names, &card_name))
+                || names.iter().any(|name| name.as_str() == chosen))
         {
             return true;
         }
@@ -3002,17 +3089,17 @@ impl EffectWindow {
             return false;
         };
         if let Some(chosen) = self.characteristics.named_cards.get(&src)
-            && names.iter().any(|name| name.as_str() == chosen.as_str())
+            && (spellwake_contracts::names::EnglishCardName::new(chosen.clone())
+                .ok()
+                .is_some_and(|card_name| self.name_rules.has_name(names, &card_name))
+                || names.iter().any(|name| name.as_str() == chosen.as_str()))
         {
             return true;
         }
         if let Some(crate::land::EntryChoice::CardName(index)) = self.entry_choices.get(&src)
-            && let Some(card_name) = self
-                .copiable_program(src)
-                .and_then(Program::nonland_card_names)
-                .and_then(|table| table.get(*index))
+            && let Some(card_name) = self.resolve_entry_card_name(src, *index)
         {
-            return self.name_rules.has_name(names, card_name);
+            return self.name_rules.has_name(names, &card_name);
         }
         false
     }
@@ -6372,6 +6459,16 @@ impl EffectWindow {
                     created_in_turn: self.current_turn_number,
                 })
             }
+            ResolvedDuration::UntilControllerNextEndStep => {
+                Some(ResolvedDuration::UntilPlayerNextEndStep {
+                    player: entry.controller(),
+                })
+            }
+            ResolvedDuration::UntilControllerNextUpkeep => {
+                Some(ResolvedDuration::UntilPlayerNextUpkeep {
+                    player: entry.controller(),
+                })
+            }
             ResolvedDuration::WhileControllingAbilitySource => {
                 let (StackKind::ActivatedAbility { source }
                 | StackKind::TriggeredAbility { source }) = entry.kind()
@@ -6664,6 +6761,34 @@ impl EffectWindow {
                     .entry_player_choices
                     .insert(record.after.id(), seat);
             }
+            if let Some(choice @ crate::land::EntryChoice::CardName(index)) = choice {
+                let Some(def) = next.copiable_program(record.after.id()) else {
+                    return Err(EffectError::InconsistentProgram);
+                };
+                let Some(rule) = def
+                    .permanent()
+                    .and_then(|permanent| permanent.entry_tap)
+                    .filter(|rule| {
+                        matches!(
+                            rule,
+                            crate::land::EntryTap::ChooseCardName
+                                | crate::land::EntryTap::ChooseNonlandCardName
+                        )
+                    })
+                else {
+                    return Err(EffectError::InconsistentProgram);
+                };
+                let Some(card_name) = next
+                    .entry_card_names_for(rule, def)
+                    .and_then(|table| table.get(index).cloned())
+                else {
+                    return Err(EffectError::IllegalTarget);
+                };
+                next.entry_choices.insert(record.after.id(), choice);
+                next.characteristics
+                    .named_cards
+                    .insert(record.after.id(), card_name.as_str().to_owned());
+            }
             next.characteristics
                 .register_battlefield_entry(record.after.id())?;
             next.apply_entry_counters(
@@ -6831,6 +6956,7 @@ impl EffectWindow {
             | EntryTap::ChooseColor
             | EntryTap::ChooseColorExcept(_)
             | EntryTap::ChooseCreatureType
+            | EntryTap::ChooseCardName
             | EntryTap::ChooseNonlandCardName
             | EntryTap::ChooseOpponent
             | EntryTap::ChoosePlayer
@@ -6861,7 +6987,7 @@ impl EffectWindow {
             object,
             rule,
             eligible_reveals,
-            card_names: definition.nonland_card_names().cloned(),
+            card_names: self.entry_card_names_for(rule, definition),
         }))
     }
     fn valid_entry_choice(
@@ -6888,7 +7014,8 @@ impl EffectWindow {
                 crate::land::EntryChoice::CreatureType(kind),
             ) => self.creature_vocabulary.label(kind).is_some(),
             (
-                crate::land::EntryTap::ChooseNonlandCardName,
+                crate::land::EntryTap::ChooseCardName
+                | crate::land::EntryTap::ChooseNonlandCardName,
                 crate::land::EntryChoice::CardName(index),
             ) => frame.card_names().get(index.0).is_some(),
             (
@@ -7869,6 +7996,12 @@ impl EffectWindow {
                         self.characteristics.entry_option_choices.insert(new, idx);
                     } else if let crate::land::EntryChoice::Opponent(seat) = reveal {
                         self.characteristics.entry_player_choices.insert(new, seat);
+                    } else if let crate::land::EntryChoice::CardName(index) = reveal
+                        && let Some(card_name) = self.resolve_entry_card_name(new, index)
+                    {
+                        self.characteristics
+                            .named_cards
+                            .insert(new, card_name.as_str().to_owned());
                     }
                     self.entry_choices.insert(new, reveal);
                 }
