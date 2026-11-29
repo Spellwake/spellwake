@@ -205,7 +205,7 @@ async fn card_sets_release_schedules_and_calendar_horizon_materialize_cleanly() 
         .get(0);
     let set_code = format!(
         "Z{}",
-        &Uuid::new_v4().simple().to_string()[..5].to_uppercase()
+        Uuid::new_v4().simple().to_string()[..5].to_uppercase()
     );
     let upserted: i32 = c
         .query_one(
@@ -552,8 +552,9 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
     )
     .await?;
 
-    // Helper closure-style loop to insert system_pool decks & ai_system_pool_entry rows.
-    let specs: &[(&str, Uuid, Vec<(Uuid, Uuid, i64)>)] = &[
+    // Seed system_pool decks & ai_system_pool_entry rows.
+    type PoolDeckSpec<'a> = (&'a str, Uuid, Vec<(Uuid, Uuid, i64)>);
+    let specs: &[PoolDeckSpec<'_>] = &[
         (
             "std_legal",
             std_fmt,

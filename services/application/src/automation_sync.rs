@@ -636,13 +636,13 @@ mod tests {
         assert!(
             parsed
                 .iter()
-                .any(|e| e.card_name == "Thassa's Oracle" && e.points == 2),
+                .any(|(name, points)| name == "Thassa's Oracle" && *points == 2),
             "decoded apostrophe entry missing: {parsed:?}"
         );
         assert!(
             parsed
                 .iter()
-                .any(|e| e.card_name == "Minsc & Boo, Timeless Heroes" && e.points == 1),
+                .any(|(name, points)| name == "Minsc & Boo, Timeless Heroes" && *points == 1),
             "decoded ampersand entry missing: {parsed:?}"
         );
         let manifest = build_validated_canlander_manifest(
