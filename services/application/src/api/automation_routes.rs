@@ -1,0 +1,121 @@
+//! Authenticated read endpoints for zero-upkeep synced manifests & Collection Play calendar.
+//!
+//! All reads verify the caller's bearer token first, validate query parameters before
+//! calling Postgres, and execute via `ActorClient::authenticated_rpc` so Supabase RLS
+//! applies directly under the user's identity.
+use super::*;
+use chrono::DateTime;
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct CalendarQuery {
+    #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
+    until: Option<String>,
+}
+
+fn relay_authenticated_rpc(result: Result<ApiResponse<Value>, ActorError>) -> Response {
+    match result {
+        Ok(ApiResponse::Success { data }) => {
+            (StatusCode::OK, Json(ApiResponse::Success { data })).into_response()
+        }
+        Ok(ApiResponse::Fail { data }) => {
+            if data.len() == 1 && data.get("session").is_some_and(|v| v == "unauthorized") {
+                return fail(StatusCode::UNAUTHORIZED, "session", "unauthorized");
+            }
+            if data.len() == 1 && data.get("account").is_some_and(|v| v == "unavailable") {
+                return fail(StatusCode::CONFLICT, "account", "unavailable");
+            }
+            (
+                StatusCode::BAD_REQUEST,
+                Json(ApiResponse::<Value>::Fail { data }),
+            )
+                .into_response()
+        }
+        Ok(ApiResponse::Error { .. }) => unavailable(),
+        Err(error) => actor_error(error),
+    }
+}
+
+/// `GET /v1/formats/canadian-highlander/points`: latest synced CanLander points manifest.
+pub(super) async fn canlander_points(State(state): State<ApiState>, request: Request) -> Response {
+    let token = match bearer(request.headers()) {
+        Ok(t) => t,
+        Err(e) => return actor_error(e),
+    };
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    state
+        .blocking(move |config| {
+            relay_authenticated_rpc(config.actor().and_then(|c| {
+                c.authenticated_rpc(&token, "read_active_canlander_points", &json!({}))
+            }))
+        })
+        .await
+}
+
+/// `GET /v1/formats/commander/brackets-manifest`: latest synced Commander Brackets manifest.
+pub(super) async fn commander_brackets_manifest(
+    State(state): State<ApiState>,
+    request: Request,
+) -> Response {
+    let token = match bearer(request.headers()) {
+        Ok(t) => t,
+        Err(e) => return actor_error(e),
+    };
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    state
+        .blocking(move |config| {
+            relay_authenticated_rpc(config.actor().and_then(|c| {
+                c.authenticated_rpc(&token, "read_active_commander_bracket_manifest", &json!({}))
+            }))
+        })
+        .await
+}
+
+/// `GET /v1/events/calendar`: upcoming materialized Collection Play event calendar occurrences.
+pub(super) async fn event_calendar(State(state): State<ApiState>, request: Request) -> Response {
+    let token = match bearer(request.headers()) {
+        Ok(t) => t,
+        Err(e) => return actor_error(e),
+    };
+    let query = match Query::<CalendarQuery>::try_from_uri(request.uri()) {
+        Ok(Query(q)) => q,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "query", "invalid"),
+    };
+    let validate_ts = |raw: Option<String>| -> Result<Option<String>, ()> {
+        match raw {
+            None => Ok(None),
+            Some(s) => {
+                let parsed = DateTime::parse_from_rfc3339(s.trim()).map_err(|_| ())?;
+                Ok(Some(parsed.to_rfc3339()))
+            }
+        }
+    };
+    let from = match validate_ts(query.from) {
+        Ok(v) => v,
+        Err(()) => return fail(StatusCode::BAD_REQUEST, "from", "invalid"),
+    };
+    let until = match validate_ts(query.until) {
+        Ok(v) => v,
+        Err(()) => return fail(StatusCode::BAD_REQUEST, "until", "invalid"),
+    };
+    state
+        .blocking(move |config| {
+            relay_authenticated_rpc(config.actor().and_then(|c| {
+                c.authenticated_rpc(
+                    &token,
+                    "read_collection_event_calendar",
+                    &json!({
+                        "p_from": from,
+                        "p_until": until,
+                    }),
+                )
+            }))
+        })
+        .await
+}

@@ -115,14 +115,40 @@ export function cardPointsInCanlander(name: string): number {
   return POINTS_MAP.get(normalizeName(name)) ?? 0;
 }
 
+export interface SyncedCanlanderManifest {
+  readonly sourceUrl: string;
+  readonly fetchedAtRfc3339: string;
+  readonly contentDigest: string;
+  readonly entries: readonly {
+    readonly cardName: string;
+    readonly normalizedName: string;
+    readonly points: number;
+  }[];
+}
+
 /**
  * Evaluate a Canadian Highlander deck live inside the Deck Builder.
- * Surfaces non-blocking WIP warnings (points budget, disallowed sideboard/companion
- * sections, <100 main cards) while hard admission enforcement runs at match entry.
+ * Uses the live server-synced points manifest when available, falling back to
+ * the embedded canonical list otherwise.
  */
 export function evaluateCanlanderDeck(
   entries: readonly DeckLine[],
+  syncedManifest?: SyncedCanlanderManifest,
 ): CanlanderDeckSummary {
+  const activeMap =
+    syncedManifest && syncedManifest.entries.length > 0
+      ? new Map(
+          syncedManifest.entries.map((e) => [
+            normalizeName(e.normalizedName || e.cardName),
+            e.points,
+          ]),
+        )
+      : POINTS_MAP;
+  const activeRevision =
+    syncedManifest && syncedManifest.entries.length > 0
+      ? syncedManifest.contentDigest
+      : CANADIAN_HIGHLANDER_POINTS_REVISION;
+
   let mainCount = 0n;
   let hasDisallowedSections = false;
   const pointedByKey = new Map<string, PointedCardHit>();
@@ -137,7 +163,7 @@ export function evaluateCanlanderDeck(
     }
     mainCount += qty;
     const key = normalizeName(entry.name);
-    const pts = POINTS_MAP.get(key);
+    const pts = activeMap.get(key);
     if (pts !== undefined && !pointedByKey.has(key)) {
       pointedByKey.set(key, { name: entry.name, points: pts });
     }
@@ -166,7 +192,7 @@ export function evaluateCanlanderDeck(
   }
 
   return {
-    revision: CANADIAN_HIGHLANDER_POINTS_REVISION,
+    revision: activeRevision,
     mainCount,
     totalPoints,
     maxPoints: CANADIAN_HIGHLANDER_MAX_POINTS,

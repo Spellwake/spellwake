@@ -1,6 +1,6 @@
 //! Dated Oracle-catalogue inventory, not card compilation or engine qualification.
 //! Additional provider fields are deliberately ignored; required identity/name/layout,
-//! the six core base formats, the seven extended Scryfall-native paper formats,
+//! the six core base formats, the eight extended Scryfall-native paper formats,
 //! the isolated `future` preview format, and `game_changer` are validated/normalized
 //! rather than inferred legal.
 use serde::{Deserialize, Serialize};
@@ -23,9 +23,10 @@ pub const FORMATS: [&str; 6] = [
     "vintage",
 ];
 
-/// Seven additional Scryfall-native paper formats supported directly from Scryfall legalities.
-pub const EXTENDED_PAPER_FORMATS: [&str; 7] = [
+/// Eight additional Scryfall-native paper formats supported directly from Scryfall legalities.
+pub const EXTENDED_PAPER_FORMATS: [&str; 8] = [
     "pauper",
+    "penny",
     "premodern",
     "predh",
     "paupercommander",
@@ -86,7 +87,7 @@ pub fn is_ordinary_format(key: &str) -> bool {
     classify_format(key) == Some(FormatClass::Ordinary)
 }
 
-/// Returns `true` if `key` is one of the seven Scryfall-native extended paper formats.
+/// Returns `true` if `key` is one of the eight Scryfall-native extended paper formats.
 #[must_use]
 pub fn is_extended_paper_format(key: &str) -> bool {
     EXTENDED_PAPER_FORMATS.contains(&key)

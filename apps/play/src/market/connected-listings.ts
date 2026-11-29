@@ -77,10 +77,13 @@ function unresolvedListingCommands(
 /** Every page of one listings read. */
 function useAllListings(owned: boolean) {
   const read = useMarketListings(owned ? { owned: true } : {});
-  const { hasNextPage, isFetchingNextPage, fetchNextPage } = read;
+  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } =
+    read;
   useEffect(() => {
-    if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
+      void fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   return read;
 }
 
@@ -110,11 +113,14 @@ export function useConnectedListings(): ListingsSource {
   const {
     hasNextPage: moreProducts,
     isFetchingNextPage: fetchingProducts,
+    isFetchNextPageError: productsError,
     fetchNextPage: fetchProducts,
   } = products;
   useEffect(() => {
-    if (moreProducts && !fetchingProducts) void fetchProducts();
-  }, [moreProducts, fetchingProducts, fetchProducts]);
+    if (moreProducts && !fetchingProducts && !productsError) {
+      void fetchProducts();
+    }
+  }, [moreProducts, fetchingProducts, productsError, fetchProducts]);
 
   const records = useMemo(() => {
     const byId = new Map<
@@ -181,7 +187,8 @@ export function useConnectedListings(): ListingsSource {
           kind: "pack",
           product: product?.name ?? "Sealed pack",
           setName: product?.setName ?? "Sealed pack",
-          setCode: null,
+          setCode: product?.setCode ?? null,
+          keyArtUrl: product?.keyArtUrl ?? null,
         };
       }
       const printing = named.printings.get(asset.printingId);

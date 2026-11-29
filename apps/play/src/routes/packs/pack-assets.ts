@@ -45,7 +45,7 @@ export function useSetSymbol(
       set.name.toLowerCase().startsWith(`${name}:`),
   );
   const remoteUrl =
-    !entry && code && /^[a-z0-9]{2,6}$/.test(code)
+    !index.isPending && !entry && code && /^[a-z0-9]{2,6}$/.test(code)
       ? `https://svgs.scryfall.io/sets/${code}.svg`
       : null;
   return {
@@ -67,11 +67,12 @@ export function usePackStill(
   setName: string,
   product: string,
   symbol: SetSymbol,
+  artUrl?: string | null,
 ): ImageBitmap | null {
   const still = useQuery({
-    queryKey: ["pack-still", setName, product, symbol.url, STILL_WIDTH],
+    queryKey: ["pack-still", setName, product, symbol.url, artUrl ?? null, STILL_WIDTH],
     queryFn: () =>
-      packStill(packPrint(setName, product, symbol.url), STILL_WIDTH).catch(
+      packStill(packPrint(setName, product, symbol.url, artUrl), STILL_WIDTH).catch(
         (error: unknown) => {
           console.warn(
             "Showing the drawn wrapper instead of the 3D still.",
@@ -81,6 +82,7 @@ export function usePackStill(
         },
       ),
     enabled: symbol.isSettled,
+    retry: false,
     staleTime: Infinity,
     gcTime: Infinity,
   });

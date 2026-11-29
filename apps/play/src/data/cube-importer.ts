@@ -158,7 +158,14 @@ export function isLimitedBasicLandName(name: string): boolean {
     lower === "island" ||
     lower === "swamp" ||
     lower === "mountain" ||
-    lower === "forest"
+    lower === "forest" ||
+    lower === "wastes" ||
+    lower === "snow-covered plains" ||
+    lower === "snow-covered island" ||
+    lower === "snow-covered swamp" ||
+    lower === "snow-covered mountain" ||
+    lower === "snow-covered forest" ||
+    lower === "snow-covered wastes"
   );
 }
 

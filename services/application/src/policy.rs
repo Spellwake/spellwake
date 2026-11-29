@@ -50,13 +50,53 @@ pub const fn marketplace_fee_coins(unit_price: u64, order_total: u64) -> u64 {
     }
 }
 
-/// Community quarterly ballot slot bucket (`3 Premier + 1 Supplemental + 1 Flex`).
+/// Bounded Smooth V2 overstock/clearance floor (`3/5 = 0.60x`, i.e. 600 coins on a 1,000-coin pack).
+pub const OVERSTOCK_FLOOR_NUMERATOR: u32 = 3;
+pub const OVERSTOCK_FLOOR_DENOMINATOR: u32 = 5;
+
+/// Community quarterly ballot slot bucket (`3 Premier + 2 Supplemental + 2 Deep-Cut` = 7 slots).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QuarterlyBallotSlotKind {
     Premier,
     Supplemental,
-    Flex,
+    DeepCut,
+}
+
+/// Real-world relative print-run supply tier (in basis points, `10_000 = 1.00x` Standard).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PrintRunSupplyTier {
+    StandardPremier,
+    InnovationSupplemental,
+    LimitedCollector,
+}
+
+impl PrintRunSupplyTier {
+    /// Relative supply ratio in basis points (`10_000` = Standard, `6_500` = Innovation, `2_500` = Limited).
+    #[must_use]
+    pub const fn relative_supply_ratio_bps(self) -> u32 {
+        match self {
+            Self::StandardPremier => 10_000,
+            Self::InnovationSupplemental => 6_500,
+            Self::LimitedCollector => 2_500,
+        }
+    }
+}
+
+/// Deep-Cut archive eligibility: at least 5 years old and not dropped in the trailing 6 quarters.
+#[must_use]
+pub const fn is_deep_cut_eligible(
+    release_year: u16,
+    current_year: u16,
+    quarters_since_last_drop: Option<u32>,
+) -> bool {
+    let age_ok = current_year.saturating_sub(release_year) >= 5;
+    let cooldown_ok = match quarters_since_last_drop {
+        None => true,
+        Some(q) => q >= 6,
+    };
+    age_ok && cooldown_ok
 }
 
 /// Candidate winning set in the quarterly `3 + 1 + 1` supply ballot.
@@ -83,8 +123,9 @@ pub struct QuarterlySetAllocation {
     pub wave_unlocks: [u64; 3],
 }
 
-/// Compute approval-weighted, coin-budgeted (`1/m`) allocations across the 5 winning ballot
-/// sets using `clamp(0.40/5 + 0.60 * vote_share, 0.10, 0.40)` normalized to 10,000 bps.
+/// Compute approval-weighted, coin-budgeted (`1/m`) allocations across the 7 winning ballot
+/// sets (`3 Premier + 2 Supplemental + 2 Deep-Cut`) using `clamp(0.40/N + 0.60 * vote_share, 0.08, 0.32)`
+/// normalized to 10,000 bps.
 ///
 /// # Errors
 /// Returns [`PolicyError::InvalidWindow`] if `winners` is empty, `active_mau == 0`,
@@ -113,7 +154,7 @@ pub fn compute_quarterly_allocations(
                 .saturating_mul(winner.approval_votes)
                 .checked_div(total_votes)
                 .unwrap_or(6000u64 / count);
-            (base_bps + vote_component).clamp(1000, 4000)
+            (base_bps + vote_component).clamp(800, 3200)
         })
         .collect();
 
@@ -447,8 +488,15 @@ impl PricingWindow {
 
     fn scarcity_factor(&self) -> Result<Rational, PolicyError> {
         let scarcity = Rational::new(self.normal.clone(), self.starting.clone())?;
-        if scarcity.compare(&Rational::whole(1.into())) == Ordering::Less {
-            Ok(Rational::whole(1.into()))
+        let floor = match self.curve {
+            PricingCurveKind::ScarcityDepletionV1 => Rational::whole(1.into()),
+            PricingCurveKind::ScarcityDepletionV2Smooth => Rational::new(
+                u64::from(OVERSTOCK_FLOOR_NUMERATOR).into(),
+                u64::from(OVERSTOCK_FLOOR_DENOMINATOR).into(),
+            )?,
+        };
+        if scarcity.compare(&floor) == Ordering::Less {
+            Ok(floor)
         } else {
             Ok(scarcity)
         }
@@ -607,7 +655,33 @@ mod wire_tests {
         assert_eq!(marketplace_fee_coins(34, 34), 1); // 3% starts cleanly at 34
         assert_eq!(marketplace_fee_coins(1000, 1000), 30);
 
-        // 3+1+1 quarterly ballot allocation coin-budgeted by 1/m.
+        // Bounded 0.60x overstock/clearance floor on Smooth V2 (W > N discounts down to 600 coins).
+        let overstock_mild = PricingWindow::new_with_curve(
+            1250u64.into(),
+            1250u64.into(),
+            1000u64.into(),
+            Rational::whole(1.into()),
+            PricingCurveKind::ScarcityDepletionV2Smooth,
+        )
+        .unwrap();
+        assert_eq!(overstock_mild.valuation_quote().unwrap(), 800.into());
+        let overstock_floor = PricingWindow::new_with_curve(
+            2000u64.into(),
+            2000u64.into(),
+            1000u64.into(),
+            Rational::whole(1.into()),
+            PricingCurveKind::ScarcityDepletionV2Smooth,
+        )
+        .unwrap();
+        assert_eq!(overstock_floor.valuation_quote().unwrap(), 600.into());
+
+        // Deep-Cut eligibility: >= 5 years old AND >= 6 quarters since last drop.
+        assert!(is_deep_cut_eligible(2016, 2026, None));
+        assert!(is_deep_cut_eligible(2016, 2026, Some(6)));
+        assert!(!is_deep_cut_eligible(2016, 2026, Some(5)));
+        assert!(!is_deep_cut_eligible(2023, 2026, None));
+
+        // 3+2+2 (7-slot) quarterly ballot allocation coin-budgeted by 1/m.
         let winners = vec![
             QuarterlyBallotWinner {
                 set_code: "fdn".into(),
@@ -639,14 +713,29 @@ mod wire_tests {
             },
             QuarterlyBallotWinner {
                 set_code: "ltr".into(),
-                slot_kind: QuarterlyBallotSlotKind::Flex,
+                slot_kind: QuarterlyBallotSlotKind::Supplemental,
                 approval_votes: 400,
+                modifier_numerator: 1,
+                modifier_denominator: 1,
+            },
+            QuarterlyBallotWinner {
+                set_code: "isd".into(),
+                slot_kind: QuarterlyBallotSlotKind::DeepCut,
+                approval_votes: 350,
+                modifier_numerator: 1,
+                modifier_denominator: 1,
+            },
+            QuarterlyBallotWinner {
+                set_code: "kld".into(),
+                slot_kind: QuarterlyBallotSlotKind::DeepCut,
+                approval_votes: 250,
                 modifier_numerator: 1,
                 modifier_denominator: 1,
             },
         ];
         let allocs =
             compute_quarterly_allocations(&winners, 1000, DEFAULT_SUPPLY_COEFFICIENT_C).unwrap();
+        assert_eq!(allocs.len(), 7);
         assert_eq!(allocs.iter().map(|a| a.share_bps).sum::<u32>(), 10_000);
         // MH3 (m = 2) gets half as many raw packs per coin budget as a 1x set.
         assert!(allocs[3].pack_quantity * 2 <= allocs[3].coin_budget / 1000 + 2);

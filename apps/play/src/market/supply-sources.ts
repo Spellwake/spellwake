@@ -35,6 +35,7 @@ export type SupplyTile =
       setId: string;
       setName: string;
       setCode: string | null;
+      keyArtUrl?: string | null;
       /** "Play Booster": the product's name without its set. */
       product: string;
       /** "Foundations Play Booster". */
