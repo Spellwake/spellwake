@@ -468,19 +468,20 @@ async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
             .await?;
         let seat_a: Uuid = client
             .query_one(
-                "INSERT INTO app.match_seat(match_id, account_id, seat_index, controller_kind, source_revision_id, deck_accepted_at) VALUES($1, $2, 0, 'human', $3, clock_timestamp()) RETURNING id",
+                "INSERT INTO app.match_seat(match_id, account_id, seat_index, controller_kind, source_revision_id, deck_snapshot_ref, deck_accepted_at) VALUES($1, $2, 0, 'human', $3, 'fixture:mature-snapshot', clock_timestamp()) RETURNING id",
                 &[&match_id, &actor, &actor_rev],
             )
             .await?
             .get(0);
         let seat_b: Uuid = client
             .query_one(
-                "INSERT INTO app.match_seat(match_id, account_id, seat_index, controller_kind, source_revision_id, deck_accepted_at) VALUES($1, $2, 1, 'human', $3, clock_timestamp()) RETURNING id",
+                "INSERT INTO app.match_seat(match_id, account_id, seat_index, controller_kind, source_revision_id, deck_snapshot_ref, deck_accepted_at) VALUES($1, $2, 1, 'human', $3, 'fixture:mature-snapshot', clock_timestamp()) RETURNING id",
                 &[&match_id, &opp, &opp_rev],
             )
             .await?
             .get(0);
         let mut last_game_result = Uuid::nil();
+        let mut game_ids = Vec::with_capacity(games as usize);
         let mut game_results = Vec::with_capacity(games as usize);
         for g_idx in 0..games {
             let game_id: Uuid = client
@@ -490,6 +491,26 @@ async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
                 )
                 .await?
                 .get(0);
+            let ctx_id: Uuid = client
+                .query_one(
+                    "INSERT INTO app.game_context(game_id, release_id, profile_id, snapshot_ref, context_revision) VALUES($1, $2, $3, 'fixture:mature', 'fixture:mature') RETURNING id",
+                    &[&game_id, &release_id, &profile],
+                )
+                .await?
+                .get(0);
+            let ev_id: Uuid = client
+                .query_one(
+                    "INSERT INTO app.game_event(game_id, context_id, sequence, accepted_revision, private_payload_ref) VALUES($1, $2, 0, 1, 'fixture:mature') RETURNING id",
+                    &[&game_id, &ctx_id],
+                )
+                .await?
+                .get(0);
+            client
+                .execute(
+                    "INSERT INTO app.activity_consumer_cursor(game_id, consumer_key, initialized, last_sequence, revision) VALUES($1, 'quests-v1', true, 0, 1)",
+                    &[&game_id],
+                )
+                .await?;
             client
                 .execute(
                     "INSERT INTO app.game_participation(game_id, match_seat_id, account_id, own_turns, real_game, reason, completed_at, accepted_revision) VALUES($1, $2, $3, 3, true, 'fixture:mature', clock_timestamp() - interval '2 days', 1), ($1, $4, $5, 3, true, 'fixture:mature', clock_timestamp() - interval '2 days', 1)",
@@ -498,18 +519,19 @@ async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
                 .await?;
             let gr_id: Uuid = client
                 .query_one(
-                    "INSERT INTO app.game_result(game_id, source_event_id, outcome, winners_ref, end_reason) VALUES($1, gen_random_uuid(), 'draw', 'fixture:mature', 'fixture:mature') RETURNING id",
-                    &[&game_id],
+                    "INSERT INTO app.game_result(game_id, source_event_id, outcome, winners_ref, end_reason, winner_seat_ids) VALUES($1, $2, 'draw', 'fixture:mature', 'fixture:mature', '{}'::uuid[]) RETURNING id",
+                    &[&game_id, &ev_id],
                 )
                 .await?
                 .get(0);
             last_game_result = gr_id;
+            game_ids.push(game_id);
             game_results.push(gr_id);
         }
         let match_result_id: Uuid = client
             .query_one(
-                "INSERT INTO app.match_result(match_id, source_ref, outcome, winners_ref, committed_at, source_game_result_id) VALUES($1, $1::uuid::text, 'draw', 'fixture:mature', clock_timestamp(), $2) RETURNING id",
-                &[&match_id, &last_game_result],
+                "INSERT INTO app.match_result(match_id, source_ref, outcome, winners_ref, committed_at, winner_seat_ids, final_game_ids, source_game_result_id) VALUES($1, $1::uuid::text, 'draw', 'fixture:mature', clock_timestamp(), '{}'::uuid[], $2, $3) RETURNING id",
+                &[&match_id, &game_ids, &last_game_result],
             )
             .await?
             .get(0);

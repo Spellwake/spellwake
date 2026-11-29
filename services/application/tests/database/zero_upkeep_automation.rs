@@ -383,7 +383,7 @@ async fn commander_brackets_and_canlander_manifests_publish_and_read_authenticat
     );
     let run_id: Uuid = c
         .query_one(
-            "SELECT app.record_canlander_sync_run('https://canadianhighlander.ca/points-list/',$1,1,'applied',NULL)",
+            "SELECT app.record_canlander_sync_run('https://canadianhighlander.ca/points-list/',$1,25,'published',NULL)",
             &[&canlander_digest],
         )
         .await?
