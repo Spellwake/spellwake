@@ -1062,6 +1062,7 @@ native!(TriggerCauseSet, self, {
             | TriggerRelated::MiracleRevealed(_)
             | TriggerRelated::Step { .. }
             | TriggerRelated::DamageDealtToPermanent { .. }
+            | TriggerRelated::CounterDelta { .. }
             | TriggerRelated::ReflexiveTrigger { .. } => Ok(()),
         })
 });

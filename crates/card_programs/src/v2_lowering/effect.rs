@@ -26,9 +26,9 @@ use spellwake_engine::{
         AffectedPlayers, BodyTarget, Comparison, ControllerFilter, CounterSubjectRef,
         CreatureTypeSlot, DamageAmountSpec, DamageRecipientsRef, EffectManaYield, EffectSubject,
         EventValueKind, ExecutableBody, Instruction, LookTopKeepDest, LookTopRestDest,
-        MatchObjectRef, ObjectClause, ObjectFilter as EngineObjectFilter, PlayerRelation,
-        PlayerStatExpr, ResolutionCondition, ResolvingPlayer, SearchDestination, StatAggregate,
-        TargetZone, TemporaryRuleKind, ValueExpr as EngineValueExpr, ValueObjectRef,
+        MatchObjectRef, ObjectClause, ObjectFilter as EngineObjectFilter, ObjectStatKind,
+        PlayerRelation, PlayerStatExpr, ResolutionCondition, ResolvingPlayer, SearchDestination,
+        StatAggregate, TargetZone, TemporaryRuleKind, ValueExpr as EngineValueExpr, ValueObjectRef,
     },
     token::TokenRecipients,
     toolbox::{
@@ -504,36 +504,59 @@ pub(crate) fn lower_effects_into(
         }
 
         // 5b. Nest a sibling step-delayed trigger using object anaphora inside an immediately
-        //     preceding event-delayed trigger that creates tokens when no outer antecedent exists
-        //     (e.g. "Whenever you attack this turn, create tokens. Sacrifice them at the next end step.").
-        if let v2::Effect::DelayedTrigger {
-            trigger: v2::DelayedTriggerKind::Event(trig),
-            body: ev_body,
-        } = &effects[i]
-            && let Some(
-                step_dt @ v2::Effect::DelayedTrigger {
-                    trigger: v2::DelayedTriggerKind::Step { .. },
-                    body: step_body,
-                },
-            ) = effects.get(i + 1)
+        //     preceding event-delayed trigger (optionally wrapped in `ScopedDuration`) that creates
+        //     tokens when no outer antecedent exists (e.g. Dalkovan Encampment: "Whenever you
+        //     attack this turn, create tokens. Sacrifice them at the beginning of the next end step.").
+        if let Some(
+            step_dt @ v2::Effect::DelayedTrigger {
+                trigger: v2::DelayedTriggerKind::Step { .. },
+                body: step_body,
+            },
+        ) = effects.get(i + 1)
             && body_uses_object_anaphora(step_body)
             && outer_antecedent_query_for_delayed(acc, ctx).is_none()
-            && ev_body.iter().any(|e| {
-                matches!(
-                    e,
-                    v2::Effect::CreateToken { .. } | v2::Effect::CopyObject { .. }
-                )
-            })
         {
-            let mut merged_body = ev_body.clone();
-            merged_body.push(step_dt.clone());
-            let fused = v2::Effect::DelayedTrigger {
-                trigger: v2::DelayedTriggerKind::Event(trig.clone()),
-                body: merged_body,
+            let nested_event_dt = match &effects[i] {
+                v2::Effect::DelayedTrigger {
+                    trigger: v2::DelayedTriggerKind::Event(trig),
+                    body: ev_body,
+                } if body_creates_tokens(ev_body) => {
+                    let mut merged_body = ev_body.clone();
+                    merged_body.push(step_dt.clone());
+                    Some(v2::Effect::DelayedTrigger {
+                        trigger: v2::DelayedTriggerKind::Event(trig.clone()),
+                        body: merged_body,
+                    })
+                }
+                v2::Effect::ScopedDuration { duration, body } => {
+                    if let [
+                        v2::Effect::DelayedTrigger {
+                            trigger: v2::DelayedTriggerKind::Event(trig),
+                            body: ev_body,
+                        },
+                    ] = body.as_slice()
+                        && body_creates_tokens(ev_body)
+                    {
+                        let mut merged_body = ev_body.clone();
+                        merged_body.push(step_dt.clone());
+                        Some(v2::Effect::ScopedDuration {
+                            duration: duration.clone(),
+                            body: vec![v2::Effect::DelayedTrigger {
+                                trigger: v2::DelayedTriggerKind::Event(trig.clone()),
+                                body: merged_body,
+                            }],
+                        })
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
             };
-            lower_step_with_target_dispatch(&fused, acc, ctx)?;
-            i += 2;
-            continue;
+            if let Some(fused) = nested_event_dt {
+                lower_step_with_target_dispatch(&fused, acc, ctx)?;
+                i += 2;
+                continue;
+            }
         }
 
         // 6. Fuse `[BranchCondition { condition, then_body, else_body: [] }, IfPrevious { succeeded: false, body }]`
@@ -984,11 +1007,7 @@ pub(crate) fn register_value_expr_player_targets(
             if matches!(subject.as_ref(), v2::SubjectRef::TargetObject { .. }) {
                 let (bt, tc) = atoms::lower_subject_to_target(subject, ctx)?;
                 acc.register_target(bt, tc)?;
-                ctx.has_object_target = acc.target_set
-                    && matches!(
-                        acc.target,
-                        BodyTarget::Object { .. } | BodyTarget::AnyTarget(_)
-                    );
+                sync_ctx_target_flags(acc, ctx);
                 Ok(())
             } else {
                 register_subject_filter_player_targets(subject, acc, ctx)
@@ -6318,6 +6337,18 @@ fn lower_optional_mana_payment(
     Ok(())
 }
 
+fn can_record_optional_succeeded(actor: v2::PlayerRef, ctx: &LowerCtx<'_>) -> bool {
+    !matches!(actor, v2::PlayerRef::AnyPlayer | v2::PlayerRef::AnyOpponent)
+        && (ctx.in_loop_player
+            || !matches!(
+                actor,
+                v2::PlayerRef::EachPlayer
+                    | v2::PlayerRef::EachOpponent
+                    | v2::PlayerRef::EachOtherPlayer
+                    | v2::PlayerRef::EachOtherOpponent
+            ))
+}
+
 fn lower_optional_with_if_previous(
     actor: v2::PlayerRef,
     body: &[v2::Effect],
@@ -6333,7 +6364,8 @@ fn lower_optional_with_if_previous(
     let mut combined = Vec::with_capacity(body.len() + follow.len());
     combined.extend_from_slice(body);
     combined.extend_from_slice(follow);
-    match lower_optional_core(actor, &combined, false, false, acc, ctx) {
+    let record_succeeded = can_record_optional_succeeded(actor, ctx);
+    match lower_optional_core(actor, &combined, record_succeeded, false, acc, ctx) {
         Ok(()) => Ok(()),
         Err(LoweringError::Unsupported("v2:optional-nested-control-flow")) => {
             *acc = saved_acc;
@@ -6510,38 +6542,58 @@ pub(crate) fn lower_effect_body(
     acc.into_body()
 }
 
+fn sync_ctx_target_flags(acc: &BodyAcc, ctx: &mut LowerCtx<'_>) {
+    ctx.has_object_target = acc.target_set && atoms::target_is_object_like(acc.target);
+    ctx.has_spell_target = acc.target_set && atoms::target_is_spell_like(acc.target);
+}
+
 #[derive(Clone)]
 struct CtxFlowSnapshot {
     next_binding_slot: u16,
+    has_object_target: bool,
+    has_spell_target: bool,
     last_moved_binding: Option<BindingId>,
     last_unchosen_binding: Option<BindingId>,
     last_succeeded_binding: Option<BindingId>,
     self_antecedent: bool,
     delayed_tag_key: Option<(TagKey, Option<spellwake_engine::toolbox::QueryZone>)>,
     last_damage_was_self: bool,
+    last_amassed_army: bool,
+    last_energy_paid: bool,
+    last_prevented_damage: bool,
 }
 
 impl CtxFlowSnapshot {
     fn capture(ctx: &LowerCtx<'_>) -> Self {
         Self {
             next_binding_slot: ctx.next_binding_slot,
+            has_object_target: ctx.has_object_target,
+            has_spell_target: ctx.has_spell_target,
             last_moved_binding: ctx.last_moved_binding,
             last_unchosen_binding: ctx.last_unchosen_binding,
             last_succeeded_binding: ctx.last_succeeded_binding,
             self_antecedent: ctx.self_antecedent,
             delayed_tag_key: ctx.delayed_tag_key.clone(),
             last_damage_was_self: ctx.last_damage_was_self,
+            last_amassed_army: ctx.last_amassed_army,
+            last_energy_paid: ctx.last_energy_paid,
+            last_prevented_damage: ctx.last_prevented_damage,
         }
     }
 
     fn restore(&self, ctx: &mut LowerCtx<'_>) {
         ctx.next_binding_slot = self.next_binding_slot;
+        ctx.has_object_target = self.has_object_target;
+        ctx.has_spell_target = self.has_spell_target;
         ctx.last_moved_binding = self.last_moved_binding;
         ctx.last_unchosen_binding = self.last_unchosen_binding;
         ctx.last_succeeded_binding = self.last_succeeded_binding;
         ctx.self_antecedent = self.self_antecedent;
         ctx.delayed_tag_key = self.delayed_tag_key.clone();
         ctx.last_damage_was_self = self.last_damage_was_self;
+        ctx.last_amassed_army = self.last_amassed_army;
+        ctx.last_energy_paid = self.last_energy_paid;
+        ctx.last_prevented_damage = self.last_prevented_damage;
     }
 }
 
@@ -6595,15 +6647,19 @@ fn lower_one_effect(
             source,
             target,
             duration,
-        } => lower_prevent_damage(
-            amount.as_ref(),
-            *combat_only,
-            source.as_ref(),
-            target.as_ref(),
-            duration,
-            acc,
-            ctx,
-        ),
+        } => {
+            lower_prevent_damage(
+                amount.as_ref(),
+                *combat_only,
+                source.as_ref(),
+                target.as_ref(),
+                duration,
+                acc,
+                ctx,
+            )?;
+            ctx.last_prevented_damage = true;
+            Ok(())
+        }
         v2::Effect::AdjustLife { player, amount, op } => {
             lower_adjust_life(*player, amount, *op, acc, ctx)
         }
@@ -7318,6 +7374,7 @@ fn lower_deal_damage(
         && let Ok(rp) = atoms::lower_resolving_player(*p, acc, ctx)
     {
         ctx.last_player_target = Some(rp);
+        sync_ctx_target_flags(acc, ctx);
     }
 
     if divided_by.is_none()
@@ -8288,6 +8345,7 @@ fn lower_adjust_life(
     ) && let Ok(rp) = atoms::lower_resolving_player(player, acc, ctx)
     {
         ctx.last_player_target = Some(rp);
+        sync_ctx_target_flags(acc, ctx);
     }
 
     let amt = if let v2::ValueExpr::ObjectStat { subject, stat } = amount
@@ -8357,7 +8415,27 @@ fn lower_prompt_choice(
             sub_acc.into_body()
         })();
         ctx.in_loop_player = prev;
-        let sub_body = sub_res?;
+        let mut sub_body = sub_res?;
+        for op in &mut sub_body.instructions {
+            if let Instruction::PromptChoice(spec) = op
+                && let PromptDomain::Objects {
+                    ref mut append_bindings,
+                    ..
+                } = spec.domain
+            {
+                *append_bindings = true;
+                acc.push(Instruction::BindEnv {
+                    binding: spec.bind_to,
+                    value: Box::new(ExecValue::Objects(Vec::new())),
+                });
+                if let Some(unchosen_slot) = spec.bind_unchosen {
+                    acc.push(Instruction::BindEnv {
+                        binding: unchosen_slot,
+                        value: Box::new(ExecValue::Objects(Vec::new())),
+                    });
+                }
+            }
+        }
         acc.push(Instruction::ForEachPlayerQuery {
             selector: Box::new(selector),
             bind_player: BindingId::LOOP_PLAYER,
@@ -8518,11 +8596,7 @@ fn lower_prompt_choice(
                     // anaphora (`it`/`them`/`those cards`) binds directly to `ObjectQuery::Targets`.
                     let (bt, tc) = atoms::lower_subject_to_target(subj, ctx)?;
                     acc.register_target(bt, tc)?;
-                    ctx.has_object_target = acc.target_set
-                        && matches!(
-                            acc.target,
-                            BodyTarget::Object { .. } | BodyTarget::AnyTarget(_)
-                        );
+                    sync_ctx_target_flags(acc, ctx);
                     ctx.last_moved_binding = None;
                     return Ok(());
                 }
@@ -8615,6 +8689,7 @@ fn lower_prompt_choice(
                     constraint,
                     max_total_power: None,
                     hidden: false,
+                    append_bindings: false,
                 },
                 category: ChoiceCategory::Generic,
                 bind_to,
@@ -8700,41 +8775,63 @@ fn lower_option_branches(
     let saved_unchosen = ctx.last_unchosen_binding;
     let saved_succeeded = ctx.last_succeeded_binding;
     let saved_has_obj = ctx.has_object_target;
+    let saved_has_spell = ctx.has_spell_target;
     let saved_player_tgt = ctx.last_player_target;
     let saved_self = ctx.self_antecedent;
     let saved_dmg_self = ctx.last_damage_was_self;
     let saved_zone_put = ctx.last_zone_put;
-    for (idx, branch) in branches.iter().enumerate() {
-        labels.push(format!("Option {}", idx + 1));
-        if branch.is_empty() {
-            return Err(LoweringError::Unsupported("v2:empty-effect-body"));
+    let had_outer_target = acc.target_set;
+    if had_outer_target {
+        ctx.inside_control_flow_depth += 1;
+    }
+    let loop_res: LowerResult<()> = (|| {
+        for (idx, branch) in branches.iter().enumerate() {
+            labels.push(format!("Option {}", idx + 1));
+            if branch.is_empty() {
+                return Err(LoweringError::Unsupported("v2:empty-effect-body"));
+            }
+            ctx.last_moved_binding = saved_moved;
+            ctx.last_unchosen_binding = saved_unchosen;
+            ctx.last_succeeded_binding = saved_succeeded;
+            ctx.has_object_target = saved_has_obj;
+            ctx.has_spell_target = saved_has_spell;
+            ctx.last_player_target = saved_player_tgt;
+            ctx.self_antecedent = saved_self;
+            ctx.last_damage_was_self = saved_dmg_self;
+            ctx.last_zone_put = saved_zone_put;
+            let mut b_acc = BodyAcc::new();
+            if had_outer_target {
+                b_acc.target = acc.target;
+                b_acc.target_set = true;
+                b_acc.target_bounds = acc.target_bounds;
+                b_acc.up_to_one = acc.up_to_one;
+                b_acc.x_target_count = acc.x_target_count;
+                b_acc.up_to_x_target_count = acc.up_to_x_target_count;
+            }
+            lower_effects_into(branch, &mut b_acc, ctx)?;
+            let produced_ok = if ctx.last_succeeded_binding != saved_succeeded {
+                ctx.last_succeeded_binding
+            } else {
+                None
+            };
+            branch_ok_slots.push(produced_ok);
+            branch_accs.push(b_acc);
         }
-        ctx.last_moved_binding = saved_moved;
-        ctx.last_unchosen_binding = saved_unchosen;
-        ctx.last_succeeded_binding = saved_succeeded;
-        ctx.has_object_target = saved_has_obj;
-        ctx.last_player_target = saved_player_tgt;
-        ctx.self_antecedent = saved_self;
-        ctx.last_damage_was_self = saved_dmg_self;
-        ctx.last_zone_put = saved_zone_put;
-        let mut b_acc = BodyAcc::new();
-        lower_effects_into(branch, &mut b_acc, ctx)?;
-        let produced_ok = if ctx.last_succeeded_binding != saved_succeeded {
-            ctx.last_succeeded_binding
-        } else {
-            None
-        };
-        branch_ok_slots.push(produced_ok);
-        branch_accs.push(b_acc);
+        Ok(())
+    })();
+    if had_outer_target {
+        ctx.inside_control_flow_depth -= 1;
     }
     ctx.last_moved_binding = saved_moved;
     ctx.last_unchosen_binding = saved_unchosen;
     ctx.last_succeeded_binding = saved_succeeded;
     ctx.has_object_target = saved_has_obj;
+    ctx.has_spell_target = saved_has_spell;
     ctx.last_player_target = saved_player_tgt;
     ctx.self_antecedent = saved_self;
     ctx.last_damage_was_self = saved_dmg_self;
     ctx.last_zone_put = saved_zone_put;
+    loop_res?;
 
     let unify_ok_slot = if min == 1 && max == 1 && branch_ok_slots.iter().all(Option::is_some) {
         let shared_ok = ctx.alloc_binding()?;
@@ -8761,57 +8858,9 @@ fn lower_option_branches(
     };
 
     // Engine requires `PromptChoice.option_branches[i].target == BodyTarget::None` and inherits
-    // `self.target` from the enclosing body. Hoist a shared branch target onto `acc` when every
-    // targeted branch agrees on the exact same target & cardinality.
-    type BranchTargetSig = (BodyTarget, Option<(u16, u16)>, bool, bool, bool);
-    let mut shared_target: Option<BranchTargetSig> = None;
-    let mut can_hoist = true;
-    for b_acc in &branch_accs {
-        if !b_acc.target_set {
-            continue;
-        }
-        let sig = (
-            b_acc.target,
-            b_acc.target_bounds,
-            b_acc.up_to_one,
-            b_acc.x_target_count,
-            b_acc.up_to_x_target_count,
-        );
-        match shared_target {
-            None => shared_target = Some(sig),
-            Some(prev) if prev == sig => {}
-            Some(_) => {
-                can_hoist = false;
-                break;
-            }
-        }
-    }
-    if can_hoist && let Some((bt, bounds, up_to_one, x_cnt, up_to_x_cnt)) = shared_target {
-        let count = if up_to_x_cnt {
-            v2::TargetCount::UpToX
-        } else if x_cnt {
-            v2::TargetCount::VariableX
-        } else if up_to_one {
-            v2::TargetCount::UpTo(1)
-        } else if let Some((lo, hi)) = bounds {
-            if lo == 0 && hi == u16::MAX {
-                v2::TargetCount::AnyNumber
-            } else if lo == 0 {
-                v2::TargetCount::UpTo(hi)
-            } else if lo == hi {
-                v2::TargetCount::Exact(hi)
-            } else {
-                v2::TargetCount::Exact(1)
-            }
-        } else {
-            v2::TargetCount::Exact(1)
-        };
-        acc.register_target(bt, count)?;
-        ctx.has_object_target = acc.target_set
-            && matches!(
-                acc.target,
-                BodyTarget::Object { .. } | BodyTarget::AnyTarget(_)
-            );
+    // `self.target` from the enclosing body. Clear inherited outer targets, or hoist a shared
+    // branch target onto `acc` when every targeted branch agrees on the exact same target.
+    if had_outer_target {
         for b_acc in &mut branch_accs {
             b_acc.target = BodyTarget::None;
             b_acc.target_set = false;
@@ -8819,6 +8868,61 @@ fn lower_option_branches(
             b_acc.up_to_one = false;
             b_acc.x_target_count = false;
             b_acc.up_to_x_target_count = false;
+        }
+    } else {
+        type BranchTargetSig = (BodyTarget, Option<(u16, u16)>, bool, bool, bool);
+        let mut shared_target: Option<BranchTargetSig> = None;
+        let mut can_hoist = true;
+        for b_acc in &branch_accs {
+            if !b_acc.target_set {
+                continue;
+            }
+            let sig = (
+                b_acc.target,
+                b_acc.target_bounds,
+                b_acc.up_to_one,
+                b_acc.x_target_count,
+                b_acc.up_to_x_target_count,
+            );
+            match shared_target {
+                None => shared_target = Some(sig),
+                Some(prev) if prev == sig => {}
+                Some(_) => {
+                    can_hoist = false;
+                    break;
+                }
+            }
+        }
+        if can_hoist && let Some((bt, bounds, up_to_one, x_cnt, up_to_x_cnt)) = shared_target {
+            let count = if up_to_x_cnt {
+                v2::TargetCount::UpToX
+            } else if x_cnt {
+                v2::TargetCount::VariableX
+            } else if up_to_one {
+                v2::TargetCount::UpTo(1)
+            } else if let Some((lo, hi)) = bounds {
+                if lo == 0 && hi == u16::MAX {
+                    v2::TargetCount::AnyNumber
+                } else if lo == 0 {
+                    v2::TargetCount::UpTo(hi)
+                } else if lo == hi {
+                    v2::TargetCount::Exact(hi)
+                } else {
+                    v2::TargetCount::Exact(1)
+                }
+            } else {
+                v2::TargetCount::Exact(1)
+            };
+            acc.register_target(bt, count)?;
+            sync_ctx_target_flags(acc, ctx);
+            for b_acc in &mut branch_accs {
+                b_acc.target = BodyTarget::None;
+                b_acc.target_set = false;
+                b_acc.target_bounds = None;
+                b_acc.up_to_one = false;
+                b_acc.x_target_count = false;
+                b_acc.up_to_x_target_count = false;
+            }
         }
     }
 
@@ -8855,7 +8959,8 @@ fn lower_optional(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    lower_optional_core(actor, body, false, true, acc, ctx)
+    let record_succeeded = can_record_optional_succeeded(actor, ctx);
+    lower_optional_core(actor, body, record_succeeded, true, acc, ctx)
 }
 
 fn lower_optional_core(
@@ -9042,6 +9147,16 @@ fn value_expr_mentions_self(expr: &v2::ValueExpr) -> bool {
     }
 }
 
+fn player_ref_is_object_anaphora(p: v2::PlayerRef) -> bool {
+    matches!(
+        p,
+        v2::PlayerRef::ItsController
+            | v2::PlayerRef::ThatObjectController
+            | v2::PlayerRef::ThatSpellController
+            | v2::PlayerRef::ItsOwner
+    )
+}
+
 fn cond_mentions_anaphora(cond: &v2::ConditionExpr) -> bool {
     match cond {
         v2::ConditionExpr::HasKeyword { subject, .. }
@@ -9056,6 +9171,23 @@ fn cond_mentions_anaphora(cond: &v2::ConditionExpr) -> bool {
         | v2::ConditionExpr::CastFromZone { subject, .. }
         | v2::ConditionExpr::SubjectCheck { subject, .. } => {
             matches!(subject.as_ref(), v2::SubjectRef::Anaphora(_))
+        }
+        v2::ConditionExpr::ControlsSubject { player, subject } => {
+            player_ref_is_object_anaphora(*player)
+                || matches!(subject.as_ref(), v2::SubjectRef::Anaphora(_))
+        }
+        v2::ConditionExpr::Controls { player, .. }
+        | v2::ConditionExpr::SacrificedPermanentThisTurn { player, .. }
+        | v2::ConditionExpr::PlayerHasCounters { player, .. }
+        | v2::ConditionExpr::PlayerCheck { player, .. }
+        | v2::ConditionExpr::PlayerTurnEvent { player, .. } => {
+            player_ref_is_object_anaphora(*player)
+        }
+        v2::ConditionExpr::ControlsMoreThan { player, other, .. } => {
+            player_ref_is_object_anaphora(*player) || player_ref_is_object_anaphora(*other)
+        }
+        v2::ConditionExpr::PermanentEnteredThisTurn { controller, .. } => {
+            player_ref_is_object_anaphora(*controller)
         }
         v2::ConditionExpr::SharesTypeWith { subject, other, .. }
         | v2::ConditionExpr::HasGreaterStatThan { subject, other, .. } => {
@@ -9081,6 +9213,19 @@ fn value_expr_mentions_anaphora(expr: &v2::ValueExpr) -> bool {
         | v2::ValueExpr::StatDifference(subject) => {
             matches!(subject.as_ref(), v2::SubjectRef::Anaphora(_))
         }
+        v2::ValueExpr::PlayerCounterCount { player, .. }
+        | v2::ValueExpr::DomainCount(player)
+        | v2::ValueExpr::PartySize(player)
+        | v2::ValueExpr::PlayerStat { player, .. }
+        | v2::ValueExpr::Speed(player)
+        | v2::ValueExpr::CommanderCastCount(player)
+        | v2::ValueExpr::DamageDealtToPlayerThisTurn(player) => {
+            player_ref_is_object_anaphora(*player)
+        }
+        v2::ValueExpr::EventCountThisTurn {
+            player: Some(player),
+            ..
+        } => player_ref_is_object_anaphora(*player),
         v2::ValueExpr::Add(a, b)
         | v2::ValueExpr::Sub(a, b)
         | v2::ValueExpr::Mul(a, b)
@@ -9092,36 +9237,74 @@ fn value_expr_mentions_anaphora(expr: &v2::ValueExpr) -> bool {
     }
 }
 
+fn is_direct_target_subject(subj: &v2::SubjectRef) -> bool {
+    matches!(
+        subj,
+        v2::SubjectRef::TargetObject { .. }
+            | v2::SubjectRef::AnyTarget
+            | v2::SubjectRef::TargetPlayer { .. }
+    )
+}
+
 fn find_first_direct_target(effects: &[v2::Effect]) -> Option<&v2::SubjectRef> {
     for eff in effects {
         let candidate = match eff {
             v2::Effect::ZoneOp { subject, .. } => {
-                if matches!(
-                    subject,
-                    v2::SubjectRef::TargetObject { .. }
-                        | v2::SubjectRef::AnyTarget
-                        | v2::SubjectRef::TargetPlayer { .. }
-                ) {
+                if is_direct_target_subject(subject) {
                     Some(subject)
+                } else {
+                    return None;
+                }
+            }
+            v2::Effect::CreateToken {
+                spec: v2::TokenSpec::CopyOf { source, .. },
+                ..
+            } => {
+                if is_direct_target_subject(source) {
+                    Some(source.as_ref())
                 } else {
                     return None;
                 }
             }
             v2::Effect::CreateToken { .. } => return None,
             v2::Effect::CopyObject { subject, .. } => {
-                if matches!(
-                    subject,
-                    v2::SubjectRef::TargetObject { .. }
-                        | v2::SubjectRef::AnyTarget
-                        | v2::SubjectRef::TargetPlayer { .. }
-                ) {
+                if is_direct_target_subject(subject) {
                     Some(subject)
                 } else {
                     return None;
                 }
             }
-            v2::Effect::MutateObject { subject, .. } => Some(subject),
-            v2::Effect::DealDamage { target, .. } => Some(target),
+            v2::Effect::MutateObject {
+                subject, mutation, ..
+            } => {
+                let has_second_target = match mutation {
+                    v2::ObjectMutation::Fight(other) => is_direct_target_subject(other),
+                    v2::ObjectMutation::MoveCounters { from, to, .. } => {
+                        is_direct_target_subject(from) && is_direct_target_subject(to)
+                    }
+                    _ => false,
+                };
+                if has_second_target {
+                    return None;
+                }
+                Some(subject)
+            }
+            v2::Effect::DealDamage { source, target, .. } => {
+                let src_is_target = is_direct_target_subject(source);
+                let tgt_is_target = is_direct_target_subject(target)
+                    || matches!(target, v2::SubjectRef::AnyTargetCounted { .. });
+                if src_is_target && !tgt_is_target {
+                    Some(source)
+                } else if tgt_is_target && !src_is_target {
+                    Some(target)
+                } else {
+                    return None;
+                }
+            }
+            v2::Effect::PromptChoice {
+                kind: v2::ChoiceKind::ChooseObject(subj),
+                ..
+            } => Some(subj),
             v2::Effect::ScopedDuration { body, .. }
             | v2::Effect::Optional { body, .. }
             | v2::Effect::BindVariable { body, .. }
@@ -9157,16 +9340,31 @@ fn find_first_direct_target(effects: &[v2::Effect]) -> Option<&v2::SubjectRef> {
             }
             _ => None,
         };
-        if let Some(
-            subj @ (v2::SubjectRef::TargetObject { .. }
-            | v2::SubjectRef::AnyTarget
-            | v2::SubjectRef::TargetPlayer { .. }),
-        ) = candidate
+        if let Some(subj) = candidate
+            && is_direct_target_subject(subj)
         {
             return Some(subj);
         }
     }
     None
+}
+
+fn body_creates_tokens(effects: &[v2::Effect]) -> bool {
+    effects.iter().any(|e| match e {
+        v2::Effect::CreateToken { .. } | v2::Effect::CopyObject { .. } => true,
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. }
+        | v2::Effect::ForEach { body, .. }
+        | v2::Effect::Unless { body, .. } => body_creates_tokens(body),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => body_creates_tokens(then_body) || body_creates_tokens(else_body),
+        _ => false,
+    })
 }
 
 fn find_first_direct_player_target(effects: &[v2::Effect]) -> Option<BodyTarget> {
@@ -10134,11 +10332,7 @@ fn lower_branch_condition(
             && let Ok((bt, tc)) = atoms::lower_subject_to_target(target_subj, ctx)
         {
             acc.register_target(bt, tc)?;
-            ctx.has_object_target = acc.target_set
-                && matches!(
-                    acc.target,
-                    BodyTarget::Object { .. } | BodyTarget::AnyTarget(_)
-                );
+            sync_ctx_target_flags(acc, ctx);
             if matches!(acc.target, BodyTarget::Player { .. }) {
                 ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
             }
@@ -10182,6 +10376,7 @@ fn lower_branch_condition(
     let prev_zone_put = ctx.last_zone_put;
     let prev_moved = ctx.last_moved_binding;
     let prev_unchosen = ctx.last_unchosen_binding;
+    let prev_succeeded = ctx.last_succeeded_binding;
     ctx.inside_control_flow_depth += 1;
     let res: LowerResult<()> = (|| {
         if effective_then.is_empty() {
@@ -10198,16 +10393,31 @@ fn lower_branch_condition(
             {
                 *destination = after_else;
             }
+            if let Some(slot) = ctx.last_succeeded_binding
+                && ctx.last_succeeded_binding != prev_succeeded
+            {
+                for ins in &mut acc.instructions {
+                    ins.shift_jumps(1, branch_idx);
+                }
+                acc.instructions.insert(
+                    branch_idx,
+                    Instruction::BindEnv {
+                        binding: slot,
+                        value: Box::new(ExecValue::Bool(false)),
+                    },
+                );
+            }
             return Ok(());
         }
 
-        let branch_idx = acc.instructions.len();
+        let mut branch_idx = acc.instructions.len();
         acc.push(Instruction::BranchCondition {
             condition: Box::new(lowered_cond),
             destination: 0,
         });
         lower_effects_into(effective_then, acc, ctx)?;
         let then_unchosen = ctx.last_unchosen_binding;
+        let then_succeeded = ctx.last_succeeded_binding;
 
         if else_body.is_empty() {
             let after_then = acc.instructions.len();
@@ -10230,11 +10440,26 @@ fn lower_branch_condition(
                         value: Box::new(ExecValue::Bool(false)),
                     },
                 );
+                branch_idx += 1;
+            }
+            if let Some(slot) = then_succeeded
+                && then_succeeded != prev_succeeded
+            {
+                for ins in &mut acc.instructions {
+                    ins.shift_jumps(1, branch_idx);
+                }
+                acc.instructions.insert(
+                    branch_idx,
+                    Instruction::BindEnv {
+                        binding: slot,
+                        value: Box::new(ExecValue::Bool(false)),
+                    },
+                );
             }
             return Ok(());
         }
 
-        let jump_idx = acc.instructions.len();
+        let mut jump_idx = acc.instructions.len();
         acc.push(Instruction::Jump { destination: 0 });
         let else_start = acc.instructions.len();
         if let Some(Instruction::BranchCondition { destination, .. }) =
@@ -10244,8 +10469,10 @@ fn lower_branch_condition(
         }
         ctx.last_moved_binding = prev_moved;
         ctx.last_unchosen_binding = prev_unchosen;
+        ctx.last_succeeded_binding = prev_succeeded;
         lower_effects_into(else_body, acc, ctx)?;
         let else_unchosen = ctx.last_unchosen_binding;
+        let else_succeeded = ctx.last_succeeded_binding;
         if let (Some(tu), Some(eu)) = (then_unchosen, else_unchosen)
             && tu != eu
             && Some(tu) != prev_unchosen
@@ -10261,20 +10488,83 @@ fn lower_branch_condition(
             }
             acc.instructions
                 .insert(jump_idx, Instruction::ZoneOp(Box::new(copy_then)));
+            jump_idx += 1;
             let mut copy_else = ZoneOpSpec::move_all(ObjectQuery::Bound(eu), EngineZoneDest::None);
             copy_else.bind_moved = Some(merged);
             acc.push(Instruction::ZoneOp(Box::new(copy_else)));
-            let after_else = acc.instructions.len();
-            if let Some(Instruction::Jump { destination }) = acc.instructions.get_mut(jump_idx + 1)
-            {
-                *destination = after_else;
-            }
             ctx.last_unchosen_binding = Some(merged);
-        } else {
-            let after_else = acc.instructions.len();
-            if let Some(Instruction::Jump { destination }) = acc.instructions.get_mut(jump_idx) {
-                *destination = after_else;
+        }
+        let after_else = acc.instructions.len();
+        if let Some(Instruction::Jump { destination }) = acc.instructions.get_mut(jump_idx) {
+            *destination = after_else;
+        }
+        // If only one arm created a new `last_succeeded_binding`, pre-initialize it to `false`
+        // before the branch so downstream `IfPrevious` never reads an unbound slot.
+        let then_new_ok = then_succeeded.filter(|&s| Some(s) != prev_succeeded);
+        let else_new_ok = else_succeeded.filter(|&s| Some(s) != prev_succeeded);
+        match (then_new_ok, else_new_ok) {
+            (Some(s), None) | (None, Some(s)) => {
+                for ins in &mut acc.instructions {
+                    ins.shift_jumps(1, branch_idx);
+                }
+                acc.instructions.insert(
+                    branch_idx,
+                    Instruction::BindEnv {
+                        binding: s,
+                        value: Box::new(ExecValue::Bool(false)),
+                    },
+                );
+                ctx.last_succeeded_binding = Some(s);
             }
+            (Some(ts), Some(es)) if ts != es => {
+                let merged_ok = ctx.alloc_binding()?;
+                // Insert 2 instructions before `jump_idx` for the `then` arm and push 2 at end for `else`.
+                let then_skip = jump_idx + 2;
+                for ins in &mut acc.instructions {
+                    ins.shift_jumps(2, jump_idx + 1);
+                }
+                acc.instructions.insert(
+                    jump_idx,
+                    Instruction::BranchCondition {
+                        condition: Box::new(EngineConditionExpr::BoundBool(ts)),
+                        destination: then_skip,
+                    },
+                );
+                acc.instructions.insert(
+                    jump_idx + 1,
+                    Instruction::BindEnv {
+                        binding: merged_ok,
+                        value: Box::new(ExecValue::Bool(true)),
+                    },
+                );
+                jump_idx += 2;
+                let else_skip = acc.instructions.len() + 2;
+                acc.push(Instruction::BranchCondition {
+                    condition: Box::new(EngineConditionExpr::BoundBool(es)),
+                    destination: else_skip,
+                });
+                acc.push(Instruction::BindEnv {
+                    binding: merged_ok,
+                    value: Box::new(ExecValue::Bool(true)),
+                });
+                let new_after_else = acc.instructions.len();
+                if let Some(Instruction::Jump { destination }) = acc.instructions.get_mut(jump_idx)
+                {
+                    *destination = new_after_else;
+                }
+                for ins in &mut acc.instructions {
+                    ins.shift_jumps(1, branch_idx);
+                }
+                acc.instructions.insert(
+                    branch_idx,
+                    Instruction::BindEnv {
+                        binding: merged_ok,
+                        value: Box::new(ExecValue::Bool(false)),
+                    },
+                );
+                ctx.last_succeeded_binding = Some(merged_ok);
+            }
+            _ => {}
         }
         Ok(())
     })();
@@ -10351,7 +10641,12 @@ fn last_instruction_sets_action_succeeded(ins: Option<&Instruction>) -> bool {
         }
         Some(Instruction::MutatePlayer(spec)) => matches!(
             spec.op,
-            EnginePlayerMutation::Counter { pay: true, .. } | EnginePlayerMutation::Behold { .. }
+            EnginePlayerMutation::Counter { pay: true, .. }
+                | EnginePlayerMutation::Behold { .. }
+                | EnginePlayerMutation::KeywordAction(
+                    PlayerKeywordAction::Blight { .. }
+                        | PlayerKeywordAction::CollectEvidence { .. }
+                )
         ),
         Some(Instruction::AdjustLife(spec)) => matches!(spec.op, EngineLifeOp::Pay(_)),
         Some(Instruction::DrawCards(_) | Instruction::SearchLibrary { .. }) => true,
@@ -10919,7 +11214,10 @@ fn extract_mana_and_life_unless_pair<'a>(
     }
 }
 
-fn infer_unless_effect_actor(unless: &[v2::Effect]) -> Option<v2::PlayerRef> {
+fn infer_unless_effect_actor(
+    unless: &[v2::Effect],
+    has_prior_object_antecedent: bool,
+) -> Option<v2::PlayerRef> {
     for eff in unless {
         match eff {
             v2::Effect::ZoneOp { actor, .. }
@@ -10929,6 +11227,20 @@ fn infer_unless_effect_actor(unless: &[v2::Effect]) -> Option<v2::PlayerRef> {
                 return Some(*player);
             }
             v2::Effect::PromptChoice { chooser, .. } => return Some(*chooser),
+            v2::Effect::DealDamage { source, target, .. } => match target {
+                v2::SubjectRef::Player(p) => return Some(*p),
+                v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them)
+                    if !has_prior_object_antecedent
+                        && matches!(
+                            source,
+                            v2::SubjectRef::SelfObject
+                                | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It)
+                        ) =>
+                {
+                    return Some(v2::PlayerRef::AnyPlayer);
+                }
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -10986,16 +11298,15 @@ fn lower_unless_effect(
         acc.up_to_one = body_acc.up_to_one;
         acc.x_target_count = body_acc.x_target_count;
         acc.up_to_x_target_count = body_acc.up_to_x_target_count;
-        ctx.has_object_target = matches!(
-            acc.target,
-            BodyTarget::Object { .. } | BodyTarget::AnyTarget(_)
-        );
+        sync_ctx_target_flags(acc, ctx);
         if matches!(acc.target, BodyTarget::Player { .. }) {
             ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
         }
     }
 
-    let payer_v2 = infer_unless_effect_actor(unless).unwrap_or(if acc.target_set {
+    let has_prior_obj = (acc.target_set && atoms::target_is_object_like(acc.target))
+        || ctx.last_moved_binding.is_some();
+    let payer_v2 = infer_unless_effect_actor(unless, has_prior_obj).unwrap_or(if acc.target_set {
         v2::PlayerRef::ItsController
     } else {
         v2::PlayerRef::You
@@ -11348,11 +11659,43 @@ fn lower_for_each(
     match over {
         v2::ForEachDomain::Player(player_ref) => {
             let selector = lower_player_selector(*player_ref, acc, ctx)?;
+            let inherit_outer_target = acc.target_set
+                && atoms::target_is_object_like(acc.target)
+                && body_uses_object_anaphora(body);
+            let mut sub_acc = BodyAcc::new();
+            if inherit_outer_target {
+                sub_acc.target = acc.target;
+                sub_acc.target_set = true;
+            }
             let prev = ctx.in_loop_player;
             ctx.in_loop_player = true;
-            let sub_body_res = lower_effect_body(body, ctx);
+            let body_res = lower_effects_into(body, &mut sub_acc, ctx);
             ctx.in_loop_player = prev;
-            let sub_body = sub_body_res?;
+            body_res?;
+            if inherit_outer_target {
+                sub_acc.target = BodyTarget::None;
+                sub_acc.target_set = false;
+            }
+            let mut sub_body = sub_acc.into_body()?;
+            if sub_body.instructions.len() == 1
+                && let Some(Instruction::PromptChoice(spec)) = sub_body.instructions.first_mut()
+                && let PromptDomain::Objects {
+                    ref mut append_bindings,
+                    ..
+                } = spec.domain
+            {
+                *append_bindings = true;
+                acc.push(Instruction::BindEnv {
+                    binding: spec.bind_to,
+                    value: Box::new(ExecValue::Objects(Vec::new())),
+                });
+                if let Some(unchosen_slot) = spec.bind_unchosen {
+                    acc.push(Instruction::BindEnv {
+                        binding: unchosen_slot,
+                        value: Box::new(ExecValue::Objects(Vec::new())),
+                    });
+                }
+            }
             acc.push(Instruction::ForEachPlayerQuery {
                 selector: Box::new(selector),
                 bind_player: BindingId::LOOP_PLAYER,
@@ -11484,11 +11827,7 @@ fn lower_for_each(
                 && !sub_acc.up_to_x_target_count
             {
                 acc.register_target(sub_acc.target, v2::TargetCount::Exact(1))?;
-                ctx.has_object_target = acc.target_set
-                    && matches!(
-                        acc.target,
-                        BodyTarget::Object { .. } | BodyTarget::AnyTarget(_)
-                    );
+                sync_ctx_target_flags(acc, ctx);
                 if matches!(acc.target, BodyTarget::Player { .. }) {
                     ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
                 }
@@ -11721,23 +12060,123 @@ fn lower_bind_variable(
             if !acc.target_set
                 && !ctx.in_trigger
                 && let Some(amass_val) = lower_amass_stat_value_expr(expr)
-                && acc.instructions.iter().rev().any(|ins| {
-                    matches!(
-                        ins,
-                        Instruction::MutatePlayer(spec)
-                            if matches!(
-                                spec.op,
-                                EnginePlayerMutation::KeywordAction(
-                                    PlayerKeywordAction::Amass { .. }
+                && (ctx.last_amassed_army
+                    || acc.instructions.iter().rev().any(|ins| {
+                        matches!(
+                            ins,
+                            Instruction::MutatePlayer(spec)
+                                if matches!(
+                                    spec.op,
+                                    EnginePlayerMutation::KeywordAction(
+                                        PlayerKeywordAction::Amass { .. }
+                                    )
                                 )
-                            )
-                    )
-                })
+                        )
+                    }))
             {
                 acc.push(Instruction::MutatePlayer(Box::new(
                     MutatePlayerSpec::bind_resolution_x(amass_val),
                 )));
                 return lower_effects_into(body, acc, ctx);
+            }
+            // Two-target `DealDamage` with `where X is its power` (e.g. Self-Destruct: "Target
+            // creature you control deals X damage to any target, where X is its power. [Then that
+            // creature deals X damage to itself.]").
+            if !acc.target_set
+                && ctx.last_moved_binding.is_none()
+                && ctx.in_loop_object.is_none()
+                && let v2::ValueExpr::ObjectStat {
+                    subject: stat_subj,
+                    stat: ast::StatKind::Power,
+                } = expr
+                && is_prior_target_anaphora(stat_subj)
+                && let Some(v2::Effect::DealDamage {
+                    source: src @ v2::SubjectRef::TargetObject { .. },
+                    target: tgt,
+                    amount: v2::ValueExpr::Var(v2::VarName::X),
+                    divided_by: None,
+                }) = body.first()
+                && is_direct_target_subject(tgt)
+            {
+                if body.len() == 1 {
+                    let inlined = v2::Effect::DealDamage {
+                        source: src.clone(),
+                        target: tgt.clone(),
+                        amount: expr.clone(),
+                        divided_by: None,
+                    };
+                    return lower_step_with_target_dispatch(&inlined, acc, ctx);
+                }
+                if body.len() == 2
+                    && let v2::Effect::DealDamage {
+                        source: s2,
+                        target: t2,
+                        amount: v2::ValueExpr::Var(v2::VarName::X),
+                        divided_by: None,
+                    } = &body[1]
+                    && is_prior_target_anaphora(s2)
+                    && is_prior_target_anaphora(t2)
+                    && let Ok((dealer_bt, dealer_tc)) = atoms::lower_subject_to_target(src, ctx)
+                    && dealer_bt.guarantees_creature()
+                    && matches!(
+                        dealer_tc,
+                        v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)
+                    )
+                    && let Ok((recip_bt, recip_tc)) = atoms::lower_subject_to_target(tgt, ctx)
+                    && matches!(
+                        recip_bt,
+                        BodyTarget::Object {
+                            zone: TargetZone::Battlefield,
+                            ..
+                        } | BodyTarget::Player { .. }
+                            | BodyTarget::AnyTarget(_)
+                    )
+                    && matches!(
+                        recip_tc,
+                        v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)
+                    )
+                    && dealer_bt != recip_bt
+                {
+                    let mut c1 = BodyAcc::new();
+                    c1.register_target(dealer_bt, dealer_tc)?;
+                    c1.push(Instruction::MutateObject(Box::new(
+                        MutateObjectSpec::remember_permanent_target(),
+                    )));
+                    c1.push(Instruction::MutatePlayer(Box::new(
+                        MutatePlayerSpec::bind_resolution_x(EngineValueExpr::ObjectStat {
+                            subject: ValueObjectRef::TargetObject,
+                            stat: ObjectStatKind::Power,
+                        }),
+                    )));
+                    let mut c2 = BodyAcc::new();
+                    c2.register_target(recip_bt, recip_tc)?;
+                    c2.push(Instruction::MutateObject(Box::new(
+                        MutateObjectSpec::remember_permanent_target(),
+                    )));
+                    let b1 = c1.into_body()?;
+                    let mut b2 = c2.into_body()?;
+                    if fixed_clause_binds_first_target_controller(&b1)
+                        && !(ctx.in_trigger && ctx.trigger_has_participant)
+                        && !subject_has_another_target(tgt)
+                    {
+                        rewrite_related_player_to_first_target_controller(&mut b2);
+                    }
+                    acc.push(Instruction::FixedTargetClause(Box::new(b1)));
+                    acc.push(Instruction::FixedTargetClause(Box::new(b2)));
+                    acc.push(Instruction::DealDamage(Box::new(
+                        DealDamageSpec::creature_power_to_other(false),
+                    )));
+                    acc.push(Instruction::DealDamage(Box::new(DealDamageSpec::new(
+                        DamageSourceQuery::Objects(ObjectQuery::LinkedTarget { index: 0 }),
+                        DamageTargetQuery::Objects(ObjectQuery::LinkedTarget { index: 0 }),
+                        DamageAmountSpec::Expr(EngineValueExpr::EventValue(
+                            EventValueKind::ChosenX,
+                        )),
+                    ))));
+                    sync_ctx_target_flags(acc, ctx);
+                    return Ok(());
+                }
+                sync_ctx_target_flags(acc, ctx);
             }
             // Carry bound X across a delayed step trigger via a player state track
             // (e.g. Plasm Capture: "Counter target spell. At the beginning of your next first main
@@ -11846,20 +12285,12 @@ fn lower_bind_variable(
                     && matches!(tc, v2::TargetCount::UpTo(1)))
             {
                 acc.register_target(bt, tc)?;
-                ctx.has_object_target = acc.target_set
-                    && matches!(
-                        acc.target,
-                        BodyTarget::Object { .. }
-                            | BodyTarget::AnyTarget(_)
-                            | BodyTarget::Spell {
-                                include_abilities: false,
-                                ..
-                            }
-                    );
+                sync_ctx_target_flags(acc, ctx);
                 if matches!(acc.target, BodyTarget::Player { .. }) {
                     ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
                 }
             }
+            sync_ctx_target_flags(acc, ctx);
             register_value_expr_player_targets(expr, acc, ctx)?;
             let val = value::lower_value_expr(expr, ctx)?;
             acc.push(Instruction::MutatePlayer(Box::new(
@@ -11979,6 +12410,12 @@ fn outer_antecedent_query_for_delayed(
             Instruction::MutateObject(spec) => {
                 if let Some(binding) = spec.bind_mutated {
                     return Some((ObjectQuery::Bound(binding), Some(QueryZone::Battlefield)));
+                }
+                if matches!(
+                    spec.op,
+                    EngineObjectMutation::TokenAttach(TokenAttachOp::CreateCopy(_))
+                ) {
+                    return Some((ObjectQuery::CreatedTokens, Some(QueryZone::Battlefield)));
                 }
                 if matches!(
                     spec.selection,
@@ -14592,11 +15029,7 @@ fn lower_optional_as_yes_no_prompt(
             v2::TargetCount::Exact(1)
         };
         acc.register_target(yes_acc.target, count)?;
-        ctx.has_object_target = acc.target_set
-            && matches!(
-                acc.target,
-                BodyTarget::Object { .. } | BodyTarget::AnyTarget(_)
-            );
+        sync_ctx_target_flags(acc, ctx);
     }
     yes_acc.target = BodyTarget::None;
     yes_acc.target_set = false;
@@ -14965,6 +15398,7 @@ fn try_lower_pay_any_amount_energy(
             EngineValueExpr::BoundInt(slot),
         ),
     )));
+    ctx.last_energy_paid = true;
     Ok(Some(slot))
 }
 

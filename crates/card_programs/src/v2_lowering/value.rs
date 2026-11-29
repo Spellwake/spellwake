@@ -19,9 +19,9 @@ use crate::v2_lowering::{
         lower_color_mask, lower_counter_kind, lower_stat_kind, lower_value_zone,
         lower_world_affected_players, lower_world_query_zone, lower_world_resolving_player,
     },
-    ctx::LowerCtx,
+    ctx::{LowerCtx, TriggerEventKind},
     error::{LowerResult, LoweringError},
-    filter::{lower_object_filter, scan_filter_player_target, split_among_prior_cards},
+    filter::{lower_object_filter, scan_filter_player_target},
 };
 
 fn scan_player_ref_target(player: v2::PlayerRef) -> Option<BodyTarget> {
@@ -187,7 +187,7 @@ pub(crate) fn lower_value_object_ref(
 ) -> LowerResult<ValueObjectRef> {
     match subject {
         v2::SubjectRef::SelfObject => Ok(ValueObjectRef::AbilitySource),
-        v2::SubjectRef::TargetObject { .. } if ctx.has_object_target => {
+        v2::SubjectRef::TargetObject { .. } if ctx.has_object_target || ctx.has_spell_target => {
             Ok(ValueObjectRef::TargetObject)
         }
         v2::SubjectRef::Group(f) if is_plain_revealed_card_filter(f) => {
@@ -205,24 +205,41 @@ pub(crate) fn lower_value_object_ref(
                 }
             }
             v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard => {
-                if ctx.last_moved_binding.is_some()
-                    || ctx.last_zone_put.is_some()
-                    || ctx.in_loop_object.is_some()
-                    || ctx.in_trigger
-                {
-                    Err(LoweringError::Unsupported("v2:value:exiled-object-stat"))
-                } else {
+                if let Some(slot) = ctx.last_moved_binding {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else if let Some(slot) = ctx.in_loop_object {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else if !ctx.in_trigger && ctx.last_zone_put.is_none() {
                     Ok(ValueObjectRef::ExiledCostCreature)
+                } else {
+                    Err(LoweringError::Unsupported("v2:value:exiled-object-stat"))
+                }
+            }
+            v2::AnaphoraRef::DiscardedObject => {
+                if let Some(slot) = ctx.last_moved_binding {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else if let Some(slot) = ctx.in_loop_object {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else {
+                    Err(LoweringError::Unsupported("v2:value:object-stat-anaphora"))
                 }
             }
             v2::AnaphoraRef::RevealedCard => Ok(ValueObjectRef::RevealedTop),
-            v2::AnaphoraRef::DestroyedObject => Ok(ValueObjectRef::DestructionTarget),
+            v2::AnaphoraRef::DestroyedObject => {
+                if ctx.has_object_target {
+                    Ok(ValueObjectRef::DestructionTarget)
+                } else if let Some(slot) = ctx.last_moved_binding {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else {
+                    Ok(ValueObjectRef::LastDestroyed)
+                }
+            }
             v2::AnaphoraRef::ThatSpell => {
-                if ctx.in_loop_object.is_some() {
-                    Err(LoweringError::Unsupported("v2:value:loop-object-stat"))
+                if let Some(slot) = ctx.in_loop_object {
+                    Ok(ValueObjectRef::BoundObject(slot))
                 } else if ctx.trigger_is_spell_cast {
                     Ok(ValueObjectRef::TriggeringSpell)
-                } else if ctx.has_object_target {
+                } else if ctx.has_object_target || ctx.has_spell_target {
                     Ok(ValueObjectRef::TargetObject)
                 } else {
                     Err(LoweringError::Unsupported("v2:value:that-spell-unbound"))
@@ -237,12 +254,19 @@ pub(crate) fn lower_value_object_ref(
             | v2::AnaphoraRef::ThatToken
             | v2::AnaphoraRef::ThatLand
             | v2::AnaphoraRef::ThatObject => {
-                if ctx.in_loop_object.is_some() {
-                    Err(LoweringError::Unsupported("v2:value:loop-object-stat"))
+                if let Some(slot) = ctx.in_loop_object {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else if ctx.last_amassed_army
+                    && !ctx.has_object_target
+                    && ctx.last_moved_binding.is_none()
+                {
+                    Ok(ValueObjectRef::LastAmassedArmy)
                 } else if ctx.has_object_target {
                     Ok(ValueObjectRef::TargetObject)
-                } else if ctx.last_moved_binding.is_some() {
-                    Err(LoweringError::Unsupported("v2:value:moved-object-stat"))
+                } else if let Some(slot) = ctx.last_moved_binding {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else if ctx.has_spell_target {
+                    Ok(ValueObjectRef::TargetObject)
                 } else if ctx.attached_host_antecedent {
                     Ok(ValueObjectRef::AttachedHost)
                 } else if ctx.in_trigger {
@@ -346,6 +370,8 @@ pub(crate) fn lower_value_expr(
                             | v2::AnaphoraRef::ThatCreature
                             | v2::AnaphoraRef::ThatPermanent
                             | v2::AnaphoraRef::ThatCard
+                            | v2::AnaphoraRef::ThatToken
+                            | v2::AnaphoraRef::ThatLand
                             | v2::AnaphoraRef::ThatObject
                     )
                 )
@@ -356,44 +382,12 @@ pub(crate) fn lower_value_expr(
                     op: StatAggregate::Sum,
                 });
             }
-            if let Some(binding) = ctx.last_moved_binding
-                && let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) =
-                    subject.as_ref()
-                && f.zones.is_empty()
-                && f.predicates.iter().any(|p| {
-                    matches!(
-                        p,
-                        v2::FilterPredicate::AmongPriorCards
-                            | v2::FilterPredicate::AffectedByPriorAction(
-                                v2::PriorActionKind::ExiledThisWay
-                                    | v2::PriorActionKind::SacrificedThisWay
-                                    | v2::PriorActionKind::DiscardedThisWay
-                                    | v2::PriorActionKind::DestroyedThisWay
-                                    | v2::PriorActionKind::ReturnedThisWay
-                                    | v2::PriorActionKind::MilledThisWay
-                                    | v2::PriorActionKind::RevealedThisWay
-                                    | v2::PriorActionKind::SearchedThisWay
-                            )
-                    )
-                })
+            if let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) =
+                subject.as_ref()
+                && let Some(agg) =
+                    try_lower_prior_set_aggregate(f, stat_kind, StatAggregate::Sum, ctx)?
             {
-                let mut stripped = (**f).clone();
-                stripped.predicates.retain(|p| {
-                    !matches!(
-                        p,
-                        v2::FilterPredicate::AmongPriorCards
-                            | v2::FilterPredicate::AffectedByPriorAction(_)
-                    )
-                });
-                let obj_filter = lower_object_filter(&stripped, ctx)?;
-                return Ok(EngineValueExpr::QueryAggregate {
-                    query: Box::new(ObjectQuery::BoundFiltered {
-                        binding,
-                        filter: Box::new(obj_filter),
-                    }),
-                    stat: stat_kind,
-                    op: StatAggregate::Sum,
-                });
+                return Ok(agg);
             }
             if matches!(
                 subject.as_ref(),
@@ -439,8 +433,8 @@ pub(crate) fn lower_value_expr(
                 });
             }
             if let Some(binding) = ctx.last_moved_binding
-                && !ctx.in_trigger
-                && ((!ctx.has_object_target
+                && ((!ctx.in_trigger
+                    && !ctx.has_object_target
                     && matches!(
                         subject.as_ref(),
                         v2::SubjectRef::Anaphora(
@@ -670,10 +664,18 @@ fn lower_prior_action_count(
 ) -> LowerResult<EngineValueExpr> {
     match kind {
         v2::PriorActionKind::ThatMany => {
-            if ctx.last_moved_binding.is_none()
-                && let Some(ev) = ctx.trigger_damage_event
-            {
-                Ok(EngineValueExpr::EventValue(ev))
+            if ctx.last_moved_binding.is_none() {
+                if let Some(ev) = ctx.trigger_damage_event {
+                    Ok(EngineValueExpr::EventValue(ev))
+                } else if ctx.last_energy_paid {
+                    Ok(EngineValueExpr::EventValue(EventValueKind::PaidEnergy))
+                } else if matches!(ctx.trigger_event_kind, Some(TriggerEventKind::Counter)) {
+                    Ok(EngineValueExpr::EventValue(
+                        EventValueKind::TriggerEventCount,
+                    ))
+                } else {
+                    Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
+                }
             } else {
                 Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
             }
@@ -704,6 +706,40 @@ fn lower_prior_action_count(
                 ))
             } else if let Some(ev) = ctx.trigger_damage_event {
                 Ok(EngineValueExpr::EventValue(ev))
+            } else if ctx.last_prevented_damage {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::DamagePreventedThisWay,
+                ))
+            } else if ctx.last_energy_paid {
+                Ok(EngineValueExpr::EventValue(EventValueKind::PaidEnergy))
+            } else if ctx.last_moved_binding.is_some() {
+                Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
+            } else if ctx.last_counter_removed_cost {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::PaidNamedCounters,
+                ))
+            } else if ctx.last_tapped_cost {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::PaidCreatureTaps,
+                ))
+            } else if matches!(
+                ctx.trigger_event_kind,
+                Some(
+                    TriggerEventKind::Counter
+                        | TriggerEventKind::ZoneChange
+                        | TriggerEventKind::Dies
+                        | TriggerEventKind::LifeChange
+                        | TriggerEventKind::AttackOrBlock
+                        | TriggerEventKind::Damage
+                )
+            ) {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::TriggerEventCount,
+                ))
+            } else if matches!(ctx.trigger_event_kind, Some(TriggerEventKind::SpellCast)) {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::TriggerSpellManaSpent,
+                ))
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:value:prior-dealt-damage-amount",
@@ -711,7 +747,7 @@ fn lower_prior_action_count(
             }
         }
         v2::PriorActionKind::EnergyPaidThisWay => {
-            Err(LoweringError::Unsupported("v2:value:prior-energy-paid"))
+            Ok(EngineValueExpr::EventValue(EventValueKind::PaidEnergy))
         }
         v2::PriorActionKind::CastThisWay => {
             Err(LoweringError::Unsupported("v2:value:prior-cast-count"))
@@ -731,9 +767,15 @@ fn lower_prior_action_count(
         v2::PriorActionKind::CountersRemovedThisWay => {
             if ctx.last_moved_binding.is_some() {
                 Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
-            } else if !ctx.is_spell_body && !ctx.in_trigger && ctx.self_antecedent {
+            } else if ctx.last_counter_removed_cost
+                || (!ctx.is_spell_body && !ctx.in_trigger && ctx.self_antecedent)
+            {
                 Ok(EngineValueExpr::EventValue(
                     EventValueKind::PaidNamedCounters,
+                ))
+            } else if matches!(ctx.trigger_event_kind, Some(TriggerEventKind::Counter)) {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::TriggerEventCount,
                 ))
             } else {
                 Err(LoweringError::Unsupported(
@@ -1479,21 +1521,49 @@ fn lower_count_expr(
     {
         return Ok(arrivals);
     }
-    let (stripped_prior, had_among_prior) = split_among_prior_cards(filter);
-    if had_among_prior && stripped_prior.zones.is_empty() {
-        let Some(binding) = ctx.last_moved_binding else {
-            return Err(LoweringError::Unsupported(
-                "v2:filter:pred:among-prior-cards",
-            ));
+    let (stripped_prior, prior_match) = split_prior_set_predicate(filter);
+    if let Some(prior) = prior_match
+        && stripped_prior.zones.is_empty()
+    {
+        let ef = if stripped_prior.is_empty() {
+            EngineObjectFilter::any()
+        } else {
+            lower_object_filter(&stripped_prior, ctx)?
         };
-        let obj = lower_object_filter(&stripped_prior, ctx)?;
-        return Ok(EngineValueExpr::BoundCount {
-            binding,
-            filter: Some(Box::new(obj)),
-        });
+        if let Some(slot) = ctx.last_moved_binding {
+            return Ok(EngineValueExpr::Count {
+                zone: ValueZone::Bound(slot),
+                filter: Box::new(ef),
+                controller_scope: None,
+            });
+        }
+        if (prior.had_among || prior.affected_is_chosen) && ctx.has_object_target {
+            let query = if ef == EngineObjectFilter::any() {
+                ObjectQuery::Targets
+            } else {
+                ObjectQuery::Filtered {
+                    source: Box::new(ObjectQuery::Targets),
+                    filter: Box::new(ef),
+                }
+            };
+            return Ok(EngineValueExpr::QueryCount(Box::new(query)));
+        }
+        if prior.had_among && ctx.in_trigger {
+            return Ok(EngineValueExpr::Count {
+                zone: ValueZone::TriggerSubjects,
+                filter: Box::new(ef),
+                controller_scope: None,
+            });
+        }
+        if prior.had_affected {
+            return Ok(EngineValueExpr::LastActionMatchingCount(Box::new(ef)));
+        }
+        return Err(LoweringError::Unsupported(
+            "v2:filter:pred:among-prior-cards",
+        ));
     }
 
-    // Check if the count specifically filters objects affected by the immediately preceding action.
+    // Check if the count specifically filters objects affected by another prior action kind.
     let has_prior_action = filter
         .predicates
         .iter()
@@ -1503,7 +1573,11 @@ fn lower_count_expr(
         stripped
             .predicates
             .retain(|p| !matches!(p, v2::FilterPredicate::AffectedByPriorAction(_)));
-        let obj = lower_object_filter(&stripped, ctx)?;
+        let obj = if stripped.is_empty() {
+            EngineObjectFilter::any()
+        } else {
+            lower_object_filter(&stripped, ctx)?
+        };
         return Ok(EngineValueExpr::LastActionMatchingCount(Box::new(obj)));
     }
 
@@ -1756,6 +1830,131 @@ fn lower_player_counter_subject_expr(
     })
 }
 
+#[derive(Debug, Clone, Copy)]
+struct PriorSetMatch {
+    had_among: bool,
+    had_affected: bool,
+    affected_is_chosen: bool,
+}
+
+fn is_prior_set_action(kind: v2::PriorActionKind) -> bool {
+    matches!(
+        kind,
+        v2::PriorActionKind::ExiledThisWay
+            | v2::PriorActionKind::SacrificedThisWay
+            | v2::PriorActionKind::DestroyedThisWay
+            | v2::PriorActionKind::DiscardedThisWay
+            | v2::PriorActionKind::RevealedThisWay
+            | v2::PriorActionKind::MilledThisWay
+            | v2::PriorActionKind::ReturnedThisWay
+            | v2::PriorActionKind::CreatedThisWay
+            | v2::PriorActionKind::ChosenThisWay
+            | v2::PriorActionKind::TappedThisWay
+            | v2::PriorActionKind::SearchedThisWay
+    )
+}
+
+fn split_prior_set_predicate(
+    filter: &v2::ObjectFilter,
+) -> (v2::ObjectFilter, Option<PriorSetMatch>) {
+    let mut had_among = false;
+    let mut had_affected = false;
+    let mut affected_is_chosen = false;
+    for pred in &filter.predicates {
+        match pred {
+            v2::FilterPredicate::AmongPriorCards => had_among = true,
+            v2::FilterPredicate::AffectedByPriorAction(kind) if is_prior_set_action(*kind) => {
+                had_affected = true;
+                if *kind == v2::PriorActionKind::ChosenThisWay {
+                    affected_is_chosen = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if !had_among && !had_affected {
+        return (filter.clone(), None);
+    }
+    let mut cleaned = filter.clone();
+    cleaned.predicates.retain(|p| {
+        !matches!(p, v2::FilterPredicate::AmongPriorCards)
+            && !matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(kind) if is_prior_set_action(*kind)
+            )
+    });
+    (
+        cleaned,
+        Some(PriorSetMatch {
+            had_among,
+            had_affected,
+            affected_is_chosen,
+        }),
+    )
+}
+
+fn try_lower_prior_set_aggregate(
+    filter: &v2::ObjectFilter,
+    stat_kind: ObjectStatKind,
+    agg_op: StatAggregate,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<EngineValueExpr>> {
+    let (stripped, prior_match) = split_prior_set_predicate(filter);
+    let Some(prior) = prior_match else {
+        return Ok(None);
+    };
+    if !stripped.zones.is_empty() {
+        return Ok(None);
+    }
+    let ef = if stripped.is_empty() {
+        EngineObjectFilter::any()
+    } else {
+        lower_object_filter(&stripped, ctx)?
+    };
+    if let Some(slot) = ctx.last_moved_binding {
+        return Ok(Some(EngineValueExpr::zone_aggregate(
+            ValueZone::Bound(slot),
+            ef,
+            stat_kind,
+            agg_op,
+        )));
+    }
+    if (prior.had_among || prior.affected_is_chosen) && ctx.has_object_target {
+        let query = if ef == EngineObjectFilter::any() {
+            ObjectQuery::Targets
+        } else {
+            ObjectQuery::Filtered {
+                source: Box::new(ObjectQuery::Targets),
+                filter: Box::new(ef),
+            }
+        };
+        return Ok(Some(EngineValueExpr::QueryAggregate {
+            query: Box::new(query),
+            stat: stat_kind,
+            op: agg_op,
+        }));
+    }
+    if prior.had_among && ctx.in_trigger {
+        return Ok(Some(EngineValueExpr::zone_aggregate(
+            ValueZone::TriggerSubjects,
+            ef,
+            stat_kind,
+            agg_op,
+        )));
+    }
+    if prior.had_affected {
+        return Ok(Some(EngineValueExpr::zone_aggregate(
+            ValueZone::LastMoved,
+            ef,
+            stat_kind,
+            agg_op,
+        )));
+    }
+    Err(LoweringError::Unsupported(
+        "v2:filter:pred:among-prior-cards",
+    ))
+}
+
 fn lower_aggregate_stat_expr(
     op: v2::AggregateOp,
     stat: ast::StatKind,
@@ -1770,22 +1969,8 @@ fn lower_aggregate_stat_expr(
     let stat_kind = lower_stat_kind(stat);
     let simplified = simplify_any_of_predicates(filter);
     let filter = &simplified;
-    let (stripped_prior, had_among_prior) = split_among_prior_cards(filter);
-    if had_among_prior && stripped_prior.zones.is_empty() {
-        let Some(binding) = ctx.last_moved_binding else {
-            return Err(LoweringError::Unsupported(
-                "v2:filter:pred:among-prior-cards",
-            ));
-        };
-        let obj_filter = lower_object_filter(&stripped_prior, ctx)?;
-        return Ok(EngineValueExpr::QueryAggregate {
-            query: Box::new(ObjectQuery::BoundFiltered {
-                binding,
-                filter: Box::new(obj_filter),
-            }),
-            stat: stat_kind,
-            op: agg_op,
-        });
+    if let Some(agg) = try_lower_prior_set_aggregate(filter, stat_kind, agg_op, ctx)? {
+        return Ok(agg);
     }
     let obj_filter = lower_object_filter(filter, ctx)?;
 
@@ -1893,6 +2078,9 @@ fn lower_single_object_color_count(
     // control gets +1/+1 for each of its colors") so it never aliases `AbilitySource`.
     if is_general_anaphora
         && !ctx.has_object_target
+        && !ctx.has_spell_target
+        && !ctx.last_amassed_army
+        && ctx.last_moved_binding.is_none()
         && !ctx.attached_host_antecedent
         && !ctx.in_trigger
         && !ctx.self_antecedent

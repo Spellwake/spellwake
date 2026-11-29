@@ -239,128 +239,52 @@ pub(crate) fn lower_activated_ability(
     }
 
     // 2. Standard activated ability lowering.
-    let mut restriction = lower_activation_restrictions(&all_restrictions, ctx)?;
-    let from_graveyard = is_graveyard_activated_ability(cost, &exec_effects, program);
-    let (mana_cost, source_cost, hybrids, extra_costs) =
-        lower_activation_cost_parts(cost, from_graveyard, ctx)?;
-    if let Some(only_mt) = spend_only_color_on_x {
-        let has_snow = extra_costs
-            .iter()
-            .any(|c| matches!(c, ExtraActivationCost::PaySnowMana(_)));
-        let is_pure_x_or_same_color = matches!(source_cost, SourceCost::GenericX { .. })
-            && hybrids.is_empty()
-            && !has_snow
-            && !mana_cost.generic.is_positive()
-            && mana_cost.required.keys().all(|&k| k == only_mt);
-        if !is_pure_x_or_same_color {
-            return Err(LoweringError::Unsupported("v2:player-mutation-mana-rule"));
-        }
-        restriction = Some(combine_restrictions(
-            restriction,
-            EngineActivationRestriction::OnlySpendManaType(only_mt),
-        ));
-    }
+    let prev_counter_removed_cost = ctx.last_counter_removed_cost;
+    let prev_tapped_cost = ctx.last_tapped_cost;
+    let prev_energy_paid = ctx.last_energy_paid;
+    ctx.last_counter_removed_cost = false;
+    ctx.last_tapped_cost = false;
+    ctx.last_energy_paid = false;
 
-    // 2a. Class level-up activation (`{cost}: Level N`, CR 716.2a).
-    if let [
-        v2::Effect::ApplyContinuous {
-            effect,
-            duration: v2::Duration::Permanent | v2::Duration::Instant,
-        },
-    ] = exec_effects.as_slice()
-        && let v2::StaticAbility::LevelStructure(v2::LevelMarker::ClassLevel(lvl)) = effect.as_ref()
-        && *lvl >= 2
-    {
-        if inline_target_cost_reduction.is_some() {
-            return Err(LoweringError::Unsupported(
-                "v2:activated:class-target-cost-reduction",
+    let res: LowerResult<()> = (|| {
+        let mut restriction = lower_activation_restrictions(&all_restrictions, ctx)?;
+        let from_graveyard = is_graveyard_activated_ability(cost, &exec_effects, program);
+        let (mana_cost, source_cost, hybrids, extra_costs) =
+            lower_activation_cost_parts(cost, from_graveyard, ctx)?;
+        if let Some(only_mt) = spend_only_color_on_x {
+            let has_snow = extra_costs
+                .iter()
+                .any(|c| matches!(c, ExtraActivationCost::PaySnowMana(_)));
+            let is_pure_x_or_same_color = matches!(source_cost, SourceCost::GenericX { .. })
+                && hybrids.is_empty()
+                && !has_snow
+                && !mana_cost.generic.is_positive()
+                && mana_cost.required.keys().all(|&k| k == only_mt);
+            if !is_pure_x_or_same_color {
+                return Err(LoweringError::Unsupported("v2:player-mutation-mana-rule"));
+            }
+            restriction = Some(combine_restrictions(
+                restriction,
+                EngineActivationRestriction::OnlySpendManaType(only_mt),
             ));
         }
-        let id = ctx.alloc_activated_id();
-        if !hybrids.is_empty() {
-            program.activation_hybrid_symbols.insert(id, hybrids);
-        }
-        if !extra_costs.is_empty() {
-            program.extra_activation_costs.insert(id, extra_costs);
-        }
-        if let Some(red) = inline_cost_reduction {
-            program.activation_cost_reductions.insert(id, red);
-        }
-        let with_sorcery = combine_restrictions(restriction, EngineActivationRestriction::Sorcery);
-        let full_res = combine_restrictions(
-            Some(with_sorcery),
-            EngineActivationRestriction::ClassLevelExact(*lvl - 1),
-        );
-        program.activation_restrictions.insert(id, full_res);
-        program.activated.push(ActivatedAbility {
-            id,
-            mana_cost,
-            source_cost,
-            body: ExecutableBody::new(
-                BodyTarget::None,
-                vec![Instruction::MutateObject(Box::new(
-                    MutateObjectSpec::advance_class_level(*lvl),
-                ))],
-            ),
-        });
-        return Ok(());
-    }
 
-    // Check for top-level modal activated ability (`Choose one - ...`).
-    let prev_self_antecedent = ctx.self_antecedent;
-    ctx.self_antecedent = cost_establishes_self_antecedent(cost, &source_cost, &extra_costs);
-    if let Some((prefix_effs, choice_count, modes, suffix_effs)) =
-        extract_modal_choice(&exec_effects)
-    {
-        let modal_res: LowerResult<()> = (|| {
-            let modal_spec = lower_modal_choice_spec(choice_count, modes.len())?;
-            let prefix = if prefix_effs.is_empty() {
-                None
-            } else {
-                let pb = lower_effect_body(prefix_effs, ctx)?;
-                if pb.target != BodyTarget::None
-                    || pb
-                        .instructions
-                        .iter()
-                        .any(|op| matches!(op, Instruction::FixedTargetClause(_)))
-                {
-                    return Err(LoweringError::Unsupported(
-                        "v2:activated:modal-prefix-target",
-                    ));
-                }
-                Some(Box::new(pb))
-            };
-            let suffix = if suffix_effs.is_empty() {
-                None
-            } else {
-                let sb = lower_effect_body(suffix_effs, ctx)?;
-                if sb.target != BodyTarget::None
-                    || sb
-                        .instructions
-                        .iter()
-                        .any(|op| matches!(op, Instruction::FixedTargetClause(_)))
-                {
-                    return Err(LoweringError::Unsupported(
-                        "v2:activated:modal-suffix-target",
-                    ));
-                }
-                Some(Box::new(sb))
-            };
-
-            let mut lowered_modes: Vec<ExecutableBody> = Vec::with_capacity(modes.len());
-            for mode in modes {
-                let mut mb = lower_effect_body(&mode.body, ctx)?;
-                crate::v2_lowering::card::patch_missing_add_mana_player_target(&mode.body, &mut mb);
-                if mb.instructions.is_empty() {
-                    return Err(LoweringError::Unsupported("v2:activated:modal-empty-mode"));
-                }
-                lowered_modes.push(mb);
+        // 2a. Class level-up activation (`{cost}: Level N`, CR 716.2a).
+        if let [
+            v2::Effect::ApplyContinuous {
+                effect,
+                duration: v2::Duration::Permanent | v2::Duration::Instant,
+            },
+        ] = exec_effects.as_slice()
+            && let v2::StaticAbility::LevelStructure(v2::LevelMarker::ClassLevel(lvl)) =
+                effect.as_ref()
+            && *lvl >= 2
+        {
+            if inline_target_cost_reduction.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:activated:class-target-cost-reduction",
+                ));
             }
-            if lowered_modes.len() < 2 {
-                return Err(LoweringError::Unsupported("v2:activated:modal-too-few"));
-            }
-
-            let first = lowered_modes.remove(0);
             let id = ctx.alloc_activated_id();
             if !hybrids.is_empty() {
                 program.activation_hybrid_symbols.insert(id, hybrids);
@@ -371,70 +295,166 @@ pub(crate) fn lower_activated_ability(
             if let Some(red) = inline_cost_reduction {
                 program.activation_cost_reductions.insert(id, red);
             }
-            if let Some(tred) = inline_target_cost_reduction {
-                program.activation_target_cost_reductions.insert(id, tred);
-            }
-            if let Some(res) = restriction {
-                program.activation_restrictions.insert(id, res);
-            }
-            program.activation_modes.insert(
-                id,
-                SpellModes {
-                    minimum: modal_spec.min,
-                    maximum: modal_spec.max,
-                    conditional_maximum: modal_spec.conditional_maximum,
-                    allow_repeat: modal_spec.allow_repeat,
-                    distinct_targets: false,
-                    uniqueness: modal_spec.uniqueness,
-                    mode_costs: Vec::new(),
-                    escalate_mana: None,
-                    prefix,
-                    suffix,
-                    additional: lowered_modes,
-                },
+            let with_sorcery =
+                combine_restrictions(restriction, EngineActivationRestriction::Sorcery);
+            let full_res = combine_restrictions(
+                Some(with_sorcery),
+                EngineActivationRestriction::ClassLevelExact(*lvl - 1),
             );
+            program.activation_restrictions.insert(id, full_res);
             program.activated.push(ActivatedAbility {
                 id,
                 mana_cost,
                 source_cost,
-                body: first,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutateObject(Box::new(
+                        MutateObjectSpec::advance_class_level(*lvl),
+                    ))],
+                ),
             });
-            Ok(())
-        })();
-        ctx.self_antecedent = prev_self_antecedent;
-        return modal_res;
-    }
+            return Ok(());
+        }
 
-    let lowered_body_res = lower_effect_body(&exec_effects, ctx);
-    ctx.self_antecedent = prev_self_antecedent;
-    let mut lowered_body = lowered_body_res?;
-    crate::v2_lowering::card::patch_missing_add_mana_player_target(
-        &exec_effects,
-        &mut lowered_body,
-    );
-    let id = ctx.alloc_activated_id();
-    if !hybrids.is_empty() {
-        program.activation_hybrid_symbols.insert(id, hybrids);
-    }
-    if !extra_costs.is_empty() {
-        program.extra_activation_costs.insert(id, extra_costs);
-    }
-    if let Some(red) = inline_cost_reduction {
-        program.activation_cost_reductions.insert(id, red);
-    }
-    if let Some(tred) = inline_target_cost_reduction {
-        program.activation_target_cost_reductions.insert(id, tred);
-    }
-    if let Some(res) = restriction {
-        program.activation_restrictions.insert(id, res);
-    }
-    program.activated.push(ActivatedAbility {
-        id,
-        mana_cost,
-        source_cost,
-        body: lowered_body,
-    });
-    Ok(())
+        // Check for top-level modal activated ability (`Choose one - ...`).
+        let prev_self_antecedent = ctx.self_antecedent;
+        let cost_energy_paid = ctx.last_energy_paid;
+        ctx.self_antecedent = cost_establishes_self_antecedent(cost, &source_cost, &extra_costs);
+        if let Some((prefix_effs, choice_count, modes, suffix_effs)) =
+            extract_modal_choice(&exec_effects)
+        {
+            let modal_res: LowerResult<()> = (|| {
+                let modal_spec = lower_modal_choice_spec(choice_count, modes.len())?;
+                let prefix = if prefix_effs.is_empty() {
+                    None
+                } else {
+                    let pb = lower_effect_body(prefix_effs, ctx)?;
+                    if pb.target != BodyTarget::None
+                        || pb
+                            .instructions
+                            .iter()
+                            .any(|op| matches!(op, Instruction::FixedTargetClause(_)))
+                    {
+                        return Err(LoweringError::Unsupported(
+                            "v2:activated:modal-prefix-target",
+                        ));
+                    }
+                    Some(Box::new(pb))
+                };
+                let suffix = if suffix_effs.is_empty() {
+                    None
+                } else {
+                    let sb = lower_effect_body(suffix_effs, ctx)?;
+                    if sb.target != BodyTarget::None
+                        || sb
+                            .instructions
+                            .iter()
+                            .any(|op| matches!(op, Instruction::FixedTargetClause(_)))
+                    {
+                        return Err(LoweringError::Unsupported(
+                            "v2:activated:modal-suffix-target",
+                        ));
+                    }
+                    Some(Box::new(sb))
+                };
+
+                let mut lowered_modes: Vec<ExecutableBody> = Vec::with_capacity(modes.len());
+                for mode in modes {
+                    ctx.last_energy_paid = cost_energy_paid;
+                    let mut mb = lower_effect_body(&mode.body, ctx)?;
+                    crate::v2_lowering::card::patch_missing_add_mana_player_target(
+                        &mode.body, &mut mb,
+                    );
+                    if mb.instructions.is_empty() {
+                        return Err(LoweringError::Unsupported("v2:activated:modal-empty-mode"));
+                    }
+                    lowered_modes.push(mb);
+                }
+                if lowered_modes.len() < 2 {
+                    return Err(LoweringError::Unsupported("v2:activated:modal-too-few"));
+                }
+
+                let first = lowered_modes.remove(0);
+                let id = ctx.alloc_activated_id();
+                if !hybrids.is_empty() {
+                    program.activation_hybrid_symbols.insert(id, hybrids);
+                }
+                if !extra_costs.is_empty() {
+                    program.extra_activation_costs.insert(id, extra_costs);
+                }
+                if let Some(red) = inline_cost_reduction {
+                    program.activation_cost_reductions.insert(id, red);
+                }
+                if let Some(tred) = inline_target_cost_reduction {
+                    program.activation_target_cost_reductions.insert(id, tred);
+                }
+                if let Some(res) = restriction {
+                    program.activation_restrictions.insert(id, res);
+                }
+                program.activation_modes.insert(
+                    id,
+                    SpellModes {
+                        minimum: modal_spec.min,
+                        maximum: modal_spec.max,
+                        conditional_maximum: modal_spec.conditional_maximum,
+                        allow_repeat: modal_spec.allow_repeat,
+                        distinct_targets: false,
+                        uniqueness: modal_spec.uniqueness,
+                        mode_costs: Vec::new(),
+                        escalate_mana: None,
+                        prefix,
+                        suffix,
+                        additional: lowered_modes,
+                    },
+                );
+                program.activated.push(ActivatedAbility {
+                    id,
+                    mana_cost,
+                    source_cost,
+                    body: first,
+                });
+                Ok(())
+            })();
+            ctx.self_antecedent = prev_self_antecedent;
+            return modal_res;
+        }
+
+        let lowered_body_res = lower_effect_body(&exec_effects, ctx);
+        ctx.self_antecedent = prev_self_antecedent;
+        let mut lowered_body = lowered_body_res?;
+        crate::v2_lowering::card::patch_missing_add_mana_player_target(
+            &exec_effects,
+            &mut lowered_body,
+        );
+        let id = ctx.alloc_activated_id();
+        if !hybrids.is_empty() {
+            program.activation_hybrid_symbols.insert(id, hybrids);
+        }
+        if !extra_costs.is_empty() {
+            program.extra_activation_costs.insert(id, extra_costs);
+        }
+        if let Some(red) = inline_cost_reduction {
+            program.activation_cost_reductions.insert(id, red);
+        }
+        if let Some(tred) = inline_target_cost_reduction {
+            program.activation_target_cost_reductions.insert(id, tred);
+        }
+        if let Some(res) = restriction {
+            program.activation_restrictions.insert(id, res);
+        }
+        program.activated.push(ActivatedAbility {
+            id,
+            mana_cost,
+            source_cost,
+            body: lowered_body,
+        });
+        Ok(())
+    })();
+
+    ctx.last_counter_removed_cost = prev_counter_removed_cost;
+    ctx.last_tapped_cost = prev_tapped_cost;
+    ctx.last_energy_paid = prev_energy_paid;
+    res
 }
 
 /// Infer graveyard activation (`CR 113.6m`) when an activated ability explicitly moves or exiles
@@ -676,6 +696,7 @@ pub(crate) fn lower_extra_cost_atom(
         v2::Cost::Mana(mc) if is_energy_only_mana_symbols(mc) => {
             let amt = u16::try_from(mc.symbols.len())
                 .map_err(|_| LoweringError::Unsupported("v2:cost:energy-overflow"))?;
+            ctx.last_energy_paid = true;
             Ok(ExtraActivationCost::PayEnergy(amt))
         }
         v2::Cost::Mana(mc) => {
@@ -723,10 +744,12 @@ pub(crate) fn lower_extra_cost_atom(
             v2::ValueExpr::Const(n) if *n > 0 => {
                 let amt = u16::try_from(*n)
                     .map_err(|_| LoweringError::Unsupported("v2:cost:energy-overflow"))?;
+                ctx.last_energy_paid = true;
                 Ok(ExtraActivationCost::PayEnergy(amt))
             }
             other => {
                 let expr = lower_value_expr(other, ctx)?;
+                ctx.last_energy_paid = true;
                 Ok(ExtraActivationCost::PayEnergyExpr(expr))
             }
         },
@@ -785,6 +808,7 @@ pub(crate) fn lower_extra_cost_atom(
             let exclude_source = filter.flags.contains(v2::FilterFlags::EXCLUDE_SELF);
             let obj_filter = lower_object_filter(filter, ctx)?;
             let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:tap-count")?;
+            ctx.last_tapped_cost = true;
             Ok(ExtraActivationCost::TapPermanent {
                 filter: obj_filter,
                 count: opt_count,
@@ -908,6 +932,7 @@ pub(crate) fn lower_extra_cost_atom(
             let opt_count = value_to_opt_nonzero_u8(count, "v2:cost:remove-counter-count")?;
             match subject {
                 None | Some(v2::SubjectRef::SelfObject) => {
+                    ctx.last_counter_removed_cost = true;
                     if let Some(ck) = ck_opt {
                         let delta = match opt_count {
                             Some(nz) => CounterCostDelta::Remove(nz),
@@ -927,6 +952,7 @@ pub(crate) fn lower_extra_cost_atom(
                     v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f),
                 ) => {
                     let obj_filter = lower_object_filter(f, ctx)?;
+                    ctx.last_counter_removed_cost = true;
                     Ok(ExtraActivationCost::RemovePermanentCounters {
                         kind: ck_opt,
                         count: opt_count,
@@ -970,6 +996,7 @@ pub(crate) fn lower_extra_cost_atom(
         }
         v2::Cost::ScaledMana { base, scale } => {
             if let Some(amt) = extract_energy_cost_amount_scaled(base, scale, ctx)? {
+                ctx.last_energy_paid = true;
                 return match amt {
                     EnergyCostAmt::Fixed(n) => Ok(ExtraActivationCost::PayEnergy(n)),
                     EnergyCostAmt::Dynamic(expr) => Ok(ExtraActivationCost::PayEnergyExpr(expr)),
@@ -1750,6 +1777,7 @@ fn try_lower_primary_source_cost(
         v2::Cost::PayEnergy(v2::ValueExpr::Const(n)) if !sac_self && *n > 0 => {
             let amt = u16::try_from(*n)
                 .map_err(|_| LoweringError::Unsupported("v2:cost:energy-overflow"))?;
+            ctx.last_energy_paid = true;
             Ok(Some(SourceCost::PayEnergy {
                 amount: amt,
                 tap_source: tap_self,
@@ -1758,6 +1786,7 @@ fn try_lower_primary_source_cost(
         v2::Cost::Mana(mc) if !sac_self && is_energy_only_mana_symbols(mc) => {
             let amt = u16::try_from(mc.symbols.len())
                 .map_err(|_| LoweringError::Unsupported("v2:cost:energy-overflow"))?;
+            ctx.last_energy_paid = true;
             Ok(Some(SourceCost::PayEnergy {
                 amount: amt,
                 tap_source: tap_self,
@@ -1767,6 +1796,7 @@ fn try_lower_primary_source_cost(
             if let Some(EnergyCostAmt::Fixed(amt)) =
                 extract_energy_cost_amount_scaled(base, scale, ctx)?
             {
+                ctx.last_energy_paid = true;
                 Ok(Some(SourceCost::PayEnergy {
                     amount: amt,
                     tap_source: tap_self,
@@ -1849,6 +1879,7 @@ fn try_lower_primary_source_cost(
                 v2::ValueExpr::Var(v2::VarName::X) => TapCostCount::ChosenX,
                 _ => return Ok(None),
             };
+            ctx.last_tapped_cost = true;
             Ok(Some(SourceCost::TapPermanents {
                 filter: TapCostFilter::Matching(obj_filter),
                 count: tap_count,
@@ -1903,6 +1934,7 @@ fn try_lower_primary_source_cost(
                 v2::ValueExpr::Var(v2::VarName::X) => CounterCostDelta::RemoveX,
                 _ => return Ok(None),
             };
+            ctx.last_counter_removed_cost = true;
             Ok(Some(SourceCost::Counter {
                 kind: ck,
                 delta,

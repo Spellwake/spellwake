@@ -280,15 +280,19 @@ impl EffectWindow {
         } else {
             None
         };
+        let search_eval = next.evaluated_characteristics()?;
         let revealed_types = if reveal && selected.len() == 1 {
-            let evaluated = next.evaluated_characteristics()?;
-            evaluated
+            search_eval
                 .get(selected[0])
                 .map(|view| view.current_types.clone())
                 .unwrap_or_default()
         } else {
             BTreeSet::new()
         };
+        let search_snaps: Vec<crate::toolbox::ObjectSnapshot> = selected
+            .iter()
+            .filter_map(|&id| next.capture_object_snapshot(id, &search_eval))
+            .collect();
         if let Some(cursor) = next.resolution_cursor_mut() {
             cursor.results.last_action_count =
                 Some(i64::try_from(selected.len()).unwrap_or(i64::MAX).into());
@@ -304,6 +308,7 @@ impl EffectWindow {
             }
             cursor.results.last_moved_objects = selected;
             cursor.results.last_action_lki.clear();
+            cursor.results.last_action_snapshots = search_snaps;
         }
         next.advance_instruction()?;
         let progress = next.progress_rules(
@@ -867,6 +872,7 @@ impl EffectWindow {
                 if let Some(cursor) = next.resolution_cursor_mut() {
                     cursor.results.last_moved_objects.clear();
                     cursor.results.last_action_lki.clear();
+                    cursor.results.last_action_snapshots.clear();
                     cursor.results.last_action_count = Some(0.into());
                     cursor.results.last_action_succeeded = false;
                 }
@@ -1009,9 +1015,16 @@ impl EffectWindow {
         } else {
             None
         };
+        let moved_list: Vec<ObjectId> = moved_id.into_iter().collect();
+        let search_eval = next.evaluated_characteristics()?;
+        let search_snaps: Vec<crate::toolbox::ObjectSnapshot> = moved_list
+            .iter()
+            .filter_map(|&id| next.capture_object_snapshot(id, &search_eval))
+            .collect();
         if let Some(cursor) = next.resolution_cursor_mut() {
-            cursor.results.last_moved_objects = moved_id.into_iter().collect();
+            cursor.results.last_moved_objects = moved_list;
             cursor.results.last_action_lki.clear();
+            cursor.results.last_action_snapshots = search_snaps;
             cursor.results.last_action_count = Some(i64::from(moved_id.is_some()).into());
             cursor.results.last_action_succeeded = moved_id.is_some();
         }
@@ -2109,12 +2122,18 @@ impl EffectWindow {
                 },
             )?;
         }
+        let search_eval = self.evaluated_characteristics()?;
+        let search_snaps: Vec<crate::toolbox::ObjectSnapshot> = moved_ids
+            .iter()
+            .filter_map(|&id| self.capture_object_snapshot(id, &search_eval))
+            .collect();
         if let Some(cursor) = self.resolution_cursor_mut() {
             cursor.results.last_action_count =
                 Some(i64::try_from(moved_ids.len()).unwrap_or(i64::MAX).into());
             cursor.results.last_action_succeeded = !moved_ids.is_empty();
             cursor.results.last_moved_objects = moved_ids;
             cursor.results.last_action_lki.clear();
+            cursor.results.last_action_snapshots = search_snaps;
         }
         self.advance_instruction()?;
         Ok(shuffled)

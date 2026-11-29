@@ -60,10 +60,12 @@ pub enum ExecValue {
     OptionIndex(u8),
 }
 
-/// Deterministic resolution binding frame mapping [`BindingId`] slots to typed values.
+/// Deterministic resolution binding frame mapping [`BindingId`] slots to typed values
+/// alongside a companion LKI snapshot ledger so object IDs and pre-move snapshots coexist.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExecEnv {
     slots: BTreeMap<BindingId, ExecValue>,
+    snapshots: BTreeMap<BindingId, Vec<ObjectSnapshot>>,
 }
 
 impl ExecEnv {
@@ -72,6 +74,7 @@ impl ExecEnv {
     pub const fn new() -> Self {
         Self {
             slots: BTreeMap::new(),
+            snapshots: BTreeMap::new(),
         }
     }
 
@@ -80,22 +83,54 @@ impl ExecEnv {
         self.slots.insert(id, value);
     }
 
+    /// Bind pre-move LKI snapshots into the companion ledger for `id` without overwriting `slots`.
+    pub fn bind_snapshots(&mut self, id: BindingId, snaps: Vec<ObjectSnapshot>) {
+        self.snapshots.insert(id, snaps);
+    }
+
+    /// Append object IDs into `id` (deduplicating while preserving encounter order) so repeated
+    /// loop iterations accumulate a unified object set rather than overwriting prior iterations.
+    pub fn append_objects(&mut self, id: BindingId, ids: Vec<ObjectId>) {
+        match self.slots.get_mut(&id) {
+            Some(ExecValue::Objects(existing)) => {
+                for obj in ids {
+                    if !existing.contains(&obj) {
+                        existing.push(obj);
+                    }
+                }
+            }
+            _ => {
+                self.slots.insert(id, ExecValue::Objects(ids));
+            }
+        }
+    }
+
+    /// Append LKI snapshots into the companion ledger for `id` (deduplicating by object ID).
+    pub fn append_snapshots(&mut self, id: BindingId, snaps: Vec<ObjectSnapshot>) {
+        let entry = self.snapshots.entry(id).or_default();
+        for snap in snaps {
+            if !entry.iter().any(|existing| existing.object == snap.object) {
+                entry.push(snap);
+            }
+        }
+    }
+
     /// Read the raw [`ExecValue`] stored in `id`.
     #[must_use]
     pub fn get(&self, id: BindingId) -> Option<&ExecValue> {
         self.slots.get(&id)
     }
 
-    /// Return whether `id` is currently bound.
+    /// Return whether `id` is currently bound in either `slots` or the companion snapshot ledger.
     #[must_use]
     pub fn contains(&self, id: BindingId) -> bool {
-        self.slots.contains_key(&id)
+        self.slots.contains_key(&id) || self.snapshots.contains_key(&id)
     }
 
-    /// Return whether no bindings are present.
+    /// Return whether no bindings or companion snapshots are present.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.slots.is_empty()
+        self.slots.is_empty() && self.snapshots.is_empty()
     }
 
     /// Read bound object IDs from `id`, or an empty slice if absent or another variant.
@@ -107,9 +142,13 @@ impl ExecEnv {
         }
     }
 
-    /// Read bound LKI snapshots from `id`.
+    /// Read bound LKI snapshots from `id`, checking the companion ledger first and
+    /// falling back to `ExecValue::ObjectSnapshots` in `slots`.
     #[must_use]
     pub fn snapshots(&self, id: BindingId) -> &[ObjectSnapshot] {
+        if let Some(snaps) = self.snapshots.get(&id) {
+            return snaps.as_slice();
+        }
         match self.slots.get(&id) {
             Some(ExecValue::ObjectSnapshots(snaps)) => snaps.as_slice(),
             _ => &[],
@@ -206,10 +245,14 @@ impl ExecEnv {
         }
     }
 
-    /// Merge all bindings from `other` into `self` (overwriting colliding slots).
+    /// Merge all bindings and companion LKI snapshots from `other` into `self`
+    /// (overwriting colliding slots).
     pub fn merge_from(&mut self, other: &Self) {
         for (k, v) in &other.slots {
             self.slots.insert(*k, v.clone());
+        }
+        for (k, snaps) in &other.snapshots {
+            self.snapshots.insert(*k, snaps.clone());
         }
     }
 

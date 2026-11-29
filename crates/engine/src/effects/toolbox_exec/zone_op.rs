@@ -422,25 +422,28 @@ impl EffectWindow {
         };
 
         let evaluated = self.evaluated_characteristics()?;
-        let snapshots: Vec<ObjectSnapshot> = selected
+        let mut snapshots_by_id: BTreeMap<ObjectId, ObjectSnapshot> = selected
+            .iter()
+            .filter_map(|&id| {
+                self.capture_object_snapshot(id, &evaluated)
+                    .map(|snap| (id, snap))
+            })
+            .collect();
+        let mut before_lki_by_id: BTreeMap<
+            ObjectId,
+            crate::characteristics::ObjectCharacteristics,
+        > = selected
+            .iter()
+            .filter_map(|&id| evaluated.get(id).cloned().map(|chars| (id, chars)))
+            .collect();
+        let unchosen_snapshots: Vec<ObjectSnapshot> = unchosen
             .iter()
             .filter_map(|&id| self.capture_object_snapshot(id, &evaluated))
             .collect();
-        let before_lki: Vec<_> = selected
-            .iter()
-            .filter_map(|id| evaluated.get(*id).cloned())
-            .collect();
-        let before_controllers: Vec<SeatId> = selected
-            .iter()
-            .filter_map(|&oid| {
-                self.window
-                    .cards()
-                    .get(oid)
-                    .and_then(|o| o.controller().or(Some(o.owner())))
-            })
-            .collect();
 
         let mut moved_ids = Vec::new();
+        let mut moved_pre_ids = Vec::new();
+        let mut destroyed_pre_ids = Vec::new();
         let mut shuffle_owners: BTreeSet<SeatId> = BTreeSet::new();
         let resolving_spell_id = match entry.kind() {
             StackKind::CardSpell(id)
@@ -457,6 +460,7 @@ impl EffectWindow {
 
         match &spec.destination {
             ZoneDest::None => {
+                moved_pre_ids = selected.clone();
                 moved_ids = selected;
             }
             ZoneDest::RevealOnly => {
@@ -553,9 +557,11 @@ impl EffectWindow {
                         },
                     )?;
                 }
+                moved_pre_ids = selected.clone();
                 moved_ids = selected;
             }
             ZoneDest::LookOnly { .. } => {
+                moved_pre_ids = selected.clone();
                 moved_ids = selected;
             }
             ZoneDest::Graveyard { semantics } => {
@@ -713,8 +719,10 @@ impl EffectWindow {
                     let before = self.rules_snapshot(None)?;
                     let (window, movements) = self.window.record_linked_return_moves(&to_move)?;
                     self.window = window;
+                    moved_pre_ids = movements.iter().map(|m| m.before.id()).collect();
                     moved_ids = movements.iter().map(|m| m.after.id()).collect();
                     if matches!(semantics, GraveyardSemantics::Destroy { .. }) {
+                        destroyed_pre_ids = moved_pre_ids.clone();
                         let destroyed_cards: Vec<ObjectId> = movements
                             .iter()
                             .flat_map(crate::object_identity::ObjectMovement::arrivals)
@@ -838,6 +846,7 @@ impl EffectWindow {
                 {
                     payload.exile_on_resolve = true;
                     if let Some(sid) = resolving_spell_id {
+                        moved_pre_ids.push(sid);
                         moved_ids.push(sid);
                     }
                 }
@@ -862,6 +871,7 @@ impl EffectWindow {
                             self.window.record_linked_return_moves(&to_move)?;
                         self.window = window;
                         newly_exiled = movements.iter().map(|m| m.after.id()).collect();
+                        moved_pre_ids.extend(movements.iter().map(|m| m.before.id()));
                         moved_ids.extend(newly_exiled.iter().copied());
                         if matches!(
                             self.payloads
@@ -902,6 +912,7 @@ impl EffectWindow {
                             ctx.append,
                         )?;
                     }
+                    moved_pre_ids.extend(already_exiled.iter().copied());
                     moved_ids.extend(already_exiled.iter().copied());
                     for &exiled_id in newly_exiled.iter().chain(&already_exiled) {
                         if *face_down {
@@ -1018,6 +1029,7 @@ impl EffectWindow {
                 {
                     payload.return_to_hand_on_resolve = true;
                     if let Some(sid) = resolving_spell_id {
+                        moved_pre_ids.push(sid);
                         moved_ids.push(sid);
                     }
                 }
@@ -1026,7 +1038,8 @@ impl EffectWindow {
                     let before = self.rules_snapshot(None)?;
                     let (window, movements) = self.window.record_linked_return_moves(&to_move)?;
                     self.window = window;
-                    moved_ids = movements.iter().map(|m| m.after.id()).collect();
+                    moved_pre_ids.extend(movements.iter().map(|m| m.before.id()));
+                    moved_ids.extend(movements.iter().map(|m| m.after.id()));
                     self.emit_zone_op_moves(
                         entry,
                         index,
@@ -1100,6 +1113,7 @@ impl EffectWindow {
                 {
                     payload.library_on_resolve = Some(placement);
                     if let Some(sid) = resolving_spell_id {
+                        moved_pre_ids.push(sid);
                         moved_ids.push(sid);
                     }
                 }
@@ -1118,6 +1132,7 @@ impl EffectWindow {
                             self.reorder_library_cards(owner, entry.id(), &ids, false, None)?;
                         }
                     }
+                    moved_pre_ids.extend(ids.iter().copied());
                     moved_ids.extend(ids);
                 }
                 self.apply_exile_if_leaves_replacement(&mut to_move);
@@ -1125,6 +1140,7 @@ impl EffectWindow {
                     let before = self.rules_snapshot(None)?;
                     let (window, movements) = self.window.record_linked_return_moves(&to_move)?;
                     self.window = window;
+                    moved_pre_ids.extend(movements.iter().map(|m| m.before.id()));
                     moved_ids.extend(movements.iter().map(|m| m.after.id()));
                     self.emit_zone_op_moves(
                         entry,
@@ -1332,6 +1348,7 @@ impl EffectWindow {
                             let _ = self.put_attacking_at(new_id, seat, target);
                         }
                     }
+                    moved_pre_ids = movements.iter().map(|m| m.before.id()).collect();
                     moved_ids = movements.iter().map(|m| m.after.id()).collect();
                     self.emit_zone_op_moves(
                         entry,
@@ -1439,6 +1456,14 @@ impl EffectWindow {
                             .is_some_and(|c| c.owner() == seat)
                     });
                 }
+                for &id in &to_cards {
+                    if let Some(snap) = self.capture_object_snapshot(id, &evaluated) {
+                        snapshots_by_id.entry(id).or_insert(snap);
+                    }
+                    if let Some(chars) = evaluated.get(id).cloned() {
+                        before_lki_by_id.entry(id).or_insert(chars);
+                    }
+                }
                 if !from_cards.is_empty() {
                     let moved = self.move_objects_to_subject_destination_ids(
                         entry,
@@ -1448,17 +1473,33 @@ impl EffectWindow {
                         other_dest,
                         ctx.append,
                     )?;
+                    moved_pre_ids.extend(from_cards.iter().copied());
                     moved_ids.extend(moved);
                 }
                 if !to_cards.is_empty() {
                     let moved = self.move_objects_to_subject_destination_ids(
                         entry, index, seat, &to_cards, from_dest, ctx.append,
                     )?;
+                    moved_pre_ids.extend(to_cards.iter().copied());
                     moved_ids.extend(moved);
                 }
             }
             ZoneDest::Delayed(_) => return Err(EffectError::InconsistentProgram),
         }
+
+        let snapshots: Vec<ObjectSnapshot> = moved_pre_ids
+            .iter()
+            .filter_map(|id| snapshots_by_id.get(id).cloned())
+            .collect();
+        let before_lki: Vec<_> = moved_pre_ids
+            .iter()
+            .filter_map(|id| before_lki_by_id.get(id).cloned())
+            .collect();
+        let destroyed_lki: Vec<ObjectSnapshot> = destroyed_pre_ids
+            .iter()
+            .filter_map(|id| snapshots_by_id.get(id).cloned())
+            .collect();
+        let before_controllers: Vec<SeatId> = snapshots.iter().map(|s| s.controller).collect();
 
         if let Some((tag_key, tag_val)) = &spec.tag_moved {
             for &id in &moved_ids {
@@ -1482,15 +1523,27 @@ impl EffectWindow {
         if let Some(cur) = self.resolution_cursor_mut() {
             if let Some(slot) = spec.bind_moved {
                 cur.env.bind(slot, ExecValue::Objects(moved_ids.clone()));
+                cur.env.bind_snapshots(slot, snapshots.clone());
             }
             if let Some(slot) = spec.bind_snapshots {
-                cur.env.bind(slot, ExecValue::ObjectSnapshots(snapshots));
+                cur.env
+                    .bind(slot, ExecValue::ObjectSnapshots(snapshots.clone()));
+                cur.env.bind_snapshots(slot, snapshots.clone());
             }
             if let Some(slot) = spec.bind_unchosen {
                 cur.env.bind(slot, ExecValue::Objects(unchosen));
+                cur.env.bind_snapshots(slot, unchosen_snapshots);
             }
             if let Some(slot) = spec.bind_succeeded {
                 cur.env.bind(slot, ExecValue::Bool(succeeded));
+            }
+            if matches!(
+                spec.destination,
+                ZoneDest::Graveyard {
+                    semantics: GraveyardSemantics::Destroy { .. }
+                }
+            ) {
+                cur.results.last_destroyed_lki = destroyed_lki;
             }
             if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
                 for (oid, tlki) in target_lkis {
@@ -1510,6 +1563,7 @@ impl EffectWindow {
                 }
             }
             cur.results.last_action_lki = before_lki;
+            cur.results.last_action_snapshots = snapshots;
             cur.results.last_moved_controllers = before_controllers;
             cur.results.last_moved_objects = moved_ids;
             cur.results.last_action_succeeded = succeeded;

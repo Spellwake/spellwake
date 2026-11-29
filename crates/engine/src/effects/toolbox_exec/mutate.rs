@@ -66,12 +66,24 @@ impl EffectWindow {
                 }
             }
         }
+        let eval_after = self.evaluated_characteristics()?;
+        let drawn_lki: Vec<_> = drawn_ids
+            .iter()
+            .filter_map(|&id| eval_after.get(id).cloned())
+            .collect();
+        let drawn_snaps: Vec<crate::toolbox::ObjectSnapshot> = drawn_ids
+            .iter()
+            .filter_map(|&id| self.capture_object_snapshot(id, &eval_after))
+            .collect();
         if let Some(cur) = self.resolution_cursor_mut() {
             if let Some(bind) = spec.bind_drawn {
                 cur.env.bind(bind, ExecValue::Objects(drawn_ids.clone()));
+                cur.env.bind_snapshots(bind, drawn_snaps.clone());
             }
             cur.results.last_action_succeeded = !drawn_ids.is_empty();
             cur.results.last_action_count = Some(RulesInteger::from_usize(drawn_ids.len()));
+            cur.results.last_action_lki = drawn_lki;
+            cur.results.last_action_snapshots = drawn_snaps;
             cur.results.last_moved_objects = drawn_ids;
         }
         self.advance_instruction()?;
@@ -498,6 +510,20 @@ impl EffectWindow {
                     }
                 }
             };
+
+        let pre_eval = self.evaluated_characteristics()?;
+        let pre_snaps_by_id: BTreeMap<ObjectId, crate::toolbox::ObjectSnapshot> = selected
+            .iter()
+            .filter_map(|&id| {
+                self.capture_object_snapshot(id, &pre_eval)
+                    .map(|snap| (id, snap))
+            })
+            .collect();
+        let pre_lki_by_id: BTreeMap<ObjectId, crate::characteristics::ObjectCharacteristics> =
+            selected
+                .iter()
+                .filter_map(|&id| pre_eval.get(id).cloned().map(|c| (id, c)))
+                .collect();
 
         let cause = EventCause::Instruction {
             entry: entry.id(),
@@ -1136,9 +1162,39 @@ impl EffectWindow {
             _ => return Err(EffectError::InconsistentProgram),
         }
 
+        let mut mutated_snaps: Vec<crate::toolbox::ObjectSnapshot> =
+            Vec::with_capacity(mutated.len());
+        let mut mutated_lki: Vec<crate::characteristics::ObjectCharacteristics> =
+            Vec::with_capacity(mutated.len());
+        let post_eval = if mutated
+            .iter()
+            .any(|id| !pre_snaps_by_id.contains_key(id) || !pre_lki_by_id.contains_key(id))
+        {
+            Some(self.evaluated_characteristics()?)
+        } else {
+            None
+        };
+        for &id in &mutated {
+            if let Some(snap) = pre_snaps_by_id.get(&id).cloned().or_else(|| {
+                post_eval
+                    .as_ref()
+                    .and_then(|eval| self.capture_object_snapshot(id, eval))
+            }) {
+                mutated_snaps.push(snap);
+            }
+            if let Some(chars) = pre_lki_by_id
+                .get(&id)
+                .cloned()
+                .or_else(|| post_eval.as_ref().and_then(|eval| eval.get(id).cloned()))
+            {
+                mutated_lki.push(chars);
+            }
+        }
+
         if let Some(cur) = self.resolution_cursor_mut() {
             if let Some(bind) = spec.bind_mutated {
                 cur.env.bind(bind, ExecValue::Objects(mutated.clone()));
+                cur.env.bind_snapshots(bind, mutated_snaps.clone());
             }
             if let Some(bind) = spec.bind_succeeded {
                 cur.env.bind(bind, ExecValue::Bool(succeeded));
@@ -1150,6 +1206,8 @@ impl EffectWindow {
                 cur.results.last_action_succeeded = succeeded;
                 cur.results.last_action_count = Some(RulesInteger::from_usize(mutated.len()));
             }
+            cur.results.last_action_lki = mutated_lki;
+            cur.results.last_action_snapshots = mutated_snaps;
             cur.results.last_moved_objects = mutated;
         }
 

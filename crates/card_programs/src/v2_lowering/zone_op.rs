@@ -619,9 +619,38 @@ fn lower_sacrifice(
     };
 
     if matches!(subject, v2::SubjectRef::OneOfThem(_)) || subject_has_among_prior(subject) {
-        let built =
-            build_source_and_selection(actor, subject, from, except, count, false, acc, ctx)?;
-        return emit_zone_op_with_prior(built, destination, None, acc, ctx);
+        return if is_multi_player_ref(actor) && !ctx.in_loop_player {
+            let group_sel = atoms::lower_player_ref(actor, acc, ctx)?;
+            let prev_loop = ctx.in_loop_player;
+            ctx.in_loop_player = true;
+            let sub_res = (|| {
+                let mut sub_acc = BodyAcc::new();
+                let built = build_source_and_selection(
+                    v2::PlayerRef::ThatPlayer,
+                    subject,
+                    from,
+                    except,
+                    count,
+                    false,
+                    &mut sub_acc,
+                    ctx,
+                )?;
+                emit_zone_op_with_prior(built, destination, None, &mut sub_acc, ctx)?;
+                sub_acc.into_body()
+            })();
+            ctx.in_loop_player = prev_loop;
+            let sub_body = sub_res?;
+            acc.push(Instruction::ForEachPlayerQuery {
+                selector: Box::new(group_sel),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(sub_body),
+            });
+            Ok(())
+        } else {
+            let built =
+                build_source_and_selection(actor, subject, from, except, count, false, acc, ctx)?;
+            emit_zone_op_with_prior(built, destination, None, acc, ctx)
+        };
     }
 
     let (eff_count, choice_filter) = extract_sacrifice_choice_shape(subject, count);
@@ -2082,7 +2111,8 @@ fn build_source_and_selection(
             &f2,
             ctx.last_moved_binding.is_some() && from.is_empty(),
         );
-        let (mut f_clean, is_random) = strip_at_random(&f3);
+        let (f4, not_chosen_prior) = strip_not_chosen_this_way(&f3);
+        let (mut f_clean, is_random) = strip_at_random(&f4);
         let from_prior = among_prior || prior_action_bound;
         let constraint = selection_constraint_from_filter(&f_clean);
         let singular_extremum_group = matches!(subject, v2::SubjectRef::Group(_))
@@ -2098,11 +2128,17 @@ fn build_source_and_selection(
 
         if chosen_player.is_some()
             || from_prior
+            || not_chosen_prior
             || is_random
             || singular_extremum_group
             || matches!(subject, v2::SubjectRef::Counted { .. })
             || (eff_count.is_some() && constraint.is_some())
         {
+            if from_prior && not_chosen_prior {
+                return Err(LoweringError::Unsupported(
+                    "v2:filter:pred:prior-action-kind",
+                ));
+            }
             let will_prompt = (eff_count.is_some() && !is_random)
                 || (eff_count.is_none()
                     && !is_random
@@ -2133,6 +2169,24 @@ fn build_source_and_selection(
                 ObjectQuery::BoundFiltered {
                     binding: src_slot,
                     filter: Box::new(ef),
+                }
+            } else if not_chosen_prior {
+                if let Some(unchosen_slot) = ctx.last_unchosen_binding {
+                    ObjectQuery::BoundFiltered {
+                        binding: unchosen_slot,
+                        filter: Box::new(ef),
+                    }
+                } else if let Some(chosen_slot) = ctx.last_moved_binding {
+                    let base_q = if !from.is_empty() {
+                        scan_zones_with_filter(from, ef, acc, ctx)?
+                    } else {
+                        lower_group_with_clean_filter(&f_clean, ef, acc, ctx)?
+                    };
+                    ObjectQuery::difference(base_q, ObjectQuery::Bound(chosen_slot))
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:prior-action-kind",
+                    ));
                 }
             } else if !from.is_empty() {
                 scan_zones_with_filter(from, ef, acc, ctx)?
@@ -2268,6 +2322,7 @@ fn emit_zone_op_with_prior(
                     constraint,
                     max_total_power: None,
                     hidden,
+                    append_bindings: false,
                 },
                 category,
                 bind_to: chosen_slot,
@@ -2314,6 +2369,7 @@ fn emit_zone_op_with_prior(
             snap_spec.bind_moved = Some(matched_slot);
             acc.push(Instruction::ZoneOp(Box::new(snap_spec)));
 
+            let dest_zone = engine_dest_zone_kind(&destination);
             let moved_id = ctx.alloc_binding()?;
             let ok_id = ctx.alloc_binding()?;
             let mut move_spec = ZoneOpSpec::move_all(ObjectQuery::Bound(matched_slot), destination);
@@ -2336,6 +2392,12 @@ fn emit_zone_op_with_prior(
             ctx.last_moved_binding = Some(moved_id);
             ctx.last_succeeded_binding = Some(ok_id);
             ctx.last_unchosen_binding = Some(rest_slot);
+            if let Some(zk) = dest_zone {
+                ctx.last_zone_put = Some((
+                    zk,
+                    crate::v2_lowering::ctx::ZonePutTracker::BoundBool(ok_id),
+                ));
+            }
             Ok(())
         }
         ZoneSelection::Random { count, chooser } => {
@@ -2348,6 +2410,7 @@ fn emit_zone_op_with_prior(
             pick_spec.bind_moved = Some(picked_slot);
             acc.push(Instruction::ZoneOp(Box::new(pick_spec)));
 
+            let dest_zone = engine_dest_zone_kind(&destination);
             let moved_id = ctx.alloc_binding()?;
             let ok_id = ctx.alloc_binding()?;
             let mut move_spec = ZoneOpSpec::move_all(ObjectQuery::Bound(picked_slot), destination);
@@ -2370,6 +2433,12 @@ fn emit_zone_op_with_prior(
             ctx.last_moved_binding = Some(moved_id);
             ctx.last_succeeded_binding = Some(ok_id);
             ctx.last_unchosen_binding = Some(rest_slot);
+            if let Some(zk) = dest_zone {
+                ctx.last_zone_put = Some((
+                    zk,
+                    crate::v2_lowering::ctx::ZonePutTracker::BoundBool(ok_id),
+                ));
+            }
             Ok(())
         }
     }
@@ -2484,6 +2553,8 @@ pub(crate) fn is_bindable_prior_action(kind: v2::PriorActionKind) -> bool {
             | v2::PriorActionKind::SacrificedThisWay
             | v2::PriorActionKind::ReturnedThisWay
             | v2::PriorActionKind::SearchedThisWay
+            | v2::PriorActionKind::ChosenThisWay
+            | v2::PriorActionKind::TappedThisWay
     )
 }
 
@@ -2507,6 +2578,25 @@ fn strip_prior_action_for_binding(
         !matches!(
             p,
             v2::FilterPredicate::AffectedByPriorAction(k) if is_bindable_prior_action(*k)
+        )
+    });
+    (cleaned, true)
+}
+
+fn strip_not_chosen_this_way(f: &v2::ObjectFilter) -> (v2::ObjectFilter, bool) {
+    if !f.predicates.iter().any(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::NotChosenThisWay)
+        )
+    }) {
+        return (f.clone(), false);
+    }
+    let mut cleaned = f.clone();
+    cleaned.predicates.retain(|p| {
+        !matches!(
+            p,
+            v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::NotChosenThisWay)
         )
     });
     (cleaned, true)

@@ -1799,9 +1799,7 @@ pub(crate) fn lower_resolving_player(
         v2::PlayerRef::DefendingPlayer => Ok(ResolvingPlayer::DefendingPlayer),
         v2::PlayerRef::ActivePlayer => Ok(ResolvingPlayer::ActivePlayer),
         v2::PlayerRef::EnchantedPlayer => Ok(ResolvingPlayer::EnchantedPlayer),
-        v2::PlayerRef::ItsController
-        | v2::PlayerRef::ThatObjectController
-        | v2::PlayerRef::ThatSpellController => {
+        v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController => {
             if acc.target_set {
                 match acc.target {
                     BodyTarget::Spell { .. } | BodyTarget::StackEntry(_) => {
@@ -1828,6 +1826,48 @@ pub(crate) fn lower_resolving_player(
             }
             if ctx.in_trigger {
                 Ok(ResolvingPlayer::TriggerSubjectController)
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:player:unbound-object-controller",
+                ))
+            }
+        }
+        v2::PlayerRef::ThatSpellController => {
+            if acc.target_set {
+                match acc.target {
+                    BodyTarget::Spell { .. } | BodyTarget::StackEntry(_) => {
+                        return Ok(ResolvingPlayer::TargetSpellController);
+                    }
+                    BodyTarget::Object {
+                        zone: TargetZone::Battlefield,
+                        ..
+                    }
+                    | BodyTarget::AnyTarget(_) => {
+                        return Ok(ResolvingPlayer::TargetController);
+                    }
+                    BodyTarget::Object {
+                        zone:
+                            TargetZone::OwnGraveyard
+                            | TargetZone::AnyGraveyard { .. }
+                            | TargetZone::Exile { .. },
+                        ..
+                    } => {
+                        return Ok(ResolvingPlayer::TargetOwner);
+                    }
+                    _ => {}
+                }
+            }
+            if ctx.in_trigger {
+                Ok(ResolvingPlayer::TriggerSubjectController)
+            } else if !acc.target_set {
+                acc.register_target(
+                    BodyTarget::Spell {
+                        filter: spellwake_engine::program::SpellFilter::any(),
+                        include_abilities: false,
+                    },
+                    v2::TargetCount::Exact(1),
+                )?;
+                Ok(ResolvingPlayer::TargetSpellController)
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:player:unbound-object-controller",
@@ -2047,7 +2087,7 @@ pub(crate) fn lower_world_resolving_player(
             }
         }
         v2::PlayerRef::ThatSpellController => {
-            if ctx.has_object_target {
+            if ctx.has_spell_target || ctx.has_object_target {
                 Ok(ResolvingPlayer::TargetSpellController)
             } else if ctx.in_trigger {
                 Ok(ResolvingPlayer::TriggerSubjectController)
@@ -2719,6 +2759,10 @@ pub(crate) fn target_is_object_like(target: BodyTarget) -> bool {
     )
 }
 
+pub(crate) fn target_is_spell_like(target: BodyTarget) -> bool {
+    matches!(target, BodyTarget::Spell { .. } | BodyTarget::StackEntry(_))
+}
+
 /// Lower a [`v2::SubjectRef`] into a [`BodyTarget`] and [`v2::TargetCount`].
 ///
 /// Non-targeting subjects return `Ok((BodyTarget::None, TargetCount::Exact(1)))`.
@@ -2771,6 +2815,9 @@ pub(crate) fn lower_subject_to_target(
             if target_is_object_like(target) {
                 ctx.has_object_target = true;
             }
+            if target_is_spell_like(target) {
+                ctx.has_spell_target = true;
+            }
             Ok((target, *count))
         }
         v2::SubjectRef::Compound(parts) => {
@@ -2780,6 +2827,9 @@ pub(crate) fn lower_subject_to_target(
             let (target, count) = lower_compound_target(parts, ctx)?;
             if target_is_object_like(target) {
                 ctx.has_object_target = true;
+            }
+            if target_is_spell_like(target) {
+                ctx.has_spell_target = true;
             }
             Ok((target, count))
         }
@@ -3212,6 +3262,7 @@ pub(crate) fn lower_subject_to_query(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ObjectQuery> {
     ctx.has_object_target = acc.target_set && target_is_object_like(acc.target);
+    ctx.has_spell_target = acc.target_set && target_is_spell_like(acc.target);
     match subject {
         v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
         v2::SubjectRef::Anaphora(anaph) => lower_anaphora_to_query(*anaph, acc, ctx),
@@ -3235,6 +3286,7 @@ pub(crate) fn lower_subject_to_query(
             let (target, count) = lower_subject_to_target(subject, ctx)?;
             acc.register_target(target, count)?;
             ctx.has_object_target = acc.target_set && target_is_object_like(acc.target);
+            ctx.has_spell_target = acc.target_set && target_is_spell_like(acc.target);
             Ok(ObjectQuery::Targets)
         }
         v2::SubjectRef::Each(filter)
@@ -3281,6 +3333,7 @@ pub(crate) fn lower_subject_to_query(
                 let (target, count) = lower_compound_target(parts, ctx)?;
                 acc.register_target(target, count)?;
                 ctx.has_object_target = acc.target_set && target_is_object_like(acc.target);
+                ctx.has_spell_target = acc.target_set && target_is_spell_like(acc.target);
                 return Ok(ObjectQuery::Targets);
             }
             if targeting_count == 1 {
@@ -3300,6 +3353,7 @@ pub(crate) fn lower_subject_to_query(
                 let (target, count) = lower_compound_target(parts, ctx)?;
                 acc.register_target(target, count)?;
                 ctx.has_object_target = acc.target_set && target_is_object_like(acc.target);
+                ctx.has_spell_target = acc.target_set && target_is_spell_like(acc.target);
                 return Ok(ObjectQuery::Targets);
             }
             let mut queries = Vec::with_capacity(parts.len());

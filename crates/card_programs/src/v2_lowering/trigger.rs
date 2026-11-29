@@ -33,7 +33,7 @@ use crate::v2_lowering::{
         lower_condition_expr, lower_keyword_kind_to_filter_flag, lower_resolution_condition,
     },
     cost::{ModalChoiceSpec, extract_modal_choice, lower_choice_count, lower_modal_choice_spec},
-    ctx::LowerCtx,
+    ctx::{LowerCtx, TriggerEventKind},
     effect::{derive_difference_expr, lower_effect_body, rewrite_difference_in_effects},
     error::{LowerResult, LoweringError},
     filter::{lower_object_filter, lower_spell_filter},
@@ -205,37 +205,6 @@ pub(crate) fn lower_triggered_ability(
     );
     let remaining_cond = extracted.remaining.as_ref();
 
-    let prev_has_participant = ctx.trigger_has_participant;
-    let prev_is_spell_cast = ctx.trigger_is_spell_cast;
-    let prev_damage_event = ctx.trigger_damage_event;
-    let prev_self_antecedent = ctx.self_antecedent;
-    let prev_attached_host_antecedent = ctx.attached_host_antecedent;
-    ctx.trigger_has_participant = !specs.is_empty()
-        && specs
-            .iter()
-            .all(|s| trigger_spec_has_participant(s, grouping));
-    ctx.trigger_is_spell_cast = !effective_spec.events.is_empty()
-        && effective_spec
-            .events
-            .iter()
-            .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { .. }));
-    ctx.trigger_damage_event = infer_trigger_damage_event(&specs);
-    if !effective_spec.events.is_empty()
-        && effective_spec
-            .events
-            .iter()
-            .all(trigger_event_establishes_self_antecedent)
-    {
-        ctx.self_antecedent = true;
-    }
-    if !effective_spec.events.is_empty()
-        && effective_spec
-            .events
-            .iter()
-            .all(trigger_event_establishes_attached_host_antecedent)
-    {
-        ctx.attached_host_antecedent = true;
-    }
     let extra_guard = if extracted.self_dies_had_counters {
         if grouping != TriggerGrouping::EachOccurrence {
             return Err(LoweringError::Unsupported(
@@ -253,11 +222,46 @@ pub(crate) fn lower_triggered_ability(
     } else {
         None
     };
+
+    let prev_has_participant = ctx.trigger_has_participant;
+    let prev_is_spell_cast = ctx.trigger_is_spell_cast;
+    let prev_damage_event = ctx.trigger_damage_event;
+    let prev_trigger_event_kind = ctx.trigger_event_kind;
+    let prev_self_antecedent = ctx.self_antecedent;
+    let prev_attached_host_antecedent = ctx.attached_host_antecedent;
+    ctx.trigger_has_participant = !specs.is_empty()
+        && specs
+            .iter()
+            .all(|s| trigger_spec_has_participant(s, grouping));
+    ctx.trigger_is_spell_cast = !effective_spec.events.is_empty()
+        && effective_spec
+            .events
+            .iter()
+            .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { .. }));
+    ctx.trigger_damage_event = infer_trigger_damage_event(&specs);
+    ctx.trigger_event_kind = infer_trigger_event_kind(&effective_spec.events);
+    if !effective_spec.events.is_empty()
+        && effective_spec
+            .events
+            .iter()
+            .all(trigger_event_establishes_self_antecedent)
+    {
+        ctx.self_antecedent = true;
+    }
+    if !effective_spec.events.is_empty()
+        && effective_spec
+            .events
+            .iter()
+            .all(trigger_event_establishes_attached_host_antecedent)
+    {
+        ctx.attached_host_antecedent = true;
+    }
     let exec_body_res =
         lower_triggered_body_with_extra_guard(&exec_effects, remaining_cond, extra_guard, ctx);
     ctx.trigger_has_participant = prev_has_participant;
     ctx.trigger_is_spell_cast = prev_is_spell_cast;
     ctx.trigger_damage_event = prev_damage_event;
+    ctx.trigger_event_kind = prev_trigger_event_kind;
     ctx.self_antecedent = prev_self_antecedent;
     ctx.attached_host_antecedent = prev_attached_host_antecedent;
     let exec_body = exec_body_res?;
@@ -559,6 +563,7 @@ fn lower_trigger_events_inner(
             let prev_is_spell_cast = ctx.trigger_is_spell_cast;
             let prev_has_participant = ctx.trigger_has_participant;
             let prev_damage_event = ctx.trigger_damage_event;
+            let prev_trigger_event_kind = ctx.trigger_event_kind;
             let prev_self_antecedent = ctx.self_antecedent;
             let prev_attached_host_antecedent = ctx.attached_host_antecedent;
             ctx.in_trigger = true;
@@ -571,6 +576,7 @@ fn lower_trigger_events_inner(
                 .iter()
                 .all(|s| trigger_spec_has_participant(s, grouping));
             ctx.trigger_damage_event = infer_trigger_damage_event(&lowered_specs);
+            ctx.trigger_event_kind = infer_trigger_event_kind(&spec.events);
             if spec
                 .events
                 .iter()
@@ -595,6 +601,7 @@ fn lower_trigger_events_inner(
             ctx.trigger_is_spell_cast = prev_is_spell_cast;
             ctx.trigger_has_participant = prev_has_participant;
             ctx.trigger_damage_event = prev_damage_event;
+            ctx.trigger_event_kind = prev_trigger_event_kind;
             ctx.self_antecedent = prev_self_antecedent;
             ctx.attached_host_antecedent = prev_attached_host_antecedent;
 
@@ -625,11 +632,15 @@ fn lower_trigger_events_inner(
     // Merge specs that share identical zone and intervening-if into a single AnyOf TriggerSpec.
     let merged = merge_compatible_trigger_specs(lowered_specs);
     // When lowering an event-driven delayed trigger (called with `ctx.in_trigger = true`),
-    // propagate the damage-event kind so `that much` inside the delayed body binds accurately.
-    if ctx.in_trigger
-        && let Some(ev) = infer_trigger_damage_event(&merged)
-    {
-        ctx.trigger_damage_event = Some(ev);
+    // propagate the damage-event kind and high-level event family so `that much` inside the
+    // delayed body binds accurately.
+    if ctx.in_trigger {
+        if let Some(ev) = infer_trigger_damage_event(&merged) {
+            ctx.trigger_damage_event = Some(ev);
+        }
+        if let Some(kind) = infer_trigger_event_kind(&spec.events) {
+            ctx.trigger_event_kind = Some(kind);
+        }
     }
     Ok((merged, grouping, world_res_cond))
 }
@@ -789,6 +800,57 @@ fn infer_trigger_damage_event(specs: &[EngineTriggerSpec]) -> Option<EventValueK
         .iter()
         .all(|s| trigger_event_damage_kind(&s.event) == Some(first))
         .then_some(first)
+}
+
+fn classify_trigger_event(ev: &v2::TriggerEvent) -> TriggerEventKind {
+    match ev {
+        v2::TriggerEvent::DealsDamage { .. }
+        | v2::TriggerEvent::DealsExcessDamage { .. }
+        | v2::TriggerEvent::DealtDamage { .. } => TriggerEventKind::Damage,
+        v2::TriggerEvent::Dies { .. }
+        | v2::TriggerEvent::ZoneChange {
+            from: Some(v2::ZoneKind::Battlefield),
+            exclude_from: None,
+            to: Some(v2::ZoneKind::Graveyard),
+            ..
+        } => TriggerEventKind::Dies,
+        v2::TriggerEvent::ZoneChange { .. }
+        | v2::TriggerEvent::PermanentSacrificed { .. }
+        | v2::TriggerEvent::Cycled { .. }
+        | v2::TriggerEvent::ForcedDiscard { .. }
+        | v2::TriggerEvent::NthCardDrawn { .. }
+        | v2::TriggerEvent::PlayerAction {
+            action:
+                v2::PlayerTriggerKind::CardDiscarded
+                | v2::PlayerTriggerKind::CardDrawn
+                | v2::PlayerTriggerKind::LandPlayed
+                | v2::PlayerTriggerKind::CreateOrSacrificeToken,
+            ..
+        }
+        | v2::TriggerEvent::PlayerObjectEvent { .. } => TriggerEventKind::ZoneChange,
+        v2::TriggerEvent::SpellCast { .. } | v2::TriggerEvent::SpellCopied { .. } => {
+            TriggerEventKind::SpellCast
+        }
+        v2::TriggerEvent::LifeChanged { .. } => TriggerEventKind::LifeChange,
+        v2::TriggerEvent::Attacks { .. }
+        | v2::TriggerEvent::Blocks { .. }
+        | v2::TriggerEvent::BecomesBlocked { .. }
+        | v2::TriggerEvent::AttacksWithOthers { .. }
+        | v2::TriggerEvent::PlayerAttacksWith { .. } => TriggerEventKind::AttackOrBlock,
+        v2::TriggerEvent::CounterPlaced { .. }
+        | v2::TriggerEvent::CounterEvent { .. }
+        | v2::TriggerEvent::LastCounterRemoved { .. } => TriggerEventKind::Counter,
+        _ => TriggerEventKind::Other,
+    }
+}
+
+fn infer_trigger_event_kind(events: &[v2::TriggerEvent]) -> Option<TriggerEventKind> {
+    let first = classify_trigger_event(events.first()?);
+    if events.iter().all(|ev| classify_trigger_event(ev) == first) {
+        Some(first)
+    } else {
+        Some(TriggerEventKind::Other)
+    }
 }
 
 fn prepend_intervening_if_guard(instructions: &mut Vec<Instruction>, cond: EngineConditionExpr) {

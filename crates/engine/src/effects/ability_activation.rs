@@ -1986,8 +1986,9 @@ impl EffectWindow {
         if let Some(energy_cost) = selected.source_cost.energy_cost()
             && energy_cost > 0
         {
+            let energy_paid = RulesInteger::from(i64::from(energy_cost));
             let before = next.player_counters_of_kind(actor, CounterKind::Energy);
-            let after = before.minus(&i64::from(energy_cost).into());
+            let after = before.minus(&energy_paid);
             let map = next
                 .characteristics
                 .player_counters
@@ -1997,6 +1998,10 @@ impl EffectWindow {
                 map.insert(actor, after.clone());
             } else {
                 map.remove(&actor);
+            }
+            if let Some(StackPayload::Instructions(value)) = next.payloads.get_mut(&entry) {
+                let prev = value.paid_energy.clone().unwrap_or_else(|| 0.into());
+                value.paid_energy = Some(prev.plus(&energy_paid));
             }
             next.emit_from(
                 crate::occurrence::EventCause::ActivatedAbilityCost { entry, ability },

@@ -1174,6 +1174,10 @@ impl ObjectFilterFlags {
     pub const ATTACHED_TO_LOOP_OBJECT: Self = Self(1 << 118);
     /// Object that dealt positive damage to any recipient this turn.
     pub const DEALT_DAMAGE_BY_THIS_TURN: Self = Self(1 << 119);
+    /// Scope `GREATEST_*` / `LEAST_*` stat comparisons to objects controlled by the candidate's own controller.
+    pub const GREATEST_STAT_PER_CONTROLLER: Self = Self(1 << 120);
+    /// Scope `GREATEST_*` / `LEAST_*` stat comparisons globally across all matching objects in the zone regardless of controller.
+    pub const GREATEST_STAT_GLOBAL: Self = Self(1 << 121);
 
     #[must_use]
     pub const fn union(self, other: Self) -> Self {

@@ -1263,6 +1263,10 @@ struct ReflexiveTriggerContext {
     last_moved_objects: Vec<ObjectId>,
     last_moved_controllers: Vec<SeatId>,
     last_action_count: Option<RulesInteger>,
+    last_action_lki: Vec<crate::characteristics::ObjectCharacteristics>,
+    last_action_snapshots: Vec<crate::toolbox::ObjectSnapshot>,
+    last_destroyed_lki: Vec<crate::toolbox::ObjectSnapshot>,
+    paid_energy: Option<RulesInteger>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1731,6 +1735,7 @@ struct InstructionPayload {
     sacrificed_lki: Option<Box<crate::characteristics::ObjectCharacteristics>>,
     paid_creature_taps: usize,
     paid_named_counters: Option<RulesInteger>,
+    paid_energy: Option<RulesInteger>,
     target_division: BTreeMap<TargetId, u16>,
     activated_ability: Option<crate::characteristics::ActivationOriginPath>,
     myriad: Option<myriad::MyriadChoices>,
@@ -1838,6 +1843,7 @@ impl StackPayload {
             sacrificed_lki: None,
             paid_creature_taps: 0,
             paid_named_counters: None,
+            paid_energy: None,
             target_division: BTreeMap::new(),
             splice_target_bodies: BTreeMap::new(),
             modes: Vec::new(),
@@ -1933,6 +1939,9 @@ struct ResolutionResults {
     last_action_succeeded: bool,
     last_action_count: Option<RulesInteger>,
     last_action_lki: Vec<crate::characteristics::ObjectCharacteristics>,
+    last_action_snapshots: Vec<crate::toolbox::ObjectSnapshot>,
+    last_destroyed_lki: Vec<crate::toolbox::ObjectSnapshot>,
+    paid_energy: Option<RulesInteger>,
     discarded_types: BTreeSet<CardType>,
     moved_library_types: BTreeSet<CardType>,
     milled_mana_values: Vec<RulesInteger>,
@@ -1996,6 +2005,9 @@ impl Default for ResolutionResults {
             last_action_succeeded: false,
             last_action_count: None,
             last_action_lki: Vec::new(),
+            last_action_snapshots: Vec::new(),
+            last_destroyed_lki: Vec::new(),
+            paid_energy: None,
             discarded_types: BTreeSet::new(),
             moved_library_types: BTreeSet::new(),
             milled_mana_values: Vec::new(),
@@ -3423,6 +3435,7 @@ impl EffectWindow {
                     sacrificed_lki: None,
                     paid_creature_taps: 0,
                     paid_named_counters: None,
+                    paid_energy: None,
                     target_division: BTreeMap::new(),
                     splice_target_bodies: BTreeMap::new(),
                     modes: chosen_modes,
@@ -7217,6 +7230,10 @@ impl EffectWindow {
                     results.last_moved_objects = ctx.last_moved_objects.clone();
                     results.last_moved_controllers = ctx.last_moved_controllers.clone();
                     results.last_action_count = ctx.last_action_count.clone();
+                    results.last_action_lki = ctx.last_action_lki.clone();
+                    results.last_action_snapshots = ctx.last_action_snapshots.clone();
+                    results.last_destroyed_lki = ctx.last_destroyed_lki.clone();
+                    results.paid_energy = ctx.paid_energy.clone();
                     exiled_target = ctx.exiled_target.clone();
                 }
                 next.pending_work = Some(PendingWork::Resolution(ResolutionCursor {
@@ -7360,6 +7377,10 @@ impl EffectWindow {
             results.last_moved_objects = ctx.last_moved_objects.clone();
             results.last_moved_controllers = ctx.last_moved_controllers.clone();
             results.last_action_count = ctx.last_action_count.clone();
+            results.last_action_lki = ctx.last_action_lki.clone();
+            results.last_action_snapshots = ctx.last_action_snapshots.clone();
+            results.last_destroyed_lki = ctx.last_destroyed_lki.clone();
+            results.paid_energy = ctx.paid_energy.clone();
             exiled_target = ctx.exiled_target.clone();
         }
         for bound in entry.targets().targets() {
@@ -8818,7 +8839,17 @@ impl EffectWindow {
                     .opponents(self.window.participants(), controller)
                     .is_ok_and(|opponents| opponents.contains(&object.owner()))
             }),
-            ControllerFilter::RelatedPlayer | ControllerFilter::FirstTargetController => false,
+            ControllerFilter::RelatedPlayer => self
+                .resolution_cursor()
+                .and_then(|c| c.results.loop_player)
+                .or_else(|| {
+                    self.resolving_player(crate::program::ResolvingPlayer::UniqueRelatedPlayer)
+                        .ok()
+                })
+                .is_some_and(|seat| p.controller == Some(seat)),
+            ControllerFilter::FirstTargetController => self
+                .resolving_player(crate::program::ResolvingPlayer::TargetController)
+                .is_ok_and(|seat| p.controller == Some(seat)),
             ControllerFilter::TargetPlayer | ControllerFilter::TargetOpponent => self
                 .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
                 .is_ok_and(|seat| p.controller == Some(seat)),
@@ -8842,7 +8873,17 @@ impl EffectWindow {
                 .opponents(self.window.participants(), controller)
                 .is_ok_and(|opponents| opponents.contains(&p.owner)),
             ControllerFilter::NotYou => p.owner != controller,
-            ControllerFilter::RelatedPlayer | ControllerFilter::FirstTargetController => false,
+            ControllerFilter::RelatedPlayer => self
+                .resolution_cursor()
+                .and_then(|c| c.results.loop_player)
+                .or_else(|| {
+                    self.resolving_player(crate::program::ResolvingPlayer::UniqueRelatedPlayer)
+                        .ok()
+                })
+                .is_some_and(|seat| p.owner == seat),
+            ControllerFilter::FirstTargetController => self
+                .resolving_player(crate::program::ResolvingPlayer::TargetController)
+                .is_ok_and(|seat| p.owner == seat),
             ControllerFilter::TargetPlayer | ControllerFilter::TargetOpponent => self
                 .resolving_player(crate::program::ResolvingPlayer::TargetPlayer)
                 .is_ok_and(|seat| p.owner == seat),
@@ -9875,6 +9916,19 @@ impl EffectWindow {
         {
             return false;
         }
+        let global_stat = clause
+            .flags
+            .contains(ObjectFilterFlags::GREATEST_STAT_GLOBAL);
+        let in_stat_scope = |o: &crate::characteristics::ObjectCharacteristics| -> bool {
+            if global_stat {
+                match p.zone {
+                    ObjectZone::Graveyard(_) => matches!(o.zone, ObjectZone::Graveyard(_)),
+                    _ => o.zone == p.zone,
+                }
+            } else {
+                o.zone == p.zone && o.controller == p.controller
+            }
+        };
         if clause.flags.contains(ObjectFilterFlags::GREATEST_POWER) {
             let Some(pt) = p.power_toughness.as_ref() else {
                 return false;
@@ -9882,11 +9936,7 @@ impl EffectWindow {
             let max_power = evaluated
                 .objects
                 .values()
-                .filter(|o| {
-                    o.zone == p.zone
-                        && o.controller == p.controller
-                        && o.has_type(CardType::Creature)
-                })
+                .filter(|o| in_stat_scope(o) && o.has_type(CardType::Creature))
                 .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
                 .max();
             if max_power != Some(&pt.derived.power) {
@@ -9900,11 +9950,7 @@ impl EffectWindow {
             let min_power = evaluated
                 .objects
                 .values()
-                .filter(|o| {
-                    o.zone == p.zone
-                        && o.controller == p.controller
-                        && o.has_type(CardType::Creature)
-                })
+                .filter(|o| in_stat_scope(o) && o.has_type(CardType::Creature))
                 .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
                 .min();
             if min_power != Some(&pt.derived.power) {
@@ -9918,11 +9964,7 @@ impl EffectWindow {
             let max_t = evaluated
                 .objects
                 .values()
-                .filter(|o| {
-                    o.zone == p.zone
-                        && o.controller == p.controller
-                        && o.has_type(CardType::Creature)
-                })
+                .filter(|o| in_stat_scope(o) && o.has_type(CardType::Creature))
                 .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.toughness))
                 .max();
             if max_t != Some(&pt.derived.toughness) {
@@ -9944,8 +9986,7 @@ impl EffectWindow {
                 .objects
                 .values()
                 .filter(|o| {
-                    o.zone == p.zone
-                        && o.controller == p.controller
+                    in_stat_scope(o)
                         && clause.any_types.matches_any(&o.current_types)
                         && clause.required_types.matches_all(&o.current_types)
                         && clause.forbidden_types.matches_none(&o.current_types)

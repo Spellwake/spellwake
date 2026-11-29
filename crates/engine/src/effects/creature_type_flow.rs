@@ -235,6 +235,657 @@ impl EffectWindow {
     ) -> Result<RulesInteger, EffectError> {
         self.resolve_value_expr_with_source(controller, expr, cursor, None)
     }
+    fn read_live_object_stat(
+        &self,
+        id: ObjectId,
+        live: &crate::characteristics::ObjectCharacteristics,
+        stat: crate::program::ObjectStatKind,
+    ) -> Option<RulesInteger> {
+        use crate::program::ObjectStatKind;
+        match stat {
+            ObjectStatKind::Power => live
+                .power_toughness
+                .as_ref()
+                .map(|pt| pt.derived.power.clone()),
+            ObjectStatKind::Toughness => live
+                .power_toughness
+                .as_ref()
+                .map(|pt| pt.derived.toughness.clone()),
+            ObjectStatKind::ManaValue => {
+                let mv = if live.zone == ObjectZone::Battlefield {
+                    self.permanent_mana_value(id)
+                } else {
+                    self.copiable_program(id).map(Program::mana_value)
+                };
+                mv.or_else(|| Some(live.defined.mana_value.clone()))
+            }
+            ObjectStatKind::Loyalty => Some(self.counters_of_kind(id, CounterKind::Loyalty)),
+            ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(live.current_colors.len())),
+        }
+    }
+
+    fn read_lki_chars_stat(
+        lki: &crate::characteristics::ObjectCharacteristics,
+        stat: crate::program::ObjectStatKind,
+    ) -> Option<RulesInteger> {
+        use crate::program::ObjectStatKind;
+        match stat {
+            ObjectStatKind::Power => lki
+                .power_toughness
+                .as_ref()
+                .map(|pt| pt.derived.power.clone()),
+            ObjectStatKind::Toughness => lki
+                .power_toughness
+                .as_ref()
+                .map(|pt| pt.derived.toughness.clone()),
+            ObjectStatKind::ManaValue => Some(lki.defined.mana_value.clone()),
+            ObjectStatKind::Loyalty => Some(
+                lki.defined
+                    .printed_loyalty
+                    .clone()
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(lki.current_colors.len())),
+        }
+    }
+
+    // Internal LKI stat helper borrows optional live/LKI sources directly without wrapping.
+    #[allow(clippy::too_many_arguments)]
+    fn read_object_or_lki_stat(
+        &self,
+        id: Option<ObjectId>,
+        snap: Option<&crate::toolbox::ObjectSnapshot>,
+        lki: Option<&crate::characteristics::ObjectCharacteristics>,
+        stat: crate::program::ObjectStatKind,
+        lki_first: bool,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> Option<RulesInteger> {
+        if lki_first {
+            return snap
+                .and_then(|s| toolbox_exec::eval::snapshot_stat(s, stat))
+                .or_else(|| lki.and_then(|c| Self::read_lki_chars_stat(c, stat)))
+                .or_else(|| {
+                    id.and_then(|oid| {
+                        evaluated
+                            .get(oid)
+                            .and_then(|live| self.read_live_object_stat(oid, live, stat))
+                    })
+                });
+        }
+        if let Some(oid) = id
+            && let Some(live) = evaluated.get(oid)
+        {
+            let left_battlefield = (snap.is_some_and(|s| s.zone == ObjectZone::Battlefield)
+                || lki.is_some_and(|c| c.zone == ObjectZone::Battlefield))
+                && live.zone != ObjectZone::Battlefield;
+            if left_battlefield {
+                return snap
+                    .and_then(|s| toolbox_exec::eval::snapshot_stat(s, stat))
+                    .or_else(|| lki.and_then(|c| Self::read_lki_chars_stat(c, stat)))
+                    .or_else(|| self.read_live_object_stat(oid, live, stat));
+            }
+            return self.read_live_object_stat(oid, live, stat);
+        }
+        snap.and_then(|s| toolbox_exec::eval::snapshot_stat(s, stat))
+            .or_else(|| lki.and_then(|c| Self::read_lki_chars_stat(c, stat)))
+    }
+
+    fn read_appearance_stat(
+        &self,
+        app: &crate::occurrence::SupportedAppearance,
+        fallback_id: Option<ObjectId>,
+        explicit_mv: Option<&RulesInteger>,
+        stat: crate::program::ObjectStatKind,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> Option<RulesInteger> {
+        use crate::program::ObjectStatKind;
+        match stat {
+            ObjectStatKind::Power => app
+                .current_power_toughness
+                .as_ref()
+                .map(|pt| pt.power.clone()),
+            ObjectStatKind::Toughness => app
+                .current_power_toughness
+                .as_ref()
+                .map(|pt| pt.toughness.clone()),
+            ObjectStatKind::ManaValue => explicit_mv
+                .cloned()
+                .or_else(|| {
+                    evaluated
+                        .get(app.object.id())
+                        .map(|c| c.defined.mana_value.clone())
+                })
+                .or_else(|| {
+                    fallback_id
+                        .and_then(|fid| evaluated.get(fid))
+                        .map(|c| c.defined.mana_value.clone())
+                })
+                .or_else(|| {
+                    app.object
+                        .card_id()
+                        .and_then(|cid| self.programs.get(&cid))
+                        .map(Program::mana_value)
+                }),
+            ObjectStatKind::Loyalty => Some(
+                app.battlefield_all_counters
+                    .as_ref()
+                    .and_then(|m| m.get(&CounterKind::Loyalty))
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(app.colors.len())),
+        }
+    }
+
+    /// Count matching objects in a resolution-only [`ValueZone`] (`Bound`, `LastMoved`, `TriggerSubjects`).
+    // Borrows resolution context directly to avoid allocating a parameter struct on value evaluation.
+    #[allow(clippy::too_many_arguments)]
+    fn count_resolution_zone(
+        &self,
+        zone: crate::program::ValueZone,
+        filter: crate::program::ObjectFilter,
+        controller: SeatId,
+        ability_source: Option<ObjectId>,
+        cursor: Option<&ResolutionCursor>,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> usize {
+        use crate::program::ValueZone;
+        let cur = cursor.or_else(|| self.resolution_cursor());
+        match zone {
+            ValueZone::Bound(slot) => {
+                let Some(c) = cur else {
+                    return 0;
+                };
+                let objs = c.env.objects(slot);
+                let snaps = c.env.snapshots(slot);
+                if !objs.is_empty() {
+                    objs.iter()
+                        .enumerate()
+                        .filter(|&(idx, &id)| {
+                            let snap = snaps
+                                .iter()
+                                .find(|s| s.object == id)
+                                .or_else(|| snaps.get(idx));
+                            self.object_or_lki_passes_filter(
+                                Some(id),
+                                None,
+                                snap,
+                                filter,
+                                controller,
+                                ability_source,
+                                evaluated,
+                            )
+                        })
+                        .count()
+                } else {
+                    snaps
+                        .iter()
+                        .filter(|s| {
+                            self.snapshot_matches_filter(s, filter, controller, ability_source)
+                        })
+                        .count()
+                }
+            }
+            ValueZone::LastMoved => {
+                let Some(c) = cur else {
+                    return 0;
+                };
+                let objs = &c.results.last_moved_objects;
+                let lkis = &c.results.last_action_lki;
+                let snaps = &c.results.last_action_snapshots;
+                if !objs.is_empty() {
+                    objs.iter()
+                        .enumerate()
+                        .filter(|&(idx, &id)| {
+                            let lki = lkis
+                                .iter()
+                                .find(|ch| ch.object == id)
+                                .or_else(|| lkis.get(idx));
+                            let snap = snaps
+                                .iter()
+                                .find(|s| s.object == id)
+                                .or_else(|| snaps.get(idx));
+                            self.object_or_lki_passes_filter(
+                                Some(id),
+                                lki,
+                                snap,
+                                filter,
+                                controller,
+                                ability_source,
+                                evaluated,
+                            )
+                        })
+                        .count()
+                } else if !lkis.is_empty() || !snaps.is_empty() {
+                    let len = lkis.len().max(snaps.len());
+                    (0..len)
+                        .filter(|&idx| {
+                            self.object_or_lki_passes_filter(
+                                None,
+                                lkis.get(idx),
+                                snaps.get(idx),
+                                filter,
+                                controller,
+                                ability_source,
+                                evaluated,
+                            )
+                        })
+                        .count()
+                } else {
+                    0
+                }
+            }
+            ValueZone::TriggerSubjects => {
+                let Some(binding) = cur
+                    .and_then(|c| self.execution_bindings(c.entry))
+                    .and_then(|b| b.trigger.as_ref())
+                else {
+                    return 0;
+                };
+                let excluded = BTreeSet::new();
+                let mut count = 0usize;
+                for member in binding.causes.members() {
+                    match &member.related {
+                        crate::occurrence::TriggerRelated::DeclaredSubtypeAttackers(ids)
+                        | crate::occurrence::TriggerRelated::AttackGroup {
+                            creatures: ids, ..
+                        } => {
+                            for &id in ids {
+                                if let Some(live) = evaluated.get(id)
+                                    && self.matches_object_filter(
+                                        filter,
+                                        live,
+                                        controller,
+                                        ability_source,
+                                        &excluded,
+                                        evaluated,
+                                    )
+                                {
+                                    count += 1;
+                                }
+                            }
+                        }
+                        crate::occurrence::TriggerRelated::ZoneChange { before, after } => {
+                            let left_bf = before.object.zone() == ObjectZone::Battlefield
+                                && after.object.zone() != ObjectZone::Battlefield;
+                            let matched = if left_bf {
+                                filter.matches_appearance(&binding.source, controller, before)
+                            } else if let Some(live) = evaluated.get(after.object.id()) {
+                                self.matches_object_filter(
+                                    filter,
+                                    live,
+                                    controller,
+                                    ability_source,
+                                    &excluded,
+                                    evaluated,
+                                )
+                            } else {
+                                filter.matches_appearance(&binding.source, controller, after)
+                            };
+                            if matched {
+                                count += 1;
+                            }
+                        }
+                        crate::occurrence::TriggerRelated::TokenCreated { after, .. } => {
+                            let matched = if let Some(live) = evaluated.get(after.object.id()) {
+                                self.matches_object_filter(
+                                    filter,
+                                    live,
+                                    controller,
+                                    ability_source,
+                                    &excluded,
+                                    evaluated,
+                                )
+                            } else {
+                                filter.matches_appearance(&binding.source, controller, after)
+                            };
+                            if matched {
+                                count += 1;
+                            }
+                        }
+                        crate::occurrence::TriggerRelated::Discard { before, after, .. } => {
+                            let matched = if let Some(live) = evaluated.get(after.object.id()) {
+                                self.matches_object_filter(
+                                    filter,
+                                    live,
+                                    controller,
+                                    ability_source,
+                                    &excluded,
+                                    evaluated,
+                                )
+                            } else {
+                                filter.matches_appearance(&binding.source, controller, before)
+                            };
+                            if matched {
+                                count += 1;
+                            }
+                        }
+                        crate::occurrence::TriggerRelated::SpellCast(cast) => {
+                            let matched = if let Some(live) =
+                                evaluated.get(cast.spell().object.id())
+                            {
+                                self.matches_object_filter(
+                                    filter,
+                                    live,
+                                    controller,
+                                    ability_source,
+                                    &excluded,
+                                    evaluated,
+                                )
+                            } else {
+                                filter.matches_appearance(&binding.source, controller, cast.spell())
+                            };
+                            if matched {
+                                count += 1;
+                            }
+                        }
+                        _ => {
+                            if let Some(id) = member.subject_object_id()
+                                && let Some(live) = evaluated.get(id)
+                                && self.matches_object_filter(
+                                    filter,
+                                    live,
+                                    controller,
+                                    ability_source,
+                                    &excluded,
+                                    evaluated,
+                                )
+                            {
+                                count += 1;
+                            }
+                        }
+                    }
+                }
+                count
+            }
+            _ => 0,
+        }
+    }
+
+    /// Collect matching object stats from a resolution-only [`ValueZone`] (`Bound`, `LastMoved`, `TriggerSubjects`).
+    // Borrows resolution context directly to avoid allocating a parameter struct on stat aggregation.
+    #[allow(clippy::too_many_arguments)]
+    fn collect_resolution_zone_stats(
+        &self,
+        zone: crate::program::ValueZone,
+        filter: crate::program::ObjectFilter,
+        stat: crate::program::ObjectStatKind,
+        controller: SeatId,
+        ability_source: Option<ObjectId>,
+        cursor: Option<&ResolutionCursor>,
+        evaluated: &crate::characteristics::EvaluatedCharacteristics,
+    ) -> Vec<RulesInteger> {
+        use crate::program::ValueZone;
+        let cur = cursor.or_else(|| self.resolution_cursor());
+        let mut out = Vec::new();
+        match zone {
+            ValueZone::Bound(slot) => {
+                let Some(c) = cur else {
+                    return out;
+                };
+                let objs = c.env.objects(slot);
+                let snaps = c.env.snapshots(slot);
+                if !objs.is_empty() {
+                    for (idx, &id) in objs.iter().enumerate() {
+                        let snap = snaps
+                            .iter()
+                            .find(|s| s.object == id)
+                            .or_else(|| snaps.get(idx));
+                        if self.object_or_lki_passes_filter(
+                            Some(id),
+                            None,
+                            snap,
+                            filter,
+                            controller,
+                            ability_source,
+                            evaluated,
+                        ) && let Some(v) = self.read_object_or_lki_stat(
+                            Some(id),
+                            snap,
+                            None,
+                            stat,
+                            false,
+                            evaluated,
+                        ) {
+                            out.push(v);
+                        }
+                    }
+                } else {
+                    for snap in snaps {
+                        if self.snapshot_matches_filter(snap, filter, controller, ability_source)
+                            && let Some(v) = toolbox_exec::eval::snapshot_stat(snap, stat)
+                        {
+                            out.push(v);
+                        }
+                    }
+                }
+            }
+            ValueZone::LastMoved => {
+                let Some(c) = cur else {
+                    return out;
+                };
+                let objs = &c.results.last_moved_objects;
+                let lkis = &c.results.last_action_lki;
+                let snaps = &c.results.last_action_snapshots;
+                if !objs.is_empty() {
+                    for (idx, &id) in objs.iter().enumerate() {
+                        let lki = lkis
+                            .iter()
+                            .find(|ch| ch.object == id)
+                            .or_else(|| lkis.get(idx));
+                        let snap = snaps
+                            .iter()
+                            .find(|s| s.object == id)
+                            .or_else(|| snaps.get(idx));
+                        if self.object_or_lki_passes_filter(
+                            Some(id),
+                            lki,
+                            snap,
+                            filter,
+                            controller,
+                            ability_source,
+                            evaluated,
+                        ) && let Some(v) = self.read_object_or_lki_stat(
+                            Some(id),
+                            snap,
+                            lki,
+                            stat,
+                            false,
+                            evaluated,
+                        ) {
+                            out.push(v);
+                        }
+                    }
+                } else if !lkis.is_empty() || !snaps.is_empty() {
+                    let len = lkis.len().max(snaps.len());
+                    for idx in 0..len {
+                        let lki = lkis.get(idx);
+                        let snap = snaps.get(idx);
+                        if self.object_or_lki_passes_filter(
+                            None,
+                            lki,
+                            snap,
+                            filter,
+                            controller,
+                            ability_source,
+                            evaluated,
+                        ) && let Some(v) =
+                            self.read_object_or_lki_stat(None, snap, lki, stat, false, evaluated)
+                        {
+                            out.push(v);
+                        }
+                    }
+                }
+            }
+            ValueZone::TriggerSubjects => {
+                let Some(binding) = cur
+                    .and_then(|c| self.execution_bindings(c.entry))
+                    .and_then(|b| b.trigger.as_ref())
+                else {
+                    return out;
+                };
+                let excluded = BTreeSet::new();
+                for member in binding.causes.members() {
+                    match &member.related {
+                        crate::occurrence::TriggerRelated::DeclaredSubtypeAttackers(ids)
+                        | crate::occurrence::TriggerRelated::AttackGroup {
+                            creatures: ids, ..
+                        } => {
+                            for &id in ids {
+                                if let Some(live) = evaluated.get(id)
+                                    && self.matches_object_filter(
+                                        filter,
+                                        live,
+                                        controller,
+                                        ability_source,
+                                        &excluded,
+                                        evaluated,
+                                    )
+                                    && let Some(v) = self.read_live_object_stat(id, live, stat)
+                                {
+                                    out.push(v);
+                                }
+                            }
+                        }
+                        crate::occurrence::TriggerRelated::ZoneChange { before, after } => {
+                            let left_bf = before.object.zone() == ObjectZone::Battlefield
+                                && after.object.zone() != ObjectZone::Battlefield;
+                            if left_bf {
+                                if filter.matches_appearance(&binding.source, controller, before)
+                                    && let Some(v) = self.read_appearance_stat(
+                                        before,
+                                        Some(after.object.id()),
+                                        None,
+                                        stat,
+                                        evaluated,
+                                    )
+                                {
+                                    out.push(v);
+                                }
+                            } else if let Some(live) = evaluated.get(after.object.id()) {
+                                if self.matches_object_filter(
+                                    filter,
+                                    live,
+                                    controller,
+                                    ability_source,
+                                    &excluded,
+                                    evaluated,
+                                ) && let Some(v) =
+                                    self.read_live_object_stat(after.object.id(), live, stat)
+                                {
+                                    out.push(v);
+                                }
+                            } else if filter.matches_appearance(&binding.source, controller, after)
+                                && let Some(v) = self.read_appearance_stat(
+                                    after,
+                                    Some(before.object.id()),
+                                    None,
+                                    stat,
+                                    evaluated,
+                                )
+                            {
+                                out.push(v);
+                            }
+                        }
+                        crate::occurrence::TriggerRelated::TokenCreated { after, .. } => {
+                            if let Some(live) = evaluated.get(after.object.id()) {
+                                if self.matches_object_filter(
+                                    filter,
+                                    live,
+                                    controller,
+                                    ability_source,
+                                    &excluded,
+                                    evaluated,
+                                ) && let Some(v) =
+                                    self.read_live_object_stat(after.object.id(), live, stat)
+                                {
+                                    out.push(v);
+                                }
+                            } else if filter.matches_appearance(&binding.source, controller, after)
+                                && let Some(v) =
+                                    self.read_appearance_stat(after, None, None, stat, evaluated)
+                            {
+                                out.push(v);
+                            }
+                        }
+                        crate::occurrence::TriggerRelated::Discard { before, after, .. } => {
+                            if let Some(live) = evaluated.get(after.object.id()) {
+                                if self.matches_object_filter(
+                                    filter,
+                                    live,
+                                    controller,
+                                    ability_source,
+                                    &excluded,
+                                    evaluated,
+                                ) && let Some(v) =
+                                    self.read_live_object_stat(after.object.id(), live, stat)
+                                {
+                                    out.push(v);
+                                }
+                            } else if filter.matches_appearance(&binding.source, controller, before)
+                                && let Some(v) = self.read_appearance_stat(
+                                    before,
+                                    Some(after.object.id()),
+                                    None,
+                                    stat,
+                                    evaluated,
+                                )
+                            {
+                                out.push(v);
+                            }
+                        }
+                        crate::occurrence::TriggerRelated::SpellCast(cast) => {
+                            if let Some(live) = evaluated.get(cast.spell().object.id()) {
+                                if self.matches_object_filter(
+                                    filter,
+                                    live,
+                                    controller,
+                                    ability_source,
+                                    &excluded,
+                                    evaluated,
+                                ) && let Some(v) =
+                                    self.read_live_object_stat(cast.spell().object.id(), live, stat)
+                                {
+                                    out.push(v);
+                                }
+                            } else if filter.matches_appearance(
+                                &binding.source,
+                                controller,
+                                cast.spell(),
+                            ) && let Some(v) = self.read_appearance_stat(
+                                cast.spell(),
+                                None,
+                                Some(cast.mana_value()),
+                                stat,
+                                evaluated,
+                            ) {
+                                out.push(v);
+                            }
+                        }
+                        _ => {
+                            if let Some(id) = member.subject_object_id()
+                                && let Some(live) = evaluated.get(id)
+                                && self.matches_object_filter(
+                                    filter,
+                                    live,
+                                    controller,
+                                    ability_source,
+                                    &excluded,
+                                    evaluated,
+                                )
+                                && let Some(v) = self.read_live_object_stat(id, live, stat)
+                            {
+                                out.push(v);
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
     pub(super) fn resolve_value_expr_with_source(
         &self,
         controller: SeatId,
@@ -618,6 +1269,9 @@ impl EffectWindow {
                                         )
                                 })
                                 .count()
+                        }
+                        ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                            0
                         }
                     };
                     best = Some(match best {
@@ -1297,6 +1951,18 @@ impl EffectWindow {
                             .count();
                         Ok(RulesInteger::from_usize(count))
                     }
+                    ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                        let evaluated = self.evaluated_characteristics()?;
+                        let count = self.count_resolution_zone(
+                            *zone,
+                            bound_filter,
+                            controller,
+                            ability_source,
+                            cursor,
+                            &evaluated,
+                        );
+                        Ok(RulesInteger::from_usize(count))
+                    }
                 }
             }
             ValueExpr::CountOtherSharingSourceSubtype => {
@@ -1381,6 +2047,132 @@ impl EffectWindow {
                             Some(RulesInteger::from_usize(object.current_colors.len()))
                         }
                     }
+                });
+                Ok(op.evaluate(values))
+            }
+            ValueExpr::ZoneAggregate {
+                zone,
+                filter,
+                stat,
+                op,
+            } => {
+                let mut bound_filter = **filter;
+                if let Some(slot) = bound_filter.chosen_type_slot() {
+                    let selected = cursor
+                        .and_then(|c| c.values.get(&slot).copied())
+                        .ok_or(EffectError::InconsistentProgram)?;
+                    if self.creature_vocabulary.label(selected).is_none() {
+                        return Err(EffectError::InconsistentProgram);
+                    }
+                    bound_filter = bound_filter.bind_matching_chosen_slot(slot, selected);
+                }
+                let ability_source = if bound_filter.excludes_ability_source() {
+                    let source =
+                        resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
+                    Some(source)
+                } else {
+                    resolve_ability_source()
+                };
+                let evaluated = self.evaluated_characteristics()?;
+                if matches!(
+                    zone,
+                    ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects
+                ) {
+                    let values = self.collect_resolution_zone_stats(
+                        *zone,
+                        bound_filter,
+                        *stat,
+                        controller,
+                        ability_source,
+                        cursor,
+                        &evaluated,
+                    );
+                    return Ok(op.evaluate(values.into_iter()));
+                }
+                let resolve_rp =
+                    |rp: crate::program::ResolvingPlayer| -> Result<SeatId, EffectError> {
+                        if rp == crate::program::ResolvingPlayer::Controller {
+                            Ok(controller)
+                        } else {
+                            self.resolving_player_at(rp, cursor)
+                        }
+                    };
+                let target_zones: Vec<ObjectZone> = match *zone {
+                    ValueZone::Battlefield => vec![ObjectZone::Battlefield],
+                    ValueZone::Graveyard(rp) => vec![ObjectZone::Graveyard(resolve_rp(rp)?)],
+                    ValueZone::Hand(rp) => vec![ObjectZone::Hand(resolve_rp(rp)?)],
+                    ValueZone::Library(rp) => vec![ObjectZone::Library(resolve_rp(rp)?)],
+                    ValueZone::AllGraveyards => self
+                        .window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .map(ObjectZone::Graveyard)
+                        .collect(),
+                    ValueZone::AllHands => self
+                        .window
+                        .participants()
+                        .iter()
+                        .copied()
+                        .map(ObjectZone::Hand)
+                        .collect(),
+                    ValueZone::OpponentsHands => self
+                        .combat_rules
+                        .opponents(self.window.participants(), controller)?
+                        .into_iter()
+                        .map(ObjectZone::Hand)
+                        .collect(),
+                    ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                    ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                        unreachable!("handled above")
+                    }
+                };
+                let owner_filter = match *zone {
+                    ValueZone::Exile(Some(rp)) => Some(resolve_rp(rp)?),
+                    _ => None,
+                };
+                let linked_only = matches!(zone, ValueZone::LinkedExile);
+                let excluded = BTreeSet::new();
+                let values = evaluated.objects.values().filter_map(|object| {
+                    if !target_zones.contains(&object.zone) {
+                        return None;
+                    }
+                    if let Some(req_owner) = owner_filter
+                        && object.owner != req_owner
+                    {
+                        return None;
+                    }
+                    if linked_only
+                        && !ability_source.is_some_and(|src| {
+                            self.characteristics
+                                .linked_exiles
+                                .get(&src)
+                                .is_some_and(|ids| ids.contains(&object.object))
+                                || self
+                                    .characteristics
+                                    .imprinted_cards
+                                    .get(&src)
+                                    .is_some_and(|ids| ids.contains(&object.object))
+                                || self
+                                    .characteristics
+                                    .ability_donors_in_exile
+                                    .get(&src)
+                                    .is_some_and(|ids| ids.contains(&object.object))
+                        })
+                    {
+                        return None;
+                    }
+                    if !self.matches_object_filter(
+                        bound_filter,
+                        object,
+                        controller,
+                        ability_source,
+                        &excluded,
+                        &evaluated,
+                    ) {
+                        return None;
+                    }
+                    self.read_live_object_stat(object.object, object, *stat)
                 });
                 Ok(op.evaluate(values))
             }
@@ -1503,6 +2295,50 @@ impl EffectWindow {
                             ))
                         }
                     }
+                }
+                (ValueObjectRef::LastMoved, stat) => {
+                    let Some(cur) = cursor.or_else(|| self.resolution_cursor()) else {
+                        return Ok(0.into());
+                    };
+                    let id = cur.results.last_moved_objects.first().copied();
+                    let snap = cur.results.last_action_snapshots.first();
+                    let lki = cur.results.last_action_lki.first();
+                    let evaluated = self.evaluated_characteristics()?;
+                    Ok(self
+                        .read_object_or_lki_stat(id, snap, lki, *stat, false, &evaluated)
+                        .unwrap_or_else(|| 0.into()))
+                }
+                (ValueObjectRef::LastDestroyed, stat) => {
+                    let Some(cur) = cursor.or_else(|| self.resolution_cursor()) else {
+                        return Ok(0.into());
+                    };
+                    let id = cur
+                        .results
+                        .destroyed_cards_to_graveyard
+                        .first()
+                        .copied()
+                        .or_else(|| cur.results.last_moved_objects.first().copied());
+                    let snap = cur
+                        .results
+                        .last_destroyed_lki
+                        .first()
+                        .or_else(|| cur.results.last_action_snapshots.first());
+                    let lki = cur.results.last_action_lki.first();
+                    let evaluated = self.evaluated_characteristics()?;
+                    Ok(self
+                        .read_object_or_lki_stat(id, snap, lki, *stat, true, &evaluated)
+                        .unwrap_or_else(|| 0.into()))
+                }
+                (ValueObjectRef::BoundObject(slot), stat) => {
+                    let Some(cur) = cursor.or_else(|| self.resolution_cursor()) else {
+                        return Ok(0.into());
+                    };
+                    let id = cur.env.objects(*slot).first().copied();
+                    let snap = cur.env.snapshots(*slot).first();
+                    let evaluated = self.evaluated_characteristics()?;
+                    Ok(self
+                        .read_object_or_lki_stat(id, snap, None, *stat, false, &evaluated)
+                        .unwrap_or_else(|| 0.into()))
                 }
                 (ValueObjectRef::TriggerSubject, stat) => {
                     let binding = cursor
@@ -3061,6 +3897,25 @@ impl EffectWindow {
                         ValueObjectRef::LastAmassedArmy => {
                             cursor.and_then(|c| c.results.last_amassed_army)
                         }
+                        ValueObjectRef::LastMoved => cursor.and_then(|c| {
+                            c.results.last_moved_objects.first().copied().or_else(|| {
+                                c.results.last_action_snapshots.first().map(|s| s.object)
+                            })
+                        }),
+                        ValueObjectRef::LastDestroyed => cursor.and_then(|c| {
+                            c.results
+                                .last_destroyed_lki
+                                .first()
+                                .map(|s| s.object)
+                                .or_else(|| c.results.destroyed_cards_to_graveyard.first().copied())
+                        }),
+                        ValueObjectRef::BoundObject(slot) => cursor.and_then(|c| {
+                            c.env
+                                .objects(*slot)
+                                .first()
+                                .copied()
+                                .or_else(|| c.env.snapshots(*slot).first().map(|s| s.object))
+                        }),
                         _ => None,
                     };
                     let Some(id) = target_id else {
@@ -3156,6 +4011,25 @@ impl EffectWindow {
                         ValueObjectRef::LastAmassedArmy => {
                             cursor.and_then(|c| c.results.last_amassed_army)
                         }
+                        ValueObjectRef::LastMoved => cursor.and_then(|c| {
+                            c.results.last_moved_objects.first().copied().or_else(|| {
+                                c.results.last_action_snapshots.first().map(|s| s.object)
+                            })
+                        }),
+                        ValueObjectRef::LastDestroyed => cursor.and_then(|c| {
+                            c.results
+                                .last_destroyed_lki
+                                .first()
+                                .map(|s| s.object)
+                                .or_else(|| c.results.destroyed_cards_to_graveyard.first().copied())
+                        }),
+                        ValueObjectRef::BoundObject(slot) => cursor.and_then(|c| {
+                            c.env
+                                .objects(*slot)
+                                .first()
+                                .copied()
+                                .or_else(|| c.env.snapshots(*slot).first().map(|s| s.object))
+                        }),
                         _ => None,
                     };
                     let Some(id) = target_id else {
@@ -3446,6 +4320,9 @@ impl EffectWindow {
                                         })
                                         .count()
                                 }),
+                            ValueZone::Bound(_)
+                            | ValueZone::LastMoved
+                            | ValueZone::TriggerSubjects => 0,
                         }
                     };
                     let own = count_for(seat);
@@ -3880,6 +4757,22 @@ impl EffectWindow {
                         StackKind::CardSpell(id) => Some(*id),
                         _ => None,
                     });
+                    if matches!(
+                        zone,
+                        ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects
+                    ) {
+                        let mvs = self.collect_resolution_zone_stats(
+                            *zone,
+                            **filter,
+                            ObjectStatKind::ManaValue,
+                            controller,
+                            ability_source,
+                            cursor,
+                            &evaluated,
+                        );
+                        let distinct: BTreeSet<RulesInteger> = mvs.into_iter().collect();
+                        return Ok(RulesInteger::from_usize(distinct.len()));
+                    }
                     let resolve_rp =
                         |rp: crate::program::ResolvingPlayer| -> Result<SeatId, EffectError> {
                             if rp == crate::program::ResolvingPlayer::Controller {
@@ -3920,6 +4813,9 @@ impl EffectWindow {
                             .map(ObjectZone::Hand)
                             .collect(),
                         ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                        ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                            unreachable!("handled above")
+                        }
                     };
                     let owner_filter = match zone {
                         ValueZone::Exile(Some(rp)) => Some(resolve_rp(*rp)?),
@@ -3976,6 +4872,271 @@ impl EffectWindow {
                         StackKind::CardSpell(id) => Some(*id),
                         _ => None,
                     });
+                    if matches!(
+                        zone,
+                        ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects
+                    ) {
+                        let cur = cursor.or_else(|| self.resolution_cursor());
+                        let mut distinct: BTreeSet<CardType> = BTreeSet::new();
+                        match *zone {
+                            ValueZone::Bound(slot) => {
+                                if let Some(c) = cur {
+                                    let objs = c.env.objects(slot);
+                                    let snaps = c.env.snapshots(slot);
+                                    if !objs.is_empty() {
+                                        for (idx, &id) in objs.iter().enumerate() {
+                                            let snap = snaps
+                                                .iter()
+                                                .find(|s| s.object == id)
+                                                .or_else(|| snaps.get(idx));
+                                            if self.object_or_lki_passes_filter(
+                                                Some(id),
+                                                None,
+                                                snap,
+                                                **filter,
+                                                controller,
+                                                ability_source,
+                                                &evaluated,
+                                            ) {
+                                                if let Some(live) = evaluated.get(id)
+                                                    && !(snap.is_some_and(|s| {
+                                                        s.zone == ObjectZone::Battlefield
+                                                    }) && live.zone != ObjectZone::Battlefield)
+                                                {
+                                                    distinct
+                                                        .extend(live.current_types.iter().copied());
+                                                } else if let Some(s) = snap {
+                                                    distinct.extend(s.card_types.iter().copied());
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        for s in snaps {
+                                            if self.snapshot_matches_filter(
+                                                s,
+                                                **filter,
+                                                controller,
+                                                ability_source,
+                                            ) {
+                                                distinct.extend(s.card_types.iter().copied());
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            ValueZone::LastMoved => {
+                                if let Some(c) = cur {
+                                    let objs = &c.results.last_moved_objects;
+                                    let lkis = &c.results.last_action_lki;
+                                    let snaps = &c.results.last_action_snapshots;
+                                    let len = objs.len().max(lkis.len()).max(snaps.len());
+                                    for idx in 0..len {
+                                        let id = objs.get(idx).copied();
+                                        let lki = id
+                                            .and_then(|oid| lkis.iter().find(|ch| ch.object == oid))
+                                            .or_else(|| lkis.get(idx));
+                                        let snap = id
+                                            .and_then(|oid| snaps.iter().find(|s| s.object == oid))
+                                            .or_else(|| snaps.get(idx));
+                                        if self.object_or_lki_passes_filter(
+                                            id,
+                                            lki,
+                                            snap,
+                                            **filter,
+                                            controller,
+                                            ability_source,
+                                            &evaluated,
+                                        ) {
+                                            if let Some(oid) = id
+                                                && let Some(live) = evaluated.get(oid)
+                                                && !((lki.is_some_and(|ch| {
+                                                    ch.zone == ObjectZone::Battlefield
+                                                }) || snap.is_some_and(|s| {
+                                                    s.zone == ObjectZone::Battlefield
+                                                })) && live.zone != ObjectZone::Battlefield)
+                                            {
+                                                distinct.extend(live.current_types.iter().copied());
+                                            } else if let Some(ch) = lki {
+                                                distinct.extend(ch.current_types.iter().copied());
+                                            } else if let Some(s) = snap {
+                                                distinct.extend(s.card_types.iter().copied());
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            ValueZone::TriggerSubjects => {
+                                if let Some(binding) = cur
+                                    .and_then(|c| self.execution_bindings(c.entry))
+                                    .and_then(|b| b.trigger.as_ref())
+                                {
+                                    for member in binding.causes.members() {
+                                        match &member.related {
+                                            crate::occurrence::TriggerRelated::DeclaredSubtypeAttackers(ids)
+                                            | crate::occurrence::TriggerRelated::AttackGroup {
+                                                creatures: ids,
+                                                ..
+                                            } => {
+                                                for &id in ids {
+                                                    if let Some(live) = evaluated.get(id)
+                                                        && self.matches_object_filter(
+                                                            **filter,
+                                                            live,
+                                                            controller,
+                                                            ability_source,
+                                                            &excluded,
+                                                            &evaluated,
+                                                        )
+                                                    {
+                                                        distinct.extend(
+                                                            live.current_types.iter().copied(),
+                                                        );
+                                                    }
+                                                }
+                                            }
+                                            crate::occurrence::TriggerRelated::ZoneChange {
+                                                before,
+                                                after,
+                                            } => {
+                                                let left_bf =
+                                                    before.object.zone() == ObjectZone::Battlefield
+                                                        && after.object.zone()
+                                                            != ObjectZone::Battlefield;
+                                                if left_bf {
+                                                    if filter.matches_appearance(
+                                                        &binding.source,
+                                                        controller,
+                                                        before,
+                                                    ) {
+                                                        distinct
+                                                            .extend(before.types.iter().copied());
+                                                    }
+                                                } else if let Some(live) =
+                                                    evaluated.get(after.object.id())
+                                                {
+                                                    if self.matches_object_filter(
+                                                        **filter,
+                                                        live,
+                                                        controller,
+                                                        ability_source,
+                                                        &excluded,
+                                                        &evaluated,
+                                                    ) {
+                                                        distinct.extend(
+                                                            live.current_types.iter().copied(),
+                                                        );
+                                                    }
+                                                } else if filter.matches_appearance(
+                                                    &binding.source,
+                                                    controller,
+                                                    after,
+                                                ) {
+                                                    distinct.extend(after.types.iter().copied());
+                                                }
+                                            }
+                                            crate::occurrence::TriggerRelated::TokenCreated {
+                                                after,
+                                                ..
+                                            } => {
+                                                if let Some(live) = evaluated.get(after.object.id())
+                                                {
+                                                    if self.matches_object_filter(
+                                                        **filter,
+                                                        live,
+                                                        controller,
+                                                        ability_source,
+                                                        &excluded,
+                                                        &evaluated,
+                                                    ) {
+                                                        distinct.extend(
+                                                            live.current_types.iter().copied(),
+                                                        );
+                                                    }
+                                                } else if filter.matches_appearance(
+                                                    &binding.source,
+                                                    controller,
+                                                    after,
+                                                ) {
+                                                    distinct.extend(after.types.iter().copied());
+                                                }
+                                            }
+                                            crate::occurrence::TriggerRelated::Discard {
+                                                before,
+                                                after,
+                                                ..
+                                            } => {
+                                                if let Some(live) = evaluated.get(after.object.id())
+                                                {
+                                                    if self.matches_object_filter(
+                                                        **filter,
+                                                        live,
+                                                        controller,
+                                                        ability_source,
+                                                        &excluded,
+                                                        &evaluated,
+                                                    ) {
+                                                        distinct.extend(
+                                                            live.current_types.iter().copied(),
+                                                        );
+                                                    }
+                                                } else if filter.matches_appearance(
+                                                    &binding.source,
+                                                    controller,
+                                                    before,
+                                                ) {
+                                                    distinct.extend(before.types.iter().copied());
+                                                }
+                                            }
+                                            crate::occurrence::TriggerRelated::SpellCast(cast) => {
+                                                if let Some(live) =
+                                                    evaluated.get(cast.spell().object.id())
+                                                {
+                                                    if self.matches_object_filter(
+                                                        **filter,
+                                                        live,
+                                                        controller,
+                                                        ability_source,
+                                                        &excluded,
+                                                        &evaluated,
+                                                    ) {
+                                                        distinct.extend(
+                                                            live.current_types.iter().copied(),
+                                                        );
+                                                    }
+                                                } else if filter.matches_appearance(
+                                                    &binding.source,
+                                                    controller,
+                                                    cast.spell(),
+                                                ) {
+                                                    distinct.extend(
+                                                        cast.spell().types.iter().copied(),
+                                                    );
+                                                }
+                                            }
+                                            _ => {
+                                                if let Some(id) = member.subject_object_id()
+                                                    && let Some(live) = evaluated.get(id)
+                                                    && self.matches_object_filter(
+                                                        **filter,
+                                                        live,
+                                                        controller,
+                                                        ability_source,
+                                                        &excluded,
+                                                        &evaluated,
+                                                    )
+                                                {
+                                                    distinct
+                                                        .extend(live.current_types.iter().copied());
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                        return Ok(RulesInteger::from_usize(distinct.len()));
+                    }
                     let resolve_rp =
                         |rp: crate::program::ResolvingPlayer| -> Result<SeatId, EffectError> {
                             if rp == crate::program::ResolvingPlayer::Controller {
@@ -4016,6 +5177,9 @@ impl EffectWindow {
                             .map(ObjectZone::Hand)
                             .collect(),
                         ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                        ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                            unreachable!("handled above")
+                        }
                     };
                     let owner_filter = match zone {
                         ValueZone::Exile(Some(rp)) => Some(resolve_rp(*rp)?),
@@ -4581,8 +5745,10 @@ impl EffectWindow {
                     };
                     Ok(val)
                 }
-                EventValueKind::TriggeringSpellManaSpent => {
+                EventValueKind::TriggeringSpellManaSpent
+                | EventValueKind::TriggerSpellManaSpent => {
                     let val = cursor
+                        .or_else(|| self.resolution_cursor())
                         .and_then(|c| self.execution_bindings(c.entry))
                         .and_then(|b| b.trigger.as_ref())
                         .and_then(|t| t.causes.members().first())
@@ -4602,6 +5768,43 @@ impl EffectWindow {
                         })
                         .unwrap_or_else(|| 0.into());
                     Ok(val)
+                }
+                EventValueKind::PaidEnergy => {
+                    if let Some(amount) = cursor
+                        .or_else(|| self.resolution_cursor())
+                        .and_then(|c| c.results.paid_energy.clone())
+                    {
+                        return Ok(amount);
+                    }
+                    let from_payload = cursor
+                        .or_else(|| self.resolution_cursor())
+                        .map(|c| c.entry)
+                        .or_else(|| {
+                            self.window
+                                .resolving()
+                                .map(crate::stack_window::StackEntry::id)
+                        })
+                        .and_then(|eid| match self.payloads.get(&eid) {
+                            Some(StackPayload::Instructions(p)) => p.paid_energy.clone(),
+                            _ => None,
+                        });
+                    Ok(from_payload.unwrap_or_else(|| 0.into()))
+                }
+                EventValueKind::TriggerEventCount => {
+                    let total = cursor
+                        .or_else(|| self.resolution_cursor())
+                        .and_then(|c| self.execution_bindings(c.entry))
+                        .and_then(|b| b.trigger.as_ref())
+                        .map(|t| {
+                            t.causes
+                                .members()
+                                .iter()
+                                .fold(RulesInteger::from(0), |acc, member| {
+                                    acc.plus(&member.event_count())
+                                })
+                        })
+                        .unwrap_or_else(|| 0.into());
+                    Ok(total)
                 }
                 EventValueKind::TriggeringSpellTreasureManaSpent
                 | EventValueKind::TriggeringSpellSnowManaSpent

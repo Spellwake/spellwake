@@ -1987,6 +1987,9 @@ fn related(value: &TriggerRelated) -> Value {
         TriggerRelated::CounterSource(object) => {
             json!({"tag":"CounterSource","object":opaque(object)})
         }
+        TriggerRelated::CounterDelta { object, delta } => {
+            json!({"tag":"CounterDelta","object":opaque(object),"delta":delta})
+        }
         TriggerRelated::AttackGroup {
             attacked,
             creatures,

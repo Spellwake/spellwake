@@ -573,6 +573,11 @@ pub enum TriggerRelated {
     /// A permanent observed as a target, bound without targeting it with the trigger.
     TargetedPermanent(ObjectId),
     CounterSource(ObjectId),
+    /// Object and exact positive counter delta observed by a counter-change trigger.
+    CounterDelta {
+        object: ObjectId,
+        delta: RulesInteger,
+    },
     StateTriggerSource(ObjectId),
     Phased(ObjectId),
     Mutated(ObjectId),
@@ -3050,6 +3055,7 @@ impl TriggerState {
                     object,
                     ability_id,
                     granting_effect,
+                    before,
                     after,
                     &mut members,
                 )?;
@@ -3170,6 +3176,7 @@ impl TriggerState {
                         delay.source.object.id(),
                         synth_ability.id,
                         None,
+                        before,
                         after,
                         &mut members,
                     )?;
@@ -3990,6 +3997,7 @@ impl TriggerState {
                         synth_id,
                         ability.id,
                         None,
+                        before,
                         after,
                         &mut members,
                     )?;

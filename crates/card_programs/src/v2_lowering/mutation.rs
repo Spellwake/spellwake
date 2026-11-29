@@ -301,8 +301,10 @@ pub(crate) fn lower_object_mutation(
             }
             let dur = atoms::lower_duration(duration)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
-            let (granted, activated_restricted) =
-                card::lower_granted_face_with_restrictions(face, ctx)?;
+            let (granted, activated_restricted) = ctx
+                .with_granted_ability_ctx(true, |inner_ctx| {
+                    card::lower_granted_face_with_restrictions(face, inner_ctx)
+                })?;
             let mut parts = Vec::new();
             let mut used_buckets = BTreeSet::new();
             let mut extra_continuous = Vec::new();
@@ -616,7 +618,9 @@ pub(crate) fn lower_object_mutation(
             let dur = atoms::lower_duration(duration)?;
             let receiver = lower_mutation_subject_query(subject, acc, ctx)?;
             let donor = lower_mutation_subject_query(source, acc, ctx)?;
-            let exc = token::lower_copy_exceptions(exceptions, ctx)?;
+            let exc = ctx.with_granted_ability_ctx(false, |inner_ctx| {
+                token::lower_copy_exceptions(exceptions, inner_ctx)
+            })?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::become_copy(receiver, donor, dur, exc),
             )));
@@ -1262,6 +1266,7 @@ fn lower_player_mutation_inner(
             acc.push(Instruction::MutatePlayer(Box::new(
                 MutatePlayerSpec::amass_dynamic(ps, army, sub_id, amount_expr),
             )));
+            ctx.last_amassed_army = true;
             Ok(())
         }
         v2::PlayerMutation::Retarget {
@@ -1402,7 +1407,9 @@ fn lower_player_mutation_inner(
                 )));
                 return Ok(());
             }
-            let granted = card::lower_granted_face(face, ctx)?;
+            let granted = ctx.with_granted_ability_ctx(false, |inner_ctx| {
+                card::lower_granted_face(face, inner_ctx)
+            })?;
             if !granted.keywords.is_empty()
                 || !granted.activated.is_empty()
                 || !granted.mana.is_empty()
@@ -2900,6 +2907,7 @@ fn lower_scaled_player_action(
             Ok(())
         }
         v2::ScaledPlayerAction::Blight => {
+            effect::register_value_expr_player_targets(amount, acc, ctx)?;
             let rp = atoms::lower_resolving_player(player, acc, ctx)?;
             let amt = value::lower_value_expr(amount, ctx)?;
             acc.push(Instruction::MutatePlayer(Box::new(
@@ -3084,6 +3092,7 @@ fn lower_inline_pay_cost(
             acc.push(Instruction::MutatePlayer(Box::new(
                 MutatePlayerSpec::pay_counter(ps, EngineCounterKind::Energy, amt),
             )));
+            ctx.last_energy_paid = true;
             Ok(())
         }
         v2::Cost::Mana(mc)
@@ -3100,6 +3109,7 @@ fn lower_inline_pay_cost(
             acc.push(Instruction::MutatePlayer(Box::new(
                 MutatePlayerSpec::pay_counter(ps, EngineCounterKind::Energy, amt),
             )));
+            ctx.last_energy_paid = true;
             Ok(())
         }
         v2::Cost::ScaledMana { base, scale }
@@ -3120,6 +3130,7 @@ fn lower_inline_pay_cost(
             acc.push(Instruction::MutatePlayer(Box::new(
                 MutatePlayerSpec::pay_counter(ps, EngineCounterKind::Energy, amt),
             )));
+            ctx.last_energy_paid = true;
             Ok(())
         }
         v2::Cost::Mana(_) | v2::Cost::ScaledMana { .. } => {
@@ -3705,6 +3716,10 @@ fn emit_object_mutation_selected(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    // Preserve outer antecedents (such as TriggerSubject on Yorvo) when mutating Source,
+    // AttachedHost, or TriggerSubject in place with ZoneSelection::All; always bind group
+    // queries and prompted/random selections so downstream "that much" / "tapped this way"
+    // references observe the exact mutated objects and LKI snapshots.
     let bind_as_last_moved = matches!(
         source,
         ObjectQuery::ZoneScan { .. }
@@ -3713,7 +3728,14 @@ fn emit_object_mutation_selected(
             | ObjectQuery::Intersect(_, _)
             | ObjectQuery::Filtered { .. }
             | ObjectQuery::Take { .. }
-    ) || ctx.last_moved_binding.is_none();
+    ) || matches!(
+        selection,
+        ZoneSelection::Prompt { .. } | ZoneSelection::Random { .. }
+    ) || (ctx.last_moved_binding.is_none()
+        && !matches!(
+            source,
+            ObjectQuery::Source | ObjectQuery::AttachedHost | ObjectQuery::TriggerSubject
+        ));
     let mut spec = MutateObjectSpec::with_selection(source, selection, op);
     let ok = ctx.alloc_binding()?;
     if bind_as_last_moved {

@@ -310,7 +310,11 @@ impl EffectWindow {
             }
             ExtraActivationCost::PayEnergy(n) => {
                 let needed = RulesInteger::from(i64::from(*n));
-                self.pay_energy_at_cut(actor, needed, cause.clone(), turn, append)?;
+                self.pay_energy_at_cut(actor, needed.clone(), cause.clone(), turn, append)?;
+                if let Some(StackPayload::Instructions(value)) = self.payloads.get_mut(&entry) {
+                    let prev = value.paid_energy.clone().unwrap_or_else(|| 0.into());
+                    value.paid_energy = Some(prev.plus(&needed));
+                }
             }
             ExtraActivationCost::PayEnergyExpr(expr) => {
                 let needed = if expr.is_chosen_x() {
@@ -319,7 +323,11 @@ impl EffectWindow {
                     self.resolve_value_expr(actor, expr)?
                 }
                 .max(0.into());
-                self.pay_energy_at_cut(actor, needed, cause.clone(), turn, append)?;
+                self.pay_energy_at_cut(actor, needed.clone(), cause.clone(), turn, append)?;
+                if let Some(StackPayload::Instructions(value)) = self.payloads.get_mut(&entry) {
+                    let prev = value.paid_energy.clone().unwrap_or_else(|| 0.into());
+                    value.paid_energy = Some(prev.plus(&needed));
+                }
             }
             ExtraActivationCost::Mill(count) => {
                 let needed = usize::from(count.get());

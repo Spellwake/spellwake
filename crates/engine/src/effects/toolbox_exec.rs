@@ -1,6 +1,6 @@
 //! Execution engine for the Universal Rules Toolbox primitives.
 
-mod eval;
+pub(in crate::effects) mod eval;
 mod life_damage;
 mod mutate;
 mod prompt;
@@ -889,6 +889,16 @@ impl EffectWindow {
         let controller = entry.controller();
         match instruction {
             Instruction::BindEnv { binding, value } => {
+                let bound_snaps = if let ExecValue::Objects(ref ids) = *value {
+                    let eval = self.evaluated_characteristics()?;
+                    Some(
+                        ids.iter()
+                            .filter_map(|&id| self.capture_object_snapshot(id, &eval))
+                            .collect::<Vec<_>>(),
+                    )
+                } else {
+                    None
+                };
                 if let Some(cur) = self.resolution_cursor_mut() {
                     if binding == crate::toolbox::BindingId::LOOP_PLAYER {
                         cur.results.loop_player = match value.as_ref() {
@@ -897,6 +907,9 @@ impl EffectWindow {
                         };
                     }
                     cur.env.bind(binding, *value);
+                    if let Some(snaps) = bound_snaps {
+                        cur.env.bind_snapshots(binding, snaps);
+                    }
                 }
                 self.advance_instruction()?;
                 Ok(StepOutcome::Continue)

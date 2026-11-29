@@ -1723,6 +1723,10 @@ impl EffectWindow {
                         last_moved_objects: cursor.results.last_moved_objects.clone(),
                         last_moved_controllers: cursor.results.last_moved_controllers.clone(),
                         last_action_count: cursor.results.last_action_count.clone(),
+                        last_action_lki: cursor.results.last_action_lki.clone(),
+                        last_action_snapshots: cursor.results.last_action_snapshots.clone(),
+                        last_destroyed_lki: cursor.results.last_destroyed_lki.clone(),
+                        paid_energy: cursor.results.paid_energy.clone(),
                     });
             self.emit_from(
                 crate::occurrence::EventCause::Instruction {

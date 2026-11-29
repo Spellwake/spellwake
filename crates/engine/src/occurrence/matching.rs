@@ -543,6 +543,7 @@ fn member_event_context(
         | TriggerRelated::AttackedAlone(id)
         | TriggerRelated::TargetedPermanent(id)
         | TriggerRelated::CounterSource(id)
+        | TriggerRelated::CounterDelta { object: id, .. }
         | TriggerRelated::StateTriggerSource(id)
         | TriggerRelated::Phased(id)
         | TriggerRelated::Mutated(id)
@@ -984,6 +985,15 @@ trait AppearanceFilterExt {
         object: &SupportedAppearance,
         after: &RulesView<'_>,
     ) -> bool;
+
+    fn matches_appearance_with_views(
+        self,
+        source: &SupportedAppearance,
+        controller: SeatId,
+        object: &SupportedAppearance,
+        after: &RulesView<'_>,
+        stat_view: &RulesView<'_>,
+    ) -> bool;
 }
 
 impl AppearanceFilterExt for ObjectFilter {
@@ -994,7 +1004,105 @@ impl AppearanceFilterExt for ObjectFilter {
         object: &SupportedAppearance,
         after: &RulesView<'_>,
     ) -> bool {
+        self.matches_appearance_with_views(source, controller, object, after, after)
+    }
+
+    fn matches_appearance_with_views(
+        self,
+        source: &SupportedAppearance,
+        controller: SeatId,
+        object: &SupportedAppearance,
+        after: &RulesView<'_>,
+        stat_view: &RulesView<'_>,
+    ) -> bool {
         let clause_ok = |mut clause: crate::program::ObjectClause| -> bool {
+            let global_stat = clause
+                .flags
+                .contains(ObjectFilterFlags::GREATEST_STAT_GLOBAL);
+            let cand_zone = object.object.zone();
+            let cand_ctrl = object.object.controller();
+            let in_stat_scope = |o: &crate::characteristics::ObjectCharacteristics| -> bool {
+                if global_stat {
+                    match cand_zone {
+                        ObjectZone::Graveyard(_) => matches!(o.zone, ObjectZone::Graveyard(_)),
+                        _ => o.zone == cand_zone,
+                    }
+                } else {
+                    o.zone == cand_zone && o.controller == cand_ctrl
+                }
+            };
+            if clause.flags.contains(ObjectFilterFlags::GREATEST_POWER) {
+                let Some(pt) = object.current_power_toughness.as_ref() else {
+                    return false;
+                };
+                let max_power = stat_view
+                    .evaluated
+                    .objects
+                    .values()
+                    .filter(|o| in_stat_scope(o) && o.has_type(CardType::Creature))
+                    .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
+                    .max();
+                if max_power != Some(&pt.power) {
+                    return false;
+                }
+            }
+            if clause.flags.contains(ObjectFilterFlags::LEAST_POWER) {
+                let Some(pt) = object.current_power_toughness.as_ref() else {
+                    return false;
+                };
+                let min_power = stat_view
+                    .evaluated
+                    .objects
+                    .values()
+                    .filter(|o| in_stat_scope(o) && o.has_type(CardType::Creature))
+                    .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
+                    .min();
+                if min_power != Some(&pt.power) {
+                    return false;
+                }
+            }
+            if clause.flags.contains(ObjectFilterFlags::GREATEST_TOUGHNESS) {
+                let Some(pt) = object.current_power_toughness.as_ref() else {
+                    return false;
+                };
+                let max_toughness = stat_view
+                    .evaluated
+                    .objects
+                    .values()
+                    .filter(|o| in_stat_scope(o) && o.has_type(CardType::Creature))
+                    .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.toughness))
+                    .max();
+                if max_toughness != Some(&pt.toughness) {
+                    return false;
+                }
+            }
+            if clause
+                .flags
+                .contains(ObjectFilterFlags::GREATEST_MANA_VALUE)
+            {
+                let Some(my_mv) = stat_view
+                    .evaluated
+                    .get(object.object.id())
+                    .map(|c| &c.defined.mana_value)
+                else {
+                    return false;
+                };
+                let max_mv = stat_view
+                    .evaluated
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        in_stat_scope(o)
+                            && clause.any_types.matches_any(&o.current_types)
+                            && clause.required_types.matches_all(&o.current_types)
+                            && clause.forbidden_types.matches_none(&o.current_types)
+                    })
+                    .map(|o| &o.defined.mana_value)
+                    .max();
+                if max_mv != Some(my_mv) {
+                    return false;
+                }
+            }
             if clause.flags.contains(ObjectFilterFlags::DIED_THIS_TURN)
                 && !after
                     .characteristics
@@ -1106,6 +1214,7 @@ pub(super) fn match_trigger_event(
     object: ObjectId,
     ability_id: TriggeredAbilityId,
     granting_effect: Option<crate::characteristics::EffectInstanceKey>,
+    before: &RulesView<'_>,
     after: &RulesView<'_>,
     members: &mut Vec<TriggerCauseMember>,
 ) -> Result<(), TriggerError> {
@@ -1123,6 +1232,7 @@ pub(super) fn match_trigger_event(
                 object,
                 ability_id,
                 granting_effect,
+                before,
                 after,
                 members,
             )?;
@@ -1275,11 +1385,53 @@ pub(super) fn match_trigger_event(
                             after_appearance.object.controller(),
                         ) =>
                     {
+                        let delta = match req_kind {
+                            None => added.plus_one.plus(&added.minus_one),
+                            Some(crate::effects::CounterKind::PlusOne) => added.plus_one.clone(),
+                            Some(crate::effects::CounterKind::MinusOne) => added.minus_one.clone(),
+                            Some(_) => 0.into(),
+                        };
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(controller),
-                            related: TriggerRelated::CounterSource(*recipient),
+                            related: TriggerRelated::CounterDelta {
+                                object: *recipient,
+                                delta,
+                            },
                         });
+                    }
+                    RulesOccurrence::PowerToughnessCountersRemoved {
+                        object: recipient,
+                        before: old_pt,
+                        after: new_pt,
+                    } if !*req_added
+                        && after
+                            .appearance(*recipient)
+                            .or_else(|| before.appearance(*recipient))
+                            .is_some_and(|app| {
+                                subject
+                                    .matches_appearance_with_names(source, controller, &app, after)
+                                    && actor_matches(app.object.zone(), app.object.controller())
+                            }) =>
+                    {
+                        let removed_plus = old_pt.plus_one.minus(&new_pt.plus_one).max(0.into());
+                        let removed_minus = old_pt.minus_one.minus(&new_pt.minus_one).max(0.into());
+                        let delta = match req_kind {
+                            None => removed_plus.plus(&removed_minus),
+                            Some(crate::effects::CounterKind::PlusOne) => removed_plus,
+                            Some(crate::effects::CounterKind::MinusOne) => removed_minus,
+                            Some(_) => 0.into(),
+                        };
+                        if delta.is_positive() {
+                            members.push(TriggerCauseMember {
+                                occurrence: occurrence.id,
+                                related_player: Some(controller),
+                                related: TriggerRelated::CounterDelta {
+                                    object: *recipient,
+                                    delta,
+                                },
+                            });
+                        }
                     }
                     RulesOccurrence::PermanentCounterChanged {
                         object: recipient,
@@ -1292,15 +1444,27 @@ pub(super) fn match_trigger_event(
                         } else {
                             new_cnt < old_cnt
                         })
-                        && after.appearance(*recipient).is_some_and(|app| {
-                            subject.matches_appearance_with_names(source, controller, &app, after)
-                                && actor_matches(app.object.zone(), app.object.controller())
-                        }) =>
+                        && after
+                            .appearance(*recipient)
+                            .or_else(|| before.appearance(*recipient))
+                            .is_some_and(|app| {
+                                subject
+                                    .matches_appearance_with_names(source, controller, &app, after)
+                                    && actor_matches(app.object.zone(), app.object.controller())
+                            }) =>
                     {
+                        let delta = if *req_added {
+                            new_cnt.minus(old_cnt)
+                        } else {
+                            old_cnt.minus(new_cnt)
+                        };
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(controller),
-                            related: TriggerRelated::CounterSource(*recipient),
+                            related: TriggerRelated::CounterDelta {
+                                object: *recipient,
+                                delta,
+                            },
                         });
                     }
                     RulesOccurrence::ChargeCountersChanged {
@@ -1313,15 +1477,27 @@ pub(super) fn match_trigger_event(
                         } else {
                             new_cnt < old_cnt
                         })
-                        && after.appearance(*recipient).is_some_and(|app| {
-                            subject.matches_appearance_with_names(source, controller, &app, after)
-                                && actor_matches(app.object.zone(), app.object.controller())
-                        }) =>
+                        && after
+                            .appearance(*recipient)
+                            .or_else(|| before.appearance(*recipient))
+                            .is_some_and(|app| {
+                                subject
+                                    .matches_appearance_with_names(source, controller, &app, after)
+                                    && actor_matches(app.object.zone(), app.object.controller())
+                            }) =>
                     {
+                        let delta = if *req_added {
+                            new_cnt.minus(old_cnt)
+                        } else {
+                            old_cnt.minus(new_cnt)
+                        };
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(controller),
-                            related: TriggerRelated::CounterSource(*recipient),
+                            related: TriggerRelated::CounterDelta {
+                                object: *recipient,
+                                delta,
+                            },
                         });
                     }
                     RulesOccurrence::LoyaltyCountersChanged {
@@ -1334,15 +1510,27 @@ pub(super) fn match_trigger_event(
                         } else {
                             new_cnt < old_cnt
                         })
-                        && after.appearance(*recipient).is_some_and(|app| {
-                            subject.matches_appearance_with_names(source, controller, &app, after)
-                                && actor_matches(app.object.zone(), app.object.controller())
-                        }) =>
+                        && after
+                            .appearance(*recipient)
+                            .or_else(|| before.appearance(*recipient))
+                            .is_some_and(|app| {
+                                subject
+                                    .matches_appearance_with_names(source, controller, &app, after)
+                                    && actor_matches(app.object.zone(), app.object.controller())
+                            }) =>
                     {
+                        let delta = if *req_added {
+                            new_cnt.minus(old_cnt)
+                        } else {
+                            old_cnt.minus(new_cnt)
+                        };
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(controller),
-                            related: TriggerRelated::CounterSource(*recipient),
+                            related: TriggerRelated::CounterDelta {
+                                object: *recipient,
+                                delta,
+                            },
                         });
                     }
                     _ => {}
@@ -1388,7 +1576,10 @@ pub(super) fn match_trigger_event(
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(controller),
-                            related: TriggerRelated::CounterSource(*recipient),
+                            related: TriggerRelated::CounterDelta {
+                                object: *recipient,
+                                delta: added.plus_one.clone(),
+                            },
                         });
                     }
                 }
@@ -1401,10 +1592,17 @@ pub(super) fn match_trigger_event(
                             .as_ref()
                             .is_some_and(|counters| counters.plus_one.is_positive()) =>
                 {
+                    let delta = created
+                        .battlefield_counters
+                        .as_ref()
+                        .map_or_else(|| 1.into(), |c| c.plus_one.clone());
                     members.push(TriggerCauseMember {
                         occurrence: occurrence.id,
                         related_player: Some(controller),
-                        related: TriggerRelated::CounterSource(created.object.id()),
+                        related: TriggerRelated::CounterDelta {
+                            object: created.object.id(),
+                            delta,
+                        },
                     });
                 }
                 _ => {}
@@ -2747,7 +2945,13 @@ pub(super) fn match_trigger_event(
                         change.before.object.zone() != ObjectZone::Battlefield
                     }
                 }
-                && subject.matches_appearance_with_names(source, controller, &change.before, after)
+                && subject.matches_appearance_with_views(
+                    source,
+                    controller,
+                    &change.before,
+                    after,
+                    before,
+                )
             {
                 let related_player = change
                     .before
@@ -2768,7 +2972,13 @@ pub(super) fn match_trigger_event(
             if let RulesOccurrence::ZoneChange(change) = value
                 && change.before.object.zone() == ObjectZone::Battlefield
                 && matches!(change.after.object.zone(), ObjectZone::Hand(_))
-                && subject.matches_appearance_with_names(source, controller, &change.before, after)
+                && subject.matches_appearance_with_views(
+                    source,
+                    controller,
+                    &change.before,
+                    after,
+                    before,
+                )
             {
                 let related_player = change
                     .before
@@ -2793,7 +3003,13 @@ pub(super) fn match_trigger_event(
                 && let ObjectZone::Graveyard(owner) = change.before.object.zone()
                 && change.after.object.zone() != ObjectZone::Graveyard(owner)
                 && player_matches(*relation, controller, owner, after)
-                && subject.matches_appearance_with_names(source, controller, &change.before, after)
+                && subject.matches_appearance_with_views(
+                    source,
+                    controller,
+                    &change.before,
+                    after,
+                    before,
+                )
             {
                 members.push(TriggerCauseMember {
                     occurrence: occurrence.id,
@@ -2809,17 +3025,19 @@ pub(super) fn match_trigger_event(
         | TriggerEvent::LeavesBattlefieldWithoutDying { subject } => {
             let without_dying = matches!(event, TriggerEvent::LeavesBattlefieldWithoutDying { .. });
             match value {
-                RulesOccurrence::PermanentLeftGame { before }
-                    if subject.matches_appearance_with_names(source, controller, before, after) =>
+                RulesOccurrence::PermanentLeftGame { before: departed }
+                    if subject.matches_appearance_with_views(
+                        source, controller, departed, after, before,
+                    ) =>
                 {
-                    let departing_controller = before
+                    let departing_controller = departed
                         .object
                         .controller()
                         .ok_or(TriggerError::InvalidWorld)?;
                     members.push(TriggerCauseMember {
                         occurrence: occurrence.id,
                         related_player: Some(departing_controller),
-                        related: TriggerRelated::LeftGame(before.object.id()),
+                        related: TriggerRelated::LeftGame(departed.object.id()),
                     });
                 }
                 RulesOccurrence::ZoneChange(change)
@@ -2827,11 +3045,12 @@ pub(super) fn match_trigger_event(
                         && change.after.object.zone() != ObjectZone::Battlefield
                         && (!without_dying
                             || !matches!(change.after.object.zone(), ObjectZone::Graveyard(_)))
-                        && subject.matches_appearance_with_names(
+                        && subject.matches_appearance_with_views(
                             source,
                             controller,
                             &change.before,
                             after,
+                            before,
                         ) =>
                 {
                     members.push(TriggerCauseMember {
@@ -2867,11 +3086,12 @@ pub(super) fn match_trigger_event(
                 DiesTriggerMode::ToControllerGraveyard => {
                     let ok = change.after.object.zone() == ObjectZone::Graveyard(controller)
                         && change.before.is_creature()
-                        && subject.matches_appearance_with_names(
+                        && subject.matches_appearance_with_views(
                             source,
                             controller,
                             &change.before,
                             after,
+                            before,
                         );
                     (ok, Some(controller))
                 }
@@ -2888,11 +3108,12 @@ pub(super) fn match_trigger_event(
                 }
                 DiesTriggerMode::DamagedByAttachedHost => {
                     let ok = change.before.is_creature()
-                        && subject.matches_appearance_with_names(
+                        && subject.matches_appearance_with_views(
                             source,
                             controller,
                             &change.before,
                             after,
+                            before,
                         )
                         && matches!(
                             source.attached_to,
@@ -2912,11 +3133,12 @@ pub(super) fn match_trigger_event(
                     (ok, None)
                 }
                 DiesTriggerMode::Permanent | DiesTriggerMode::OrCommandZone => {
-                    let ok = subject.matches_appearance_with_names(
+                    let ok = subject.matches_appearance_with_views(
                         source,
                         controller,
                         &change.before,
                         after,
+                        before,
                     );
                     (ok, None)
                 }
@@ -2925,11 +3147,12 @@ pub(super) fn match_trigger_event(
                         || (*subject
                             == ObjectFilter::creature().controlled().nontoken().or_self()
                             && source.object.id() == change.before.object.id()))
-                        && subject.matches_appearance_with_names(
+                        && subject.matches_appearance_with_views(
                             source,
                             controller,
                             &change.before,
                             after,
+                            before,
                         );
                     (ok, None)
                 }
@@ -4609,16 +4832,19 @@ pub(super) fn match_trigger_event(
                     if let RulesOccurrence::PlayerCounterChanged {
                         player: actor,
                         kind: crate::effects::CounterKind::Energy,
-                        before,
+                        before: old_cnt,
                         after: after_cnt,
                     } = value
-                        && after_cnt > before
+                        && after_cnt > old_cnt
                         && player_matches(*relation, controller, *actor, after)
                     {
                         members.push(TriggerCauseMember {
                             occurrence: occurrence.id,
                             related_player: Some(*actor),
-                            related: TriggerRelated::StateTriggerSource(source.object.id()),
+                            related: TriggerRelated::CounterDelta {
+                                object: source.object.id(),
+                                delta: after_cnt.minus(old_cnt),
+                            },
                         });
                     }
                 }

@@ -1112,6 +1112,19 @@ fn matches_world_clause(
     {
         return false;
     }
+    let global_stat = clause
+        .flags
+        .contains(ObjectFilterFlags::GREATEST_STAT_GLOBAL);
+    let in_stat_scope = |o: &ObjectCharacteristics| -> bool {
+        if global_stat {
+            match p.zone {
+                ObjectZone::Graveyard(_) => matches!(o.zone, ObjectZone::Graveyard(_)),
+                _ => o.zone == p.zone,
+            }
+        } else {
+            o.zone == p.zone && o.controller == p.controller
+        }
+    };
     if clause.flags.contains(ObjectFilterFlags::GREATEST_POWER) {
         let Some(pt) = p.power_toughness.as_ref() else {
             return false;
@@ -1119,9 +1132,7 @@ fn matches_world_clause(
         let max_p = ctx
             .objects
             .values()
-            .filter(|o| {
-                o.zone == p.zone && o.controller == p.controller && o.has_type(CardType::Creature)
-            })
+            .filter(|o| in_stat_scope(o) && o.has_type(CardType::Creature))
             .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
             .max();
         if max_p != Some(&pt.derived.power) {
@@ -1135,9 +1146,7 @@ fn matches_world_clause(
         let min_p = ctx
             .objects
             .values()
-            .filter(|o| {
-                o.zone == p.zone && o.controller == p.controller && o.has_type(CardType::Creature)
-            })
+            .filter(|o| in_stat_scope(o) && o.has_type(CardType::Creature))
             .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
             .min();
         if min_p != Some(&pt.derived.power) {
@@ -1151,9 +1160,7 @@ fn matches_world_clause(
         let max_t = ctx
             .objects
             .values()
-            .filter(|o| {
-                o.zone == p.zone && o.controller == p.controller && o.has_type(CardType::Creature)
-            })
+            .filter(|o| in_stat_scope(o) && o.has_type(CardType::Creature))
             .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.toughness))
             .max();
         if max_t != Some(&pt.derived.toughness) {
@@ -1171,8 +1178,7 @@ fn matches_world_clause(
             .objects
             .values()
             .filter(|o| {
-                o.zone == p.zone
-                    && o.controller == p.controller
+                in_stat_scope(o)
                     && clause.any_types.matches_any(&o.current_types)
                     && clause.required_types.matches_all(&o.current_types)
                     && clause.forbidden_types.matches_none(&o.current_types)
@@ -1870,6 +1876,7 @@ fn count_zone_for_seat(
                     && matches_world_object_filter(ctx, filter, o)
             })
             .count(),
+        ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => 0,
     }
 }
 
@@ -2093,6 +2100,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                             && matches_world_object_filter(ctx, bound_filter, o)
                     })
                     .count(),
+                ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => 0,
             };
             RulesInteger::from_usize(count)
         }
@@ -2426,6 +2434,104 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 if o.zone != ObjectZone::Battlefield
                     || !matches_world_object_filter(ctx, **filter, o)
                 {
+                    return None;
+                }
+                match stat {
+                    ObjectStatKind::Power => o
+                        .power_toughness
+                        .as_ref()
+                        .map(|pt| pt.derived.power.clone()),
+                    ObjectStatKind::Toughness => o
+                        .power_toughness
+                        .as_ref()
+                        .map(|pt| pt.derived.toughness.clone()),
+                    ObjectStatKind::ManaValue => object_mana_value(ctx, o),
+                    ObjectStatKind::Loyalty => Some(
+                        ctx.state
+                            .permanent_counter_count(o.object, CounterKind::Loyalty),
+                    ),
+                    ObjectStatKind::ColorCount => {
+                        Some(RulesInteger::from_usize(o.current_colors.len()))
+                    }
+                }
+            });
+            op.evaluate(values)
+        }
+        ValueExpr::ZoneAggregate {
+            zone,
+            filter,
+            stat,
+            op,
+        } => {
+            if matches!(
+                zone,
+                ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects
+            ) {
+                return 0.into();
+            }
+            let target_zones: Vec<ObjectZone> = match zone {
+                ValueZone::Battlefield => vec![ObjectZone::Battlefield],
+                ValueZone::Graveyard(rp) => resolve_world_player(ctx, *rp)
+                    .map(|s| vec![ObjectZone::Graveyard(s)])
+                    .unwrap_or_default(),
+                ValueZone::Hand(rp) => resolve_world_player(ctx, *rp)
+                    .map(|s| vec![ObjectZone::Hand(s)])
+                    .unwrap_or_default(),
+                ValueZone::Library(rp) => resolve_world_player(ctx, *rp)
+                    .map(|s| vec![ObjectZone::Library(s)])
+                    .unwrap_or_default(),
+                ValueZone::AllGraveyards => ctx
+                    .participants
+                    .iter()
+                    .copied()
+                    .map(ObjectZone::Graveyard)
+                    .collect(),
+                ValueZone::AllHands => ctx
+                    .participants
+                    .iter()
+                    .copied()
+                    .map(ObjectZone::Hand)
+                    .collect(),
+                ValueZone::OpponentsHands => opponents().map(ObjectZone::Hand).collect(),
+                ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                    Vec::new()
+                }
+            };
+            let owner_filter = match zone {
+                ValueZone::Exile(Some(rp)) => resolve_world_player(ctx, *rp),
+                _ => None,
+            };
+            let linked_only = matches!(zone, ValueZone::LinkedExile);
+            let values = ctx.objects.values().filter_map(|o| {
+                if !target_zones.contains(&o.zone) {
+                    return None;
+                }
+                if let Some(req_owner) = owner_filter
+                    && o.owner != req_owner
+                {
+                    return None;
+                }
+                if linked_only
+                    && !(ctx
+                        .state
+                        .linked_exiles
+                        .get(&ctx.source)
+                        .is_some_and(|ids| ids.contains(&o.object))
+                        || ctx
+                            .state
+                            .imprinted_cards
+                            .get(&ctx.source)
+                            .is_some_and(|ids| ids.contains(&o.object))
+                        || ctx
+                            .state
+                            .ability_donors_in_exile
+                            .get(&ctx.source)
+                            .is_some_and(|ids| ids.contains(&o.object)))
+                {
+                    return None;
+                }
+                if !matches_world_object_filter(ctx, **filter, o) {
                     return None;
                 }
                 match stat {
@@ -2872,6 +2978,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         .into()
                 }
             }
+            EventValueKind::PaidEnergy
+            | EventValueKind::TriggerEventCount
+            | EventValueKind::TriggerSpellManaSpent => 0.into(),
             // DamagePreventedThisWay, DealtDamageThisWay, and other resolution-local values are 0 outside resolution.
             _ => 0.into(),
         },
@@ -4055,6 +4164,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         .collect(),
                     ValueZone::OpponentsHands => opponents().map(ObjectZone::Hand).collect(),
                     ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                    ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                        Vec::new()
+                    }
                 };
                 let owner_filter = match zone {
                     ValueZone::Exile(Some(rp)) => resolve_world_player(ctx, *rp),
@@ -4115,6 +4227,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         .collect(),
                     ValueZone::OpponentsHands => opponents().map(ObjectZone::Hand).collect(),
                     ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                    ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                        Vec::new()
+                    }
                 };
                 let owner_filter = match zone {
                     ValueZone::Exile(Some(rp)) => resolve_world_player(ctx, *rp),

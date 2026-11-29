@@ -14,7 +14,7 @@ use spellwake_engine::{
         PhaseCheck, PlayerStatExpr, ResolutionCondition, ResolvingPlayer, SourceStateExpr,
         SourceZoneKind, StatAggregate, ValueExpr as EngineValueExpr, ValueObjectRef, ValueZone,
     },
-    toolbox::{ConditionExpr as EngineConditionExpr, ObjectQuery},
+    toolbox::{ConditionExpr as EngineConditionExpr, ObjectQuery, QueryZone},
 };
 use spellwake_oracle_compiler::{ast, v2::ir as v2};
 
@@ -1505,6 +1505,171 @@ const fn zone_owner_to_bf_controller(owner: v2::ZoneOwner) -> Option<ast::Contro
     }
 }
 
+fn is_revealed_card_subject(subj: &v2::SubjectRef) -> bool {
+    match subj {
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::RevealedCard) => true,
+        v2::SubjectRef::Group(f) => {
+            if !f.any_card || f.predicates.len() != 1 {
+                return false;
+            }
+            if !matches!(
+                f.predicates[0],
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::RevealedThisWay)
+            ) {
+                return false;
+            }
+            let mut probe = (**f).clone();
+            probe.any_card = false;
+            probe.predicates.clear();
+            probe.is_empty()
+        }
+        _ => false,
+    }
+}
+
+fn split_shares_stat_predicate(
+    filter: &v2::ObjectFilter,
+) -> Option<(v2::SharedProperty, v2::SubjectRef, bool, v2::ObjectFilter)> {
+    let pos = filter.predicates.iter().position(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::ManaValue
+                    | v2::SharedProperty::Power
+                    | v2::SharedProperty::Toughness,
+                ..
+            }
+        )
+    })?;
+    let mut remaining = filter.clone();
+    let v2::FilterPredicate::SharesPropertyWith {
+        property,
+        reference,
+        negated,
+    } = remaining.predicates.remove(pos)
+    else {
+        return None;
+    };
+    Some((property, *reference, negated, remaining))
+}
+
+fn try_lower_prior_action_condition_expr(
+    action: v2::PriorActionKind,
+    filter: &v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<EngineConditionExpr>> {
+    match action {
+        v2::PriorActionKind::ReturnedThisWay if filter.zones.len() == 1 => {
+            let z = filter.zones[0];
+            if !matches!(
+                z.zone,
+                v2::ZoneKind::Graveyard
+                    | v2::ZoneKind::Exile
+                    | v2::ZoneKind::Hand
+                    | v2::ZoneKind::Battlefield
+                    | v2::ZoneKind::Library
+            ) {
+                return Ok(None);
+            }
+            let Some(slot) = ctx.last_moved_binding else {
+                return Ok(None);
+            };
+            if !ctx.last_zone_put.is_some_and(|(lz, _)| lz == z.zone) {
+                return Ok(None);
+            }
+            let mut cleaned = filter.clone();
+            cleaned.zones.remove(0);
+            if z.zone == v2::ZoneKind::Battlefield {
+                if cleaned.controller.is_none() {
+                    cleaned.controller = zone_owner_to_bf_controller(z.owner);
+                }
+            } else if cleaned.owner.is_none() {
+                cleaned.owner = zone_owner_to_card_owner(z.owner);
+            }
+            let simplified = simplify_any_of_predicates(&cleaned);
+            let obj_filter = lower_object_filter(&simplified, ctx)?;
+            Ok(Some(EngineConditionExpr::AnyMatch {
+                query: Box::new(ObjectQuery::Bound(slot)),
+                filter: Box::new(obj_filter),
+            }))
+        }
+        v2::PriorActionKind::SearchedThisWay if filter.zones.is_empty() => {
+            let query = if matches!(
+                ctx.last_zone_put,
+                Some((
+                    _,
+                    crate::v2_lowering::ctx::ZonePutTracker::LastActionSucceeded
+                ))
+            ) {
+                ObjectQuery::LastMoved
+            } else {
+                ctx.last_moved_binding
+                    .map_or(ObjectQuery::LastMoved, ObjectQuery::Bound)
+            };
+            let simplified = simplify_any_of_predicates(filter);
+            let obj_filter = lower_object_filter(&simplified, ctx)?;
+            Ok(Some(EngineConditionExpr::AnyMatch {
+                query: Box::new(query),
+                filter: Box::new(obj_filter),
+            }))
+        }
+        v2::PriorActionKind::CreatedThisWay if filter.zones.is_empty() => {
+            let simplified = simplify_any_of_predicates(filter);
+            let obj_filter = lower_object_filter(&simplified, ctx)?;
+            Ok(Some(EngineConditionExpr::AnyMatch {
+                query: Box::new(ObjectQuery::CreatedTokens),
+                filter: Box::new(obj_filter),
+            }))
+        }
+        v2::PriorActionKind::MilledThisWay
+        | v2::PriorActionKind::ExiledThisWay
+        | v2::PriorActionKind::DiscardedThisWay
+        | v2::PriorActionKind::RevealedThisWay
+        | v2::PriorActionKind::SacrificedThisWay
+        | v2::PriorActionKind::DestroyedThisWay
+        | v2::PriorActionKind::ReturnedThisWay
+        | v2::PriorActionKind::ChosenThisWay
+        | v2::PriorActionKind::TappedThisWay
+        | v2::PriorActionKind::LookedAtScryingThisWay
+            if filter.zones.is_empty()
+                && let Some(slot) = ctx.last_moved_binding =>
+        {
+            let simplified = simplify_any_of_predicates(filter);
+            let obj_filter = lower_object_filter(&simplified, ctx)?;
+            Ok(Some(EngineConditionExpr::AnyMatch {
+                query: Box::new(ObjectQuery::Bound(slot)),
+                filter: Box::new(obj_filter),
+            }))
+        }
+        v2::PriorActionKind::NotChosenThisWay => {
+            if let Some(binding) = ctx.last_unchosen_binding {
+                let simplified = simplify_any_of_predicates(filter);
+                let obj_filter = lower_object_filter(&simplified, ctx)?;
+                return Ok(Some(EngineConditionExpr::AnyMatch {
+                    query: Box::new(ObjectQuery::Bound(binding)),
+                    filter: Box::new(obj_filter),
+                }));
+            }
+            if let Some(chosen_slot) = ctx.last_moved_binding
+                && filter.zones.is_empty()
+                && !(filter.any_card && filter.all_types.is_empty() && filter.any_types.is_empty())
+            {
+                let simplified = simplify_any_of_predicates(filter);
+                let obj_filter = lower_object_filter(&simplified, ctx)?;
+                return Ok(Some(EngineConditionExpr::AnyMatch {
+                    query: Box::new(ObjectQuery::difference(
+                        ObjectQuery::zone(QueryZone::Battlefield, EngineObjectFilter::any()),
+                        ObjectQuery::Bound(chosen_slot),
+                    )),
+                    filter: Box::new(obj_filter),
+                }));
+            }
+            Ok(None)
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Lower a [`v2::ConditionExpr`] into a toolbox [`EngineConditionExpr`].
 pub(crate) fn lower_condition_expr(
     cond: &v2::ConditionExpr,
@@ -1522,6 +1687,32 @@ pub(crate) fn lower_condition_expr(
         v2::ConditionExpr::Not(inner) => Ok(EngineConditionExpr::Not(Box::new(
             lower_condition_expr(inner, ctx)?,
         ))),
+        v2::ConditionExpr::SubjectMatches { subject, filter }
+            if let Some((property, reference, negated, remaining)) =
+                split_shares_stat_predicate(filter) =>
+        {
+            let mut rc = lower_shares_type_condition(subject, &reference, property, ctx)?;
+            if negated {
+                rc.comparison = negate_comparison(rc.comparison);
+            }
+            let stat_cond = EngineConditionExpr::Compare {
+                left: Box::new(rc.left),
+                op: rc.comparison,
+                right: Box::new(rc.right),
+            };
+            if remaining.is_empty() {
+                Ok(stat_cond)
+            } else {
+                let rest_cond = lower_condition_expr(
+                    &v2::ConditionExpr::SubjectMatches {
+                        subject: subject.clone(),
+                        filter: Box::new(remaining),
+                    },
+                    ctx,
+                )?;
+                Ok(EngineConditionExpr::And(vec![rest_cond, stat_cond]))
+            }
+        }
         v2::ConditionExpr::SubjectMatches { subject, filter }
             if let Some(binding) = ctx.in_loop_object
                 && is_loop_object_anaphora(subject) =>
@@ -1545,6 +1736,44 @@ pub(crate) fn lower_condition_expr(
                 query: Box::new(ObjectQuery::Bound(binding)),
                 filter: Box::new(obj_filter),
                 require_non_empty: false,
+            })
+        }
+        v2::ConditionExpr::SubjectMatches { subject, filter }
+            if let Some(slot) = ctx.last_moved_binding
+                && filter.flags != v2::FilterFlags::NOT_ON_BATTLEFIELD
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCard
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatObject
+                    )
+                )
+                && (!ctx.has_object_target
+                    || filter.any_card
+                    || matches!(
+                        subject.as_ref(),
+                        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatCard)
+                    )) =>
+        {
+            let simplified = simplify_any_of_predicates(filter);
+            let obj_filter = lower_object_filter(&simplified, ctx)?;
+            Ok(EngineConditionExpr::AnyMatch {
+                query: Box::new(ObjectQuery::Bound(slot)),
+                filter: Box::new(obj_filter),
+            })
+        }
+        v2::ConditionExpr::PriorActionMatched { action, filter } => {
+            if let Some(lowered) = try_lower_prior_action_condition_expr(*action, filter, ctx)? {
+                return Ok(lowered);
+            }
+            let rc = lower_resolution_condition(cond, ctx)?;
+            Ok(EngineConditionExpr::Compare {
+                left: Box::new(rc.left),
+                op: rc.comparison,
+                right: Box::new(rc.right),
             })
         }
         v2::ConditionExpr::SharesTypeWith {
@@ -1706,6 +1935,25 @@ pub(crate) fn lower_resolution_condition(
             lower_subject_state_condition(subject, *state, ctx)
         }
         v2::ConditionExpr::SubjectMatches { subject, filter } => {
+            if let Some((property, reference, negated, remaining)) =
+                split_shares_stat_predicate(filter)
+            {
+                let mut stat_rc = lower_shares_type_condition(subject, &reference, property, ctx)?;
+                if negated {
+                    stat_rc.comparison = negate_comparison(stat_rc.comparison);
+                }
+                if remaining.is_empty() {
+                    return Ok(stat_rc);
+                }
+                let rest_rc = lower_resolution_condition(
+                    &v2::ConditionExpr::SubjectMatches {
+                        subject: subject.clone(),
+                        filter: Box::new(remaining),
+                    },
+                    ctx,
+                )?;
+                return Ok(rc_and(rest_rc, stat_rc));
+            }
             if filter.flags == v2::FilterFlags::NOT_ON_BATTLEFIELD
                 && is_resolved_self_subject(subject, ctx)
             {
@@ -2183,14 +2431,41 @@ pub(crate) fn lower_resolution_condition(
                         }
                         MatchObjectRef::LastMovedToBattlefield
                     }
+                    v2::ZoneKind::Library
+                        if let Some(binding) = ctx.last_moved_binding
+                            && ctx
+                                .last_zone_put
+                                .is_some_and(|(lz, _)| lz == v2::ZoneKind::Library) =>
+                    {
+                        if cleaned.owner.is_none() {
+                            cleaned.owner = zone_owner_to_card_owner(z.owner);
+                        }
+                        let simplified = simplify_any_of_predicates(&cleaned);
+                        let obj_filter = lower_object_filter(&simplified, ctx)?;
+                        return Ok(rc_ge_one(EngineValueExpr::BoundCount {
+                            binding,
+                            filter: Some(Box::new(obj_filter)),
+                        }));
+                    }
                     _ => {
                         return Err(LoweringError::Unsupported("v2:cond:prior-action-matched"));
                     }
                 };
-                let obj_filter = lower_object_filter(&cleaned, ctx)?;
+                let simplified = simplify_any_of_predicates(&cleaned);
+                let obj_filter = lower_object_filter(&simplified, ctx)?;
                 Ok(rc_ge_one(EngineValueExpr::object_matches(
                     match_ref, obj_filter,
                 )))
+            }
+            v2::PriorActionKind::LookedAtScryingThisWay
+                if let Some(binding) = ctx.last_moved_binding =>
+            {
+                let simplified = simplify_any_of_predicates(filter);
+                let obj_filter = lower_object_filter(&simplified, ctx)?;
+                Ok(rc_ge_one(EngineValueExpr::BoundCount {
+                    binding,
+                    filter: Some(Box::new(obj_filter)),
+                }))
             }
             v2::PriorActionKind::ExiledThisWay
             | v2::PriorActionKind::SacrificedThisWay
@@ -2766,20 +3041,51 @@ fn lower_shares_type_condition(
         _ => None,
     };
     if let Some(stat) = shared_stat {
-        let lhs = lower_value_expr(
-            &v2::ValueExpr::ObjectStat {
-                subject: Box::new(subject.clone()),
-                stat,
-            },
-            ctx,
-        )?;
-        let rhs = lower_value_expr(
-            &v2::ValueExpr::ObjectStat {
-                subject: Box::new(other.clone()),
-                stat,
-            },
-            ctx,
-        )?;
+        let lhs = if matches!(subject, v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+            && is_revealed_card_subject(other)
+            && ctx.last_moved_binding.is_some()
+        {
+            // When comparing `it` against the revealed card (e.g. Counterbalance), `other` is the
+            // revealed card in `last_moved_binding`, so `it` resolves to the outer spell, target,
+            // or trigger antecedent rather than comparing the revealed card to itself.
+            let lhs_ref = if ctx.trigger_is_spell_cast {
+                ValueObjectRef::TriggeringSpell
+            } else if ctx.has_object_target {
+                ValueObjectRef::TargetObject
+            } else if ctx.in_trigger {
+                ValueObjectRef::TriggerSubject
+            } else {
+                return Err(LoweringError::Unsupported("v2:cond:shares-type-with"));
+            };
+            EngineValueExpr::ObjectStat {
+                subject: lhs_ref,
+                stat: lower_stat_kind(stat),
+            }
+        } else {
+            lower_value_expr(
+                &v2::ValueExpr::ObjectStat {
+                    subject: Box::new(subject.clone()),
+                    stat,
+                },
+                ctx,
+            )?
+        };
+        let rhs = if is_revealed_card_subject(other)
+            && let Some(slot) = ctx.last_moved_binding
+        {
+            EngineValueExpr::ObjectStat {
+                subject: ValueObjectRef::BoundObject(slot),
+                stat: lower_stat_kind(stat),
+            }
+        } else {
+            lower_value_expr(
+                &v2::ValueExpr::ObjectStat {
+                    subject: Box::new(other.clone()),
+                    stat,
+                },
+                ctx,
+            )?
+        };
         return Ok(ResolutionCondition {
             left: lhs,
             comparison: Comparison::Equal,

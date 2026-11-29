@@ -30,6 +30,12 @@ pub enum ValueZone {
     LinkedExile,
     /// Cards in a resolving player's library.
     Library(ResolvingPlayer),
+    /// Objects bound in `ExecEnv` at the given slot (falling back to companion LKI snapshots).
+    Bound(crate::toolbox::BindingId),
+    /// Objects moved, revealed, drawn, or affected by the preceding resolution action (LKI-aware).
+    LastMoved,
+    /// Triggering batch subjects captured on the resolving triggered ability (live or LKI).
+    TriggerSubjects,
 }
 
 /// Object statistic read by [`ValueExpr::ObjectStat`] or [`ValueExpr::Aggregate`].
@@ -91,6 +97,12 @@ pub enum ValueObjectRef {
     AttachedHost,
     /// Army token most recently created or grown by `PlayerKeywordAction::Amass` in this resolution.
     LastAmassedArmy,
+    /// First object moved, revealed, drawn, or affected by the preceding resolution action (LKI-aware).
+    LastMoved,
+    /// First object destroyed by the preceding destruction action (LKI-first per CR 400.7/608.2h).
+    LastDestroyed,
+    /// First object bound in `ExecEnv` at the given slot (live on battlefield, LKI fallback when departed).
+    BoundObject(crate::toolbox::BindingId),
 }
 
 /// Subject whose counters are counted by [`ValueExpr::CounterCount`].
@@ -597,6 +609,12 @@ pub enum EventValueKind {
     },
     /// `1` if `subject` shares a card type with a card currently exiled linked to the ability source.
     SharesCardTypeWithLinkedExile(MatchObjectRef),
+    /// Total energy counters paid in the current resolution's most recent energy payment or activation cost.
+    PaidEnergy,
+    /// Count of counters added/removed, cards discarded, or objects affected in the triggering event (defaults to 1 per member).
+    TriggerEventCount,
+    /// Total mana spent to cast the triggering spell.
+    TriggerSpellManaSpent,
 }
 
 /// Composable numeric expression unifying effect amounts and resolution-condition operands.
@@ -636,6 +654,13 @@ pub enum ValueExpr {
     CountAttackingController,
     /// Aggregate a statistic across battlefield objects matching `filter`.
     Aggregate {
+        filter: Box<ObjectFilter>,
+        stat: ObjectStatKind,
+        op: StatAggregate,
+    },
+    /// Aggregate a statistic across objects matching `filter` in any [`ValueZone`] (including LKI-aware resolution zones).
+    ZoneAggregate {
+        zone: ValueZone,
         filter: Box<ObjectFilter>,
         stat: ObjectStatKind,
         op: StatAggregate,
@@ -784,6 +809,22 @@ impl ValueExpr {
         }
     }
 
+    /// Aggregate a stat over objects matching `filter` in `zone`.
+    #[must_use]
+    pub fn zone_aggregate(
+        zone: ValueZone,
+        filter: ObjectFilter,
+        stat: ObjectStatKind,
+        op: StatAggregate,
+    ) -> Self {
+        Self::ZoneAggregate {
+            zone,
+            filter: Box::new(filter),
+            stat,
+            op,
+        }
+    }
+
     /// Read a stat from a bound or resolving object.
     #[must_use]
     pub const fn object_stat(subject: ValueObjectRef, stat: ObjectStatKind) -> Self {
@@ -921,7 +962,8 @@ impl ValueExpr {
             | Self::OpponentMinCount { filter, .. }
             | Self::DistinctColors { filter }
             | Self::LastActionMatchingCount(filter)
-            | Self::Aggregate { filter, .. } => filter.excludes_ability_source(),
+            | Self::Aggregate { filter, .. }
+            | Self::ZoneAggregate { filter, .. } => filter.excludes_ability_source(),
             Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
                 expr.references_ability_source()
             }
@@ -993,6 +1035,9 @@ impl ValueExpr {
                     | ValueZone::Hand(p)
                     | ValueZone::Library(p)
                     | ValueZone::Exile(Some(p)) => world_player(p),
+                    ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                        false
+                    }
                 };
                 zone_ok && controller_scope.is_none_or(world_player) && world_filter(filter)
             }
@@ -1009,6 +1054,24 @@ impl ValueExpr {
             Self::LastActionMatchingCount(_) => false,
             Self::DistinctColors { filter } | Self::Aggregate { filter, .. } => {
                 world_filter(filter)
+            }
+            Self::ZoneAggregate { zone, filter, .. } => {
+                let zone_ok = match *zone {
+                    ValueZone::Battlefield
+                    | ValueZone::AllGraveyards
+                    | ValueZone::AllHands
+                    | ValueZone::OpponentsHands
+                    | ValueZone::Exile(None)
+                    | ValueZone::LinkedExile => true,
+                    ValueZone::Graveyard(p)
+                    | ValueZone::Hand(p)
+                    | ValueZone::Library(p)
+                    | ValueZone::Exile(Some(p)) => world_player(p),
+                    ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                        false
+                    }
+                };
+                zone_ok && world_filter(filter)
             }
             Self::DistinctManaValuesInGraveyard(p) => world_player(*p),
             Self::ObjectStat { subject, .. } => matches!(
@@ -1086,6 +1149,9 @@ impl ValueExpr {
                         | ValueZone::Hand(p)
                         | ValueZone::Library(p)
                         | ValueZone::Exile(Some(p)) => world_player(*p),
+                        ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                            false
+                        }
                     };
                     zone_ok && world_filter(filter.as_ref())
                 }
@@ -1124,6 +1190,9 @@ impl ValueExpr {
                         | ValueZone::Hand(p)
                         | ValueZone::Library(p)
                         | ValueZone::Exile(Some(p)) => world_player(p),
+                        ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                            false
+                        }
                     };
                     zone_ok && world_player(*player) && world_filter(filter.as_ref())
                 }
@@ -1238,6 +1307,9 @@ impl ValueExpr {
                     | ValueZone::Hand(p)
                     | ValueZone::Library(p)
                     | ValueZone::Exile(Some(p)) => trig_player(p),
+                    ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                        false
+                    }
                 };
                 zone_ok && controller_scope.is_none_or(trig_player) && world_filter(filter)
             }
@@ -1254,6 +1326,24 @@ impl ValueExpr {
             Self::LastActionMatchingCount(_) => false,
             Self::DistinctColors { filter } | Self::Aggregate { filter, .. } => {
                 world_filter(filter)
+            }
+            Self::ZoneAggregate { zone, filter, .. } => {
+                let zone_ok = match *zone {
+                    ValueZone::Battlefield
+                    | ValueZone::AllGraveyards
+                    | ValueZone::AllHands
+                    | ValueZone::OpponentsHands
+                    | ValueZone::Exile(None)
+                    | ValueZone::LinkedExile => true,
+                    ValueZone::Graveyard(p)
+                    | ValueZone::Hand(p)
+                    | ValueZone::Library(p)
+                    | ValueZone::Exile(Some(p)) => trig_player(p),
+                    ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                        false
+                    }
+                };
+                zone_ok && world_filter(filter)
             }
             Self::DistinctManaValuesInGraveyard(p) => trig_player(*p),
             Self::ObjectStat { subject, .. } => matches!(
@@ -1336,6 +1426,9 @@ impl ValueExpr {
                         | ValueZone::Hand(p)
                         | ValueZone::Library(p)
                         | ValueZone::Exile(Some(p)) => trig_player(*p),
+                        ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                            false
+                        }
                     };
                     zone_ok && world_filter(filter.as_ref())
                 }
@@ -1374,6 +1467,9 @@ impl ValueExpr {
                         | ValueZone::Hand(p)
                         | ValueZone::Library(p)
                         | ValueZone::Exile(Some(p)) => trig_player(p),
+                        ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                            false
+                        }
                     };
                     zone_ok && trig_player(*player) && world_filter(filter.as_ref())
                 }
@@ -1483,6 +1579,7 @@ impl ValueExpr {
             | Self::DistinctColors { filter }
             | Self::LastActionMatchingCount(filter)
             | Self::Aggregate { filter, .. }
+            | Self::ZoneAggregate { filter, .. }
             | Self::ObjectMatches { filter, .. } => filter.validate_vocabulary(vocabulary),
             Self::PlayerStat(
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
@@ -1547,6 +1644,7 @@ impl ValueExpr {
             | Self::DistinctColors { filter }
             | Self::LastActionMatchingCount(filter)
             | Self::Aggregate { filter, .. }
+            | Self::ZoneAggregate { filter, .. }
             | Self::ObjectMatches { filter, .. } => filter.validate_vocabulary(vocabulary),
             Self::PlayerStat(
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
@@ -1639,7 +1737,8 @@ impl ValueExpr {
         match self {
             Self::BoundCount {
                 filter: Some(f), ..
-            } => f
+            }
+            | Self::ZoneAggregate { filter: f, .. } => f
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
             Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => {
@@ -1699,7 +1798,31 @@ impl ValueExpr {
                     || filter.uses_target_permanent()
                     || matches!(
                         zone,
-                        ValueZone::Hand(r) | ValueZone::Graveyard(r) | ValueZone::Library(r)
+                        ValueZone::Hand(r)
+                            | ValueZone::Graveyard(r)
+                            | ValueZone::Library(r)
+                            | ValueZone::Exile(Some(r))
+                            if role_uses(*r)
+                    )
+            }
+            Self::ZoneAggregate { zone, filter, .. } => {
+                let role_uses = |r: ResolvingPlayer| {
+                    matches!(
+                        r,
+                        ResolvingPlayer::TargetPlayer
+                            | ResolvingPlayer::TargetController
+                            | ResolvingPlayer::TargetOwner
+                            | ResolvingPlayer::TargetSpellController
+                    )
+                };
+                filter.has_target_player()
+                    || filter.uses_target_permanent()
+                    || matches!(
+                        zone,
+                        ValueZone::Hand(r)
+                            | ValueZone::Graveyard(r)
+                            | ValueZone::Library(r)
+                            | ValueZone::Exile(Some(r))
                             if role_uses(*r)
                     )
             }
@@ -1962,6 +2085,20 @@ impl ValueExpr {
                 }
                 Ok(out)
             }
+            Self::ZoneAggregate { zone, filter, .. } => {
+                let mut out = None;
+                if let ValueZone::Hand(r)
+                | ValueZone::Graveyard(r)
+                | ValueZone::Library(r)
+                | ValueZone::Exile(Some(r)) = zone
+                {
+                    merge(&mut out, role_family(*r)?)?;
+                }
+                if filter.has_target_player() {
+                    merge(&mut out, Some(OperandFamily::Player))?;
+                }
+                Ok(out)
+            }
             Self::Aggregate { filter, .. }
             | Self::DistinctColors { filter }
             | Self::LastActionMatchingCount(filter) => {
@@ -2176,6 +2313,7 @@ impl ValueExpr {
             | Self::DistinctColors { filter }
             | Self::LastActionMatchingCount(filter)
             | Self::Aggregate { filter, .. }
+            | Self::ZoneAggregate { filter, .. }
             | Self::ObjectMatches { filter, .. } => filter.rewrite_creature_type(from, to),
             Self::BoundInt(_)
             | Self::BoundCount { .. }
@@ -2370,10 +2508,15 @@ impl ValueExpr {
                 }
             }
             Self::CountAttackingController => Ok(()),
-            Self::Aggregate { filter, .. } => {
+            Self::Aggregate { filter, .. } | Self::ZoneAggregate { filter, .. } => {
                 filter
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction)?;
+                if let Some(slot) = filter.chosen_type_slot()
+                    && !defined_slots.contains(&slot)
+                {
+                    return Err(DefinitionError::UndefinedCreatureTypeSlot);
+                }
                 if filter.excludes_ability_source() && !context.has_source() {
                     return Err(DefinitionError::InvalidInstruction);
                 }
@@ -2394,7 +2537,11 @@ impl ValueExpr {
                         Err(DefinitionError::InvalidInstruction)
                     }
                 }
-                ValueObjectRef::RevealedTop | ValueObjectRef::LastAmassedArmy => Ok(()),
+                ValueObjectRef::RevealedTop
+                | ValueObjectRef::LastAmassedArmy
+                | ValueObjectRef::LastMoved
+                | ValueObjectRef::LastDestroyed
+                | ValueObjectRef::BoundObject(_) => Ok(()),
                 ValueObjectRef::TargetObject => match stat {
                     ObjectStatKind::Power | ObjectStatKind::Toughness => {
                         if facts.exact_creature_target || facts.has_object_or_spell_target {
@@ -3148,7 +3295,10 @@ impl ValueExpr {
                 | EventValueKind::DistinctCardTypesCastThisTurn
                 | EventValueKind::DistinctCardTypesSacrificedThisTurn
                 | EventValueKind::DealtDamageThisWay { .. }
-                | EventValueKind::SharesCardTypeWithLinkedExile(_) => Ok(()),
+                | EventValueKind::SharesCardTypeWithLinkedExile(_)
+                | EventValueKind::PaidEnergy
+                | EventValueKind::TriggerEventCount
+                | EventValueKind::TriggerSpellManaSpent => Ok(()),
             },
         }
     }
@@ -3220,7 +3370,8 @@ impl ValueExpr {
             | Self::OpponentMinCount { filter, .. }
             | Self::DistinctColors { filter }
             | Self::LastActionMatchingCount(filter)
-            | Self::Aggregate { filter, .. } => filter
+            | Self::Aggregate { filter, .. }
+            | Self::ZoneAggregate { filter, .. } => filter
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
             Self::CountOtherSharingSourceSubtype => {
@@ -3447,7 +3598,10 @@ impl ValueExpr {
                 | EventValueKind::DistinctCardTypesCastThisTurn
                 | EventValueKind::DistinctCardTypesSacrificedThisTurn
                 | EventValueKind::DealtDamageThisWay { .. }
-                | EventValueKind::SharesCardTypeWithLinkedExile(_) => Ok(()),
+                | EventValueKind::SharesCardTypeWithLinkedExile(_)
+                | EventValueKind::PaidEnergy
+                | EventValueKind::TriggerEventCount
+                | EventValueKind::TriggerSpellManaSpent => Ok(()),
             },
             Self::Scale { expr, .. } | Self::DivConst { expr, .. } => {
                 expr.validate_condition(context, vocabulary)

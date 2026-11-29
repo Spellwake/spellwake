@@ -82,6 +82,40 @@ pub(crate) struct LowerCtx<'a> {
     /// Ordered printed kicker costs on this face, used to map `KickedWith(cost)` conditions
     /// to deterministic `SourceStateExpr::KickedIndex(idx)`.
     pub kicker_costs: Vec<spellwake_oracle_compiler::v2::ir::Cost>,
+    /// True after `PlayerMutation::Amass` runs in the current body so downstream value
+    /// expressions can bind `ValueObjectRef::LastAmassedArmy`.
+    pub last_amassed_army: bool,
+    /// True when the current body targets a spell or stack entry (`BodyTarget::Spell` / `StackEntry`).
+    pub has_spell_target: bool,
+    /// True when an activation or additional cost removed counters from a permanent.
+    #[allow(dead_code)] // Populated and consumed by Step B2.2 cost/value lowering.
+    pub last_counter_removed_cost: bool,
+    /// True when an activation or additional cost tapped permanent(s).
+    #[allow(dead_code)] // Populated and consumed by Step B2.2 cost/value lowering.
+    pub last_tapped_cost: bool,
+    /// True after an inline energy payment ran in the current body.
+    #[allow(dead_code)] // Consumed by Step B2.2 value lowering.
+    pub last_energy_paid: bool,
+    /// True after a damage-prevention instruction ran in the current body.
+    #[allow(dead_code)] // Consumed by Step B2.2 value lowering.
+    pub last_prevented_damage: bool,
+    /// High-level event family of the enclosing trigger, if any.
+    #[allow(dead_code)] // Populated and consumed by Step B2.2 trigger/value lowering.
+    pub trigger_event_kind: Option<TriggerEventKind>,
+}
+
+/// High-level classification of an enclosing trigger event for downstream value lowering.
+#[allow(dead_code)] // Shared trigger-event classification for Step B2.2 trigger/value lowering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TriggerEventKind {
+    Damage,
+    Dies,
+    ZoneChange,
+    SpellCast,
+    LifeChange,
+    AttackOrBlock,
+    Counter,
+    Other,
 }
 
 /// How `"If you didn't put a card into <zone> this way"` observes whether a prior zone move succeeded.
@@ -127,11 +161,19 @@ impl<'a> LowerCtx<'a> {
             inside_control_flow_depth: 0,
             link_exiles_to_source: false,
             kicker_costs: Vec::new(),
+            last_amassed_army: false,
+            has_spell_target: false,
+            last_counter_removed_cost: false,
+            last_tapped_cost: false,
+            last_energy_paid: false,
+            last_prevented_damage: false,
+            trigger_event_kind: None,
         }
     }
 
     fn reset_body_target_state(&mut self) {
         self.has_object_target = false;
+        self.has_spell_target = false;
         self.last_player_target = None;
         self.trigger_damage_event = None;
         self.self_antecedent = false;
@@ -140,6 +182,39 @@ impl<'a> LowerCtx<'a> {
         self.last_damage_was_self = false;
         self.last_zone_put = None;
         self.inside_control_flow_depth = 0;
+        self.last_amassed_army = false;
+        self.last_counter_removed_cost = false;
+        self.last_tapped_cost = false;
+        self.last_energy_paid = false;
+        self.last_prevented_damage = false;
+        self.trigger_event_kind = None;
+    }
+
+    /// Run `f` with a clean inner lowering context for granted permanent/emblem abilities,
+    /// clearing outer spell-body, target, trigger, loop, and binding state while keeping
+    /// ability-ID and binding-slot allocation monotonic and restoring the outer context afterward.
+    pub fn with_granted_ability_ctx<T>(
+        &mut self,
+        self_antecedent: bool,
+        f: impl FnOnce(&mut LowerCtx<'_>) -> T,
+    ) -> T {
+        let mut inner = LowerCtx::new(self.vocab, "", self.face_name);
+        inner.next_mana_id = self.next_mana_id;
+        inner.next_activated_id = self.next_activated_id;
+        inner.next_triggered_id = self.next_triggered_id;
+        inner.next_static_id = self.next_static_id;
+        inner.next_replacement_id = self.next_replacement_id;
+        inner.next_binding_slot = self.next_binding_slot;
+        inner.has_only_single_ability = self.has_only_single_ability;
+        inner.self_antecedent = self_antecedent;
+        let res = f(&mut inner);
+        self.next_mana_id = inner.next_mana_id;
+        self.next_activated_id = inner.next_activated_id;
+        self.next_triggered_id = inner.next_triggered_id;
+        self.next_static_id = inner.next_static_id;
+        self.next_replacement_id = inner.next_replacement_id;
+        self.next_binding_slot = inner.next_binding_slot;
+        res
     }
 
     pub fn alloc_mana_id(&mut self) -> ManaAbilityId {

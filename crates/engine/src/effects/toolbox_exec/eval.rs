@@ -37,14 +37,38 @@ fn compare_values(lhs: &RulesInteger, op: Comparison, rhs: &RulesInteger) -> boo
     }
 }
 
-fn snapshot_stat(snap: &ObjectSnapshot, stat: ObjectStatKind) -> Option<RulesInteger> {
+pub(in crate::effects) fn snapshot_stat(
+    snap: &ObjectSnapshot,
+    stat: ObjectStatKind,
+) -> Option<RulesInteger> {
     match stat {
         ObjectStatKind::Power => snap.power.clone(),
         ObjectStatKind::Toughness => snap.toughness.clone(),
         ObjectStatKind::ManaValue => Some(snap.mana_value.clone()),
-        ObjectStatKind::Loyalty => snap.counters.get(&CounterKind::Loyalty).cloned(),
+        ObjectStatKind::Loyalty => Some(
+            snap.counters
+                .get(&CounterKind::Loyalty)
+                .cloned()
+                .unwrap_or_else(|| RulesInteger::from(0)),
+        ),
         ObjectStatKind::ColorCount => Some(RulesInteger::from_usize(snap.colors.len())),
     }
+}
+
+fn mask_to_colors(mask: ColorMask) -> BTreeSet<Color> {
+    let mut set = BTreeSet::new();
+    for color in [
+        Color::White,
+        Color::Blue,
+        Color::Black,
+        Color::Red,
+        Color::Green,
+    ] {
+        if mask.contains(color) {
+            set.insert(color);
+        }
+    }
+    set
 }
 
 fn live_stat(card: &ObjectCharacteristics, stat: ObjectStatKind) -> Option<RulesInteger> {
@@ -93,7 +117,7 @@ fn aggregate_stats(values: Vec<RulesInteger>, op: StatAggregate) -> RulesInteger
 
 impl EffectWindow {
     /// Capture an immutable LKI [`ObjectSnapshot`] for `id` from `evaluated`.
-    pub(super) fn capture_object_snapshot(
+    pub(in crate::effects) fn capture_object_snapshot(
         &self,
         id: ObjectId,
         evaluated: &EvaluatedCharacteristics,
@@ -101,15 +125,27 @@ impl EffectWindow {
         let obj = self.window.cards().get(id)?;
         let chars = evaluated.get(id);
         let mut counters = BTreeMap::new();
+        for kind in self.characteristics.present_permanent_counter_kinds(id) {
+            let count = self.counters_of_kind(id, kind);
+            if count.is_positive() {
+                counters.insert(kind, count);
+            }
+        }
         if let Some(c) = chars {
             if c.plus_one_counters.is_positive() {
-                counters.insert(CounterKind::PlusOne, c.plus_one_counters.clone());
+                counters
+                    .entry(CounterKind::PlusOne)
+                    .or_insert_with(|| c.plus_one_counters.clone());
             }
             if c.blessing_counters.is_positive() {
-                counters.insert(CounterKind::Blessing, c.blessing_counters.clone());
+                counters
+                    .entry(CounterKind::Blessing)
+                    .or_insert_with(|| c.blessing_counters.clone());
             }
             if c.charge_counters.is_positive() {
-                counters.insert(CounterKind::Charge, c.charge_counters.clone());
+                counters
+                    .entry(CounterKind::Charge)
+                    .or_insert_with(|| c.charge_counters.clone());
             }
         }
         Some(ObjectSnapshot {
@@ -139,6 +175,366 @@ impl EffectWindow {
                 .unwrap_or_default(),
             counters,
         })
+    }
+
+    /// Match an LKI [`ObjectSnapshot`] against an [`ObjectFilter`] when the object is no
+    /// longer live on the battlefield or has ceased to exist (CR 400.7, 608.2h).
+    pub(in crate::effects) fn snapshot_matches_filter(
+        &self,
+        snap: &ObjectSnapshot,
+        filter: ObjectFilter,
+        controller: SeatId,
+        source: Option<ObjectId>,
+    ) -> bool {
+        use crate::program::{
+            ControllerFilter, ManaValueFilter, ObjectFilterFlags, PowerFilter, SourceRelation,
+            SubtypeFilter, ToughnessFilter,
+        };
+        let colors = mask_to_colors(snap.colors);
+        let empty_lands = BTreeSet::new();
+        let empty_artifacts = BTreeSet::new();
+        let empty_enchantments = BTreeSet::new();
+        let empty_planeswalkers = BTreeSet::new();
+        let empty_spells = BTreeSet::new();
+        let has_any_counter = snap.counters.values().any(RulesInteger::is_positive);
+        let is_even = |v: &RulesInteger| v.to_usize().is_some_and(|n| n.is_multiple_of(2));
+
+        let clause_ok = |c: &crate::program::ObjectClause| -> bool {
+            if !c.any_types.matches_any(&snap.card_types)
+                || !c.required_types.matches_all(&snap.card_types)
+                || !c.forbidden_types.matches_none(&snap.card_types)
+            {
+                return false;
+            }
+            if let Some(req_token) = c.token {
+                let is_token = snap.card.is_none();
+                if is_token != req_token {
+                    return false;
+                }
+            }
+            if !c.color.matches(&colors) {
+                return false;
+            }
+            match c.subtypes {
+                SubtypeFilter::Any => {}
+                SubtypeFilter::Has(k) => {
+                    if !snap.subtypes.contains(&k) {
+                        return false;
+                    }
+                }
+                SubtypeFilter::Lacks(k) => {
+                    if snap.subtypes.contains(&k) {
+                        return false;
+                    }
+                }
+                SubtypeFilter::AnyOf(ks) => {
+                    if !ks.iter().any(|k| snap.subtypes.contains(k)) {
+                        return false;
+                    }
+                }
+                SubtypeFilter::NoneOf(ks) => {
+                    if ks.iter().any(|k| snap.subtypes.contains(k)) {
+                        return false;
+                    }
+                }
+                other => {
+                    if let Some(matched) = other.matches_sets(
+                        &snap.subtypes,
+                        &empty_lands,
+                        &empty_artifacts,
+                        &empty_enchantments,
+                        &empty_planeswalkers,
+                        &empty_spells,
+                        false,
+                    ) && !matched
+                    {
+                        return false;
+                    }
+                }
+            }
+            let seat_matches = |cf: ControllerFilter, seat: SeatId| -> bool {
+                match cf {
+                    ControllerFilter::Any => true,
+                    ControllerFilter::You | ControllerFilter::OwnerYou => seat == controller,
+                    ControllerFilter::Opponent
+                    | ControllerFilter::NotYou
+                    | ControllerFilter::OwnerOpponent => seat != controller,
+                    ControllerFilter::Player(req) => seat == req,
+                    ControllerFilter::ActivePlayer => seat == self.window.active_player(),
+                    _ => true,
+                }
+            };
+            if !seat_matches(c.controller, snap.controller) || !seat_matches(c.owner, snap.owner) {
+                return false;
+            }
+            match c.source_relation {
+                SourceRelation::SelfObject => {
+                    if source != Some(snap.object) {
+                        return false;
+                    }
+                }
+                SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
+                    if source == Some(snap.object) {
+                        return false;
+                    }
+                }
+                SourceRelation::OtherThanBound(id) => {
+                    if snap.object == id {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+            match c.power {
+                PowerFilter::Any => {}
+                PowerFilter::AtLeast(min) => {
+                    if !snap
+                        .power
+                        .as_ref()
+                        .is_some_and(|p| *p >= RulesInteger::from(i64::from(min)))
+                    {
+                        return false;
+                    }
+                }
+                PowerFilter::AtMost(max) => {
+                    if !snap
+                        .power
+                        .as_ref()
+                        .is_some_and(|p| *p <= RulesInteger::from(i64::from(max)))
+                    {
+                        return false;
+                    }
+                }
+                PowerFilter::Equal(eq) => {
+                    if !snap
+                        .power
+                        .as_ref()
+                        .is_some_and(|p| *p == RulesInteger::from(i64::from(eq)))
+                    {
+                        return false;
+                    }
+                }
+                PowerFilter::PowerOrToughnessAtMost(max) => {
+                    let bound = RulesInteger::from(i64::from(max));
+                    let p_ok = snap.power.as_ref().is_some_and(|p| *p <= bound);
+                    let t_ok = snap.toughness.as_ref().is_some_and(|t| *t <= bound);
+                    if !p_ok && !t_ok {
+                        return false;
+                    }
+                }
+                PowerFilter::TotalPtAtMost(max) => {
+                    let bound = RulesInteger::from(i64::from(max));
+                    let Some((p, t)) = snap.power.as_ref().zip(snap.toughness.as_ref()) else {
+                        return false;
+                    };
+                    if p.plus(t) > bound {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+            match c.toughness {
+                ToughnessFilter::Any => {}
+                ToughnessFilter::AtLeast(min) => {
+                    if !snap
+                        .toughness
+                        .as_ref()
+                        .is_some_and(|t| *t >= RulesInteger::from(i64::from(min)))
+                    {
+                        return false;
+                    }
+                }
+                ToughnessFilter::AtMost(max) => {
+                    if !snap
+                        .toughness
+                        .as_ref()
+                        .is_some_and(|t| *t <= RulesInteger::from(i64::from(max)))
+                    {
+                        return false;
+                    }
+                }
+                ToughnessFilter::Equal(eq) => {
+                    if !snap
+                        .toughness
+                        .as_ref()
+                        .is_some_and(|t| *t == RulesInteger::from(i64::from(eq)))
+                    {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+            match c.mana_value {
+                ManaValueFilter::Any => {}
+                ManaValueFilter::AtMost(max) => {
+                    if snap.mana_value > RulesInteger::from(i64::from(max)) {
+                        return false;
+                    }
+                }
+                ManaValueFilter::AtLeast(min) => {
+                    if snap.mana_value < RulesInteger::from(i64::from(min)) {
+                        return false;
+                    }
+                }
+                ManaValueFilter::Equal(eq) => {
+                    if snap.mana_value != RulesInteger::from(i64::from(eq)) {
+                        return false;
+                    }
+                }
+                ManaValueFilter::Even => {
+                    if !is_even(&snap.mana_value) {
+                        return false;
+                    }
+                }
+                ManaValueFilter::Odd => {
+                    if is_even(&snap.mana_value) {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+            if let Some(kind) = c.required_counter_kind
+                && !snap
+                    .counters
+                    .get(&kind)
+                    .is_some_and(RulesInteger::is_positive)
+            {
+                return false;
+            }
+            if let Some(kind) = c.forbidden_counter_kind
+                && snap
+                    .counters
+                    .get(&kind)
+                    .is_some_and(RulesInteger::is_positive)
+            {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::WITH_ANY_COUNTER) && !has_any_counter {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::WITHOUT_COUNTERS) && has_any_counter {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::WITH_PLUS_ONE_COUNTER)
+                && !snap
+                    .counters
+                    .get(&CounterKind::PlusOne)
+                    .is_some_and(RulesInteger::is_positive)
+            {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::WITH_MINUS_ONE_COUNTER)
+                && !snap
+                    .counters
+                    .get(&CounterKind::MinusOne)
+                    .is_some_and(RulesInteger::is_positive)
+            {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::EVEN_MANA_VALUE) && !is_even(&snap.mana_value) {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::ODD_MANA_VALUE) && is_even(&snap.mana_value) {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::NOT_OWNED_BY_CONTROLLER)
+                && snap.owner == snap.controller
+            {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::SAME_TOTAL_PT)
+                && !snap
+                    .power
+                    .as_ref()
+                    .zip(snap.toughness.as_ref())
+                    .is_some_and(|(p, t)| p == t)
+            {
+                return false;
+            }
+            if c.flags
+                .contains(ObjectFilterFlags::POWER_GREATER_THAN_TOUGHNESS)
+                && !snap
+                    .power
+                    .as_ref()
+                    .zip(snap.toughness.as_ref())
+                    .is_some_and(|(p, t)| p > t)
+            {
+                return false;
+            }
+            if c.flags
+                .contains(ObjectFilterFlags::TOUGHNESS_GREATER_THAN_POWER)
+                && !snap
+                    .power
+                    .as_ref()
+                    .zip(snap.toughness.as_ref())
+                    .is_some_and(|(p, t)| t > p)
+            {
+                return false;
+            }
+            true
+        };
+        filter.any_clause(clause_ok)
+    }
+
+    /// Evaluate whether an object paired with optional LKI characteristics/snapshot matches `filter`.
+    /// Uses live characteristics when the object is still on the battlefield (or moved between
+    /// non-battlefield zones), and falls back to pre-move LKI when it left the battlefield or
+    /// ceased to exist (CR 400.7, 608.2h).
+    // Flat borrowed arguments avoid allocating a wrapper struct on hot filter checks.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::effects) fn object_or_lki_passes_filter(
+        &self,
+        id: Option<ObjectId>,
+        lki: Option<&ObjectCharacteristics>,
+        snap: Option<&ObjectSnapshot>,
+        filter: ObjectFilter,
+        controller: SeatId,
+        source_id: Option<ObjectId>,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        let excluded = BTreeSet::new();
+        if let Some(oid) = id
+            && let Some(live) = evaluated.get(oid)
+        {
+            let left_battlefield = (lki.is_some_and(|c| c.zone == ObjectZone::Battlefield)
+                || snap.is_some_and(|s| s.zone == ObjectZone::Battlefield))
+                && live.zone != ObjectZone::Battlefield;
+            if left_battlefield {
+                if let Some(before_chars) = lki {
+                    return self.matches_object_filter(
+                        filter,
+                        before_chars,
+                        controller,
+                        source_id,
+                        &excluded,
+                        evaluated,
+                    );
+                }
+                if let Some(before_snap) = snap {
+                    return self.snapshot_matches_filter(
+                        before_snap,
+                        filter,
+                        controller,
+                        source_id,
+                    );
+                }
+            }
+            return self.object_passes_filter(oid, filter, controller, source_id, evaluated);
+        }
+        if let Some(before_chars) = lki {
+            return self.matches_object_filter(
+                filter,
+                before_chars,
+                controller,
+                source_id,
+                &excluded,
+                evaluated,
+            );
+        }
+        if let Some(before_snap) = snap {
+            return self.snapshot_matches_filter(before_snap, filter, controller, source_id);
+        }
+        false
     }
 
     pub(super) fn entry_source_object(&self, entry: Option<&StackEntry>) -> Option<ObjectId> {
@@ -840,6 +1236,130 @@ impl EffectWindow {
         }
     }
 
+    /// Resolve an [`ObjectQuery`] into `(Option<ObjectId>, Option<&ObjectCharacteristics>, Option<&ObjectSnapshot>)`
+    /// items for LKI-aware condition and stat evaluation on `Bound`, `LastMoved`, and `DestroyedThisWay` queries.
+    // Internal tuple keeps borrowed LKI references allocation-free for condition/query evaluators.
+    #[allow(clippy::type_complexity)]
+    fn eval_query_with_lki<'a>(
+        &self,
+        controller: SeatId,
+        entry: Option<&StackEntry>,
+        query: &ObjectQuery,
+        cursor: Option<&'a ResolutionCursor>,
+    ) -> Result<
+        Vec<(
+            Option<ObjectId>,
+            Option<&'a ObjectCharacteristics>,
+            Option<&'a ObjectSnapshot>,
+        )>,
+        EffectError,
+    > {
+        match query {
+            ObjectQuery::Bound(slot) => {
+                let Some(cur) = cursor else {
+                    return Ok(Vec::new());
+                };
+                let objs = cur.env.objects(*slot);
+                let snaps = cur.env.snapshots(*slot);
+                if !objs.is_empty() {
+                    return Ok(objs
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, &id)| {
+                            let snap = snaps
+                                .iter()
+                                .find(|s| s.object == id)
+                                .or_else(|| snaps.get(idx));
+                            (Some(id), None, snap)
+                        })
+                        .collect());
+                }
+                Ok(snaps
+                    .iter()
+                    .map(|snap| (Some(snap.object), None, Some(snap)))
+                    .collect())
+            }
+            ObjectQuery::LastMoved => {
+                let Some(cur) = cursor else {
+                    return Ok(Vec::new());
+                };
+                let objs = &cur.results.last_moved_objects;
+                let lkis = &cur.results.last_action_lki;
+                let snaps = &cur.results.last_action_snapshots;
+                if !objs.is_empty() {
+                    return Ok(objs
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, &id)| {
+                            let lki = lkis
+                                .iter()
+                                .find(|c| c.object == id)
+                                .or_else(|| lkis.get(idx));
+                            let snap = snaps
+                                .iter()
+                                .find(|s| s.object == id)
+                                .or_else(|| snaps.get(idx));
+                            (Some(id), lki, snap)
+                        })
+                        .collect());
+                }
+                if !lkis.is_empty() || !snaps.is_empty() {
+                    let len = lkis.len().max(snaps.len());
+                    return Ok((0..len)
+                        .map(|idx| {
+                            let lki = lkis.get(idx);
+                            let snap = snaps.get(idx);
+                            let oid = lki.map(|c| c.object).or_else(|| snap.map(|s| s.object));
+                            (oid, lki, snap)
+                        })
+                        .collect());
+                }
+                Ok(cur
+                    .results
+                    .returned_target_permanent
+                    .into_iter()
+                    .map(|id| (Some(id), None, None))
+                    .collect())
+            }
+            ObjectQuery::DestroyedThisWay => {
+                let Some(cur) = cursor else {
+                    return Ok(Vec::new());
+                };
+                let objs = &cur.results.destroyed_cards_to_graveyard;
+                let snaps = &cur.results.last_destroyed_lki;
+                if !snaps.is_empty() && snaps.len() >= objs.len() {
+                    return Ok(snaps
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, snap)| (objs.get(idx).copied(), None, Some(snap)))
+                        .collect());
+                }
+                Ok(objs
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, &id)| (Some(id), None, snaps.get(idx)))
+                    .collect())
+            }
+            ObjectQuery::Filtered { source, filter } => {
+                let items = self.eval_query_with_lki(controller, entry, source, cursor)?;
+                let evaluated = self.evaluated_characteristics()?;
+                let source_id = self.entry_source_object(entry);
+                Ok(items
+                    .into_iter()
+                    .filter(|&(id, lki, snap)| {
+                        self.object_or_lki_passes_filter(
+                            id, lki, snap, **filter, controller, source_id, &evaluated,
+                        )
+                    })
+                    .collect())
+            }
+            _ => {
+                let ids = self.eval_object_query_at(controller, entry, query, cursor)?;
+                Ok(ids.into_iter().map(|id| (Some(id), None, None)).collect())
+            }
+        }
+    }
+
     /// Evaluate a universal [`ConditionExpr`] against live game state and `ExecEnv`.
     pub(super) fn eval_condition_expr_at(
         &self,
@@ -862,27 +1382,31 @@ impl EffectWindow {
                 .and_then(|c| c.env.bool_flag(*binding))
                 .unwrap_or(false)),
             ConditionExpr::NonEmpty(query) => Ok(!self
-                .eval_object_query_at(controller, entry, query, cursor)?
+                .eval_query_with_lki(controller, entry, query, cursor)?
                 .is_empty()),
             ConditionExpr::AllMatch {
                 query,
                 filter,
                 require_non_empty,
             } => {
-                let ids = self.eval_object_query_at(controller, entry, query, cursor)?;
-                if ids.is_empty() {
+                let items = self.eval_query_with_lki(controller, entry, query, cursor)?;
+                if items.is_empty() {
                     return Ok(!require_non_empty);
                 }
                 let evaluated = self.evaluated_characteristics()?;
-                Ok(ids.into_iter().all(|id| {
-                    self.object_passes_filter(id, **filter, controller, source_id, &evaluated)
+                Ok(items.into_iter().all(|(id, lki, snap)| {
+                    self.object_or_lki_passes_filter(
+                        id, lki, snap, **filter, controller, source_id, &evaluated,
+                    )
                 }))
             }
             ConditionExpr::AnyMatch { query, filter } => {
-                let ids = self.eval_object_query_at(controller, entry, query, cursor)?;
+                let items = self.eval_query_with_lki(controller, entry, query, cursor)?;
                 let evaluated = self.evaluated_characteristics()?;
-                Ok(ids.into_iter().any(|id| {
-                    self.object_passes_filter(id, **filter, controller, source_id, &evaluated)
+                Ok(items.into_iter().any(|(id, lki, snap)| {
+                    self.object_or_lki_passes_filter(
+                        id, lki, snap, **filter, controller, source_id, &evaluated,
+                    )
                 }))
             }
             ConditionExpr::HasTag { query, key, value } => {
@@ -948,28 +1472,49 @@ impl EffectWindow {
                 let Some(cur) = cursor else {
                     return Ok(Some(RulesInteger::from(0)));
                 };
+                let snaps = cur.env.snapshots(*binding);
+                let src = explicit_source.or_else(|| self.entry_source_object(entry));
                 let count = match cur.env.get(*binding) {
                     Some(ExecValue::Objects(ids)) => match filter {
                         None => ids.len(),
                         Some(f) => {
                             let eval = self.evaluated_characteristics()?;
-                            let src = explicit_source.or_else(|| self.entry_source_object(entry));
                             ids.iter()
-                                .filter(|&&id| {
-                                    self.object_passes_filter(id, **f, controller, src, &eval)
+                                .enumerate()
+                                .filter(|&(idx, &id)| {
+                                    let snap = snaps
+                                        .iter()
+                                        .find(|s| s.object == id)
+                                        .or_else(|| snaps.get(idx));
+                                    self.object_or_lki_passes_filter(
+                                        Some(id),
+                                        None,
+                                        snap,
+                                        **f,
+                                        controller,
+                                        src,
+                                        &eval,
+                                    )
                                 })
                                 .count()
                         }
                     },
-                    Some(ExecValue::ObjectSnapshots(snaps)) => match filter {
-                        None => snaps.len(),
-                        Some(f) => snaps
+                    Some(ExecValue::ObjectSnapshots(slot_snaps)) => match filter {
+                        None => slot_snaps.len(),
+                        Some(f) => slot_snaps
                             .iter()
-                            .filter(|s| f.matches_card_types_only(&s.card_types))
+                            .filter(|s| self.snapshot_matches_filter(s, **f, controller, src))
                             .count(),
                     },
                     Some(ExecValue::Players(seats)) => seats.len(),
                     Some(ExecValue::Piles(piles)) => piles.len(),
+                    None if !snaps.is_empty() => match filter {
+                        None => snaps.len(),
+                        Some(f) => snaps
+                            .iter()
+                            .filter(|s| self.snapshot_matches_filter(s, **f, controller, src))
+                            .count(),
+                    },
                     _ => 0,
                 };
                 Ok(Some(RulesInteger::from_usize(count)))
@@ -978,31 +1523,76 @@ impl EffectWindow {
                 let Some(cur) = cursor else {
                     return Ok(Some(RulesInteger::from(0)));
                 };
+                let snaps = cur.env.snapshots(*binding);
                 let values: Vec<RulesInteger> = match cur.env.get(*binding) {
-                    Some(ExecValue::ObjectSnapshots(snaps)) => snaps
+                    Some(ExecValue::ObjectSnapshots(slot_snaps)) => slot_snaps
                         .iter()
                         .filter_map(|s| snapshot_stat(s, *stat))
                         .collect(),
                     Some(ExecValue::Objects(ids)) => {
                         let eval = self.evaluated_characteristics()?;
                         ids.iter()
-                            .filter_map(|id| eval.get(*id).and_then(|c| live_stat(c, *stat)))
+                            .enumerate()
+                            .filter_map(|(idx, &id)| {
+                                let snap = snaps
+                                    .iter()
+                                    .find(|s| s.object == id)
+                                    .or_else(|| snaps.get(idx));
+                                if let Some(live) = eval.get(id) {
+                                    let left_bf = snap
+                                        .is_some_and(|s| s.zone == ObjectZone::Battlefield)
+                                        && live.zone != ObjectZone::Battlefield;
+                                    if left_bf {
+                                        return snap.and_then(|s| snapshot_stat(s, *stat));
+                                    }
+                                    return if *stat == ObjectStatKind::Loyalty {
+                                        Some(self.counters_of_kind(id, CounterKind::Loyalty))
+                                    } else {
+                                        live_stat(live, *stat)
+                                    };
+                                }
+                                snap.and_then(|s| snapshot_stat(s, *stat))
+                            })
                             .collect()
                     }
+                    None if !snaps.is_empty() => snaps
+                        .iter()
+                        .filter_map(|s| snapshot_stat(s, *stat))
+                        .collect(),
                     _ => Vec::new(),
                 };
                 Ok(Some(aggregate_stats(values, *op)))
             }
             ValueExpr::QueryCount(query) => {
-                let ids = self.eval_object_query_at(controller, entry, query, cursor)?;
-                Ok(Some(RulesInteger::from_usize(ids.len())))
+                let items = self.eval_query_with_lki(controller, entry, query, cursor)?;
+                Ok(Some(RulesInteger::from_usize(items.len())))
             }
             ValueExpr::QueryAggregate { query, stat, op } => {
-                let ids = self.eval_object_query_at(controller, entry, query, cursor)?;
+                let items = self.eval_query_with_lki(controller, entry, query, cursor)?;
                 let eval = self.evaluated_characteristics()?;
-                let values: Vec<RulesInteger> = ids
+                let values: Vec<RulesInteger> = items
                     .into_iter()
-                    .filter_map(|id| eval.get(id).and_then(|c| live_stat(c, *stat)))
+                    .filter_map(|(id, lki, snap)| {
+                        if let Some(oid) = id
+                            && let Some(live) = eval.get(oid)
+                        {
+                            let left_bf = (lki.is_some_and(|c| c.zone == ObjectZone::Battlefield)
+                                || snap.is_some_and(|s| s.zone == ObjectZone::Battlefield))
+                                && live.zone != ObjectZone::Battlefield;
+                            if left_bf {
+                                return snap
+                                    .and_then(|s| snapshot_stat(s, *stat))
+                                    .or_else(|| lki.and_then(|c| live_stat(c, *stat)));
+                            }
+                            return if *stat == ObjectStatKind::Loyalty {
+                                Some(self.counters_of_kind(oid, CounterKind::Loyalty))
+                            } else {
+                                live_stat(live, *stat)
+                            };
+                        }
+                        snap.and_then(|s| snapshot_stat(s, *stat))
+                            .or_else(|| lki.and_then(|c| live_stat(c, *stat)))
+                    })
                     .collect();
                 Ok(Some(aggregate_stats(values, *op)))
             }

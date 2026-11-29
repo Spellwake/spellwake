@@ -8938,18 +8938,14 @@ fn stage4a_mega_wave_a4_10_free_cast_doubler_any_number_pay_life_and_counters_li
         Some(("1", "1")),
         "Flash\nWhen this creature enters and whenever an opponent draws a card except the first one they draw in each of their draw steps, this creature deals 1 damage to any target. Then amass Orcs 1.",
     );
-    // Counterbalance fails closed while v2 IR emits generic It after Reveal instead of ThatSpell.
-    assert!(
-        try_compile_card(
-            &vocab,
-            "Counterbalance",
-            "Enchantment",
-            Some("{U}{U}"),
-            None,
-            "Whenever an opponent casts a spell, you may reveal the top card of your library. If you do, counter that spell if it has the same mana value as the revealed card.",
-        )
-        .is_err(),
-        "Counterbalance must fail closed while v2 IR leaves It ambiguous after Reveal"
+    // Counterbalance is unlocked in Stage 4B Mega-Wave B2 (live positive+negative gameplay verified in stage4b_mega_wave_b2_pillar2_live_gameplay).
+    let _counterbalance = compile_card(
+        &vocab,
+        "Counterbalance",
+        "Enchantment",
+        Some("{U}{U}"),
+        None,
+        "Whenever an opponent casts a spell, you may reveal the top card of your library. If you do, counter that spell if it has the same mana value as the revealed card.",
     );
     let _curator = compile_card(
         &vocab,
@@ -12583,4 +12579,615 @@ fn stage4b_mega_wave_b1_pillar1_live_gameplay() {
     );
     assert_eq!(life(&mp, CHARLIE), charlie_life_before);
     assert_eq!(life(&mp, ALICE), alice_life_mid);
+}
+
+#[test]
+fn stage4b_mega_wave_b2_pillar2_live_gameplay() {
+    let vocab = test_vocab();
+
+    // 1. Counterbalance (BoundObject LKI MV comparison after reveal: positive same-MV counters; negative different-MV resolves).
+    let counterbalance2 = compile_card(
+        &vocab,
+        "Counterbalance",
+        "Enchantment",
+        Some("{U}{U}"),
+        None,
+        "Whenever an opponent casts a spell, you may reveal the top card of your library. If you do, counter that spell if it has the same mana value as the revealed card.",
+    );
+    let mv2_top2 = compile_card(
+        &vocab,
+        "Bear Cub",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bob_instant_mv2 = compile_card(
+        &vocab,
+        "Shocking Surge",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "This spell deals 2 damage to any target.",
+    );
+    let bob_instant_mv3 = compile_card(
+        &vocab,
+        "Greater Surge",
+        "Instant",
+        Some("{2}{R}"),
+        None,
+        "This spell deals 3 damage to any target.",
+    );
+    let mut cb = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: counterbalance2,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: mv2_top2,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bob_instant_mv2,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bob_instant_mv3,
+            },
+        ],
+        &[(BOB, ManaType::Red, 5)],
+        4,
+    );
+    // Alice passes priority to Bob in PrecombatMain.
+    cb = pass(&cb);
+    // POSITIVE: Bob casts MV-2 instant targeting Alice -> Counterbalance triggers, Alice reveals MV-2 Bear Cub -> countered!
+    cb = advance(
+        &cb,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&cb, 3).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Counterbalance trigger (top of stack).
+    cb = resolve_top(&cb);
+    assert!(
+        cb.pending_decision().is_some(),
+        "Counterbalance should prompt Alice to reveal top card"
+    );
+    cb = reply(
+        &cb,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    assert_eq!(
+        object(&cb, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Counterbalance positive: MV-2 spell must be countered when top revealed card has MV 2"
+    );
+    assert_eq!(
+        life(&cb, ALICE),
+        20.into(),
+        "Counterbalance positive: countered spell must deal no damage to Alice"
+    );
+    assert!(
+        cb.execution().window().entries().is_empty(),
+        "Stack must be empty after Bob's MV-2 spell was countered"
+    );
+
+    // NEGATIVE: Bob casts MV-3 instant targeting Alice -> Counterbalance reveals MV-2 Bear Cub -> NOT countered!
+    cb = pass(&cb); // Alice passes to Bob
+    cb = advance(
+        &cb,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&cb, 4).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    // Resolve Counterbalance trigger.
+    cb = resolve_top(&cb);
+    cb = reply(
+        &cb,
+        DecisionReply::OptionalEffect(OptionalEffectChoice::Take),
+    );
+    assert_eq!(
+        cb.execution().window().entries().len(),
+        1,
+        "Counterbalance negative: MV-3 spell must remain on stack when top revealed card has MV 2"
+    );
+    // Now resolve Bob's MV-3 spell.
+    cb = resolve_top(&cb);
+    assert_eq!(
+        life(&cb, ALICE),
+        17.into(),
+        "Counterbalance negative: uncountered MV-3 spell must resolve and deal 3 damage to Alice"
+    );
+
+    // 2. Dark Confidant (BoundObject LKI MV after reveal + put into hand: positive MV 4 loses 4 life; negative MV 0 land loses 0 life).
+    let confidant = compile_card(
+        &vocab,
+        "Dark Confidant",
+        "Creature \u{2014} Human Wizard",
+        Some("{1}{B}"),
+        Some(("2", "1")),
+        "At the beginning of your upkeep, reveal the top card of your library and put that card into your hand. You lose life equal to its mana value.",
+    );
+    let big_card = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+    let land_card = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let mut dc = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: confidant.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: big_card,
+            },
+        ],
+        &[],
+        4,
+    );
+    // Advance until Alice's next Upkeep where Dark Confidant triggers!
+    while !(dc.execution().window().active_player() == ALICE
+        && dc.turn().expect("turn").position().step == Step::Upkeep
+        && !dc.execution().window().entries().is_empty())
+    {
+        if matches!(
+            dc.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            dc = reply(&dc, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            dc = pass(&dc);
+        }
+    }
+    dc = resolve_top(&dc);
+    assert_eq!(
+        object(&dc, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Dark Confidant positive: revealed MV-4 card must move to Alice's hand"
+    );
+    assert_eq!(
+        life(&dc, ALICE),
+        16.into(),
+        "Dark Confidant positive: Alice must lose 4 life equal to revealed Hill Giant's MV"
+    );
+
+    // Negative: reveal MV-0 Forest -> enters hand and Alice loses 0 life!
+    let mut dc_neg = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: confidant,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: land_card,
+            },
+        ],
+        &[],
+        4,
+    );
+    while !(dc_neg.execution().window().active_player() == ALICE
+        && dc_neg.turn().expect("turn").position().step == Step::Upkeep
+        && !dc_neg.execution().window().entries().is_empty())
+    {
+        if matches!(
+            dc_neg.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            dc_neg = reply(&dc_neg, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            dc_neg = pass(&dc_neg);
+        }
+    }
+    dc_neg = resolve_top(&dc_neg);
+    assert_eq!(
+        object(&dc_neg, 2).zone(),
+        ObjectZone::Hand(ALICE),
+        "Dark Confidant negative: revealed Forest must move to Alice's hand"
+    );
+    assert_eq!(
+        life(&dc_neg, ALICE),
+        20.into(),
+        "Dark Confidant negative: Alice must lose 0 life for MV-0 Forest"
+    );
+
+    // 3. Yorvo, Lord of Garenbrig (enters with four +1/+1 counters; bigger green creature adds 2 counters, smaller adds 1).
+    let yorvo = compile_card(
+        &vocab,
+        "Yorvo, Lord of Garenbrig",
+        "Legendary Creature \u{2014} Giant",
+        Some("{G}{G}{G}"),
+        Some(("0", "0")),
+        "This creature enters with four +1/+1 counters on it.\nWhenever another green creature you control enters, put a +1/+1 counter on this creature. Then if that creature's power is greater than this creature's power, put another +1/+1 counter on this creature.",
+    );
+    let big_beast = compile_card(
+        &vocab,
+        "Big Green Beast",
+        "Creature \u{2014} Beast",
+        Some("{3}{G}"),
+        Some(("6", "6")),
+        "",
+    );
+    let small_bear = compile_card(
+        &vocab,
+        "Small Green Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut yv = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: yorvo,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: big_beast,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: small_bear,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 9)],
+        4,
+    );
+    // Cast Yorvo -> enters as 4/4 (4 counters).
+    yv = advance(
+        &yv,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&yv, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    yv = resolve_top(&yv);
+    let yorvo_id = object(&yv, 1).id();
+    assert_eq!(
+        yv.execution()
+            .counters_of_kind(yorvo_id, spellwake_engine::effects::CounterKind::PlusOne),
+        4.into(),
+        "Yorvo must enter with four +1/+1 counters"
+    );
+    // POSITIVE: Cast 6/6 Big Green Beast (power 6 > Yorvo's 5 after first counter) -> Yorvo gets TWO counters (4 -> 6)!
+    yv = advance(
+        &yv,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&yv, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    yv = resolve_top(&yv); // Beast enters, Yorvo triggers
+    yv = resolve_top(&yv); // Yorvo trigger resolves
+    assert_eq!(
+        yv.execution()
+            .counters_of_kind(yorvo_id, spellwake_engine::effects::CounterKind::PlusOne),
+        6.into(),
+        "Yorvo positive: 6/6 entering must grant 2 +1/+1 counters (4 -> 6)"
+    );
+    // NEGATIVE: Cast 2/2 Small Green Bear (power 2 <= Yorvo's 7) -> Yorvo gets ONLY ONE counter (6 -> 7)!
+    yv = advance(
+        &yv,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&yv, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    yv = resolve_top(&yv); // Bear enters, Yorvo triggers
+    yv = resolve_top(&yv); // Yorvo trigger resolves
+    assert_eq!(
+        yv.execution()
+            .counters_of_kind(yorvo_id, spellwake_engine::effects::CounterKind::PlusOne),
+        7.into(),
+        "Yorvo negative: 2/2 entering must grant only 1 +1/+1 counter (6 -> 7, not 8)"
+    );
+
+    // 4. Flare of Malice (GREATEST_STAT_PER_CONTROLLER: Bob sacrifices MV-5 Giant, MV-2 Bear survives).
+    let flare = compile_card(
+        &vocab,
+        "Flare of Malice",
+        "Instant",
+        Some("{2}{B}{B}"),
+        None,
+        "Each opponent sacrifices a creature or planeswalker of their choice with the greatest mana value among creatures and planeswalkers they control.",
+    );
+    let bob_small = compile_card(
+        &vocab,
+        "Bob Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let bob_big = compile_card(
+        &vocab,
+        "Bob Giant",
+        "Creature \u{2014} Giant",
+        Some("{4}{R}"),
+        Some(("5", "5")),
+        "",
+    );
+    let mut fm = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: flare,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bob_small,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bob_big,
+            },
+        ],
+        &[(ALICE, ManaType::Black, 4)],
+        4,
+    );
+    let bob_small_id = object(&fm, 2).id();
+    let bob_big_id = object(&fm, 3).id();
+    fm = advance(
+        &fm,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&fm, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    fm = resolve_top(&fm);
+    if fm.pending_decision().is_some() {
+        // NEGATIVE: Bob must NOT be allowed to sacrifice MV-2 Bear when MV-5 Giant exists!
+        let pending = fm.pending_decision().expect("sacrifice choice");
+        assert!(
+            fm.advance(GameInput {
+                basis: fm.basis().clone(),
+                actor: pending.chooser(),
+                command: GameCommand::Reply {
+                    decision: pending.id(),
+                    choice: DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![
+                        bob_small_id,
+                    ])),
+                },
+            })
+            .is_err(),
+            "Flare of Malice negative: MV-2 Bear must be illegal when MV-5 Giant has greatest MV"
+        );
+        fm = reply(
+            &fm,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![bob_big_id])),
+        );
+    }
+    assert_eq!(
+        object(&fm, 3).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Flare of Malice positive: Bob's MV-5 Giant must be sacrificed"
+    );
+    assert_eq!(
+        object(&fm, 2).zone(),
+        ObjectZone::Battlefield,
+        "Flare of Malice negative: Bob's MV-2 Bear must remain on battlefield"
+    );
+
+    // 5. Consuming Tide (NotChosenThisWay via ObjectQuery::difference: chosen permanents stay, unchosen bounce to hand).
+    let tide = compile_card(
+        &vocab,
+        "Consuming Tide",
+        "Sorcery",
+        Some("{2}{U}{U}"),
+        None,
+        "Each player chooses a nonland permanent they control. Return all nonland permanents not chosen this way to their owners' hands. Then you draw a card for each opponent who has more cards in hand than you.",
+    );
+    let bear_tpl = compile_card(
+        &vocab,
+        "Tide Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut ct = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: tide,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear_tpl.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear_tpl.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_tpl.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear_tpl,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 4)],
+        4,
+    );
+    let a_keep = object(&ct, 2).id();
+    let b_keep = object(&ct, 4).id();
+    ct = advance(
+        &ct,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&ct, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    ct = resolve_top(&ct);
+    while let Some(pending) = ct.pending_decision() {
+        let pick = if pending.chooser() == ALICE {
+            a_keep
+        } else {
+            b_keep
+        };
+        ct = reply(
+            &ct,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![pick])),
+        );
+    }
+    assert_eq!(
+        object(&ct, 2).zone(),
+        ObjectZone::Battlefield,
+        "Consuming Tide: Alice's chosen permanent must remain on battlefield"
+    );
+    assert_eq!(
+        object(&ct, 3).zone(),
+        ObjectZone::Hand(ALICE),
+        "Consuming Tide: Alice's unchosen permanent must return to Alice's hand"
+    );
+    assert_eq!(
+        object(&ct, 4).zone(),
+        ObjectZone::Battlefield,
+        "Consuming Tide: Bob's chosen permanent must remain on battlefield"
+    );
+    assert_eq!(
+        object(&ct, 5).zone(),
+        ObjectZone::Hand(BOB),
+        "Consuming Tide: Bob's unchosen permanent must return to Bob's hand"
+    );
+
+    // 6. Additional Pillar 2 compile-and-validate regressions (LKI stats, prior action count, forward target, anaphora).
+    let _lost_days = compile_card(
+        &vocab,
+        "Lost Days",
+        "Instant",
+        Some("{4}{U}"),
+        None,
+        "The owner of target creature or enchantment puts it on the top or bottom of their library.",
+    );
+    let _disrupting_shoal = compile_card(
+        &vocab,
+        "Disrupting Shoal",
+        "Instant",
+        Some("{X}{U}{U}"),
+        None,
+        "Counter target spell if its mana value is X.",
+    );
+    let _gutsplitter = compile_card(
+        &vocab,
+        "Gutsplitter Gang",
+        "Creature \u{2014} Goblin",
+        Some("{3}{R}"),
+        Some(("3", "3")),
+        "When this creature enters, you may sacrifice an artifact or creature. If you do, this creature deals damage equal to the sacrificed permanent's mana value to target opponent.",
+    );
+    let _barbarian_bully = compile_card(
+        &vocab,
+        "Barbarian Bully",
+        "Creature \u{2014} Human Berserker",
+        Some("{2}{R}"),
+        Some(("2", "2")),
+        "Discard a card at random: This creature gets +2/+2 until end of turn unless a player has this creature deal 4 damage to them. Activate only once each turn.",
+    );
 }
