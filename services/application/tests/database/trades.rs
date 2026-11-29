@@ -51,15 +51,9 @@ async fn stock_pack(
         None,
     )
     .await?;
-    let pack: Uuid = client
-        .query_one(
-            "SELECT id FROM app.asset_definition WHERE recipe_id=$1",
-            &[&prod.recipe],
-        )
-        .await?
-        .get(0);
+    let card = prod.cards[0];
     let inventory: Uuid = client
-        .query_one("SELECT app.ensure_inventory($1,$2)", &[&holder, &pack])
+        .query_one("SELECT app.ensure_inventory($1,$2)", &[&holder, &card])
         .await?
         .get(0);
     let op = super::operation(client, holder).await?;
@@ -75,7 +69,7 @@ async fn stock_pack(
             &[&op],
         )
         .await?;
-    Ok(pack)
+    Ok(card)
 }
 
 pub(super) async fn offer(

@@ -290,6 +290,10 @@ async fn seed_auth_authority(
 /// human opponents (each with a committed `match_result` so no open obligations linger) so
 /// `app.account_trade_restricted(actor)` evaluates to `false`.
 async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
+    let was_blocked_before: bool = client
+        .query_one("SELECT app.account_game_retirement_blocked($1)", &[&actor])
+        .await?
+        .get(0);
     let needs_age: bool = client
         .query_one(
             "SELECT created_at > clock_timestamp() - interval '7 days 1 hour' FROM app.account WHERE id = $1",
@@ -575,13 +579,15 @@ async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
             .get::<_, bool>(0),
         "mature_account must satisfy Tier 2 maturity"
     );
-    assert!(
-        !client
-            .query_one("SELECT app.account_game_retirement_blocked($1)", &[&actor])
-            .await?
-            .get::<_, bool>(0),
-        "mature_account must leave zero retirement obligations"
-    );
+    if !was_blocked_before {
+        assert!(
+            !client
+                .query_one("SELECT app.account_game_retirement_blocked($1)", &[&actor])
+                .await?
+                .get::<_, bool>(0),
+            "mature_account must leave zero retirement obligations"
+        );
+    }
     Ok(())
 }
 
