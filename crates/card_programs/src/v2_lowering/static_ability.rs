@@ -9,7 +9,10 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU8;
 
-use spellwake_contracts::RulesInteger;
+use spellwake_contracts::{
+    RulesInteger,
+    names::{EnglishCardName, ObjectNames},
+};
 use spellwake_engine::{
     activated::{ActivatedAbility, ActivatedAbilityId, ActivationRestriction, ExtraActivationCost},
     characteristics::{
@@ -26,6 +29,7 @@ use spellwake_engine::{
         StaticUntapRule, StaticZone, SubtypeOperation, TriggerMultiplierEvent,
         TriggerMultiplierRule, TypeChangeSpec, TypeOperation,
     },
+    effects::CounterKind as EngineCounterKind,
     land::{BasicLandType, EntryTap},
     mana::ManaCost,
     program::{
@@ -44,7 +48,7 @@ use spellwake_engine::{
 use spellwake_oracle_compiler::{
     ast::{
         CardTypeMask as AstCardTypeMask, ColorArity, ColorMask as AstColorMask, CombatState,
-        ControllerRelation, SupertypeMask as AstSupertypeMask,
+        ControllerRelation, StatKind, SupertypeMask as AstSupertypeMask,
     },
     v2::ir as v2,
 };
@@ -439,7 +443,38 @@ fn is_idempotent_rule_restriction(rule: &v2::RuleRestrictionKind) -> bool {
         | v2::RuleRestrictionKind::CantEnterBattlefield { .. }
         | v2::RuleRestrictionKind::CantHaveCountersPutOn
         | v2::RuleRestrictionKind::CanBeTargetedWithoutHexproof
-        | v2::RuleRestrictionKind::CantCauseSacrificeOrExile { .. } => true,
+        | v2::RuleRestrictionKind::CantCauseSacrificeOrExile { .. }
+        | v2::RuleRestrictionKind::CantPhaseIn
+        | v2::RuleRestrictionKind::CantBeSacrificed
+        | v2::RuleRestrictionKind::CantTransform
+        | v2::RuleRestrictionKind::CantBeTurnedFaceUp { .. }
+        | v2::RuleRestrictionKind::CantBeEquipped
+        | v2::RuleRestrictionKind::CantBeEnchanted
+        | v2::RuleRestrictionKind::CantHaveSpecificCounters(_)
+        | v2::RuleRestrictionKind::CantHaveMoreThanCounters { .. }
+        | v2::RuleRestrictionKind::CantBeCounteredBy(_)
+        | v2::RuleRestrictionKind::CantBeDestroyedByMultipleSources
+        | v2::RuleRestrictionKind::CantCrewVehicles
+        | v2::RuleRestrictionKind::CantCauseDiscardOrSacrifice(_)
+        | v2::RuleRestrictionKind::CantCauseSearchLibrary(_)
+        | v2::RuleRestrictionKind::ActivatedAbilitiesWithTapCantBeActivated
+        | v2::RuleRestrictionKind::CategoryAbilitiesCantBeActivated(_)
+        | v2::RuleRestrictionKind::CantGainControlOfByOthers
+        | v2::RuleRestrictionKind::CantBecomeSuspected
+        | v2::RuleRestrictionKind::CantAttackPlayerAlreadyAttackedThisTurn
+        | v2::RuleRestrictionKind::CantAttackDuringExtraTurns
+        | v2::RuleRestrictionKind::MustBeBlockedByFilter(_)
+        | v2::RuleRestrictionKind::MustBeBlockedByAtLeast(_)
+        | v2::RuleRestrictionKind::CountersCantBeRemoved(_)
+        | v2::RuleRestrictionKind::CombatDamageCantBePrevented
+        | v2::RuleRestrictionKind::DamageNotRemovedDuringCleanup
+        | v2::RuleRestrictionKind::DamageDoesntCauseLifeLoss
+        | v2::RuleRestrictionKind::CanBeTargetedIgnoringHexproof { .. }
+        | v2::RuleRestrictionKind::AllAbleMustBlockSelf(_)
+        | v2::RuleRestrictionKind::CombatDamageByFilterCantBePrevented(_)
+        | v2::RuleRestrictionKind::MustBeBlockedByExactly(_)
+        | v2::RuleRestrictionKind::CantBeAttackedExceptBy(_)
+        | v2::RuleRestrictionKind::RevealedAndCantBePlayed => true,
         v2::RuleRestrictionKind::AreGoaded => false,
     }
 }
@@ -1720,6 +1755,311 @@ pub(crate) fn lower_static_into_program(
             }
             Ok(())
         }
+        v2::StaticAbility::BaseStatSingle {
+            subject,
+            stat,
+            value,
+        } => {
+            let expr = NumericExpression::Literal(RulesInteger::from(i64::from(*value)));
+            let part = match stat {
+                StatKind::Power => StaticPart::SetPower(expr),
+                StatKind::Toughness => StaticPart::SetToughness(expr),
+                StatKind::ManaValue | StatKind::Loyalty => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-base-stat-single-kind",
+                    ));
+                }
+            };
+            let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector,
+                    parts: StaticParts(vec![part]),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::SetNameStatic { subject, name } => {
+            let english = EnglishCardName::new(name.clone())
+                .map_err(|_| LoweringError::Unsupported("v2:static-set-name-invalid"))?;
+            let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector,
+                    parts: StaticParts(vec![StaticPart::Names(NameOperation::Set(
+                        StaticNameOperand::Literal(ObjectNames::single(english)),
+                    ))]),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::SubjectNoLongerSnow(subject) => {
+            let selector = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector,
+                    parts: StaticParts(vec![StaticPart::Type(StaticTypeChange {
+                        land_subtypes: SubtypeOperation::Keep,
+                        supertypes: TypeOperation::Remove(BTreeSet::from([Supertype::Snow])),
+                        types: TypeOperation::Keep,
+                        subtypes: SubtypeOperation::Keep,
+                    })]),
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::ActivateLoyaltyTwiceEachTurn(subj) => {
+            let all_controlled_planeswalkers = match subj {
+                None => true,
+                Some(
+                    v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
+                ) => is_plain_typed_permanent_filter(
+                    f,
+                    AstCardTypeMask::PLANESWALKER,
+                    Some(ControllerRelation::You),
+                    None,
+                ),
+                Some(_) => false,
+            };
+            if !all_controlled_planeswalkers {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-activate-loyalty-twice-subject",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::TwiceLoyaltyPerTurn,
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::EntersAsCopyOfStatic { filter, source } => {
+            let rule = if matches!(source, v2::SubjectRef::SelfObject)
+                && is_plain_typed_permanent_filter(
+                    filter,
+                    AstCardTypeMask::CREATURE,
+                    Some(ControllerRelation::You),
+                    None,
+                ) {
+                StaticModifierRule::EnterControlledCreaturesAsSourceCopy
+            } else if matches!(
+                source,
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EnchantedPermanent
+                )
+            ) && is_plain_typed_permanent_filter(
+                filter,
+                AstCardTypeMask::CREATURE,
+                Some(ControllerRelation::You),
+                Some(false),
+            ) {
+                StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy
+            } else {
+                return Err(LoweringError::Unsupported("v2:static-enters-as-copy-of"));
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule,
+                },
+                None,
+            )
+        }
+        v2::StaticAbility::PlayerCantSacrificeSubject {
+            player,
+            subject,
+            condition,
+        } => {
+            if !matches!(player, v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer) {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-player-cant-sacrifice-subject",
+                ));
+            }
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::CannotBeSacrificed(Box::new(sel)),
+                },
+                cond,
+            )
+        }
+        v2::StaticAbility::PlayerCantPlayLandsMatching {
+            player,
+            filter,
+            condition,
+        } => {
+            if !is_plain_typed_permanent_filter(filter, AstCardTypeMask::LAND, None, None) {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-player-cant-play-lands-matching",
+                ));
+            }
+            let rel = lower_static_player_relation(*player)?;
+            let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::CantPlayLands(rel),
+                },
+                cond,
+            )
+        }
+        v2::StaticAbility::CompanionRestriction(_) => Err(LoweringError::Unsupported(
+            "v2:static-companion-restriction",
+        )),
+        v2::StaticAbility::CountersRemainOnZoneChange { .. } => Err(LoweringError::Unsupported(
+            "v2:static-counters-remain-on-zone-change",
+        )),
+        v2::StaticAbility::MaxBlockersPerCombat(_) => Err(LoweringError::Unsupported(
+            "v2:static-max-blockers-per-combat",
+        )),
+        v2::StaticAbility::IsCopyOf { .. } => {
+            Err(LoweringError::Unsupported("v2:static-is-copy-of"))
+        }
+        v2::StaticAbility::HasAbilitiesOf { .. } => {
+            Err(LoweringError::Unsupported("v2:static-has-abilities-of"))
+        }
+        v2::StaticAbility::DontDieForZeroLoyalty(_) => Err(LoweringError::Unsupported(
+            "v2:static-dont-die-for-zero-loyalty",
+        )),
+        v2::StaticAbility::BlockAsThoughKeyword { .. } => Err(LoweringError::Unsupported(
+            "v2:static-block-as-though-keyword",
+        )),
+        v2::StaticAbility::KeywordCostModifier { .. } => Err(LoweringError::Unsupported(
+            "v2:static-keyword-cost-modifier",
+        )),
+        v2::StaticAbility::AsBecomesAttached(_) => {
+            Err(LoweringError::Unsupported("v2:static-as-becomes-attached"))
+        }
+        v2::StaticAbility::CastFromZoneUsingKeyword { .. } => Err(LoweringError::Unsupported(
+            "v2:static-cast-from-zone-using-keyword",
+        )),
+        v2::StaticAbility::HasAllNonlegendaryCreatureNames(_) => Err(LoweringError::Unsupported(
+            "v2:static-has-all-nonlegendary-creature-names",
+        )),
+        v2::StaticAbility::CanAttackPlayersAsThoughNoDefender { .. } => Err(
+            LoweringError::Unsupported("v2:static-can-attack-players-as-though-no-defender"),
+        ),
+        v2::StaticAbility::EachPlayerMustRedirectTarget { .. } => Err(LoweringError::Unsupported(
+            "v2:static-each-player-must-redirect-target",
+        )),
+        v2::StaticAbility::EquipWithRestriction { .. } => Err(LoweringError::Unsupported(
+            "v2:static-equip-with-restriction",
+        )),
+        v2::StaticAbility::MayRevealFirstCardDrawn { .. } => Err(LoweringError::Unsupported(
+            "v2:static-may-reveal-first-card-drawn",
+        )),
+        v2::StaticAbility::ContinuesUntilEndOfTurnIfLeaves => Err(LoweringError::Unsupported(
+            "v2:static-continues-until-eot-if-leaves",
+        )),
+        v2::StaticAbility::KeywordWithRestriction { .. } => Err(LoweringError::Unsupported(
+            "v2:static-keyword-with-restriction",
+        )),
+        v2::StaticAbility::SpendColorAsColor { .. } => {
+            Err(LoweringError::Unsupported("v2:static-spend-color-as-color"))
+        }
+        v2::StaticAbility::LookAdditionalCards { .. } => Err(LoweringError::Unsupported(
+            "v2:static-look-additional-cards",
+        )),
+        v2::StaticAbility::MayEnterTappedWithRider { .. } => Err(LoweringError::Unsupported(
+            "v2:static-may-enter-tapped-with-rider",
+        )),
+        v2::StaticAbility::AsFilterEntersMutate { .. } => Err(LoweringError::Unsupported(
+            "v2:static-as-filter-enters-mutate",
+        )),
+        v2::StaticAbility::AdditionalNonManaCost { .. } => Err(LoweringError::Unsupported(
+            "v2:static-additional-non-mana-cost",
+        )),
+        v2::StaticAbility::CostModifierMaxCap { .. } => Err(LoweringError::Unsupported(
+            "v2:static-cost-modifier-max-cap",
+        )),
+        v2::StaticAbility::PtModifierMaxCap { .. } => {
+            Err(LoweringError::Unsupported("v2:static-pt-modifier-max-cap"))
+        }
+        v2::StaticAbility::CumulativeUpkeepAction { .. } => Err(LoweringError::Unsupported(
+            "v2:static-cumulative-upkeep-action",
+        )),
+        v2::StaticAbility::ProtectionFromDynamic { .. } => Err(LoweringError::Unsupported(
+            "v2:static-protection-from-dynamic",
+        )),
+        v2::StaticAbility::ActivateGrantedAbilitiesOnceEachTurn => Err(LoweringError::Unsupported(
+            "v2:static-activate-granted-once-each-turn",
+        )),
+        v2::StaticAbility::SpendAnyColorForGrantedAbilities => Err(LoweringError::Unsupported(
+            "v2:static-spend-any-color-for-granted",
+        )),
+        v2::StaticAbility::PayAlternativeKeywordCost { .. } => Err(LoweringError::Unsupported(
+            "v2:static-pay-alternative-keyword-cost",
+        )),
+        v2::StaticAbility::CastFromHandWithCostReduction { .. } => Err(LoweringError::Unsupported(
+            "v2:static-cast-from-hand-with-cost-reduction",
+        )),
+        v2::StaticAbility::AfterDieRollModifyResult { .. } => Err(LoweringError::Unsupported(
+            "v2:static-after-die-roll-modify-result",
+        )),
+        v2::StaticAbility::CastWhileSearchingLibrary => Err(LoweringError::Unsupported(
+            "v2:static-cast-while-searching-library",
+        )),
+        v2::StaticAbility::MulliganExileHandDraw => Err(LoweringError::Unsupported(
+            "v2:static-mulligan-exile-hand-draw",
+        )),
+        v2::StaticAbility::LandwalkOfBasicTypesAmong { .. } => Err(LoweringError::Unsupported(
+            "v2:static-landwalk-of-basic-types-among",
+        )),
+        v2::StaticAbility::IgnoreEffectWithCost { .. } => Err(LoweringError::Unsupported(
+            "v2:static-ignore-effect-with-cost",
+        )),
+        v2::StaticAbility::ZoneCastPermissionExt { .. } => Err(LoweringError::Unsupported(
+            "v2:static-zone-cast-permission-ext",
+        )),
+        v2::StaticAbility::EntersWithCopyOfEachCounterKindOnSelf { .. } => Err(
+            LoweringError::Unsupported("v2:static-enters-with-copy-of-each-counter-kind"),
+        ),
+        v2::StaticAbility::LookAtFaceDownAnyTime { .. } => Err(LoweringError::Unsupported(
+            "v2:static-look-at-face-down-any-time",
+        )),
+        v2::StaticAbility::LookAtSubjectAnyTime { .. } => Err(LoweringError::Unsupported(
+            "v2:static-look-at-subject-any-time",
+        )),
+        v2::StaticAbility::AssignAttackerDamage { .. } => Err(LoweringError::Unsupported(
+            "v2:static-assign-attacker-damage",
+        )),
+        v2::StaticAbility::UnlockCostReduction(_) => Err(LoweringError::Unsupported(
+            "v2:static-unlock-cost-reduction",
+        )),
+        v2::StaticAbility::ActivateFromHandAnyTime { .. } => Err(LoweringError::Unsupported(
+            "v2:static-activate-from-hand-any-time",
+        )),
+        v2::StaticAbility::DiscardAnyTimeAsInstant { .. } => Err(LoweringError::Unsupported(
+            "v2:static-discard-any-time-as-instant",
+        )),
+        v2::StaticAbility::PayLifeInsteadOfManaSymbol { .. } => Err(LoweringError::Unsupported(
+            "v2:static-pay-life-instead-of-mana-symbol",
+        )),
+        v2::StaticAbility::DrawDuringStep { .. } => {
+            Err(LoweringError::Unsupported("v2:static-draw-during-step"))
+        }
+        v2::StaticAbility::PlayerCantSacrificeForCosts { .. } => Err(LoweringError::Unsupported(
+            "v2:static-player-cant-sacrifice-for-costs",
+        )),
+        v2::StaticAbility::PlayerCantChooseUntappedTarget { .. } => Err(
+            LoweringError::Unsupported("v2:static-player-cant-choose-untapped-target"),
+        ),
+        v2::StaticAbility::PlayerMustAttackWithAtLeastOne { .. } => Err(
+            LoweringError::Unsupported("v2:static-player-must-attack-with-at-least-one"),
+        ),
     }
 }
 
@@ -6307,6 +6647,72 @@ fn lower_rule_restriction_into_program(
                 cond,
             )
         }
+        v2::RuleRestrictionKind::CantBeSacrificed => {
+            let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::CannotBeSacrificed(Box::new(sel)),
+                },
+                cond,
+            )
+        }
+        v2::RuleRestrictionKind::CantHaveSpecificCounters(kind) => {
+            let ek = lower_counter_kind(kind)?;
+            let rule = match subject {
+                Some(v2::SubjectRef::Player(p)) => StaticRestriction::PreventCounters {
+                    selector: None,
+                    players: Some(lower_static_player_relation(*p)?),
+                    counter_kind: Some(ek),
+                },
+                _ => {
+                    if !ek.is_permanent() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:static-cant-have-specific-counters-kind",
+                        ));
+                    }
+                    let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+                    StaticRestriction::PreventCounters {
+                        selector: Some(Box::new(sel)),
+                        players: None,
+                        counter_kind: Some(ek),
+                    }
+                }
+            };
+            let cond = lower_opt_static_cond(condition, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule,
+                },
+                cond,
+            )
+        }
+        v2::RuleRestrictionKind::CanBeTargetedIgnoringHexproof {
+            by,
+            hexproof,
+            shroud,
+        } => {
+            if *by == v2::PlayerRef::You && *hexproof && !*shroud {
+                let sel = lower_opt_subject_to_permanent_selector(subject, ctx)?;
+                let cond = lower_opt_static_cond(condition, ctx)?;
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::Restriction {
+                        id: ctx.alloc_static_id(),
+                        rule: StaticRestriction::IgnoreOpponentsHexproof(Box::new(sel)),
+                    },
+                    cond,
+                )
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:static-can-be-targeted-ignoring-hexproof",
+                ))
+            }
+        }
         v2::RuleRestrictionKind::CantCauseSacrificeOrExile { player } => {
             if *player == v2::PlayerRef::You
                 && matches!(
@@ -6476,6 +6882,27 @@ fn lower_combat_rule_to_static_parts(
             }
             _ => Err(LoweringError::Unsupported("v2:static-cant-attack-target")),
         },
+        v2::RuleRestrictionKind::CantCrewVehicles => Ok(vec![StaticPart::BlockingRestriction(
+            BlockingRestriction::CannotCrewVehicles,
+        )]),
+        v2::RuleRestrictionKind::MustBeBlockedByAtLeast(1) => {
+            Ok(vec![StaticPart::BlockingRestriction(
+                BlockingRestriction::MustBeBlocked,
+            )])
+        }
+        v2::RuleRestrictionKind::MustBeBlockedByAtLeast(2) => {
+            Ok(vec![StaticPart::BlockingRestriction(
+                BlockingRestriction::MustBeBlockedByTwoOrMore,
+            )])
+        }
+        v2::RuleRestrictionKind::MustBeBlockedByAtLeast(_) => Err(LoweringError::Unsupported(
+            "v2:static-must-be-blocked-by-at-least",
+        )),
+        v2::RuleRestrictionKind::AllAbleMustBlockSelf(flt) => {
+            Ok(vec![StaticPart::BlockingRestriction(
+                BlockingRestriction::MustBeBlockedByAllMatching(lower_object_filter(flt, ctx)?),
+            )])
+        }
         _ => Err(LoweringError::Unsupported("v2:static-rule-restriction")),
     }
 }
@@ -6698,6 +7125,105 @@ fn lower_player_restriction_into_program(
         v2::PlayerRestrictionKind::CantCastDuringEarlyTurns { .. } => {
             return Err(LoweringError::Unsupported(
                 "v2:static-cant-cast-early-turns",
+            ));
+        }
+        v2::PlayerRestrictionKind::CantActivateLoyaltyAbilities => match player {
+            v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                StaticContinuousAbility::Restriction {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticRestriction::PreventLoyaltyActivations,
+                }
+            }
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-cant-activate-loyalty-player",
+                ));
+            }
+        },
+        v2::PlayerRestrictionKind::CantGetPoisonCounters => {
+            let rel = lower_static_player_relation(player)?;
+            StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule: StaticRestriction::PreventCounters {
+                    selector: None,
+                    players: Some(rel),
+                    counter_kind: Some(EngineCounterKind::Poison),
+                },
+            }
+        }
+        v2::PlayerRestrictionKind::CantPlayLands => {
+            let rel = lower_static_player_relation(player)?;
+            StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule: StaticRestriction::CantPlayLands(rel),
+            }
+        }
+        v2::PlayerRestrictionKind::LifeTotalCantChange => match player {
+            v2::PlayerRef::You => StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule: StaticRestriction::ControllerLifeTotalCantChange,
+            },
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-life-total-cant-change-player",
+                ));
+            }
+        },
+        v2::PlayerRestrictionKind::CantPayLifeForCosts { .. } => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-cant-pay-life-for-costs",
+            ));
+        }
+        v2::PlayerRestrictionKind::CantCycle => {
+            return Err(LoweringError::Unsupported("v2:static-cant-cycle"));
+        }
+        v2::PlayerRestrictionKind::CantSpendManaToCastSelf => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-cant-spend-mana-to-cast-self",
+            ));
+        }
+        v2::PlayerRestrictionKind::CantVentureMoreThanOncePerTurn => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-cant-venture-more-than-once",
+            ));
+        }
+        v2::PlayerRestrictionKind::CantLoseLife => {
+            return Err(LoweringError::Unsupported("v2:static-cant-lose-life"));
+        }
+        v2::PlayerRestrictionKind::OnlyUntapChosenType(_) => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-only-untap-chosen-type",
+            ));
+        }
+        v2::PlayerRestrictionKind::RevealEachCardDrawn => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-reveal-each-card-drawn",
+            ));
+        }
+        v2::PlayerRestrictionKind::CantActivateNonManaOrLoyalty => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-cant-activate-nonmana-or-loyalty",
+            ));
+        }
+        v2::PlayerRestrictionKind::CantBecomeMonarch => {
+            return Err(LoweringError::Unsupported("v2:static-cant-become-monarch"));
+        }
+        v2::PlayerRestrictionKind::CantBlockWithMoreThanOne => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-cant-block-with-more-than-one",
+            ));
+        }
+        v2::PlayerRestrictionKind::DrawFromBottom => {
+            return Err(LoweringError::Unsupported("v2:static-draw-from-bottom"));
+        }
+        v2::PlayerRestrictionKind::PlayAnyNumberOfLands => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-play-any-number-of-lands",
+            ));
+        }
+        v2::PlayerRestrictionKind::AttackOnlyChosenDirection { .. } => {
+            return Err(LoweringError::Unsupported(
+                "v2:static-attack-only-chosen-direction",
             ));
         }
     };
@@ -8381,6 +8907,67 @@ fn is_plain_all_creatures_filter(filter: &v2::ObjectFilter) -> bool {
         && !*is_ability
 }
 
+fn is_plain_typed_permanent_filter(
+    filter: &v2::ObjectFilter,
+    required_type: AstCardTypeMask,
+    required_controller: Option<ControllerRelation>,
+    required_token: Option<bool>,
+) -> bool {
+    let v2::ObjectFilter {
+        all_types,
+        any_types,
+        forbidden_types,
+        required_supertypes,
+        forbidden_supertypes,
+        subtypes,
+        subtypes_match_any: _,
+        forbidden_subtypes,
+        any_colors,
+        forbidden_colors,
+        color_arity,
+        controller,
+        owner,
+        zones,
+        combat,
+        tapped,
+        token,
+        required_keywords,
+        keywords_match_any: _,
+        forbidden_keywords,
+        stat_bounds,
+        flags,
+        predicates,
+        any_permanent,
+        any_card,
+        any_spell,
+        is_ability,
+    } = filter;
+    all_types.union(*any_types) == required_type
+        && *controller == required_controller
+        && *token == required_token
+        && forbidden_types.is_empty()
+        && required_supertypes.is_empty()
+        && forbidden_supertypes.is_empty()
+        && subtypes.is_empty()
+        && forbidden_subtypes.is_empty()
+        && any_colors.is_empty()
+        && forbidden_colors.is_empty()
+        && color_arity.is_none()
+        && owner.is_none()
+        && zones.is_empty()
+        && combat.is_none()
+        && tapped.is_none()
+        && required_keywords.is_empty()
+        && forbidden_keywords.is_empty()
+        && stat_bounds.is_empty()
+        && flags.is_empty()
+        && predicates.is_empty()
+        && !*any_permanent
+        && !*any_card
+        && !*any_spell
+        && !*is_ability
+}
+
 fn lower_trigger_modifier_into_program(
     kind: v2::TriggerModifierKind,
     filter: &v2::ObjectFilter,
@@ -8684,6 +9271,18 @@ fn lower_trigger_modifier_into_program(
             Err(LoweringError::Unsupported(
                 "v2:static-trigger-modifier-event-unspecified",
             ))
+        }
+        v2::TriggerModifierKind::EntersOrDiesDontTrigger => Err(LoweringError::Unsupported(
+            "v2:static-enters-or-dies-dont-trigger",
+        )),
+        v2::TriggerModifierKind::AdditionalOnTurnFaceUp => Err(LoweringError::Unsupported(
+            "v2:static-trigger-modifier-turn-face-up",
+        )),
+        v2::TriggerModifierKind::AdditionalOnDungeonRoom => Err(LoweringError::Unsupported(
+            "v2:static-trigger-modifier-dungeon-room",
+        )),
+        v2::TriggerModifierKind::WardDontTrigger => {
+            Err(LoweringError::Unsupported("v2:static-ward-dont-trigger"))
         }
     }
 }
@@ -9177,6 +9776,87 @@ fn lower_subject_rule_into_program(
                 cond,
             )
         }
+        v2::SubjectStaticRule::CanBlockAdditionalExpr(expr) => {
+            let Some(n) = lower_value_const(expr)
+                .and_then(|v| u8::try_from(v).ok())
+                .filter(|&v| v > 0)
+            else {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-can-block-additional-expr",
+                ));
+            };
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let parts = (0..n)
+                .map(|_| StaticPart::BlockingRestriction(BlockingRestriction::AdditionalBlock))
+                .collect();
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    parts: StaticParts(parts),
+                },
+                cond,
+            )
+        }
+        v2::SubjectStaticRule::LethalDamageByPower => {
+            let matches_controlled_creatures = matches!(
+                subject,
+                v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f)
+                    if is_plain_typed_permanent_filter(
+                        f,
+                        AstCardTypeMask::CREATURE,
+                        Some(ControllerRelation::You),
+                        None,
+                    )
+            );
+            if !matches_controlled_creatures {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-lethal-damage-by-power-subject",
+                ));
+            }
+            push_static_ability(
+                program,
+                StaticContinuousAbility::DamageRule {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticDamageRule::LethalUsesPower,
+                },
+                cond,
+            )
+        }
+        v2::SubjectStaticRule::CanAttackOpponentsAsThoughHaste => Err(LoweringError::Unsupported(
+            "v2:static-can-attack-opponents-as-though-haste",
+        )),
+        v2::SubjectStaticRule::SetNameAndCreatureTypeLastChosen => Err(LoweringError::Unsupported(
+            "v2:static-set-name-and-creature-type-last-chosen",
+        )),
+        v2::SubjectStaticRule::MustAttackPlayer(_) => {
+            Err(LoweringError::Unsupported("v2:static-must-attack-player"))
+        }
+        v2::SubjectStaticRule::UseToughnessForAction { .. } => Err(LoweringError::Unsupported(
+            "v2:static-use-toughness-for-action",
+        )),
+        v2::SubjectStaticRule::CanBlockAsThoughUntapped => Err(LoweringError::Unsupported(
+            "v2:static-can-block-as-though-untapped",
+        )),
+        v2::SubjectStaticRule::BoastTwicePerTurn => {
+            Err(LoweringError::Unsupported("v2:static-boast-twice-per-turn"))
+        }
+        v2::SubjectStaticRule::AssignDamageAsPositivePower => Err(LoweringError::Unsupported(
+            "v2:static-assign-damage-as-positive-power",
+        )),
+        v2::SubjectStaticRule::HasChosenAbilities => {
+            Err(LoweringError::Unsupported("v2:static-has-chosen-abilities"))
+        }
+        v2::SubjectStaticRule::EveryNonbasicLandType { .. } => Err(LoweringError::Unsupported(
+            "v2:static-every-nonbasic-land-type",
+        )),
+        v2::SubjectStaticRule::IsChosenColorWithKeep { .. } => Err(LoweringError::Unsupported(
+            "v2:static-is-chosen-color-with-keep",
+        )),
+        v2::SubjectStaticRule::ExtraPowerUpActivation => Err(LoweringError::Unsupported(
+            "v2:static-extra-power-up-activation",
+        )),
     }
 }
 
@@ -9296,6 +9976,51 @@ fn lower_global_flag_into_program(
         v2::StaticFlagKind::RetainAttachment => Err(LoweringError::Unsupported(
             "retain-attachment protection scope requires v2 IR distinction between self-Aura and all Auras/Equipment",
         )),
+        v2::StaticFlagKind::DevotionBonus(_) => {
+            Err(LoweringError::Unsupported("v2:static-flag-devotion-bonus"))
+        }
+        v2::StaticFlagKind::NotLegendaryIfToken => Err(LoweringError::Unsupported(
+            "v2:static-flag-not-legendary-if-token",
+        )),
+        v2::StaticFlagKind::ControlOpponentsWhileSearching => Err(LoweringError::Unsupported(
+            "v2:static-flag-control-opponents-while-searching",
+        )),
+        v2::StaticFlagKind::VoteAdditionalTime => Err(LoweringError::Unsupported(
+            "v2:static-flag-vote-additional-time",
+        )),
+        v2::StaticFlagKind::ChooseColorBeforeGame => Err(LoweringError::Unsupported(
+            "v2:static-flag-choose-color-before-game",
+        )),
+        v2::StaticFlagKind::DamageAsThoughWither => Err(LoweringError::Unsupported(
+            "v2:static-flag-damage-as-though-wither",
+        )),
+        v2::StaticFlagKind::AttackingPlayerChoosesBlockers => Err(LoweringError::Unsupported(
+            "v2:static-flag-attacking-player-chooses-blockers",
+        )),
+        v2::StaticFlagKind::DeckMaxCopies(_) => {
+            Err(LoweringError::Unsupported("v2:static-flag-deck-max-copies"))
+        }
+        v2::StaticFlagKind::DamageToYouAsInfect => Err(LoweringError::Unsupported(
+            "v2:static-flag-damage-to-you-as-infect",
+        )),
+        v2::StaticFlagKind::MinimumSpellCost(_) => Err(LoweringError::Unsupported(
+            "v2:static-flag-minimum-spell-cost",
+        )),
+        v2::StaticFlagKind::UnspentManaLossDealsDamage => Err(LoweringError::Unsupported(
+            "v2:static-flag-unspent-mana-loss-deals-damage",
+        )),
+        v2::StaticFlagKind::GainLifeFromRadiation => Err(LoweringError::Unsupported(
+            "v2:static-flag-gain-life-from-radiation",
+        )),
+        v2::StaticFlagKind::ChangeAllColorWordsToChosen => Err(LoweringError::Unsupported(
+            "v2:static-flag-change-all-color-words-to-chosen",
+        )),
+        v2::StaticFlagKind::ActivateExhaustAsThoughNotActivated => Err(LoweringError::Unsupported(
+            "v2:static-flag-activate-exhaust-as-though-not-activated",
+        )),
+        v2::StaticFlagKind::XCantBeZero => {
+            Err(LoweringError::Unsupported("v2:static-flag-x-cant-be-zero"))
+        }
     }
 }
 
@@ -10020,6 +10745,32 @@ fn lower_temp_player_restriction(
                 rule: StaticModifierRule::ConvertUnspentMana(mt),
             })
         }
+        v2::PlayerRestrictionKind::CantPlayLands => TemporaryRuleKind::CantPlayLands { players },
+        v2::PlayerRestrictionKind::CantActivateLoyaltyAbilities
+            if matches!(player, v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer) =>
+        {
+            TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule: StaticRestriction::PreventLoyaltyActivations,
+            })
+        }
+        v2::PlayerRestrictionKind::CantGetPoisonCounters => {
+            let rel = lower_static_player_relation(player)?;
+            TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule: StaticRestriction::PreventCounters {
+                    selector: None,
+                    players: Some(rel),
+                    counter_kind: Some(EngineCounterKind::Poison),
+                },
+            })
+        }
+        v2::PlayerRestrictionKind::LifeTotalCantChange if player == v2::PlayerRef::You => {
+            TemporaryRuleKind::temporary_static(StaticContinuousAbility::Restriction {
+                id: ctx.alloc_static_id(),
+                rule: StaticRestriction::ControllerLifeTotalCantChange,
+            })
+        }
         v2::PlayerRestrictionKind::CastOnlyAsSorcery
         | v2::PlayerRestrictionKind::PlaysWithHandRevealed
         | v2::PlayerRestrictionKind::CantDrawMoreThanOne
@@ -10029,7 +10780,22 @@ fn lower_temp_player_restriction(
         | v2::PlayerRestrictionKind::CantPlayFromHand
         | v2::PlayerRestrictionKind::DontLoseUnspentMana(_)
         | v2::PlayerRestrictionKind::ConvertUnspentMana(_)
-        | v2::PlayerRestrictionKind::CantCastDuringEarlyTurns { .. } => {
+        | v2::PlayerRestrictionKind::CantCastDuringEarlyTurns { .. }
+        | v2::PlayerRestrictionKind::CantPayLifeForCosts { .. }
+        | v2::PlayerRestrictionKind::CantActivateLoyaltyAbilities
+        | v2::PlayerRestrictionKind::CantCycle
+        | v2::PlayerRestrictionKind::CantSpendManaToCastSelf
+        | v2::PlayerRestrictionKind::CantVentureMoreThanOncePerTurn
+        | v2::PlayerRestrictionKind::CantLoseLife
+        | v2::PlayerRestrictionKind::OnlyUntapChosenType(_)
+        | v2::PlayerRestrictionKind::RevealEachCardDrawn
+        | v2::PlayerRestrictionKind::CantActivateNonManaOrLoyalty
+        | v2::PlayerRestrictionKind::LifeTotalCantChange
+        | v2::PlayerRestrictionKind::CantBecomeMonarch
+        | v2::PlayerRestrictionKind::CantBlockWithMoreThanOne
+        | v2::PlayerRestrictionKind::DrawFromBottom
+        | v2::PlayerRestrictionKind::PlayAnyNumberOfLands
+        | v2::PlayerRestrictionKind::AttackOnlyChosenDirection { .. } => {
             return Err(LoweringError::Unsupported("v2:temp-player-restriction"));
         }
     };
@@ -10335,6 +11101,16 @@ fn lower_activation_cost_modifier_into_program(
                 v2::ActivationAbilityCategory::Loyalty => ActivatedCostScope::Loyalty,
                 v2::ActivationAbilityCategory::Exhaust => ActivatedCostScope::Exhaust,
                 v2::ActivationAbilityCategory::PowerUp => ActivatedCostScope::PowerUp,
+                v2::ActivationAbilityCategory::Outlast
+                | v2::ActivationAbilityCategory::Eternalize
+                | v2::ActivationAbilityCategory::Embalm
+                | v2::ActivationAbilityCategory::Plot
+                | v2::ActivationAbilityCategory::Warp
+                | v2::ActivationAbilityCategory::Bestow => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:static-activation-cost-category",
+                    ));
+                }
             }
         }
         v2::ActivationCostScope::Targeting {

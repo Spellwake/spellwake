@@ -1668,7 +1668,7 @@ mod predicate_tests {
             ..Default::default()
         };
         let mut p1 = ManaSpendPredicate {
-            spell_clauses: vec![clause_b.clone(), clause_a.clone(), clause_b.clone()],
+            spell_clauses: vec![clause_b, clause_a, clause_b],
             ..Default::default()
         };
         let mut p2 = ManaSpendPredicate {

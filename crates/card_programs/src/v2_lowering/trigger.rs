@@ -840,7 +840,8 @@ fn filter_references_that_player(filter: &v2::ObjectFilter) -> bool {
         }
         v2::FilterPredicate::AttackedPlayerThisTurn(p)
         | v2::FilterPredicate::DealtDamageToPlayerThisTurn(p)
-        | v2::FilterPredicate::OfChosenPlayer(p) => player_ref_is_that_player(*p),
+        | v2::FilterPredicate::OfChosenPlayer(p)
+        | v2::FilterPredicate::OfPlayerChoice(p) => player_ref_is_that_player(*p),
         _ => false,
     })
 }
@@ -1116,7 +1117,29 @@ fn effects_reference_that_player(effects: &[v2::Effect]) -> bool {
                     v2::ForEachDomain::EachOpponentWithCondition(c) => {
                         cond_references_that_player(c)
                     }
-                    v2::ForEachDomain::CardType => false,
+                    v2::ForEachDomain::CardType
+                    | v2::ForEachDomain::VoteFor(_)
+                    | v2::ForEachDomain::DieResultValue(_)
+                    | v2::ForEachDomain::DieResultParity { .. }
+                    | v2::ForEachDomain::DistinctDieResult
+                    | v2::ForEachDomain::ColorPair
+                    | v2::ForEachDomain::CoinFlipOutcome { .. }
+                    | v2::ForEachDomain::PlayerBeingAttacked { .. }
+                    | v2::ForEachDomain::NonlandCardType
+                    | v2::ForEachDomain::AdditionalManaPaid(_) => false,
+                    v2::ForEachDomain::VoteReceived(s)
+                    | v2::ForEachDomain::ColoredManaSymbolIn(s)
+                    | v2::ForEachDomain::KindOfCounterOn(s) => subject_references_that_player(s),
+                    v2::ForEachDomain::CardMovedToZoneThisWay { player, zone, .. } => {
+                        player.is_some_and(player_ref_is_that_player)
+                            || zone.owner == v2::ZoneOwner::ThatPlayer
+                    }
+                    v2::ForEachDomain::CounterPutThisTurn { filter, .. }
+                    | v2::ForEachDomain::TargetObjects { filter, .. }
+                    | v2::ForEachDomain::CardTypeAmong(filter)
+                    | v2::ForEachDomain::BasicLandTypeAmong(filter) => {
+                        filter_references_that_player(filter)
+                    }
                 }
         }
         v2::Effect::BindVariable { expr, body, .. } => {
@@ -2338,6 +2361,113 @@ fn lower_single_trigger_event(
             Err(LoweringError::Unsupported("v2:trigger-deals-excess-damage"))
         }
         v2::TriggerEvent::Global(kind) => lower_global_trigger(*kind),
+        v2::TriggerEvent::ActivateKeywordAbility {
+            player,
+            category,
+            source,
+        } => {
+            if source.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:trigger-activate-keyword-ability-source",
+                ));
+            }
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
+            let action = match category {
+                v2::ActivationAbilityCategory::Exhaust => PlayerTriggerAction::Exhausted,
+                v2::ActivationAbilityCategory::Cycling => {
+                    PlayerTriggerAction::Cycled { self_only: false }
+                }
+                v2::ActivationAbilityCategory::Equip
+                | v2::ActivationAbilityCategory::Boast
+                | v2::ActivationAbilityCategory::Ninjutsu
+                | v2::ActivationAbilityCategory::Unearth
+                | v2::ActivationAbilityCategory::Encore
+                | v2::ActivationAbilityCategory::Loyalty
+                | v2::ActivationAbilityCategory::PowerUp
+                | v2::ActivationAbilityCategory::Outlast
+                | v2::ActivationAbilityCategory::Eternalize
+                | v2::ActivationAbilityCategory::Embalm
+                | v2::ActivationAbilityCategory::Plot
+                | v2::ActivationAbilityCategory::Warp
+                | v2::ActivationAbilityCategory::Bestow => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:trigger-activate-keyword-ability",
+                    ));
+                }
+            };
+            Ok((
+                vec![player_action_spec(scope, action)],
+                TriggerGrouping::EachOccurrence,
+            ))
+        }
+        v2::TriggerEvent::ZoneChangeExcluding {
+            subject,
+            from,
+            exclude_from,
+            to,
+        } => {
+            if exclude_from.as_slice() == [v2::ZoneKind::Battlefield] {
+                lower_zone_change_trigger(
+                    *from,
+                    Some(v2::ZoneKind::Battlefield),
+                    *to,
+                    subject,
+                    extracted.leaves_without_dying,
+                    extracted.dies_or_leaves_had_counters,
+                    ctx,
+                )
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:trigger-zone-change-excluding",
+                ))
+            }
+        }
+        v2::TriggerEvent::ScryToBottom {
+            player,
+            batch,
+            filter,
+        } => {
+            if filter.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:trigger-scry-to-bottom-filtered",
+                ));
+            }
+            let scope = lower_trigger_player_scope(*player, is_attachment)?;
+            let grouping = if *batch {
+                TriggerGrouping::OneOrMoreByPlayer
+            } else {
+                TriggerGrouping::EachOccurrence
+            };
+            Ok((
+                vec![player_action_spec(scope, PlayerTriggerAction::ScryToBottom)],
+                grouping,
+            ))
+        }
+        v2::TriggerEvent::ActivateLoyaltyAbilityOf { .. } => Err(LoweringError::Unsupported(
+            "v2:trigger-activate-loyalty-ability-of",
+        )),
+        v2::TriggerEvent::ActivateAbilityWithoutTap { .. } => Err(LoweringError::Unsupported(
+            "v2:trigger-activate-ability-without-tap",
+        )),
+        v2::TriggerEvent::AbilityActivatedMatching { .. } => Err(LoweringError::Unsupported(
+            "v2:trigger-ability-activated-matching",
+        )),
+        v2::TriggerEvent::TriggeredAbilityCausedBy { .. } => Err(LoweringError::Unsupported(
+            "v2:trigger-triggered-ability-caused-by",
+        )),
+        v2::TriggerEvent::DamagePrevented { .. } => {
+            Err(LoweringError::Unsupported("v2:trigger-damage-prevented"))
+        }
+        v2::TriggerEvent::Destroys { .. } => Err(LoweringError::Unsupported("v2:trigger-destroys")),
+        v2::TriggerEvent::WouldBeDestroyed(_) => {
+            Err(LoweringError::Unsupported("v2:trigger-would-be-destroyed"))
+        }
+        v2::TriggerEvent::RolledNaturalDie { .. } => {
+            Err(LoweringError::Unsupported("v2:trigger-rolled-natural-die"))
+        }
+        v2::TriggerEvent::MultiAttackTargetRelation { .. } => Err(LoweringError::Unsupported(
+            "v2:trigger-multi-attack-target-relation",
+        )),
     }
 }
 
@@ -3486,8 +3616,109 @@ fn lower_player_action_trigger(
         }
         v2::PlayerTriggerKind::Forages => player_action_spec(scope, PlayerTriggerAction::Foraged),
         v2::PlayerTriggerKind::InvestigatesFirstTime => unreachable!("handled above"),
+        v2::PlayerTriggerKind::ManifestDread => {
+            player_action_spec(scope, PlayerTriggerAction::ManifestedDread)
+        }
+        v2::PlayerTriggerKind::GiveGift => player_action_spec(scope, PlayerTriggerAction::GaveGift),
+        v2::PlayerTriggerKind::CollectEvidence => {
+            player_action_spec(scope, PlayerTriggerAction::CollectedEvidence)
+        }
+        v2::PlayerTriggerKind::SolveCase => {
+            let filter = match player {
+                v2::PlayerRef::You => ObjectFilter::any().controlled(),
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                    ObjectFilter::any().opposing()
+                }
+                v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => ObjectFilter::any(),
+                _ => return Err(LoweringError::Unsupported("v2:trigger-solve-case-player")),
+            };
+            EngineTriggerSpec::status_changed(filter, StatusTriggerKind::CaseSolved)
+        }
+        v2::PlayerTriggerKind::LoseCoinFlip => {
+            player_action_spec(scope, PlayerTriggerAction::FlippedCoin { won: Some(false) })
+        }
+        v2::PlayerTriggerKind::Waterbend => {
+            player_action_spec(scope, PlayerTriggerAction::Waterbended)
+        }
+        v2::PlayerTriggerKind::Earthbend => {
+            player_action_spec(scope, PlayerTriggerAction::Earthbent)
+        }
+        v2::PlayerTriggerKind::ChooseRingBearer => {
+            return Err(LoweringError::Unsupported("v2:trigger-choose-ring-bearer"));
+        }
+        v2::PlayerTriggerKind::RollHighestDieResult => {
+            return Err(LoweringError::Unsupported("v2:trigger-roll-highest-die"));
+        }
+        v2::PlayerTriggerKind::RollNthDie(_) => {
+            return Err(LoweringError::Unsupported("v2:trigger-roll-nth-die"));
+        }
+        v2::PlayerTriggerKind::ChooseTargets => {
+            return Err(LoweringError::Unsupported("v2:trigger-choose-targets"));
+        }
+        v2::PlayerTriggerKind::Firebend => {
+            return Err(LoweringError::Unsupported("v2:trigger-firebend"));
+        }
+        v2::PlayerTriggerKind::Airbend => {
+            return Err(LoweringError::Unsupported("v2:trigger-airbend"));
+        }
     };
     Ok((vec![spec], TriggerGrouping::EachOccurrence))
+}
+
+fn is_plain_spell_filter(filter: &v2::ObjectFilter) -> bool {
+    let v2::ObjectFilter {
+        all_types,
+        any_types,
+        forbidden_types,
+        required_supertypes,
+        forbidden_supertypes,
+        subtypes,
+        subtypes_match_any: _,
+        forbidden_subtypes,
+        any_colors,
+        forbidden_colors,
+        color_arity,
+        controller: _,
+        owner,
+        zones,
+        combat,
+        tapped,
+        token,
+        required_keywords,
+        keywords_match_any: _,
+        forbidden_keywords,
+        stat_bounds,
+        flags,
+        predicates,
+        any_permanent,
+        any_card,
+        any_spell,
+        is_ability,
+    } = filter;
+    *any_spell
+        && all_types.is_empty()
+        && any_types.is_empty()
+        && forbidden_types.is_empty()
+        && required_supertypes.is_empty()
+        && forbidden_supertypes.is_empty()
+        && subtypes.is_empty()
+        && forbidden_subtypes.is_empty()
+        && any_colors.is_empty()
+        && forbidden_colors.is_empty()
+        && color_arity.is_none()
+        && owner.is_none()
+        && zones.is_empty()
+        && combat.is_none()
+        && tapped.is_none()
+        && token.is_none()
+        && required_keywords.is_empty()
+        && forbidden_keywords.is_empty()
+        && stat_bounds.is_empty()
+        && flags.is_empty()
+        && predicates.is_empty()
+        && !*any_permanent
+        && !*any_card
+        && !*is_ability
 }
 
 fn lower_subject_state_trigger(
@@ -3495,6 +3726,40 @@ fn lower_subject_state_trigger(
     event: v2::SubjectTriggerKind,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(Vec<EngineTriggerSpec>, TriggerGrouping)> {
+    if matches!(event, v2::SubjectTriggerKind::IsCountered) {
+        if let v2::SubjectRef::All(flt) | v2::SubjectRef::Each(flt) | v2::SubjectRef::Group(flt) =
+            subject
+            && is_plain_spell_filter(flt)
+        {
+            let rel = match flt.controller {
+                None => PlayerRelation::AnyParticipant,
+                Some(ControllerRelation::You) => PlayerRelation::Controller,
+                Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => {
+                    PlayerRelation::Opponent
+                }
+                Some(_) => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:trigger-subject-is-countered",
+                    ));
+                }
+            };
+            let grouping = if matches!(subject, v2::SubjectRef::Group(_)) {
+                TriggerGrouping::OneOrMoreByPlayer
+            } else {
+                TriggerGrouping::EachOccurrence
+            };
+            return Ok((
+                vec![EngineTriggerSpec::player_action(
+                    rel,
+                    PlayerTriggerAction::OwnSpellCountered,
+                )],
+                grouping,
+            ));
+        }
+        return Err(LoweringError::Unsupported(
+            "v2:trigger-subject-is-countered",
+        ));
+    }
     let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
     let mut specs = Vec::with_capacity(filters.len());
     for f in filters {
@@ -3642,6 +3907,26 @@ fn lower_subject_state_trigger(
             }
             v2::SubjectTriggerKind::Evolves => {
                 return Err(LoweringError::Unsupported("v2:trigger-subject-evolves"));
+            }
+            v2::SubjectTriggerKind::Fights => {
+                EngineTriggerSpec::status_changed(f, StatusTriggerKind::Fought)
+            }
+            v2::SubjectTriggerKind::IsCountered => unreachable!("handled above"),
+            v2::SubjectTriggerKind::BecomesPlotted => {
+                return Err(LoweringError::Unsupported(
+                    "v2:trigger-subject-becomes-plotted",
+                ));
+            }
+            v2::SubjectTriggerKind::IsChampioned => {
+                return Err(LoweringError::Unsupported(
+                    "v2:trigger-subject-is-championed",
+                ));
+            }
+            v2::SubjectTriggerKind::Mentors => {
+                return Err(LoweringError::Unsupported("v2:trigger-subject-mentors"));
+            }
+            v2::SubjectTriggerKind::Adapts => {
+                return Err(LoweringError::Unsupported("v2:trigger-subject-adapts"));
             }
         };
         specs.push(spec);
@@ -4051,7 +4336,13 @@ fn lower_trigger_subject_list(
         | v2::SubjectRef::HandOf(_)
         | v2::SubjectRef::OneOfThem(_)
         | v2::SubjectRef::PlayersDealtCombatDamageBy { .. }
-        | v2::SubjectRef::PlayerWhoControls { .. } => {
+        | v2::SubjectRef::PlayerWhoControls { .. }
+        | v2::SubjectRef::PlayerWithCondition { .. }
+        | v2::SubjectRef::TargetPlayersWithCondition { .. }
+        | v2::SubjectRef::PlayerOtherThanController { .. }
+        | v2::SubjectRef::TopCardOf(_)
+        | v2::SubjectRef::LastChosenCard
+        | v2::SubjectRef::ExiledCardsUsedToCraft => {
             Err(LoweringError::Unsupported("v2:trigger-subject-kind"))
         }
     }

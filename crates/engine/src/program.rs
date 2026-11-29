@@ -3360,6 +3360,8 @@ pub enum AnyTargetKind {
 }
 
 /// Stack-entry scope for a [`BodyTarget::StackEntry`] target.
+// `Copy` enum: boxing `ObjectFilter` would break `Copy` across program AST and target validation.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StackTargetKind {
     AnyEntry,
@@ -3378,6 +3380,8 @@ pub enum StackTargetKind {
 }
 
 /// The body's admission gate is independent of its instruction order.
+// `Copy` enum: boxing `ObjectFilter`/`SpellFilter` would break `Copy` across program AST and target validation.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyTarget {
     None,

@@ -278,10 +278,8 @@ impl EffectWindow {
                         return false;
                     }
                 }
-                SourceRelation::OtherThanBound(id) => {
-                    if snap.object == id {
-                        return false;
-                    }
+                SourceRelation::OtherThanBound(id) if snap.object == id => {
+                    return false;
                 }
                 _ => {}
             }
@@ -353,14 +351,13 @@ impl EffectWindow {
                         return false;
                     }
                 }
-                ToughnessFilter::Equal(eq) => {
+                ToughnessFilter::Equal(eq)
                     if !snap
                         .toughness
                         .as_ref()
-                        .is_some_and(|t| *t == RulesInteger::from(i64::from(eq)))
-                    {
-                        return false;
-                    }
+                        .is_some_and(|t| *t == RulesInteger::from(i64::from(eq))) =>
+                {
+                    return false;
                 }
                 _ => {}
             }
@@ -386,10 +383,8 @@ impl EffectWindow {
                         return false;
                     }
                 }
-                ManaValueFilter::Odd => {
-                    if is_even(&snap.mana_value) {
-                        return false;
-                    }
+                ManaValueFilter::Odd if is_even(&snap.mana_value) => {
+                    return false;
                 }
                 _ => {}
             }

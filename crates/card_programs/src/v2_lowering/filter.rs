@@ -14,8 +14,8 @@ use spellwake_engine::{
         BodyTarget, CardType, CardTypeMask as EngineCardTypeMask, CombatFilter, Comparison,
         ControllerFilter, DynamicStatAnchor, ExactNameKey, ManaValueFilter, ObjectClause,
         ObjectColorFilter, ObjectFilter as EngineObjectFilter, ObjectFilterFlags, PowerFilter,
-        SingleSubtype, SourceRelation, SpellCastZoneFilter, SpellFilter, SpellSpecialFilter,
-        SpellTargetShape, SubtypeFilter, SubtypeList, ToughnessFilter,
+        ResolvingPlayer, SingleSubtype, SourceRelation, SpellCastZoneFilter, SpellFilter,
+        SpellSpecialFilter, SpellTargetShape, SubtypeFilter, SubtypeList, ToughnessFilter,
     },
     toolbox::BindingId,
 };
@@ -74,6 +74,12 @@ pub(crate) fn scan_filter_player_target(flt: &v2::ObjectFilter) -> Option<BodyTa
                     return Some(target);
                 }
             }
+            v2::FilterPredicate::ControlledByPlayerRef(player)
+            | v2::FilterPredicate::DealtDamageToPlayer { player, .. } => match player {
+                v2::PlayerRef::TargetOpponent => return Some(BodyTarget::SINGLE_OPPONENT),
+                v2::PlayerRef::TargetPlayer => return Some(BodyTarget::SINGLE_PLAYER),
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -593,16 +599,13 @@ fn lower_dynamic_stat_anchor(
                 && f.any_types.is_empty()
                 && f.subtypes.is_empty()
                 && let [zone] = f.zones.as_slice()
+                && matches!(zone.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You)
             {
-                if matches!(zone.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You) {
-                    return match zone.zone {
-                        v2::ZoneKind::Graveyard => {
-                            Some(DynamicStatAnchor::ControllerGraveyardCount)
-                        }
-                        v2::ZoneKind::Hand => Some(DynamicStatAnchor::ControllerHandSize),
-                        _ => None,
-                    };
-                }
+                return match zone.zone {
+                    v2::ZoneKind::Graveyard => Some(DynamicStatAnchor::ControllerGraveyardCount),
+                    v2::ZoneKind::Hand => Some(DynamicStatAnchor::ControllerHandSize),
+                    _ => None,
+                };
             }
             if f.controller.is_none()
                 && f.subtypes.is_empty()
@@ -1782,6 +1785,7 @@ fn apply_predicates_to_clause(
     let mut deferred_any_of: Vec<&[v2::ObjectFilter]> = Vec::new();
     let mut deferred_exclude_basic_land = false;
     let mut deferred_attached_to_creature_or_land = false;
+    let mut deferred_attacked_or_blocked_this_turn = false;
 
     for pred in predicates {
         match pred {
@@ -1877,7 +1881,9 @@ fn apply_predicates_to_clause(
                 | v2::PriorActionKind::ReturnedThisWay
                 | v2::PriorActionKind::MilledThisWay
                 | v2::PriorActionKind::SearchedThisWay
-                | v2::PriorActionKind::CreatedThisWay => {
+                | v2::PriorActionKind::CreatedThisWay
+                | v2::PriorActionKind::ShuffledThisWay
+                | v2::PriorActionKind::PutIntoHandThisWay => {
                     clause.flags = clause.flags.union(ObjectFilterFlags::IN_LAST_MOVED);
                 }
                 v2::PriorActionKind::ChosenThisWay | v2::PriorActionKind::TappedThisWay
@@ -2174,6 +2180,320 @@ fn apply_predicates_to_clause(
                 };
                 clause.mana_value = ManaValueFilter::CompareAnchor { op, anchor };
             }
+            // --- Stage 4B Pillar 5 ---
+            v2::FilterPredicate::ManaValueParity { odd } => {
+                let target = if *odd {
+                    ManaValueFilter::Odd
+                } else {
+                    ManaValueFilter::Even
+                };
+                if clause.mana_value != ManaValueFilter::Any && clause.mana_value != target {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:multiple-mana-value-bounds",
+                    ));
+                }
+                clause.mana_value = target;
+            }
+            v2::FilterPredicate::Prepared => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::PREPARED);
+            }
+            v2::FilterPredicate::DealtDamageToPlayer {
+                player,
+                combat_only,
+            } => {
+                if *player == v2::PlayerRef::You && !*combat_only {
+                    clause.flags = clause
+                        .flags
+                        .union(ObjectFilterFlags::DEALT_DAMAGE_TO_CONTROLLER_THIS_TURN);
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:dealt-damage-to-player",
+                    ));
+                }
+            }
+            v2::FilterPredicate::WithActivatedAbility { non_mana_only } => {
+                if *non_mana_only {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:with-non-mana-activated-ability",
+                    ));
+                }
+                clause.flags = clause.flags.union(ObjectFilterFlags::HAS_ACTIVATED_ABILITY);
+            }
+            v2::FilterPredicate::AttackingTarget(subj) => {
+                if !matches!(clause.combat, CombatFilter::Any | CombatFilter::Attacking) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:attacking-target",
+                    ));
+                }
+                clause.combat = match subj.as_ref() {
+                    v2::SubjectRef::Player(v2::PlayerRef::You) => CombatFilter::AttackingController,
+                    v2::SubjectRef::Player(
+                        v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent,
+                    ) => CombatFilter::AttackingOpponent,
+                    v2::SubjectRef::Player(
+                        v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer,
+                    ) => CombatFilter::AttackingPlayer,
+                    v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+                        if ctx.in_trigger && ctx.trigger_has_participant =>
+                    {
+                        CombatFilter::AttackingRelatedPlayer
+                    }
+                    v2::SubjectRef::Compound(parts) if parts.len() == 2 => {
+                        let (a, b) = (&parts[0], &parts[1]);
+                        if (matches!(a, v2::SubjectRef::Player(v2::PlayerRef::You))
+                            && is_plain_planeswalker_controlled_by(b, true))
+                            || (matches!(b, v2::SubjectRef::Player(v2::PlayerRef::You))
+                                && is_plain_planeswalker_controlled_by(a, true))
+                        {
+                            CombatFilter::AttackingControllerOrPlaneswalker
+                        } else if (matches!(
+                            a,
+                            v2::SubjectRef::Player(
+                                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
+                            )
+                        ) && is_plain_planeswalker_controlled_by(b, false))
+                            || (matches!(
+                                b,
+                                v2::SubjectRef::Player(
+                                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
+                                )
+                            ) && is_plain_planeswalker_controlled_by(a, false))
+                        {
+                            CombatFilter::AttackingOpponentOrPlaneswalker
+                        } else {
+                            return Err(LoweringError::Unsupported(
+                                "v2:filter:pred:attacking-target",
+                            ));
+                        }
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:filter:pred:attacking-target",
+                        ));
+                    }
+                };
+            }
+            v2::FilterPredicate::BlockingTarget(subj) => {
+                if !matches!(clause.combat, CombatFilter::Any | CombatFilter::Blocking) {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:blocking-target"));
+                }
+                clause.combat = if is_self_combat_ref(subj, ctx) {
+                    CombatFilter::BlockingSource
+                } else if is_attached_host_combat_ref(subj, ctx) {
+                    CombatFilter::BlockingAttachedHost
+                } else if is_target_combat_ref(subj, ctx) {
+                    CombatFilter::BlockingTarget
+                } else if is_trigger_combat_ref(subj, ctx) {
+                    CombatFilter::BlockingTrigger
+                } else {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:blocking-target"));
+                };
+            }
+            v2::FilterPredicate::BlockedByTarget(subj) => {
+                if !matches!(clause.combat, CombatFilter::Any | CombatFilter::Blocked) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:blocked-by-target",
+                    ));
+                }
+                clause.combat = if is_self_combat_ref(subj, ctx) {
+                    CombatFilter::BlockedBySource
+                } else if is_attached_host_combat_ref(subj, ctx) {
+                    CombatFilter::BlockedByAttachedHost
+                } else if is_target_combat_ref(subj, ctx) {
+                    CombatFilter::BlockedByTarget
+                } else if is_trigger_combat_ref(subj, ctx) {
+                    CombatFilter::BlockedByTrigger
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:blocked-by-target",
+                    ));
+                };
+            }
+            v2::FilterPredicate::SharesAnyCardTypeWith(reference) => {
+                apply_shares_property(
+                    clause,
+                    v2::SharedProperty::CardType,
+                    reference,
+                    false,
+                    filter_zones,
+                    ctx,
+                )?;
+            }
+            v2::FilterPredicate::MinCounters { kind, count } => {
+                if *count != 1 {
+                    return Err(LoweringError::Unsupported("v2:filter:pred:min-counters"));
+                }
+                match kind {
+                    None | Some(v2::CounterKind::Any) => {
+                        clause.flags = clause.flags.union(ObjectFilterFlags::WITH_ANY_COUNTER);
+                    }
+                    Some(v2::CounterKind::PlusOnePlusOne) => {
+                        clause.flags = clause.flags.union(ObjectFilterFlags::WITH_PLUS_ONE_COUNTER);
+                    }
+                    Some(v2::CounterKind::MinusOneMinusOne) => {
+                        clause.flags = clause
+                            .flags
+                            .union(ObjectFilterFlags::WITH_MINUS_ONE_COUNTER);
+                    }
+                    Some(other) => {
+                        let ck = lower_counter_kind(other)?;
+                        if let Some(existing) = clause.required_counter_kind {
+                            if existing != ck {
+                                return Err(LoweringError::Unsupported(
+                                    "v2:filter:pred:multiple-counter-kinds",
+                                ));
+                            }
+                        } else {
+                            clause.required_counter_kind = Some(ck);
+                        }
+                    }
+                }
+            }
+            v2::FilterPredicate::ControlledByPlayerRef(player) => {
+                let ctrl = match player {
+                    v2::PlayerRef::You => ControllerFilter::You,
+                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                        ControllerFilter::Opponent
+                    }
+                    v2::PlayerRef::TargetPlayer => ControllerFilter::TargetPlayer,
+                    v2::PlayerRef::TargetOpponent => ControllerFilter::TargetOpponent,
+                    v2::PlayerRef::ActivePlayer => ControllerFilter::ActivePlayer,
+                    v2::PlayerRef::DefendingPlayer => ControllerFilter::DefendingPlayer,
+                    v2::PlayerRef::EnchantedPlayer => ControllerFilter::EnchantedPlayer,
+                    v2::PlayerRef::ThatPlayer => {
+                        if ctx.in_trigger && ctx.trigger_has_participant {
+                            ControllerFilter::RelatedPlayer
+                        } else if ctx.last_player_target == Some(ResolvingPlayer::TargetPlayer) {
+                            ControllerFilter::TargetPlayer
+                        } else {
+                            return Err(LoweringError::Unsupported(
+                                "v2:filter:pred:controlled-by-player-ref",
+                            ));
+                        }
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:filter:pred:controlled-by-player-ref",
+                        ));
+                    }
+                };
+                if clause.controller != ControllerFilter::Any && clause.controller != ctrl {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:controlled-by-player-ref",
+                    ));
+                }
+                clause.controller = ctrl;
+            }
+            v2::FilterPredicate::AttackedOrBlockedThisTurn => {
+                deferred_attacked_or_blocked_this_turn = true;
+            }
+            v2::FilterPredicate::ExactColorCount(n) => {
+                let color_filter = match n {
+                    0 => ObjectColorFilter::Colorless,
+                    1 => ObjectColorFilter::Monocolored,
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:filter:pred:exact-color-count",
+                        ));
+                    }
+                };
+                if clause.color != ObjectColorFilter::Any && clause.color != color_filter {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:exact-color-count",
+                    ));
+                }
+                clause.color = color_filter;
+            }
+            v2::FilterPredicate::NotExactColorCount(n) => {
+                if *n != 0 {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:not-exact-color-count",
+                    ));
+                }
+                if clause.color != ObjectColorFilter::Any
+                    && clause.color != ObjectColorFilter::Colored
+                {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:not-exact-color-count",
+                    ));
+                }
+                clause.color = ObjectColorFilter::Colored;
+            }
+            v2::FilterPredicate::PutIntoHandThisWay { actor } => {
+                if actor.is_none() {
+                    clause.flags = clause.flags.union(ObjectFilterFlags::IN_LAST_MOVED);
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:put-into-hand-this-way",
+                    ));
+                }
+            }
+            v2::FilterPredicate::ManaValueOfChosenQuality
+            | v2::FilterPredicate::MinCardTypes(_)
+            | v2::FilterPredicate::MinCreatureTypes(_)
+            | v2::FilterPredicate::DealtDamageBy { .. }
+            | v2::FilterPredicate::DoubleFaced
+            | v2::FilterPredicate::Foretold
+            | v2::FilterPredicate::Plotted
+            | v2::FilterPredicate::WasTurnedFaceUpThisTurn
+            | v2::FilterPredicate::PutCountersOnThisTurn { .. }
+            | v2::FilterPredicate::ConvokedSelf
+            | v2::FilterPredicate::SaddledSelfThisTurn
+            | v2::FilterPredicate::CrewedBy(_)
+            | v2::FilterPredicate::FoughtThisTurn
+            | v2::FilterPredicate::NotPutThereThisCombat
+            | v2::FilterPredicate::CanEnchant(_)
+            | v2::FilterPredicate::CanBeEnchantedBy(_)
+            | v2::FilterPredicate::CouldTarget(_)
+            | v2::FilterPredicate::CouldBeTargetedBy(_)
+            | v2::FilterPredicate::AttackingAlone
+            | v2::FilterPredicate::HasMostVotes
+            | v2::FilterPredicate::ExiledBySourceYouControlled { .. }
+            | v2::FilterPredicate::UsedToCraft
+            | v2::FilterPredicate::SharesAllCardTypes
+            | v2::FilterPredicate::SharesChosenTypeWith(_)
+            | v2::FilterPredicate::SharesColorWithManaSpent
+            | v2::FilterPredicate::CouldProduceMana(_)
+            | v2::FilterPredicate::CastThisTurn
+            | v2::FilterPredicate::NotControlledContinuously
+            | v2::FilterPredicate::OfPlayerChoice(_)
+            | v2::FilterPredicate::CardsAboveInGraveyard { .. }
+            | v2::FilterPredicate::ControlledByPlayerMatching(_)
+            | v2::FilterPredicate::WithoutTapInActivationCost
+            | v2::FilterPredicate::PreviouslyDealtDamageBy { .. }
+            | v2::FilterPredicate::ActivatedThisTurn
+            | v2::FilterPredicate::AttackedThisCombat
+            | v2::FilterPredicate::DealtCombatDamageThisTurn
+            | v2::FilterPredicate::PutOntoBattlefieldWithSelf
+            | v2::FilterPredicate::ControlledContinuouslySinceTurnStart(_)
+            | v2::FilterPredicate::AttackedLastTurn(_)
+            | v2::FilterPredicate::BlockedByOnlySelf
+            | v2::FilterPredicate::NotBlockedByOther { .. }
+            | v2::FilterPredicate::SharesColorWithMostRecentSpell
+            | v2::FilterPredicate::SharesColorWithManaProduced
+            | v2::FilterPredicate::ColorNotInCommanderIdentity(_)
+            | v2::FilterPredicate::ManaValueOtherThanChosen
+            | v2::FilterPredicate::TargetOfSpell
+            | v2::FilterPredicate::AlreadyChosen
+            | v2::FilterPredicate::NotAlreadyChosen
+            | v2::FilterPredicate::VotedSameChoiceAsYou
+            | v2::FilterPredicate::VotedDifferentChoiceFromYou
+            | v2::FilterPredicate::TappedLandForManaThisTurn
+            | v2::FilterPredicate::DealtCombatDamageByCount { .. }
+            | v2::FilterPredicate::CastByPlayerThisTurn(_)
+            | v2::FilterPredicate::SurveilledThisTurn(_)
+            | v2::FilterPredicate::EnteredSinceLastTurnEnded(_)
+            | v2::FilterPredicate::MilledThisTurn
+            | v2::FilterPredicate::WithTapActivatedAbility
+            | v2::FilterPredicate::AttackingSameTargetAs { .. }
+            | v2::FilterPredicate::BandedWithSelf
+            | v2::FilterPredicate::SplicedOntoThatSpell
+            | v2::FilterPredicate::ExactlyThoseColors
+            | v2::FilterPredicate::IsTheCopy => {
+                return Err(LoweringError::Unsupported(
+                    "v2:filter:pred:unsupported-pillar5",
+                ));
+            }
         }
     }
 
@@ -2248,6 +2568,29 @@ fn apply_predicates_to_clause(
         clauses_out = coalesce_disjunctive_clauses(expanded);
         if clauses_out.len() > 4 {
             return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
+        }
+    }
+
+    if deferred_attacked_or_blocked_this_turn {
+        if clauses_out.len() * 2 > 4 {
+            return Err(LoweringError::Unsupported(
+                "v2:filter:pred:attacked-or-blocked-this-turn",
+            ));
+        }
+        let mut expanded = Vec::with_capacity(clauses_out.len() * 2);
+        for base in clauses_out {
+            let mut attacked = base;
+            attacked.flags = attacked.flags.union(ObjectFilterFlags::ATTACKED_THIS_TURN);
+            let mut blocked = base;
+            blocked.flags = blocked.flags.union(ObjectFilterFlags::BLOCKED_THIS_TURN);
+            expanded.push(attacked);
+            expanded.push(blocked);
+        }
+        clauses_out = coalesce_disjunctive_clauses(expanded);
+        if clauses_out.len() > 4 {
+            return Err(LoweringError::Unsupported(
+                "v2:filter:pred:attacked-or-blocked-this-turn",
+            ));
         }
     }
 
@@ -3972,7 +4315,9 @@ pub(crate) fn split_of_chosen_player(
 ) -> (v2::ObjectFilter, Option<v2::PlayerRef>) {
     let mut chosen: Option<v2::PlayerRef> = None;
     for pred in &filter.predicates {
-        if let v2::FilterPredicate::OfChosenPlayer(player) = pred {
+        if let v2::FilterPredicate::OfChosenPlayer(player)
+        | v2::FilterPredicate::OfPlayerChoice(player) = pred
+        {
             if let Some(prev) = chosen
                 && prev != *player
             {
@@ -3985,9 +4330,12 @@ pub(crate) fn split_of_chosen_player(
         return (filter.clone(), None);
     };
     let mut cleaned = filter.clone();
-    cleaned
-        .predicates
-        .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenPlayer(_)));
+    cleaned.predicates.retain(|p| {
+        !matches!(
+            p,
+            v2::FilterPredicate::OfChosenPlayer(_) | v2::FilterPredicate::OfPlayerChoice(_)
+        )
+    });
     (cleaned, Some(player))
 }
 
@@ -5032,6 +5380,100 @@ fn lower_filter_to_permanent_selector(
             {
                 sel.combat_role = Some(CombatSelector::BlockedBySource);
             }
+            v2::FilterPredicate::MinCounters { kind, count } => match (kind, *count) {
+                (Some(v2::CounterKind::PlusOnePlusOne), c) if c >= 1 => {
+                    sel.minimum_plus_one_counters = sel.minimum_plus_one_counters.max(c);
+                }
+                (None | Some(v2::CounterKind::Any), 1) => sel.any_counter = true,
+                (Some(v2::CounterKind::MinusOneMinusOne), 1) => sel.minus_one_counter = true,
+                (Some(other), 1) => {
+                    let ck = lower_counter_kind(other)?;
+                    if sel.required_counter_kind.is_some_and(|prev| prev != ck) {
+                        return Err(LoweringError::Unsupported(
+                            "v2:selector:multiple-counter-kinds",
+                        ));
+                    }
+                    sel.required_counter_kind = Some(ck);
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+            },
+            v2::FilterPredicate::ControlledByPlayerRef(player) => {
+                let ctrl = match player {
+                    v2::PlayerRef::You => ControllerSelector::SourceController,
+                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                        ControllerSelector::Opponents
+                    }
+                    v2::PlayerRef::EnchantedPlayer => ControllerSelector::EnchantedPlayer,
+                    _ => {
+                        return Err(LoweringError::Unsupported("v2:selector:controller"));
+                    }
+                };
+                if sel.controller != ControllerSelector::Any && sel.controller != ctrl {
+                    return Err(LoweringError::Unsupported("v2:selector:controller"));
+                }
+                sel.controller = ctrl;
+            }
+            v2::FilterPredicate::ExactColorCount(n) => {
+                let target = match n {
+                    0 => ColorFilter::Colorless,
+                    1 => ColorFilter::Monocolored,
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:selector:unsupported-predicate",
+                        ));
+                    }
+                };
+                if sel.color != ColorFilter::Any && sel.color != target {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.color = target;
+            }
+            v2::FilterPredicate::NotExactColorCount(0) => {
+                if sel.color != ColorFilter::Any && sel.color != ColorFilter::Colored {
+                    return Err(LoweringError::Unsupported(
+                        "v2:selector:unsupported-predicate",
+                    ));
+                }
+                sel.color = ColorFilter::Colored;
+            }
+            v2::FilterPredicate::AttackingTarget(subj)
+                if matches!(sel.combat_role, None | Some(CombatSelector::Attacking)) =>
+            {
+                sel.combat_role = Some(match subj.as_ref() {
+                    v2::SubjectRef::Player(v2::PlayerRef::You) => {
+                        CombatSelector::AttackingController
+                    }
+                    v2::SubjectRef::Player(v2::PlayerRef::EnchantedPlayer) => {
+                        CombatSelector::AttackingEnchantedPlayer
+                    }
+                    v2::SubjectRef::Player(v2::PlayerRef::ChosenPlayer) => {
+                        CombatSelector::AttackingChosenPlayer
+                    }
+                    _ => {
+                        return Err(LoweringError::Unsupported(
+                            "v2:selector:unsupported-predicate",
+                        ));
+                    }
+                });
+            }
+            v2::FilterPredicate::BlockingTarget(subj)
+                if matches!(sel.combat_role, None | Some(CombatSelector::Blocking))
+                    && is_self_combat_ref(subj, ctx) =>
+            {
+                sel.combat_role = Some(CombatSelector::BlockingSource);
+            }
+            v2::FilterPredicate::BlockedByTarget(subj)
+                if matches!(sel.combat_role, None | Some(CombatSelector::Blocked))
+                    && is_self_combat_ref(subj, ctx) =>
+            {
+                sel.combat_role = Some(CombatSelector::BlockedBySource);
+            }
             _ => {
                 return Err(LoweringError::Unsupported(
                     "v2:selector:unsupported-predicate",
@@ -5388,6 +5830,12 @@ pub(crate) fn lower_spell_filter(
                 } else {
                     remaining_preds.push(v2::FilterPredicate::OfChosenCreatureType);
                 }
+            }
+            v2::FilterPredicate::WithActivatedAbility { .. }
+            | v2::FilterPredicate::AttackedOrBlockedThisTurn => {
+                return Err(LoweringError::Unsupported(
+                    "v2:spell-filter:unsupported-predicate",
+                ));
             }
             other => remaining_preds.push(other),
         }

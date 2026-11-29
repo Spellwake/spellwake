@@ -205,7 +205,7 @@ impl EffectWindow {
                                 };
                                 let cond_ok = condition.as_deref().is_none_or(|cond| {
                                     self.eval_static_source_condition_at(
-                                        &current,
+                                        current,
                                         cond,
                                         active.source_object,
                                         active.controller,
@@ -413,7 +413,7 @@ impl EffectWindow {
                                 };
                                 let cond_ok = condition.as_deref().is_none_or(|cond| {
                                     self.eval_static_source_condition_at(
-                                        &current,
+                                        current,
                                         cond,
                                         Some(source.object),
                                         source_ctrl,

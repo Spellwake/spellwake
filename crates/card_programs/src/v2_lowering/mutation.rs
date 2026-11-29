@@ -27,6 +27,7 @@ use spellwake_engine::{
         StaticParts, StaticRestriction, StaticSourceCondition, StaticUntapRule, StaticZone,
         SubtypeOperation, TypeChangeSpec, TypeOperation,
     },
+    day_night::DayNight,
     effects::CounterKind as EngineCounterKind,
     emblem::EmblemDefinition,
     land::LandType,
@@ -39,8 +40,8 @@ use spellwake_engine::{
         ColorMask as EngineColorMask, CombatUntapGroup, Comparison, CounterSubjectRef,
         CreatureTypeSlot, DieRollMode, EffectManaYield, EnchantmentSubtype, ExecutableBody,
         Instruction, ObjectFilter as EngineObjectFilter, PermanentDefinition, PlaneswalkerSubtype,
-        PlayerStatExpr, Program, ProgramKind, ProtectionRecipients, ResolvingPlayer, TargetZone,
-        TemporaryRuleKind, TriggeredAbility, ValueExpr as EngineValueExpr,
+        PlayerStatExpr, Program, ProgramKind, ProtectionRecipients, ResolvingPlayer, Supertype,
+        TargetZone, TemporaryRuleKind, TriggeredAbility, ValueExpr as EngineValueExpr,
     },
     token::{TokenCreation, TokenDefinition, TokenName, TokenRecipients, TokenSize, TokenSubtype},
     toolbox::{
@@ -797,6 +798,54 @@ pub(crate) fn lower_object_mutation(
                 v2::CharacteristicKind::Number => {
                     return Err(LoweringError::Unsupported("v2:become-chosen-number"));
                 }
+                v2::CharacteristicKind::CreatureCardName => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:become-chosen-creature-card-name",
+                    ));
+                }
+                v2::CharacteristicKind::NonbasicLandType => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:become-chosen-nonbasic-land-type",
+                    ));
+                }
+                v2::CharacteristicKind::Direction => {
+                    return Err(LoweringError::Unsupported("v2:become-chosen-direction"));
+                }
+                v2::CharacteristicKind::PlaneswalkerType => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:become-chosen-planeswalker-type",
+                    ));
+                }
+                v2::CharacteristicKind::ArtifactCardName => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:become-chosen-artifact-card-name",
+                    ));
+                }
+                v2::CharacteristicKind::EnchantmentCardName => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:become-chosen-enchantment-card-name",
+                    ));
+                }
+                v2::CharacteristicKind::InstantOrSorceryCardName => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:become-chosen-instant-or-sorcery-card-name",
+                    ));
+                }
+                v2::CharacteristicKind::LandCardName => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:become-chosen-land-card-name",
+                    ));
+                }
+                v2::CharacteristicKind::PermanentType => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:become-chosen-permanent-type",
+                    ));
+                }
+                v2::CharacteristicKind::NonartifactNonlandCardName => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:become-chosen-nonartifact-nonland-card-name",
+                    ));
+                }
             };
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(query, ResolvedPartsSpec(vec![part]), dur),
@@ -1160,6 +1209,71 @@ pub(crate) fn lower_object_mutation(
         }
         v2::ObjectMutation::RetargetTo(_) => {
             Err(LoweringError::Unsupported("v2:object-mutation-retarget-to"))
+        }
+        v2::ObjectMutation::RemoveSubtypes(subtypes) => {
+            if subtypes.is_empty() {
+                return Err(LoweringError::Unsupported("v2:remove-subtypes-empty"));
+            }
+            let dur = atoms::lower_duration(duration)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let mut creature_subs: BTreeSet<CreatureTypeId> = BTreeSet::new();
+            let mut land_subs: BTreeSet<LandType> = BTreeSet::new();
+            let mut artifact_subs: BTreeSet<ArtifactSubtype> = BTreeSet::new();
+            let mut enchantment_subs: BTreeSet<EnchantmentSubtype> = BTreeSet::new();
+            for raw in subtypes {
+                if let Some(ct) = ctx.lookup_creature_type(raw) {
+                    creature_subs.insert(ct);
+                } else if let Some(lt) = LowerCtx::lookup_land_type(raw) {
+                    land_subs.insert(lt);
+                } else if let Some(at) = LowerCtx::lookup_artifact_subtype(raw) {
+                    artifact_subs.insert(at);
+                } else if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
+                    enchantment_subs.insert(et);
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:remove-subtypes-unknown-subtype",
+                    ));
+                }
+            }
+            let base_change = TypeChangeSpec {
+                land_subtypes: if land_subs.is_empty() {
+                    SubtypeOperation::Keep
+                } else {
+                    SubtypeOperation::Remove(land_subs)
+                },
+                supertypes: TypeOperation::Keep,
+                types: TypeOperation::Keep,
+                subtypes: if creature_subs.is_empty() {
+                    SubtypeOperation::Keep
+                } else {
+                    SubtypeOperation::Remove(creature_subs)
+                },
+            };
+            let part = if artifact_subs.is_empty() && enchantment_subs.is_empty() {
+                ResolvedPartSpec::Type(base_change)
+            } else {
+                ResolvedPartSpec::TypeWithSubtypes {
+                    base: base_change,
+                    artifact_subtypes: if artifact_subs.is_empty() {
+                        SubtypeOperation::Keep
+                    } else {
+                        SubtypeOperation::Remove(artifact_subs)
+                    },
+                    enchantment_subtypes: if enchantment_subs.is_empty() {
+                        SubtypeOperation::Keep
+                    } else {
+                        SubtypeOperation::Remove(enchantment_subs)
+                    },
+                }
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(vec![part]),
+                    dur,
+                ),
+            )));
+            Ok(())
         }
     }
 }
@@ -2279,6 +2393,156 @@ fn lower_apply_rule_mutation(
         v2::RuleRestrictionKind::CantBeCopied => {
             return Err(LoweringError::Unsupported("v2:rule-cant-be-copied"));
         }
+        v2::RuleRestrictionKind::CantCrewVehicles => {
+            vec![ResolvedPartSpec::BlockingRestriction(
+                BlockingRestriction::CannotCrewVehicles,
+            )]
+        }
+        v2::RuleRestrictionKind::MustBeBlockedByAtLeast(1) => {
+            vec![ResolvedPartSpec::BlockingRestriction(
+                BlockingRestriction::MustBeBlocked,
+            )]
+        }
+        v2::RuleRestrictionKind::MustBeBlockedByAtLeast(2) => {
+            vec![ResolvedPartSpec::BlockingRestriction(
+                BlockingRestriction::MustBeBlockedByTwoOrMore,
+            )]
+        }
+        v2::RuleRestrictionKind::MustBeBlockedByAtLeast(_) => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-must-be-blocked-by-at-least",
+            ));
+        }
+        v2::RuleRestrictionKind::AllAbleMustBlockSelf(obj_filter) => {
+            let ef = filter::lower_object_filter(obj_filter, ctx)?;
+            vec![ResolvedPartSpec::BlockingRestriction(
+                BlockingRestriction::MustBeBlockedByAllMatching(ef),
+            )]
+        }
+        v2::RuleRestrictionKind::CantPhaseIn => {
+            return Err(LoweringError::Unsupported("v2:rule-cant-phase-in"));
+        }
+        v2::RuleRestrictionKind::CantBeSacrificed => {
+            return Err(LoweringError::Unsupported("v2:rule-cant-be-sacrificed"));
+        }
+        v2::RuleRestrictionKind::CantTransform => {
+            return Err(LoweringError::Unsupported("v2:rule-cant-transform"));
+        }
+        v2::RuleRestrictionKind::CantBeTurnedFaceUp { .. } => {
+            return Err(LoweringError::Unsupported("v2:rule-cant-be-turned-face-up"));
+        }
+        v2::RuleRestrictionKind::CantBeEquipped => {
+            return Err(LoweringError::Unsupported("v2:rule-cant-be-equipped"));
+        }
+        v2::RuleRestrictionKind::CantBeEnchanted => {
+            return Err(LoweringError::Unsupported("v2:rule-cant-be-enchanted"));
+        }
+        v2::RuleRestrictionKind::CantHaveSpecificCounters(_) => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-cant-have-specific-counters",
+            ));
+        }
+        v2::RuleRestrictionKind::CantHaveMoreThanCounters { .. } => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-cant-have-more-than-counters",
+            ));
+        }
+        v2::RuleRestrictionKind::CantBeCounteredBy(_) => {
+            return Err(LoweringError::Unsupported("v2:rule-cant-be-countered-by"));
+        }
+        v2::RuleRestrictionKind::CantBeDestroyedByMultipleSources => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-cant-be-destroyed-by-multiple-sources",
+            ));
+        }
+        v2::RuleRestrictionKind::CantCauseDiscardOrSacrifice(_) => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-cant-cause-discard-or-sacrifice",
+            ));
+        }
+        v2::RuleRestrictionKind::CantCauseSearchLibrary(_) => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-cant-cause-search-library",
+            ));
+        }
+        v2::RuleRestrictionKind::ActivatedAbilitiesWithTapCantBeActivated => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-activated-abilities-with-tap-cant-be-activated",
+            ));
+        }
+        v2::RuleRestrictionKind::CategoryAbilitiesCantBeActivated(_) => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-category-abilities-cant-be-activated",
+            ));
+        }
+        v2::RuleRestrictionKind::CantGainControlOfByOthers => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-cant-gain-control-of-by-others",
+            ));
+        }
+        v2::RuleRestrictionKind::CantBecomeSuspected => {
+            return Err(LoweringError::Unsupported("v2:rule-cant-become-suspected"));
+        }
+        v2::RuleRestrictionKind::CantAttackPlayerAlreadyAttackedThisTurn => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-cant-attack-player-already-attacked-this-turn",
+            ));
+        }
+        v2::RuleRestrictionKind::CantAttackDuringExtraTurns => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-cant-attack-during-extra-turns",
+            ));
+        }
+        v2::RuleRestrictionKind::MustBeBlockedByFilter(_) => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-must-be-blocked-by-filter",
+            ));
+        }
+        v2::RuleRestrictionKind::CountersCantBeRemoved(_) => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-counters-cant-be-removed",
+            ));
+        }
+        v2::RuleRestrictionKind::CombatDamageCantBePrevented => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-combat-damage-cant-be-prevented",
+            ));
+        }
+        v2::RuleRestrictionKind::DamageNotRemovedDuringCleanup => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-damage-not-removed-during-cleanup",
+            ));
+        }
+        v2::RuleRestrictionKind::DamageDoesntCauseLifeLoss => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-damage-doesnt-cause-life-loss",
+            ));
+        }
+        v2::RuleRestrictionKind::CanBeTargetedIgnoringHexproof { .. } => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-can-be-targeted-ignoring-hexproof",
+            ));
+        }
+        v2::RuleRestrictionKind::CombatDamageByFilterCantBePrevented(_) => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-combat-damage-by-filter-cant-be-prevented",
+            ));
+        }
+        v2::RuleRestrictionKind::MustBeBlockedByExactly(_) => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-must-be-blocked-by-exactly",
+            ));
+        }
+        v2::RuleRestrictionKind::CantBeAttackedExceptBy(_) => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-cant-be-attacked-except-by",
+            ));
+        }
+        v2::RuleRestrictionKind::RevealedAndCantBePlayed => {
+            return Err(LoweringError::Unsupported(
+                "v2:rule-revealed-and-cant-be-played",
+            ));
+        }
     };
 
     acc.push(Instruction::ApplyContinuous(Box::new(
@@ -2532,6 +2796,199 @@ fn lower_object_state_action(
         v2::ObjectStateAction::PutSticker => {
             Err(LoweringError::Unsupported("v2:state-action-put-sticker"))
         }
+        v2::ObjectStateAction::NoLongerSuspected => {
+            require_instant_duration(duration, "v2:no-longer-suspected-unexpected-duration")?;
+            let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+            emit_object_mutation_selected(
+                source,
+                selection,
+                EngineObjectMutation::Counters(CounterOp::Clear {
+                    kind: Some(EngineCounterKind::Suspect),
+                }),
+                acc,
+                ctx,
+            )
+        }
+        v2::ObjectStateAction::NoLongerSnow => {
+            let dur = atoms::lower_duration(duration)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let part = ResolvedPartSpec::Type(TypeChangeSpec {
+                land_subtypes: SubtypeOperation::Keep,
+                supertypes: TypeOperation::Remove(BTreeSet::from([Supertype::Snow])),
+                types: TypeOperation::Keep,
+                subtypes: SubtypeOperation::Keep,
+            });
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(vec![part]),
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
+        v2::ObjectStateAction::BecomeSnow => {
+            let dur = atoms::lower_duration(duration)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let part = ResolvedPartSpec::Type(TypeChangeSpec {
+                land_subtypes: SubtypeOperation::Keep,
+                supertypes: TypeOperation::Add(BTreeSet::from([Supertype::Snow])),
+                types: TypeOperation::Keep,
+                subtypes: SubtypeOperation::Keep,
+            });
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(vec![part]),
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
+        v2::ObjectStateAction::RemoveFromEquipmentType => {
+            let dur = atoms::lower_duration(duration)?;
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let part = ResolvedPartSpec::TypeWithSubtypes {
+                base: TypeChangeSpec {
+                    land_subtypes: SubtypeOperation::Keep,
+                    supertypes: TypeOperation::Keep,
+                    types: TypeOperation::Keep,
+                    subtypes: SubtypeOperation::Keep,
+                },
+                artifact_subtypes: SubtypeOperation::Remove(BTreeSet::from([
+                    ArtifactSubtype::Equipment,
+                ])),
+                enchantment_subtypes: SubtypeOperation::Keep,
+            };
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    resolved_parts_query(query, acc),
+                    ResolvedPartsSpec(vec![part]),
+                    dur,
+                ),
+            )));
+            Ok(())
+        }
+        v2::ObjectStateAction::UnlockDoor => {
+            lower_unlock_or_lock_door(subject, false, duration, acc, ctx)
+        }
+        v2::ObjectStateAction::LockOrUnlockDoor => {
+            lower_unlock_or_lock_door(subject, true, duration, acc, ctx)
+        }
+        v2::ObjectStateAction::BecomeSaddled => {
+            Err(LoweringError::Unsupported("v2:state-action-become-saddled"))
+        }
+        v2::ObjectStateAction::BecomeUnprepared => Err(LoweringError::Unsupported(
+            "v2:state-action-become-unprepared",
+        )),
+        v2::ObjectStateAction::BecomeUnblocked => Err(LoweringError::Unsupported(
+            "v2:state-action-become-unblocked",
+        )),
+        v2::ObjectStateAction::BecomeBlocked => {
+            Err(LoweringError::Unsupported("v2:state-action-become-blocked"))
+        }
+        v2::ObjectStateAction::RemoveAllMarkedDamage => Err(LoweringError::Unsupported(
+            "v2:state-action-remove-all-marked-damage",
+        )),
+        v2::ObjectStateAction::AdaptIgnoringCounters => Err(LoweringError::Unsupported(
+            "v2:state-action-adapt-ignoring-counters",
+        )),
+        v2::ObjectStateAction::PreventDestruction => Err(LoweringError::Unsupported(
+            "v2:state-action-prevent-destruction",
+        )),
+    }
+}
+
+fn lower_unlock_or_lock_door(
+    subject: &v2::SubjectRef,
+    allow_lock: bool,
+    duration: &v2::Duration,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let dur_err = if allow_lock {
+        "v2:lock-or-unlock-door-unexpected-duration"
+    } else {
+        "v2:unlock-door-unexpected-duration"
+    };
+    require_instant_duration(duration, dur_err)?;
+    let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
+    match selection {
+        ZoneSelection::All => {
+            if matches!(
+                source,
+                ObjectQuery::Source | ObjectQuery::AttachedHost | ObjectQuery::TriggerSubject
+            ) {
+                acc.push(Instruction::MutateObject(Box::new(
+                    MutateObjectSpec::unlock_door(source, None, allow_lock),
+                )));
+            } else {
+                let bind_item = ctx.alloc_binding()?;
+                acc.push(Instruction::ForEach {
+                    query: Box::new(source),
+                    bind_item,
+                    body: Box::new(ExecutableBody::new(
+                        BodyTarget::None,
+                        vec![Instruction::MutateObject(Box::new(
+                            MutateObjectSpec::unlock_door(
+                                ObjectQuery::Bound(bind_item),
+                                None,
+                                allow_lock,
+                            ),
+                        ))],
+                    )),
+                });
+            }
+            Ok(())
+        }
+        ZoneSelection::Prompt {
+            chooser,
+            min,
+            max,
+            constraint,
+            category,
+            hidden,
+        } => {
+            let slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser,
+                domain: PromptDomain::Objects {
+                    query: source,
+                    min,
+                    max,
+                    constraint,
+                    max_total_power: None,
+                    hidden,
+                    append_bindings: false,
+                },
+                category,
+                bind_to: slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            })));
+            let bind_item = ctx.alloc_binding()?;
+            acc.push(Instruction::ForEach {
+                query: Box::new(ObjectQuery::Bound(slot)),
+                bind_item,
+                body: Box::new(ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutateObject(Box::new(
+                        MutateObjectSpec::unlock_door(
+                            ObjectQuery::Bound(bind_item),
+                            None,
+                            allow_lock,
+                        ),
+                    ))],
+                )),
+            });
+            ctx.last_moved_binding = Some(slot);
+            Ok(())
+        }
+        ZoneSelection::Random { .. } => Err(LoweringError::Unsupported(
+            "v2:unlock-door-random-selection",
+        )),
     }
 }
 
@@ -2912,6 +3369,56 @@ fn lower_player_action(
         )),
         v2::PlayerActionKind::LifeTotalCantChange => Err(LoweringError::Unsupported(
             "v2:player-action-life-total-cant-change",
+        )),
+        v2::PlayerActionKind::BecomeNight => {
+            require_instant_duration(duration, "v2:become-night-duration")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::Designation(PlayerDesignationOp::SetDayNight(
+                    DayNight::Night,
+                )),
+            ))));
+            Ok(())
+        }
+        v2::PlayerActionKind::BecomeDay => {
+            require_instant_duration(duration, "v2:become-day-duration")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::Designation(PlayerDesignationOp::SetDayNight(DayNight::Day)),
+            ))));
+            Ok(())
+        }
+        v2::PlayerActionKind::LoseAllUnspentMana => Err(LoweringError::Unsupported(
+            "v2:player-action-lose-all-unspent-mana",
+        )),
+        v2::PlayerActionKind::ForceActivateAllLandManaAbilities => Err(LoweringError::Unsupported(
+            "v2:player-action-force-activate-all-land-mana-abilities",
+        )),
+        v2::PlayerActionKind::IgnoreThisEffect => Err(LoweringError::Unsupported(
+            "v2:player-action-ignore-this-effect",
+        )),
+        v2::PlayerActionKind::DoubleAllUnspentMana => Err(LoweringError::Unsupported(
+            "v2:player-action-double-all-unspent-mana",
+        )),
+        v2::PlayerActionKind::ReverseTurnOrder => Err(LoweringError::Unsupported(
+            "v2:player-action-reverse-turn-order",
+        )),
+        v2::PlayerActionKind::RollAgain => {
+            Err(LoweringError::Unsupported("v2:player-action-roll-again"))
+        }
+        v2::PlayerActionKind::DoTheSame => {
+            Err(LoweringError::Unsupported("v2:player-action-do-the-same"))
+        }
+        v2::PlayerActionKind::AddManaLostThisWay => Err(LoweringError::Unsupported(
+            "v2:player-action-add-mana-lost-this-way",
+        )),
+        v2::PlayerActionKind::EndCombatPhase => Err(LoweringError::Unsupported(
+            "v2:player-action-end-combat-phase",
+        )),
+        v2::PlayerActionKind::ChooseHowPlayersVote => Err(LoweringError::Unsupported(
+            "v2:player-action-choose-how-players-vote",
         )),
     }
 }
@@ -4955,7 +5462,7 @@ fn collect_of_chosen_player_local(
 ) {
     for pred in &f.predicates {
         match pred {
-            v2::FilterPredicate::OfChosenPlayer(p) => {
+            v2::FilterPredicate::OfChosenPlayer(p) | v2::FilterPredicate::OfPlayerChoice(p) => {
                 if let Some(prev) = *found {
                     if prev != *p {
                         *conflict = true;
@@ -4979,8 +5486,12 @@ fn collect_of_chosen_player_local(
 }
 
 fn remove_of_chosen_player_local(f: &mut v2::ObjectFilter) {
-    f.predicates
-        .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenPlayer(_)));
+    f.predicates.retain(|p| {
+        !matches!(
+            p,
+            v2::FilterPredicate::OfChosenPlayer(_) | v2::FilterPredicate::OfPlayerChoice(_)
+        )
+    });
     for pred in &mut f.predicates {
         if let v2::FilterPredicate::AnyOf(subs) = pred {
             for sub in subs {

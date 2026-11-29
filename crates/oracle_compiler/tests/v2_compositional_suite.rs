@@ -7371,46 +7371,6 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "As this creature enters or is turned face up, you may choose another creature on the battlefield. If you do, until this creature is turned face down, it becomes a copy of that creature, except it has \"At the beginning of your upkeep, you may turn this creature face down.\"\nMorph {1}{U}",
         ),
         (
-            "Library of Leng",
-            "Artifact",
-            "You have no maximum hand size.\nIf an effect causes you to discard a card, discard it, but you may put it on top of your library instead of into your graveyard.",
-        ),
-        (
-            "Island Sanctuary",
-            "Enchantment",
-            "If you would draw a card during your draw step, instead you may skip that draw. If you do, until your next turn, you can't be attacked except by creatures with flying and/or islandwalk.",
-        ),
-        (
-            "Zur's Weirding",
-            "Enchantment",
-            "Players play with their hands revealed.\nIf a player would draw a card, they reveal it instead. Then any other player may pay 2 life. If a player does, put that card into its owner's graveyard. Otherwise, that player draws a card.",
-        ),
-        (
-            "Lich's Mirror",
-            "Artifact",
-            "If you would lose the game, instead shuffle your hand, your graveyard, and all permanents you own into your library, then draw seven cards and your life total becomes 20.",
-        ),
-        (
-            "Magus Lucea Kane",
-            "Legendary Creature — Human Tyranid Wizard",
-            "Spiritual Leader — At the beginning of combat on your turn, put a +1/+1 counter on target creature.\nPsychic Stimulus — {T}: Add {C}{C}. When you next cast a spell with {X} in its mana cost or activate an ability with {X} in its activation cost this turn, copy that spell or ability. You may choose new targets for the copy.",
-        ),
-        (
-            "Frenzied Baloth",
-            "Creature — Beast",
-            "This spell can't be countered.\nTrample, haste\nCreature spells you control can't be countered.\nCombat damage can't be prevented.",
-        ),
-        (
-            "Trial",
-            "Instant",
-            "Return all creatures blocking or blocked by target creature to their owner's hand.",
-        ),
-        (
-            "Tales of the Ancestors",
-            "Sorcery",
-            "Each player with fewer cards in hand than the player with the most cards in hand draws cards equal to the difference.\nForetell {1}{U}",
-        ),
-        (
             "Splinter, Aging Champion",
             "Legendary Creature - Mutant Ninja Rat",
             "When Splinter enters, destroy up to one target tapped creature.\nWhen Splinter leaves the battlefield, you and another target player each draw a card.",

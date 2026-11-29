@@ -23,7 +23,7 @@ use spellwake_engine::{
     effects::CounterKind as EngineCounterKind,
     mana::{ManaCost, ManaOutputRestriction},
     program::{
-        AffectedPlayers, BodyTarget, Comparison, ControllerFilter, CounterSubjectRef,
+        AffectedPlayers, BodyTarget, CardType, Comparison, ControllerFilter, CounterSubjectRef,
         CreatureTypeSlot, DamageAmountSpec, DamageRecipientsRef, EffectManaYield, EffectSubject,
         EventValueKind, ExecutableBody, Instruction, LookTopKeepDest, LookTopRestDest,
         MatchObjectRef, ObjectClause, ObjectFilter as EngineObjectFilter, ObjectStatKind,
@@ -33,13 +33,14 @@ use spellwake_engine::{
     token::TokenRecipients,
     toolbox::{
         AdjustLifeSpec, ApplyContinuousSpec, BindingId, ChoiceCategory,
-        ConditionExpr as EngineConditionExpr, ContinuousPayload, ControlOp, DamageSourceQuery,
-        DamageTargetQuery, DealDamageSpec, ExecValue, GraveyardSemantics, LifeOp as EngineLifeOp,
-        MutateObjectSpec, MutatePlayerSpec, ObjectMutation as EngineObjectMutation, ObjectQuery,
-        PlayerKeywordAction, PlayerMutation as EnginePlayerMutation, PlayerSelector,
-        PromptChoiceSpec, PromptDomain, QueryZone, SelectionConstraint, StackOpKind,
-        StateTrackKeySpec, StateTrackOp, StateTrackScope, SubtypeChoiceKind, TagKey, TagValue,
-        TokenAttachOp, ZoneDest as EngineZoneDest, ZoneOpSpec,
+        ConditionExpr as EngineConditionExpr, ContinuousPayload, ControlOp, CounterOp,
+        DamageSourceQuery, DamageTargetQuery, DealDamageSpec, ExecValue, GraveyardSemantics,
+        LibraryOrderPos, LifeOp as EngineLifeOp, MutateObjectSpec, MutatePlayerSpec,
+        ObjectMutation as EngineObjectMutation, ObjectQuery, PlayerKeywordAction,
+        PlayerMutation as EnginePlayerMutation, PlayerSelector, PromptChoiceSpec, PromptDomain,
+        QueryZone, SelectionConstraint, StackOpKind, StateTrackKeySpec, StateTrackOp,
+        StateTrackScope, SubtypeChoiceKind, TagKey, TagValue, TokenAttachOp, TurnFlowOp,
+        ZoneDest as EngineZoneDest, ZoneOpSpec,
     },
     turn::Step,
 };
@@ -7317,6 +7318,254 @@ fn lower_one_effect(
             Err(LoweringError::Unsupported("v2:effect:same-is-true-for"))
         }
         v2::Effect::LicidAttach { .. } => Err(LoweringError::Unsupported("v2:effect:licid-attach")),
+        v2::Effect::Vote {
+            voter,
+            secret,
+            domain,
+        } => {
+            if *secret {
+                return Err(LoweringError::Unsupported("v2:effect-vote-secret"));
+            }
+            if *voter != v2::PlayerRef::EachPlayer {
+                return Err(LoweringError::Unsupported("v2:effect-vote-voter"));
+            }
+            match domain {
+                v2::VoteDomain::NamedChoices(options) if options.len() >= 2 => {
+                    acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                        PlayerSelector::Group(AffectedPlayers::EachPlayer),
+                        EnginePlayerMutation::Vote {
+                            options: options.clone(),
+                            secret: false,
+                        },
+                    ))));
+                    Ok(())
+                }
+                _ => Err(LoweringError::Unsupported("v2:effect-vote-domain")),
+            }
+        }
+        v2::Effect::ActivateLoyaltyTwiceThisTurn {
+            subject,
+            additional,
+        } => {
+            if subject.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:effect-activate-loyalty-twice-scoped-subject",
+                ));
+            }
+            let extra_count = if *additional { 2 } else { 1 };
+            for _ in 0..extra_count {
+                acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                    PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    EnginePlayerMutation::TurnFlow(TurnFlowOp::AdditionalLoyaltyActivation),
+                ))));
+            }
+            Ok(())
+        }
+        v2::Effect::EntersTappedAndAttacking {
+            actor,
+            subject,
+            from,
+            to,
+            defending,
+            or_planeswalker_or_battle,
+            modifiers,
+            except,
+            count,
+        } => {
+            if defending.is_some() || *or_planeswalker_or_battle {
+                return Err(LoweringError::Unsupported(
+                    "v2:effect-enters-tapped-and-attacking-defending",
+                ));
+            }
+            let mut mods = modifiers.clone();
+            mods.tapped = true;
+            mods.attacking = true;
+            zone_op::lower_zone_op(
+                *actor,
+                &v2::ZoneOpKind::Move,
+                subject,
+                from,
+                Some(to),
+                &mods,
+                except.as_deref(),
+                count.as_ref(),
+                acc,
+                ctx,
+            )
+        }
+        v2::Effect::PutCardUnderLibraryTop {
+            actor,
+            subject,
+            from,
+            owner,
+            depth,
+            count,
+        } => {
+            if let Some(k) = value::lower_value_const(depth) {
+                let k_u16 = u16::try_from(k).map_err(|_| {
+                    LoweringError::Unsupported("v2:effect-put-card-under-library-top-depth")
+                })?;
+                let dest = v2::ZoneDest {
+                    owner: *owner,
+                    zone: v2::ZoneKind::Library,
+                    library_position: Some(v2::LibraryPosition::FromTop(k_u16)),
+                    library_order: None,
+                    under_control: None,
+                };
+                zone_op::lower_zone_op(
+                    *actor,
+                    &v2::ZoneOpKind::Move,
+                    subject,
+                    from,
+                    Some(&dest),
+                    &v2::EntryModifiers::default(),
+                    None,
+                    count.as_ref(),
+                    acc,
+                    ctx,
+                )
+            } else {
+                register_value_expr_player_targets(depth, acc, ctx)?;
+                let depth_expr = value::lower_value_expr(depth, ctx)?;
+                let dest = v2::ZoneDest {
+                    owner: *owner,
+                    zone: v2::ZoneKind::Library,
+                    library_position: Some(v2::LibraryPosition::FromTop(0)),
+                    library_order: None,
+                    under_control: None,
+                };
+                let prev_len = acc.instructions.len();
+                zone_op::lower_zone_op(
+                    *actor,
+                    &v2::ZoneOpKind::Move,
+                    subject,
+                    from,
+                    Some(&dest),
+                    &v2::EntryModifiers::default(),
+                    None,
+                    count.as_ref(),
+                    acc,
+                    ctx,
+                )?;
+                let mut patched = false;
+                for ins in &mut acc.instructions[prev_len..] {
+                    if let Instruction::ZoneOp(spec) = ins
+                        && let EngineZoneDest::Library {
+                            position: LibraryOrderPos::NthFromTop(pos),
+                        } = &mut spec.destination
+                    {
+                        **pos = depth_expr.clone();
+                        patched = true;
+                    }
+                }
+                if !patched {
+                    return Err(LoweringError::Unsupported(
+                        "v2:effect-put-card-under-library-top-dynamic",
+                    ));
+                }
+                Ok(())
+            }
+        }
+        v2::Effect::DefineVariable { var, expr } => {
+            if *var != v2::VarName::X {
+                return Err(LoweringError::Unsupported(
+                    "v2:effect-define-variable-non-x",
+                ));
+            }
+            register_value_expr_player_targets(expr, acc, ctx)?;
+            let lowered = value::lower_value_expr(expr, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(
+                MutatePlayerSpec::bind_resolution_x(lowered),
+            )));
+            Ok(())
+        }
+        v2::Effect::RepeatProcess { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-repeat-process"))
+        }
+        v2::Effect::FriendOrFoe { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-friend-or-foe"))
+        }
+        v2::Effect::SecretlyChoose { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-secretly-choose"))
+        }
+        v2::Effect::Guess { .. } => Err(LoweringError::Unsupported("v2:effect-guess")),
+        v2::Effect::ExchangeStat { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-exchange-stat"))
+        }
+        v2::Effect::ExchangeTextBox { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-exchange-text-box"))
+        }
+        v2::Effect::RestartGame { .. } => Err(LoweringError::Unsupported("v2:effect-restart-game")),
+        v2::Effect::AdditionalStep { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-additional-step"))
+        }
+        v2::Effect::CopyForEachOther { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-copy-for-each-other"))
+        }
+        v2::Effect::OnlyFilterCanAttack { .. } => Err(LoweringError::Unsupported(
+            "v2:effect-only-filter-can-attack",
+        )),
+        v2::Effect::AbilityCounterCap { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-ability-counter-cap"))
+        }
+        v2::Effect::RollDieAdd { .. } => Err(LoweringError::Unsupported("v2:effect-roll-die-add")),
+        v2::Effect::RollPriorDie { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-roll-prior-die"))
+        }
+        v2::Effect::EntersBlocking { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-enters-blocking"))
+        }
+        v2::Effect::EntersFlipped { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-enters-flipped"))
+        }
+        v2::Effect::GainControlOfChosenPermanent { .. } => Err(LoweringError::Unsupported(
+            "v2:effect-gain-control-of-chosen-permanent",
+        )),
+        v2::Effect::RepeatAsManyTimesAsYouChoose { .. } => Err(LoweringError::Unsupported(
+            "v2:effect-repeat-as-many-times-as-you-choose",
+        )),
+        v2::Effect::ExileAllButBottom { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-exile-all-but-bottom"))
+        }
+        v2::Effect::ExileTopUntilCondition { .. } => Err(LoweringError::Unsupported(
+            "v2:effect-exile-top-until-condition",
+        )),
+        v2::Effect::PreventUpToDamage { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-prevent-up-to-damage"))
+        }
+        v2::Effect::NextTimeReplacement { .. } => Err(LoweringError::Unsupported(
+            "v2:effect-next-time-replacement",
+        )),
+        v2::Effect::NoteStatOnZoneChange { .. } => Err(LoweringError::Unsupported(
+            "v2:effect-note-stat-on-zone-change",
+        )),
+        v2::Effect::FightDifferentTargets { .. } => Err(LoweringError::Unsupported(
+            "v2:effect-fight-different-targets",
+        )),
+        v2::Effect::ChangeAttackTargetTo { .. } => Err(LoweringError::Unsupported(
+            "v2:effect-change-attack-target-to",
+        )),
+        v2::Effect::CostReducedBy { .. } => Err(LoweringError::Unsupported(
+            "v2:effect-inline-cost-reduced-by",
+        )),
+        v2::Effect::ControlPlayerNextTurn { .. } => Err(LoweringError::Unsupported(
+            "v2:effect-control-player-next-turn",
+        )),
+        v2::Effect::DiscardAnyTimeAsInstant { .. } => Err(LoweringError::Unsupported(
+            "v2:effect-discard-any-time-as-instant",
+        )),
+        v2::Effect::TapFilterForMana { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-tap-filter-for-mana"))
+        }
+        v2::Effect::ReorderGraveyard { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-reorder-graveyard"))
+        }
+        v2::Effect::ChooseBlockersRule { .. } => {
+            Err(LoweringError::Unsupported("v2:effect-choose-blockers-rule"))
+        }
+        v2::Effect::HasNoEffect(_) => Err(LoweringError::Unsupported("v2:effect-has-no-effect")),
+        v2::Effect::IfDidntPay { .. } => Err(LoweringError::Unsupported("v2:effect-if-didnt-pay")),
+        v2::Effect::BiddingAction(_) => Err(LoweringError::Unsupported("v2:effect-bidding-action")),
     }
 }
 
@@ -8910,6 +9159,49 @@ fn lower_prompt_choice(
                 v2::CharacteristicKind::Number => {
                     return Err(LoweringError::Unsupported("v2:choice-unbounded-number"));
                 }
+                v2::CharacteristicKind::PlaneswalkerType => PromptDomain::Subtype {
+                    kind: SubtypeChoiceKind::Planeswalker,
+                    excluding: BTreeSet::new(),
+                    legacy_slot: None,
+                },
+                v2::CharacteristicKind::PermanentType => PromptDomain::card_type(vec![
+                    CardType::Artifact,
+                    CardType::Battle,
+                    CardType::Creature,
+                    CardType::Enchantment,
+                    CardType::Land,
+                    CardType::Planeswalker,
+                ]),
+                v2::CharacteristicKind::CreatureCardName => {
+                    return Err(LoweringError::Unsupported("v2:choice-creature-card-name"));
+                }
+                v2::CharacteristicKind::NonbasicLandType => {
+                    return Err(LoweringError::Unsupported("v2:choice-nonbasic-land-type"));
+                }
+                v2::CharacteristicKind::Direction => {
+                    return Err(LoweringError::Unsupported("v2:choice-direction"));
+                }
+                v2::CharacteristicKind::ArtifactCardName => {
+                    return Err(LoweringError::Unsupported("v2:choice-artifact-card-name"));
+                }
+                v2::CharacteristicKind::EnchantmentCardName => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:choice-enchantment-card-name",
+                    ));
+                }
+                v2::CharacteristicKind::InstantOrSorceryCardName => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:choice-instant-or-sorcery-card-name",
+                    ));
+                }
+                v2::CharacteristicKind::LandCardName => {
+                    return Err(LoweringError::Unsupported("v2:choice-land-card-name"));
+                }
+                v2::CharacteristicKind::NonartifactNonlandCardName => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:choice-nonartifact-nonland-card-name",
+                    ));
+                }
             };
             let bind_to = ctx.alloc_binding()?;
             acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
@@ -8954,6 +9246,32 @@ fn lower_prompt_choice(
                 | v2::ChoiceCount::RepeatableX
                 | v2::ChoiceCount::OneOrBothWithCommander => {
                     return Err(LoweringError::Unsupported("v2:modal-extended-choice-count"));
+                }
+                v2::ChoiceCount::RandomOne => {
+                    return Err(LoweringError::Unsupported("v2:modal-random-one"));
+                }
+                v2::ChoiceCount::Random(_) => {
+                    return Err(LoweringError::Unsupported("v2:modal-random-count"));
+                }
+                v2::ChoiceCount::UpToX => {
+                    return Err(LoweringError::Unsupported("v2:modal-up-to-x"));
+                }
+                v2::ChoiceCount::UpToThatMany => {
+                    return Err(LoweringError::Unsupported("v2:modal-up-to-that-many"));
+                }
+                v2::ChoiceCount::UniqueOneNotChosen => {
+                    return Err(LoweringError::Unsupported("v2:modal-unique-one-not-chosen"));
+                }
+                v2::ChoiceCount::RepeatableUpTo(_) => {
+                    return Err(LoweringError::Unsupported("v2:modal-repeatable-up-to"));
+                }
+                v2::ChoiceCount::RepeatableUpToX => {
+                    return Err(LoweringError::Unsupported("v2:modal-repeatable-up-to-x"));
+                }
+                v2::ChoiceCount::EachModeDifferentPlayer { .. } => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:modal-each-mode-different-player",
+                    ));
                 }
             };
             let bodies: Vec<Vec<v2::Effect>> = modes.iter().map(|m| m.body.clone()).collect();
@@ -9201,6 +9519,73 @@ fn lower_prompt_choice(
             })));
             Ok(())
         }
+        v2::ChoiceKind::ChooseCounterFromList { subject, kinds } => {
+            if kinds.is_empty() || kinds.len() > usize::from(u8::MAX) {
+                return Err(LoweringError::Unsupported(
+                    "v2:choose-counter-from-list-count",
+                ));
+            }
+            let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            if kinds.len() == 1 {
+                let engine_kind = atoms::lower_counter_kind(&kinds[0])?;
+                acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                    query,
+                    EngineObjectMutation::Counters(CounterOp::Add {
+                        kind: engine_kind,
+                        amount: EngineValueExpr::literal(1),
+                    }),
+                ))));
+                return Ok(());
+            }
+            let mut labels = Vec::with_capacity(kinds.len());
+            let mut option_branches = Vec::with_capacity(kinds.len());
+            for kind in kinds {
+                let engine_kind = atoms::lower_counter_kind(kind)?;
+                labels.push(format!("{kind:?}"));
+                option_branches.push(ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                        query.clone(),
+                        EngineObjectMutation::Counters(CounterOp::Add {
+                            kind: engine_kind,
+                            amount: EngineValueExpr::literal(1),
+                        }),
+                    )))],
+                ));
+            }
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: chooser_sel,
+                domain: PromptDomain::Options {
+                    labels,
+                    min: 1,
+                    max: 1,
+                    allow_repeat: false,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches,
+            })));
+            Ok(())
+        }
+        v2::ChoiceKind::ChooseAbilitiesFromList { .. } => {
+            Err(LoweringError::Unsupported("v2:choice-abilities-from-list"))
+        }
+        v2::ChoiceKind::ModalConditionalUpgrade { .. } => Err(LoweringError::Unsupported(
+            "v2:choice-modal-conditional-upgrade",
+        )),
+        v2::ChoiceKind::ChooseColorOfFilter(_) => {
+            Err(LoweringError::Unsupported("v2:choice-color-of-filter"))
+        }
+        v2::ChoiceKind::ChooseNumberWithMin(_) => {
+            Err(LoweringError::Unsupported("v2:choice-number-with-min"))
+        }
+        v2::ChoiceKind::ChooseSharedCardTypeAmongCraftCards { .. } => Err(
+            LoweringError::Unsupported("v2:choice-shared-card-type-among-craft-cards"),
+        ),
     }
 }
 
@@ -10083,7 +10468,9 @@ fn rewrite_loop_filter(flt: &mut v2::ObjectFilter, from: v2::PlayerRef) {
     }
     for pred in &mut flt.predicates {
         match pred {
-            v2::FilterPredicate::OfChosenPlayer(p) => rewrite_loop_player_ref(p, from),
+            v2::FilterPredicate::OfChosenPlayer(p) | v2::FilterPredicate::OfPlayerChoice(p) => {
+                rewrite_loop_player_ref(p, from)
+            }
             v2::FilterPredicate::AnyOf(subs) => {
                 for sub in subs {
                     rewrite_loop_filter(sub, from);
@@ -12467,6 +12854,61 @@ fn lower_for_each(
             });
             Ok(())
         }
+        v2::ForEachDomain::TargetObjects { count, filter } => {
+            let target_subj = v2::SubjectRef::TargetObject {
+                filter: filter.clone(),
+                count: *count,
+                another: false,
+            };
+            let (bt, tc) = atoms::lower_subject_to_target(&target_subj, ctx)?;
+            acc.register_target(bt, tc)?;
+            sync_ctx_target_flags(acc, ctx);
+            lower_for_each_over_query(ObjectQuery::Targets, body, acc, ctx)
+        }
+        v2::ForEachDomain::VoteFor(_) => Err(LoweringError::Unsupported("v2:for-each-vote-for")),
+        v2::ForEachDomain::VoteReceived(_) => {
+            Err(LoweringError::Unsupported("v2:for-each-vote-received"))
+        }
+        v2::ForEachDomain::DieResultValue(_) => {
+            Err(LoweringError::Unsupported("v2:for-each-die-result-value"))
+        }
+        v2::ForEachDomain::DieResultParity { .. } => {
+            Err(LoweringError::Unsupported("v2:for-each-die-result-parity"))
+        }
+        v2::ForEachDomain::DistinctDieResult => Err(LoweringError::Unsupported(
+            "v2:for-each-distinct-die-result",
+        )),
+        v2::ForEachDomain::ColorPair => Err(LoweringError::Unsupported("v2:for-each-color-pair")),
+        v2::ForEachDomain::ColoredManaSymbolIn(_) => Err(LoweringError::Unsupported(
+            "v2:for-each-colored-mana-symbol",
+        )),
+        v2::ForEachDomain::CoinFlipOutcome { .. } => {
+            Err(LoweringError::Unsupported("v2:for-each-coin-flip-outcome"))
+        }
+        v2::ForEachDomain::CardMovedToZoneThisWay { .. } => Err(LoweringError::Unsupported(
+            "v2:for-each-card-moved-to-zone-this-way",
+        )),
+        v2::ForEachDomain::PlayerBeingAttacked { .. } => Err(LoweringError::Unsupported(
+            "v2:for-each-player-being-attacked",
+        )),
+        v2::ForEachDomain::CounterPutThisTurn { .. } => Err(LoweringError::Unsupported(
+            "v2:for-each-counter-put-this-turn",
+        )),
+        v2::ForEachDomain::NonlandCardType => {
+            Err(LoweringError::Unsupported("v2:for-each-nonland-card-type"))
+        }
+        v2::ForEachDomain::CardTypeAmong(_) => {
+            Err(LoweringError::Unsupported("v2:for-each-card-type-among"))
+        }
+        v2::ForEachDomain::AdditionalManaPaid(_) => Err(LoweringError::Unsupported(
+            "v2:for-each-additional-mana-paid",
+        )),
+        v2::ForEachDomain::KindOfCounterOn(_) => {
+            Err(LoweringError::Unsupported("v2:for-each-kind-of-counter-on"))
+        }
+        v2::ForEachDomain::BasicLandTypeAmong(_) => Err(LoweringError::Unsupported(
+            "v2:for-each-basic-land-type-among",
+        )),
     }
 }
 
@@ -12559,7 +13001,9 @@ fn mana_spec_mentions_var(spec: &v2::ManaSpec, var: v2::VarName) -> bool {
         v2::ManaSpec::Scaled { base, scale } => {
             mana_spec_mentions_var(base, var) || value_expr_mentions_var(scale, var)
         }
-        v2::ManaSpec::Exact(_) | v2::ManaSpec::Choice(_) => false,
+        v2::ManaSpec::Exact(_)
+        | v2::ManaSpec::Choice(_)
+        | v2::ManaSpec::EqualToObjectManaCost(_) => false,
     }
 }
 
@@ -12572,9 +13016,18 @@ fn effects_mention_var(effects: &[v2::Effect], var: v2::VarName) -> bool {
         v2::Effect::AdjustLife { amount, .. } | v2::Effect::DealDamage { amount, .. } => {
             value_expr_mentions_var(amount, var)
         }
-        v2::Effect::ZoneOp { count, .. } => count
-            .as_ref()
-            .is_some_and(|c| value_expr_mentions_var(&c.count, var)),
+        v2::Effect::ZoneOp { count, .. } | v2::Effect::EntersTappedAndAttacking { count, .. } => {
+            count
+                .as_ref()
+                .is_some_and(|c| value_expr_mentions_var(&c.count, var))
+        }
+        v2::Effect::PutCardUnderLibraryTop { depth, count, .. } => {
+            value_expr_mentions_var(depth, var)
+                || count
+                    .as_ref()
+                    .is_some_and(|c| value_expr_mentions_var(&c.count, var))
+        }
+        v2::Effect::DefineVariable { expr, .. } => value_expr_mentions_var(expr, var),
         v2::Effect::CreateToken { count, .. } => value_expr_mentions_var(count, var),
         v2::Effect::Optional { body, .. }
         | v2::Effect::IfPrevious { body, .. }
@@ -13227,131 +13680,180 @@ fn lower_delayed_trigger(
             Ok(())
         }
         v2::DelayedTriggerKind::Event(trig_spec) => {
-            let is_target_anaphora = |subj: &v2::SubjectRef| {
-                matches!(
-                    subj,
-                    v2::SubjectRef::Anaphora(
-                        v2::AnaphoraRef::It
-                            | v2::AnaphoraRef::ThatCreature
-                            | v2::AnaphoraRef::ThatPermanent
-                            | v2::AnaphoraRef::ThatObject
-                    )
-                )
-            };
-            let bind_target = acc.target_set
-                && matches!(
-                    acc.target,
-                    BodyTarget::Object {
-                        zone: TargetZone::Battlefield,
-                        ..
-                    } | BodyTarget::AnyTarget(_)
-                )
-                && !trig_spec.events.is_empty()
-                && trig_spec.events.iter().all(|ev| match ev {
-                    v2::TriggerEvent::ZoneChange { subject, .. }
-                    | v2::TriggerEvent::Dies { subject }
-                    | v2::TriggerEvent::PermanentSacrificed { subject, .. }
-                    | v2::TriggerEvent::BecomesTarget { subject, .. }
-                    | v2::TriggerEvent::CounterPlaced { subject, .. }
-                    | v2::TriggerEvent::CounterEvent { subject, .. }
-                    | v2::TriggerEvent::LastCounterRemoved { subject, .. }
-                    | v2::TriggerEvent::Blocks { subject, .. }
-                    | v2::TriggerEvent::BecomesBlocked { subject, .. }
-                    | v2::TriggerEvent::DealtDamage { subject, .. }
-                    | v2::TriggerEvent::BecomesAttached { subject, .. }
-                    | v2::TriggerEvent::SubjectState { subject, .. }
-                    | v2::TriggerEvent::LoseControl { subject, .. } => is_target_anaphora(subject),
-                    v2::TriggerEvent::Attacks {
-                        subject: Some(subject),
-                        ..
-                    } => is_target_anaphora(subject),
-                    v2::TriggerEvent::DealsDamage { source, target, .. } => {
-                        source.as_ref().is_some_and(is_target_anaphora)
-                            || target.as_ref().is_some_and(is_target_anaphora)
-                    }
-                    _ => false,
-                });
-            let tagged_antecedent = if !bind_target && body_uses_object_anaphora(body) {
-                outer_antecedent_query_for_delayed(acc, ctx)
-            } else {
-                None
-            };
-            let prev_in_trig = ctx.in_trigger;
-            let prev_is_spell_cast = ctx.trigger_is_spell_cast;
-            let prev_has_obj_target = ctx.has_object_target;
-            let prev_tag = ctx.delayed_tag_key.clone();
-            let prev_last_moved = ctx.last_moved_binding;
-            if let Some((outer_query, outer_zone)) = tagged_antecedent {
-                let tag_slot = ctx.alloc_binding()?;
-                let tag_key = TagKey::Label(format!("v2:delayed:{}", tag_slot.0));
-                acc.push(Instruction::SetObjectTag {
-                    query: Box::new(ObjectQuery::Tagged {
-                        key: tag_key.clone(),
-                        value: Some(TagValue::Unit),
-                        zone: None,
-                        filter: None,
-                    }),
-                    key: tag_key.clone(),
-                    value: None,
-                });
-                acc.push(Instruction::SetObjectTag {
-                    query: Box::new(outer_query),
-                    key: tag_key.clone(),
-                    value: Some(TagValue::Unit),
-                });
-                ctx.delayed_tag_key = Some((tag_key, outer_zone));
-                ctx.has_object_target = false;
-                ctx.last_moved_binding = None;
-            }
-            ctx.in_trigger = true;
-            if bind_target {
-                ctx.has_object_target = false;
-            }
-            ctx.trigger_is_spell_cast = !trig_spec.events.is_empty()
-                && trig_spec
-                    .events
-                    .iter()
-                    .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { .. }));
-            let lowered = trigger::lower_trigger_events(trig_spec, ctx);
-            let sub_body_res = lower_effect_body(body, ctx);
-            ctx.in_trigger = prev_in_trig;
-            ctx.trigger_is_spell_cast = prev_is_spell_cast;
-            ctx.has_object_target = prev_has_obj_target;
-            ctx.delayed_tag_key = prev_tag;
-            ctx.last_moved_binding = prev_last_moved;
-
-            let (specs, _grouping, intervening) = lowered?;
-            let sub_body = sub_body_res?;
-            if intervening.is_some() {
+            lower_delayed_event_trigger(trig_spec, false, None, body, explicit_expiry, acc, ctx)
+        }
+        v2::DelayedTriggerKind::NextAction { player, event } => {
+            if matches!(
+                player,
+                v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+            ) {
                 return Err(LoweringError::Unsupported(
-                    "v2:delayed-event-trigger-intervening-if",
+                    "v2:delayed-trigger-next-action-target-player",
                 ));
             }
-            if specs.is_empty() {
-                return Err(LoweringError::Unsupported("v2:delayed-event-trigger-empty"));
-            }
-            let is_lose_control = !trig_spec.events.is_empty()
-                && trig_spec
-                    .events
-                    .iter()
-                    .all(|ev| matches!(ev, v2::TriggerEvent::LoseControl { .. }));
-            let expires = explicit_expiry.unwrap_or(if is_lose_control {
-                ResolvedDuration::NoStatedDuration
-            } else {
-                ResolvedDuration::UntilEndOfTurn
-            });
-            for spec in specs {
-                acc.push(Instruction::ScheduleDelayedEventTrigger {
-                    trigger: Box::new(spec),
-                    body: Box::new(sub_body.clone()),
-                    expires,
-                    once: is_lose_control,
-                    bind_target,
-                });
-            }
-            Ok(())
+            let trig_spec = v2::TriggerSpec {
+                events: vec![(**event).clone()],
+                intervening_if: None,
+            };
+            lower_delayed_event_trigger(
+                &trig_spec,
+                true,
+                Some(ResolvedDuration::NoStatedDuration),
+                body,
+                explicit_expiry,
+                acc,
+                ctx,
+            )
         }
+        v2::DelayedTriggerKind::WhenExcessDamageDealt { .. } => Err(LoweringError::Unsupported(
+            "v2:delayed-trigger-excess-damage",
+        )),
+        v2::DelayedTriggerKind::WhenDamagePrevented => Err(LoweringError::Unsupported(
+            "v2:delayed-trigger-damage-prevented",
+        )),
+        v2::DelayedTriggerKind::WhenCounterRemovedThisWay { .. } => Err(
+            LoweringError::Unsupported("v2:delayed-trigger-counter-removed-this-way"),
+        ),
+        v2::DelayedTriggerKind::WhenStatBecomesThisWay { .. } => Err(LoweringError::Unsupported(
+            "v2:delayed-trigger-stat-becomes-this-way",
+        )),
     }
+}
+
+fn lower_delayed_event_trigger(
+    trig_spec: &v2::TriggerSpec,
+    force_once: bool,
+    default_expiry_override: Option<ResolvedDuration>,
+    body: &[v2::Effect],
+    explicit_expiry: Option<ResolvedDuration>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let is_target_anaphora = |subj: &v2::SubjectRef| {
+        matches!(
+            subj,
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatObject
+            )
+        )
+    };
+    let bind_target = acc.target_set
+        && matches!(
+            acc.target,
+            BodyTarget::Object {
+                zone: TargetZone::Battlefield,
+                ..
+            } | BodyTarget::AnyTarget(_)
+        )
+        && !trig_spec.events.is_empty()
+        && trig_spec.events.iter().all(|ev| match ev {
+            v2::TriggerEvent::ZoneChange { subject, .. }
+            | v2::TriggerEvent::Dies { subject }
+            | v2::TriggerEvent::PermanentSacrificed { subject, .. }
+            | v2::TriggerEvent::BecomesTarget { subject, .. }
+            | v2::TriggerEvent::CounterPlaced { subject, .. }
+            | v2::TriggerEvent::CounterEvent { subject, .. }
+            | v2::TriggerEvent::LastCounterRemoved { subject, .. }
+            | v2::TriggerEvent::Blocks { subject, .. }
+            | v2::TriggerEvent::BecomesBlocked { subject, .. }
+            | v2::TriggerEvent::DealtDamage { subject, .. }
+            | v2::TriggerEvent::BecomesAttached { subject, .. }
+            | v2::TriggerEvent::SubjectState { subject, .. }
+            | v2::TriggerEvent::LoseControl { subject, .. } => is_target_anaphora(subject),
+            v2::TriggerEvent::Attacks {
+                subject: Some(subject),
+                ..
+            } => is_target_anaphora(subject),
+            v2::TriggerEvent::DealsDamage { source, target, .. } => {
+                source.as_ref().is_some_and(is_target_anaphora)
+                    || target.as_ref().is_some_and(is_target_anaphora)
+            }
+            _ => false,
+        });
+    let tagged_antecedent = if !bind_target && body_uses_object_anaphora(body) {
+        outer_antecedent_query_for_delayed(acc, ctx)
+    } else {
+        None
+    };
+    let prev_in_trig = ctx.in_trigger;
+    let prev_is_spell_cast = ctx.trigger_is_spell_cast;
+    let prev_has_obj_target = ctx.has_object_target;
+    let prev_tag = ctx.delayed_tag_key.clone();
+    let prev_last_moved = ctx.last_moved_binding;
+    if let Some((outer_query, outer_zone)) = tagged_antecedent {
+        let tag_slot = ctx.alloc_binding()?;
+        let tag_key = TagKey::Label(format!("v2:delayed:{}", tag_slot.0));
+        acc.push(Instruction::SetObjectTag {
+            query: Box::new(ObjectQuery::Tagged {
+                key: tag_key.clone(),
+                value: Some(TagValue::Unit),
+                zone: None,
+                filter: None,
+            }),
+            key: tag_key.clone(),
+            value: None,
+        });
+        acc.push(Instruction::SetObjectTag {
+            query: Box::new(outer_query),
+            key: tag_key.clone(),
+            value: Some(TagValue::Unit),
+        });
+        ctx.delayed_tag_key = Some((tag_key, outer_zone));
+        ctx.has_object_target = false;
+        ctx.last_moved_binding = None;
+    }
+    ctx.in_trigger = true;
+    if bind_target {
+        ctx.has_object_target = false;
+    }
+    ctx.trigger_is_spell_cast = !trig_spec.events.is_empty()
+        && trig_spec
+            .events
+            .iter()
+            .all(|ev| matches!(ev, v2::TriggerEvent::SpellCast { .. }));
+    let lowered = trigger::lower_trigger_events(trig_spec, ctx);
+    let sub_body_res = lower_effect_body(body, ctx);
+    ctx.in_trigger = prev_in_trig;
+    ctx.trigger_is_spell_cast = prev_is_spell_cast;
+    ctx.has_object_target = prev_has_obj_target;
+    ctx.delayed_tag_key = prev_tag;
+    ctx.last_moved_binding = prev_last_moved;
+
+    let (specs, _grouping, intervening) = lowered?;
+    let sub_body = sub_body_res?;
+    if intervening.is_some() {
+        return Err(LoweringError::Unsupported(
+            "v2:delayed-event-trigger-intervening-if",
+        ));
+    }
+    if specs.is_empty() {
+        return Err(LoweringError::Unsupported("v2:delayed-event-trigger-empty"));
+    }
+    let is_lose_control = !trig_spec.events.is_empty()
+        && trig_spec
+            .events
+            .iter()
+            .all(|ev| matches!(ev, v2::TriggerEvent::LoseControl { .. }));
+    let expires = explicit_expiry.unwrap_or_else(|| {
+        default_expiry_override.unwrap_or(if is_lose_control {
+            ResolvedDuration::NoStatedDuration
+        } else {
+            ResolvedDuration::UntilEndOfTurn
+        })
+    });
+    for spec in specs {
+        acc.push(Instruction::ScheduleDelayedEventTrigger {
+            trigger: Box::new(spec),
+            body: Box::new(sub_body.clone()),
+            expires,
+            once: force_once || is_lose_control,
+            bind_target,
+        });
+    }
+    Ok(())
 }
 
 fn lower_scoped_duration(
@@ -15021,7 +15523,8 @@ fn filter_references_that_player(f: &v2::ObjectFilter) -> bool {
         Some(ast::ControllerRelation::ThatPlayer | ast::ControllerRelation::OwnerThatPlayer)
     ) || f.zones.iter().any(|z| z.owner == v2::ZoneOwner::ThatPlayer)
         || f.predicates.iter().any(|p| match p {
-            v2::FilterPredicate::OfChosenPlayer(v2::PlayerRef::ThatPlayer) => true,
+            v2::FilterPredicate::OfChosenPlayer(v2::PlayerRef::ThatPlayer)
+            | v2::FilterPredicate::OfPlayerChoice(v2::PlayerRef::ThatPlayer) => true,
             v2::FilterPredicate::AnyOf(subs) => subs.iter().any(filter_references_that_player),
             _ => false,
         })
@@ -15474,7 +15977,9 @@ fn mana_spec_uses_life_lost_this_way(spec: &v2::ManaSpec) -> bool {
         v2::ManaSpec::Scaled { base, scale } => {
             mana_spec_uses_life_lost_this_way(base) || value_expr_uses_life_lost_this_way(scale)
         }
-        v2::ManaSpec::Exact(_) | v2::ManaSpec::Choice(_) => false,
+        v2::ManaSpec::Exact(_)
+        | v2::ManaSpec::Choice(_)
+        | v2::ManaSpec::EqualToObjectManaCost(_) => false,
     }
 }
 
@@ -15483,9 +15988,18 @@ fn effect_uses_life_lost_this_way(eff: &v2::Effect) -> bool {
         v2::Effect::AdjustLife { amount, .. } | v2::Effect::DealDamage { amount, .. } => {
             value_expr_uses_life_lost_this_way(amount)
         }
-        v2::Effect::ZoneOp { count, .. } => count
-            .as_ref()
-            .is_some_and(|c| value_expr_uses_life_lost_this_way(&c.count)),
+        v2::Effect::ZoneOp { count, .. } | v2::Effect::EntersTappedAndAttacking { count, .. } => {
+            count
+                .as_ref()
+                .is_some_and(|c| value_expr_uses_life_lost_this_way(&c.count))
+        }
+        v2::Effect::PutCardUnderLibraryTop { depth, count, .. } => {
+            value_expr_uses_life_lost_this_way(depth)
+                || count
+                    .as_ref()
+                    .is_some_and(|c| value_expr_uses_life_lost_this_way(&c.count))
+        }
+        v2::Effect::DefineVariable { expr, .. } => value_expr_uses_life_lost_this_way(expr),
         v2::Effect::CreateToken { count, spec, .. } => {
             value_expr_uses_life_lost_this_way(count)
                 || matches!(
@@ -15589,7 +16103,9 @@ fn rewrite_life_lost_in_mana_spec(spec: &mut v2::ManaSpec) {
             rewrite_life_lost_in_mana_spec(base);
             rewrite_life_lost_in_value_expr(scale);
         }
-        v2::ManaSpec::Exact(_) | v2::ManaSpec::Choice(_) => {}
+        v2::ManaSpec::Exact(_)
+        | v2::ManaSpec::Choice(_)
+        | v2::ManaSpec::EqualToObjectManaCost(_) => {}
     }
 }
 
@@ -15598,9 +16114,17 @@ fn rewrite_life_lost_in_effect(eff: &mut v2::Effect) {
         v2::Effect::AdjustLife { amount, .. } | v2::Effect::DealDamage { amount, .. } => {
             rewrite_life_lost_in_value_expr(amount);
         }
-        v2::Effect::ZoneOp { count: Some(c), .. } => {
+        v2::Effect::ZoneOp { count: Some(c), .. }
+        | v2::Effect::EntersTappedAndAttacking { count: Some(c), .. } => {
             rewrite_life_lost_in_value_expr(&mut c.count);
         }
+        v2::Effect::PutCardUnderLibraryTop { depth, count, .. } => {
+            rewrite_life_lost_in_value_expr(depth);
+            if let Some(c) = count {
+                rewrite_life_lost_in_value_expr(&mut c.count);
+            }
+        }
+        v2::Effect::DefineVariable { expr, .. } => rewrite_life_lost_in_value_expr(expr),
         v2::Effect::CreateToken { count, spec, .. } => {
             rewrite_life_lost_in_value_expr(count);
             if let v2::TokenSpec::Creature {
@@ -16992,10 +17516,7 @@ fn is_inline_prevent_followup_body_supported(body: &ExecutableBody) -> bool {
     use spellwake_engine::{
         characteristics::{StaticContinuousAbility as Sca, StaticDrawRule as Sdr},
         program::TemporaryRuleKind as Trk,
-        toolbox::{
-            ContinuousPayload as Cp, CounterOp, LibraryOrderPos, ObjectMutation, TapStateOp,
-            ZoneDest, ZoneSelection,
-        },
+        toolbox::{ContinuousPayload as Cp, ObjectMutation, TapStateOp, ZoneDest, ZoneSelection},
     };
     if body.target != BodyTarget::None || body.instructions.is_empty() {
         return false;

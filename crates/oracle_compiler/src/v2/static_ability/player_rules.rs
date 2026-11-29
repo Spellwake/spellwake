@@ -147,11 +147,21 @@ fn append_static(base: StaticAbility, extra: StaticAbility) -> StaticAbility {
     }
 }
 
-fn slice_has_top_of(tokens: &[crate::v2::lexer::Token<'_>]) -> bool {
-    tokens.windows(2).any(|w| {
-        matches!(w[0].kind, crate::v2::lexer::TokenKind::Word(s) if s.eq_ignore_ascii_case("top"))
-            && matches!(w[1].kind, crate::v2::lexer::TokenKind::Word(s) if s.eq_ignore_ascii_case("of"))
+fn slice_has_from_top_of(tokens: &[crate::v2::lexer::Token<'_>]) -> bool {
+    use crate::v2::lexer::TokenKind;
+    tokens.windows(4).any(|w| {
+        matches!(w[0].kind, TokenKind::Word(s) if s.eq_ignore_ascii_case("from"))
+            && matches!(w[1].kind, TokenKind::Word(s) if s.eq_ignore_ascii_case("the"))
+            && matches!(w[2].kind, TokenKind::Word(s) if s.eq_ignore_ascii_case("top"))
+            && matches!(w[3].kind, TokenKind::Word(s) if s.eq_ignore_ascii_case("of"))
     })
+}
+
+pub(super) fn zone_slice_is_top_of_library(
+    zone: crate::v2::ir::ZoneRef,
+    tokens: &[crate::v2::lexer::Token<'_>],
+) -> bool {
+    zone.zone == crate::v2::ir::ZoneKind::Library && slice_has_from_top_of(tokens)
 }
 
 fn eat_each_turn_suffix(ts: &mut TokenStream<'_>) {
@@ -226,6 +236,7 @@ fn parse_that_copy_cost_modifier(ts: &mut TokenStream<'_>) -> Option<crate::v2::
                     scale: None,
                     min_mana: None,
                     condition: None,
+                    self_spell: false,
                 }),
                 duration: crate::v2::ir::Duration::UntilEndOfTurn,
             });
@@ -1467,12 +1478,26 @@ pub(super) fn parse_player_static_ability(
                     ));
                 }
                 ts.restore(plflt);
-                if ts.eat_phrase(&["may", "play"])
-                    && let Ok(mut flt) = try_parse(ts, parse_object_filter)
-                {
-                    if ts.eat_word("from") {
-                        let top_only = ts.eat_phrase(&["the", "top", "of"]);
-                        if let Ok(zone) = try_parse(ts, parse_zone_ref) {
+                if ts.eat_phrase(&["may", "play"]) {
+                    let flt_start = ts.pos;
+                    if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
+                        let flt_end = ts.pos;
+                        if ts.eat_word("from") {
+                            let top_only = ts.eat_phrase(&["the", "top", "of"]);
+                            if let Ok(zone) = try_parse(ts, parse_zone_ref) {
+                                return Ok(play_from_zone(
+                                    player,
+                                    Some(flt),
+                                    zone,
+                                    top_only,
+                                    true,
+                                    false,
+                                    condition,
+                                ));
+                            }
+                        } else if let Some(zone) = flt.zones.pop() {
+                            let top_only =
+                                zone_slice_is_top_of_library(zone, &ts.tokens[flt_start..flt_end]);
                             return Ok(play_from_zone(
                                 player,
                                 Some(flt),
@@ -1483,16 +1508,6 @@ pub(super) fn parse_player_static_ability(
                                 condition,
                             ));
                         }
-                    } else if let Some(zone) = flt.zones.pop() {
-                        return Ok(play_from_zone(
-                            player,
-                            Some(flt),
-                            zone,
-                            false,
-                            true,
-                            false,
-                            condition,
-                        ));
                     }
                 }
                 ts.restore(plflt);
@@ -1674,13 +1689,16 @@ pub(super) fn parse_player_static_ability(
                     &["may", "play", "a", "land", "or", "cast"],
                 ]) {
                     let mut absorbed_from_zone = false;
+                    let mut absorbed_top_of = false;
                     let spell_flt = if ts
                         .eat_any_phrase(&[&["spells", "from"], &["a", "spell", "from"]])
                     {
                         Some(None)
                     } else {
                         let s_cp = ts.checkpoint();
+                        let s_start = ts.pos;
                         if let Ok(mut sf) = try_parse(ts, parse_object_filter) {
+                            let s_end = ts.pos;
                             if ts.eat_word("from") {
                                 Some(Some(sf))
                             } else if sf
@@ -1711,6 +1729,7 @@ pub(super) fn parse_player_static_ability(
                                     ts.restore(hcp);
                                 }
                                 absorbed_from_zone = true;
+                                absorbed_top_of = slice_has_from_top_of(&ts.tokens[s_start..s_end]);
                                 Some(Some(sf))
                             } else {
                                 ts.restore(s_cp);
@@ -1727,8 +1746,10 @@ pub(super) fn parse_player_static_ability(
                                 .as_mut()
                                 .and_then(|f| f.zones.pop())
                                 .unwrap_or_else(exile_zone);
+                            let top_only =
+                                absorbed_top_of && zone.zone == crate::v2::ir::ZoneKind::Library;
                             return Ok(play_lands_and_cast_from_zone(
-                                player, spell_flt, zone, false, condition,
+                                player, spell_flt, zone, top_only, condition,
                             ));
                         }
                         let owned_by_you =
@@ -1913,10 +1934,16 @@ pub(super) fn parse_player_static_ability(
                                     top_only = ts.eat_phrase(&["the", "top", "of"]);
                                     opt(ts, parse_zone_ref)
                                 } else if let Some(z) = cast_flt.zones.pop() {
-                                    top_only = slice_has_top_of(&ts.tokens[cast_start..cast_end]);
+                                    top_only = zone_slice_is_top_of_library(
+                                        z,
+                                        &ts.tokens[cast_start..cast_end],
+                                    );
                                     Some(z)
                                 } else if let Some(z) = play_flt.zones.pop() {
-                                    top_only = slice_has_top_of(&ts.tokens[play_start..play_end]);
+                                    top_only = zone_slice_is_top_of_library(
+                                        z,
+                                        &ts.tokens[play_start..play_end],
+                                    );
                                     Some(z)
                                 } else {
                                     None
@@ -2413,28 +2440,31 @@ pub(super) fn parse_player_static_ability(
                         && ts.eat_any_word(&["a", "an"])
                         && let Ok(kw) = try_parse(ts, crate::v2::filter::parse_keyword_kind)
                         && ts.eat_phrase(&["ability", "from"])
-                        && let Ok(zone) = try_parse(ts, parse_zone_ref)
                     {
-                        return Ok(zone_cast_perm(
-                            player,
-                            Some(ObjectFilter {
-                                any_spell: true,
-                                predicates: vec![crate::v2::ir::FilterPredicate::HasNamedAbility(
-                                    kw,
-                                )],
-                                ..Default::default()
-                            }),
-                            Some(zone),
-                            CastPermissionMode::PlayFromZone {
-                                top_only: false,
-                                lands: false,
-                                spells: true,
-                            },
-                            condition,
-                        ));
+                        let top_only = ts.eat_phrase(&["the", "top", "of"]);
+                        if let Ok(zone) = try_parse(ts, parse_zone_ref) {
+                            return Ok(zone_cast_perm(
+                                player,
+                                Some(ObjectFilter {
+                                    any_spell: true,
+                                    predicates: vec![
+                                        crate::v2::ir::FilterPredicate::HasNamedAbility(kw),
+                                    ],
+                                    ..Default::default()
+                                }),
+                                Some(zone),
+                                CastPermissionMode::PlayFromZone {
+                                    top_only,
+                                    lands: false,
+                                    spells: true,
+                                },
+                                condition,
+                            ));
+                        }
                     }
                     ts.restore(acp);
                 }
+                let flt_start = ts.pos;
                 if let Ok(mut filter) = try_parse(ts, parse_object_filter) {
                     // Support `<flt1> and <flt2>`
                     {
@@ -2458,6 +2488,7 @@ pub(super) fn parse_player_static_ability(
                             ts.restore(and_cp);
                         }
                     }
+                    let flt_end = ts.pos;
                     if ts.eat_any_phrase(&[
                         &["without", "paying", "their", "mana", "costs"],
                         &["without", "paying", "its", "mana", "cost"],
@@ -2621,7 +2652,7 @@ pub(super) fn parse_player_static_ability(
                         }
                         if let Ok(zones) = try_parse(ts, parse_zone_list_with_top) {
                             let mut mode = CastPermissionMode::PlayFromZone {
-                                top_only: false,
+                                top_only: zones.len() == 1 && zones[0].1,
                                 lands: false,
                                 spells: true,
                             };
@@ -2631,6 +2662,18 @@ pub(super) fn parse_player_static_ability(
                                     Some(src) => (true, src),
                                     None => (false, None),
                                 };
+                            if zones.len() == 1
+                                && !spend_as_any_color
+                                && mana_source_filter.is_none()
+                            {
+                                return Ok(zone_cast_perm(
+                                    player,
+                                    Some(filter),
+                                    Some(zones[0].0),
+                                    mode,
+                                    condition,
+                                ));
+                            }
                             return Ok(StaticAbility::ZoneCastPermissionExt {
                                 player,
                                 filter: Some(filter),
@@ -2643,8 +2686,10 @@ pub(super) fn parse_player_static_ability(
                             });
                         }
                     } else if let Some(zone) = filter.zones.pop() {
+                        let top_only =
+                            zone_slice_is_top_of_library(zone, &ts.tokens[flt_start..flt_end]);
                         let mut mode = CastPermissionMode::PlayFromZone {
-                            top_only: false,
+                            top_only,
                             lands: false,
                             spells: true,
                         };
@@ -2975,22 +3020,37 @@ fn parse_wave2_player_static(
     ts.restore(cp);
 
     // `You may plot <flt> from [the top of] <zone>`
-    if player == PlayerRef::You
-        && ts.eat_phrase(&["may", "plot"])
-        && let Ok(filter) = try_parse(ts, parse_object_filter)
-        && !filter.is_empty()
-        && ts.eat_word("from")
-        && let Ok(zones) = try_parse(ts, parse_zone_list_with_top)
-        && !zones.is_empty()
-    {
-        return Some(wrap_optional_cond(
-            StaticAbility::CastFromZoneUsingKeyword {
-                filter: Some(filter),
-                zones,
-                keyword: crate::v2::ir::KeywordKind::Plot,
-            },
-            condition.clone(),
-        ));
+    if player == PlayerRef::You && ts.eat_phrase(&["may", "plot"]) {
+        let flt_start = ts.pos;
+        if let Ok(mut filter) = try_parse(ts, parse_object_filter)
+            && !filter.is_empty()
+        {
+            let flt_end = ts.pos;
+            let zones = if ts.eat_word("from") {
+                try_parse(ts, parse_zone_list_with_top).unwrap_or_default()
+            } else if !filter.zones.is_empty() {
+                filter
+                    .zones
+                    .drain(..)
+                    .map(|z| {
+                        let top = zone_slice_is_top_of_library(z, &ts.tokens[flt_start..flt_end]);
+                        (z, top)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            if !zones.is_empty() {
+                return Some(wrap_optional_cond(
+                    StaticAbility::CastFromZoneUsingKeyword {
+                        filter: Some(filter),
+                        zones,
+                        keyword: crate::v2::ir::KeywordKind::Plot,
+                    },
+                    condition.clone(),
+                ));
+            }
+        }
     }
     ts.restore(cp);
 

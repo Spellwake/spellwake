@@ -273,7 +273,11 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::PlayerRule { .. }
         | v2::Replacement::EntersWithCounters {
             subject: Some(_), ..
-        } => {
+        }
+        | v2::Replacement::TokenControllerOverride { .. }
+        | v2::Replacement::RedirectDamageToPlayer { .. }
+        | v2::Replacement::PreventDamageThreshold { .. }
+        | v2::Replacement::AddCounterPlusOne { .. } => {
             let static_ability = lower_replacement_to_static_ability(rep, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
@@ -288,7 +292,22 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::AsEnters(_)
         | v2::Replacement::EnterAsCopy { .. }
         | v2::Replacement::EnterAsCopyWithRider { .. }
-        | v2::Replacement::Rule(_) => Err(LoweringError::Unsupported(
+        | v2::Replacement::Rule(_)
+        | v2::Replacement::ExcessDamageRedirect { .. }
+        | v2::Replacement::DyingDealtDamageExile { .. }
+        | v2::Replacement::CommanderTaxLifeInstead { .. }
+        | v2::Replacement::LandTappedManaOverride { .. }
+        | v2::Replacement::PermanentTappedManaMultiply { .. }
+        | v2::Replacement::CounterSpellExileInstead { .. }
+        | v2::Replacement::UntapRemoveCountersInstead { .. }
+        | v2::Replacement::ColoredManaOverride { .. }
+        | v2::Replacement::TriggerOnPlayerDrawAdditional { .. }
+        | v2::Replacement::ConniveInstead { .. }
+        | v2::Replacement::SpellOrAbilityLifeGainBecomesLoss
+        | v2::Replacement::BasicLandManaOverride(_)
+        | v2::Replacement::ModularCounterPlusOne { .. }
+        | v2::Replacement::EntersWithFewerCounters { .. }
+        | v2::Replacement::NoteStatOnZoneChange { .. } => Err(LoweringError::Unsupported(
             "v2:temp-replacement-unsupported",
         )),
     }
@@ -403,7 +422,11 @@ fn lower_replacement_with_condition(
         | v2::Replacement::ModifyDamage { .. }
         | v2::Replacement::TokenRule { .. }
         | v2::Replacement::CounterRule { .. }
-        | v2::Replacement::PlayerRule { .. } => {
+        | v2::Replacement::PlayerRule { .. }
+        | v2::Replacement::TokenControllerOverride { .. }
+        | v2::Replacement::RedirectDamageToPlayer { .. }
+        | v2::Replacement::PreventDamageThreshold { .. }
+        | v2::Replacement::AddCounterPlusOne { .. } => {
             let ability = lower_replacement_to_static_ability(rep, ctx)?;
             let cond = match condition {
                 Some(c) => Some(lower_static_source_condition(c, ctx)?),
@@ -443,6 +466,51 @@ fn lower_replacement_with_condition(
         v2::Replacement::EventInstead { event, instead } => {
             lower_event_instead_into_program(event, instead, condition, program, ctx)
         }
+        v2::Replacement::ExcessDamageRedirect { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-excess-damage-redirect",
+        )),
+        v2::Replacement::DyingDealtDamageExile { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-dying-dealt-damage-exile",
+        )),
+        v2::Replacement::CommanderTaxLifeInstead { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-commander-tax-life-instead",
+        )),
+        v2::Replacement::LandTappedManaOverride { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-land-tapped-mana-override",
+        )),
+        v2::Replacement::PermanentTappedManaMultiply { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-permanent-tapped-mana-multiply",
+        )),
+        v2::Replacement::CounterSpellExileInstead { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-counter-spell-exile-instead",
+        )),
+        v2::Replacement::UntapRemoveCountersInstead { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-untap-remove-counters-instead",
+        )),
+        v2::Replacement::ColoredManaOverride { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-colored-mana-override",
+        )),
+        v2::Replacement::TriggerOnPlayerDrawAdditional { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-trigger-on-player-draw-additional",
+        )),
+        v2::Replacement::ConniveInstead { .. } => {
+            Err(LoweringError::Unsupported("v2:replacement-connive-instead"))
+        }
+        v2::Replacement::SpellOrAbilityLifeGainBecomesLoss => Err(LoweringError::Unsupported(
+            "v2:replacement-spell-or-ability-life-gain-loss",
+        )),
+        v2::Replacement::BasicLandManaOverride(_) => Err(LoweringError::Unsupported(
+            "v2:replacement-basic-land-mana-override",
+        )),
+        v2::Replacement::ModularCounterPlusOne { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-modular-counter-plus-one",
+        )),
+        v2::Replacement::EntersWithFewerCounters { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-enters-with-fewer-counters",
+        )),
+        v2::Replacement::NoteStatOnZoneChange { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-note-stat-on-zone-change",
+        )),
     }
 }
 
@@ -802,7 +870,17 @@ fn lower_as_enters(
                         | v2::CharacteristicKind::Number
                         | v2::CharacteristicKind::LandType
                         | v2::CharacteristicKind::ColorWord
-                        | v2::CharacteristicKind::NonbasicLandCardName => {
+                        | v2::CharacteristicKind::NonbasicLandCardName
+                        | v2::CharacteristicKind::CreatureCardName
+                        | v2::CharacteristicKind::NonbasicLandType
+                        | v2::CharacteristicKind::Direction
+                        | v2::CharacteristicKind::PlaneswalkerType
+                        | v2::CharacteristicKind::ArtifactCardName
+                        | v2::CharacteristicKind::EnchantmentCardName
+                        | v2::CharacteristicKind::InstantOrSorceryCardName
+                        | v2::CharacteristicKind::LandCardName
+                        | v2::CharacteristicKind::PermanentType
+                        | v2::CharacteristicKind::NonartifactNonlandCardName => {
                             return Err(LoweringError::Unsupported(
                                 "v2:replacement-as-enters-choose-characteristic",
                             ));
@@ -1521,10 +1599,9 @@ fn lower_become_creature_types_resolved_parts(
             land_subs.insert(lt);
         } else if let Some(at) = LowerCtx::lookup_artifact_subtype(raw) {
             artifact_subs.insert(at);
-        } else if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
-            enchantment_subs.insert(et);
         } else {
-            return None;
+            let et = LowerCtx::lookup_enchantment_subtype(raw)?;
+            enchantment_subs.insert(et);
         }
     }
 
@@ -2242,6 +2319,70 @@ fn lower_enter_as_copy(
                     "v2:entry-copy-keep-own-other-abilities",
                 ));
             }
+            v2::CopyException::SetColorWithKeep {
+                colors,
+                keep_existing,
+            } => {
+                if *keep_existing {
+                    spec.extra_colors.extend(lower_color_set(*colors));
+                } else {
+                    spec.override_colors = Some(lower_color_set(*colors));
+                }
+            }
+            v2::CopyException::SetBasePTColorsAndTypes {
+                power,
+                toughness,
+                colors,
+                keep_existing_colors,
+                subtypes,
+                types,
+                keep_existing_types,
+            } => {
+                match (power, toughness) {
+                    (Some(p), Some(t)) => {
+                        spec.override_pt = Some((
+                            RulesInteger::from(i64::from(*p)),
+                            RulesInteger::from(i64::from(*t)),
+                        ));
+                    }
+                    (None, None) => {}
+                    _ => {
+                        return Err(LoweringError::Unsupported("v2:entry-copy-partial-pt"));
+                    }
+                }
+                if *keep_existing_colors {
+                    spec.extra_colors.extend(lower_color_set(*colors));
+                } else {
+                    spec.override_colors = Some(lower_color_set(*colors));
+                }
+                if !*keep_existing_types && (!types.is_empty() || !subtypes.is_empty()) {
+                    return Err(LoweringError::Unsupported("v2:entry-copy-replace-types"));
+                }
+                spec.extra_types.extend(lower_card_type_set(*types));
+                for raw in subtypes {
+                    if let Some(ct) = ctx.lookup_creature_type(raw) {
+                        spec.extra_creature_subtypes.insert(ct);
+                    } else if let Some(at) = LowerCtx::lookup_artifact_subtype(raw) {
+                        spec.extra_artifact_subtypes.insert(at);
+                    } else if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
+                        spec.extra_enchantment_subtypes.insert(et);
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:entry-copy-unknown-subtype"));
+                    }
+                }
+            }
+            v2::CopyException::RemoveSubtypes(_) => {
+                return Err(LoweringError::Unsupported("v2:entry-copy-remove-subtypes"));
+            }
+            v2::CopyException::RemoveKeywords(_) => {
+                return Err(LoweringError::Unsupported("v2:entry-copy-remove-keywords"));
+            }
+            v2::CopyException::NoManaCost => {
+                return Err(LoweringError::Unsupported("v2:entry-copy-no-mana-cost"));
+            }
+            v2::CopyException::SetName(_) => {
+                return Err(LoweringError::Unsupported("v2:entry-copy-set-name"));
+            }
         }
     }
 
@@ -2452,6 +2593,88 @@ fn lower_replacement_to_static_ability(
             Ok(StaticContinuousAbility::Modifier {
                 id: ctx.alloc_static_id(),
                 rule,
+            })
+        }
+        v2::Replacement::TokenControllerOverride { from, to } => {
+            if *to != v2::PlayerRef::You {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-token-controller-override",
+                ));
+            }
+            let affected = lower_replacement_player_relation(*from)?;
+            Ok(StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::StealCreatedTokens {
+                    affected,
+                    token_filter: None,
+                },
+            })
+        }
+        v2::Replacement::RedirectDamageToPlayer { from, to, optional } => {
+            if *optional || *to != v2::PlayerRef::You {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-redirect-damage-to-player",
+                ));
+            }
+            let from_rec = lower_damage_recipient(from, ctx)?;
+            Ok(StaticContinuousAbility::DamageRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDamageRule::RedirectDamage {
+                    source: None,
+                    from: from_rec,
+                    to: DamageRedirectTarget::Controller,
+                    combat_only: false,
+                },
+            })
+        }
+        v2::Replacement::PreventDamageThreshold { max_damage, target } => {
+            let max_u8 = u8::try_from(*max_damage).ok().filter(|&v| v > 0).ok_or(
+                LoweringError::Unsupported("v2:replacement-prevent-damage-threshold"),
+            )?;
+            let recipient = lower_damage_recipient(target, ctx)?;
+            Ok(StaticContinuousAbility::DamageRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDamageRule::ModifyDamage {
+                    source: None,
+                    source_controller: PlayerRelation::AnyParticipant,
+                    recipient,
+                    kind: StaticDamageKind::Any,
+                    op: StaticDamageOp::PreventAtMost(max_u8),
+                },
+            })
+        }
+        v2::Replacement::AddCounterPlusOne {
+            filter,
+            kind,
+            include_player,
+        } => {
+            if include_player.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-add-counter-plus-one-player",
+                ));
+            }
+            let selector =
+                lower_permanent_selector(&v2::SubjectRef::All(Box::new(filter.clone())), ctx)?;
+            let counter_kind = match kind {
+                None | Some(v2::CounterKind::Any) => None,
+                Some(k) => {
+                    let ek = lower_counter_kind(k)?;
+                    if !ek.is_permanent() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:replacement-counter-rule-nonpermanent",
+                        ));
+                    }
+                    Some(ek)
+                }
+            };
+            Ok(StaticContinuousAbility::Modifier {
+                id: ctx.alloc_static_id(),
+                rule: StaticModifierRule::ModifyCounters {
+                    selector: Box::new(selector),
+                    counter_kind,
+                    add: 1,
+                    multiply: 1,
+                },
             })
         }
         _ => Err(LoweringError::Unsupported(
@@ -2974,6 +3197,9 @@ fn lower_damage_replacement_rule(
         v2::DamageReplacement::ReplaceNext { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-damage-replace-next",
         )),
+        v2::DamageReplacement::FloorNoncombatDamageToSelfPower { .. } => Err(
+            LoweringError::Unsupported("v2:replacement-damage-floor-noncombat-self-power"),
+        ),
     }
 }
 
@@ -3129,6 +3355,84 @@ fn lower_player_replacement_static(
         v2::PlayerReplacementKind::RollDicePlusOneIgnoreLowest => Err(LoweringError::Unsupported(
             "v2:replacement-roll-dice-plus-one",
         )),
+        v2::PlayerReplacementKind::LoseGameInstead(instead) => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            let mut exec_body = lower_effect_body(instead, ctx)?;
+            normalize_inline_replacement_body(&mut exec_body);
+            if exec_body.target != BodyTarget::None {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-targeted-instead-body",
+                ));
+            }
+            if !is_supported_inline_replacement_body(&exec_body) {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-instead-body-unsupported",
+                ));
+            }
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::LoseGame { player: affected },
+                condition: None,
+                action: StaticReplacementAction::ReplaceWithBody {
+                    optional: false,
+                    body: Box::new(exec_body),
+                },
+            })
+        }
+        v2::PlayerReplacementKind::FlipTwoCoinsIgnoreOne => Err(LoweringError::Unsupported(
+            "v2:replacement-flip-two-coins-ignore-one",
+        )),
+        v2::PlayerReplacementKind::FirstCoinFlipHeads { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-first-coin-flip-heads",
+        )),
+        v2::PlayerReplacementKind::DrawFromExiledPile => Err(LoweringError::Unsupported(
+            "v2:replacement-draw-from-exiled-pile",
+        )),
+        v2::PlayerReplacementKind::LearnInstead(_) => {
+            Err(LoweringError::Unsupported("v2:replacement-learn-instead"))
+        }
+        v2::PlayerReplacementKind::RollDiceIgnoreOne { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-roll-dice-ignore-one",
+        )),
+        v2::PlayerReplacementKind::SearchLibraryExileInstead { .. } => Err(
+            LoweringError::Unsupported("v2:replacement-search-library-exile-instead"),
+        ),
+        v2::PlayerReplacementKind::PayLifeExileTopInstead => Err(LoweringError::Unsupported(
+            "v2:replacement-pay-life-exile-top-instead",
+        )),
+        v2::PlayerReplacementKind::SearchTopNInstead(_) => Err(LoweringError::Unsupported(
+            "v2:replacement-search-top-n-instead",
+        )),
+        v2::PlayerReplacementKind::SkipDrawStepWithRider(_) => Err(LoweringError::Unsupported(
+            "v2:replacement-skip-draw-step-with-rider",
+        )),
+        v2::PlayerReplacementKind::MaySkipTurnIf { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-may-skip-turn-if",
+        )),
+        v2::PlayerReplacementKind::LifeToZeroInstead(_) => Err(LoweringError::Unsupported(
+            "v2:replacement-life-to-zero-instead",
+        )),
+        v2::PlayerReplacementKind::DiscardToLibraryTopOptional => Err(LoweringError::Unsupported(
+            "v2:replacement-discard-to-library-top-optional",
+        )),
+        v2::PlayerReplacementKind::MaySkipDraw => {
+            Err(LoweringError::Unsupported("v2:replacement-may-skip-draw"))
+        }
+        v2::PlayerReplacementKind::PoisonCapOnePerTurn => Err(LoweringError::Unsupported(
+            "v2:replacement-poison-cap-one-per-turn",
+        )),
+        v2::PlayerReplacementKind::DrawRevealOptionalPayDiscard { .. } => Err(
+            LoweringError::Unsupported("v2:replacement-draw-reveal-optional-pay-discard"),
+        ),
+        v2::PlayerReplacementKind::DrawExileOpponentLibraryFaceDown => Err(
+            LoweringError::Unsupported("v2:replacement-draw-exile-opponent-library-face-down"),
+        ),
+        v2::PlayerReplacementKind::CopySpellPlusOne { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-copy-spell-plus-one",
+        )),
+        v2::PlayerReplacementKind::VillainousChoiceAdditionalTime => Err(
+            LoweringError::Unsupported("v2:replacement-villainous-choice-additional-time"),
+        ),
     }
 }
 

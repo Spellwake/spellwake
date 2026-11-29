@@ -16,11 +16,11 @@ use spellwake_engine::{
     },
     characteristics::{Color, ControllerSelector, PermanentSelector},
     mana::{
-        AbilityManaClause, ChosenTypeManaScope, CounterManaYield, DynamicManaYield,
-        HybridAlternative, HybridSymbol, ManaAbility, ManaCost, ManaOutput, ManaOutputModifier,
-        ManaOutputRestriction, ManaRestriction, ManaSacrificeCost, ManaSideEffect,
-        ManaSpecialAction, ManaSpellKeyword, ManaSpendPredicate, ManaType, SpecialColorYield,
-        SpellCastMode, SpellColorRule, SpellManaClause,
+        AbilityManaClause, AbilitySpendKind, ChosenTypeManaScope, CounterManaYield,
+        DynamicManaYield, HybridAlternative, HybridSymbol, ManaAbility, ManaCost, ManaOutput,
+        ManaOutputModifier, ManaOutputRestriction, ManaRestriction, ManaSacrificeCost,
+        ManaSideEffect, ManaSpecialAction, ManaSpellKeyword, ManaSpendPredicate, ManaType,
+        SpecialColorYield, SpellCastMode, SpellColorRule, SpellManaClause,
     },
     program::{
         BodyTarget, CardType, Comparison, ConditionalCastCost, ControllerFilter, ExecutableBody,
@@ -536,6 +536,7 @@ fn cost_establishes_self_antecedent(
             c,
             v2::Cost::SacrificeSelf
                 | v2::Cost::ExileSelf
+                | v2::Cost::DiscardSelf
                 | v2::Cost::ExertSelf
                 | v2::Cost::UnattachSelf
                 | v2::Cost::ReturnToHand {
@@ -1027,12 +1028,44 @@ pub(crate) fn lower_extra_cost_atom(
                 allow_controlled: true,
             })
         }
+        v2::Cost::BeholdCount { count, filter } => {
+            if !filter.zones.is_empty() || filter.controller.is_some() {
+                return Err(LoweringError::Unsupported("v2:cost:behold-scoped"));
+            }
+            let obj_filter = lower_object_filter(filter, ctx)?;
+            let nz = value_to_nonzero_u8(count, "v2:cost:behold-count")?;
+            Ok(ExtraActivationCost::RevealHand {
+                filter: obj_filter,
+                count: nz,
+                allow_controlled: true,
+            })
+        }
+        v2::Cost::DiscardSelf => Ok(ExtraActivationCost::DiscardSource),
         v2::Cost::PutZone { subject, dest } => {
             if is_process_exiled_card_cost(subject, dest) {
                 Ok(ExtraActivationCost::ProcessExiledCard)
             } else {
                 Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
             }
+        }
+        v2::Cost::ExileTopMatching { .. } => {
+            Err(LoweringError::Unsupported("v2:cost:exile-top-matching"))
+        }
+        v2::Cost::PayObjectManaCost { .. } => {
+            Err(LoweringError::Unsupported("v2:cost:pay-object-mana-cost"))
+        }
+        v2::Cost::RollDie { .. } => Err(LoweringError::Unsupported("v2:cost:roll-die")),
+        v2::Cost::ChooseCharacteristic(_) => {
+            Err(LoweringError::Unsupported("v2:cost:choose-characteristic"))
+        }
+        v2::Cost::ChooseColorFrom(_) => {
+            Err(LoweringError::Unsupported("v2:cost:choose-color-from"))
+        }
+        v2::Cost::PayCostAnyNumberOfTimes(_) => Err(LoweringError::Unsupported(
+            "v2:cost:pay-any-number-of-times",
+        )),
+        v2::Cost::PayCostUpToTimes { .. } => {
+            Err(LoweringError::Unsupported("v2:cost:pay-up-to-times"))
         }
         v2::Cost::PayAnyAmountMana
         | v2::Cost::ChooseObject(_)
@@ -1663,17 +1696,21 @@ pub(crate) fn lower_activation_cost_parts(
         }
     };
     for atom in non_mana {
+        let is_self_discard = matches!(atom, v2::Cost::DiscardSelf)
+            || matches!(
+                atom,
+                v2::Cost::Discard {
+                    count: v2::ValueExpr::Const(1),
+                    filter: Some(f),
+                    random: false,
+                } if is_bare_any_card_filter(f)
+            );
         if !tap_self
             && !sac_self
             && !untap_self
             && !exile_self
             && matches!(primary, SourceCost::None)
-            && let v2::Cost::Discard {
-                count: v2::ValueExpr::Const(1),
-                filter: Some(f),
-                random: false,
-            } = atom
-            && is_bare_any_card_filter(f)
+            && is_self_discard
         {
             primary = SourceCost::HandDiscardSelf(HandDiscardKeyword::Channel);
         } else {
@@ -1831,6 +1868,9 @@ fn try_lower_primary_source_cost(
             tap_source: tap_self,
             sacrifice_source: sac_self,
         })),
+        v2::Cost::DiscardSelf if !tap_self && !sac_self => Ok(Some(SourceCost::HandDiscardSelf(
+            HandDiscardKeyword::Channel,
+        ))),
         v2::Cost::Discard {
             count: v2::ValueExpr::Const(1),
             filter: Some(f),
@@ -2730,7 +2770,67 @@ fn lower_mana_spend_purpose(
                 _ => None,
             }
         }
+        v2::ManaSpendPurpose::GainClassLevel => {
+            let mut pred = ManaSpendPredicate::default();
+            pred.ability_clauses.push(AbilityManaClause {
+                kind: Some(AbilitySpendKind::GainClassLevel),
+                ..Default::default()
+            });
+            Some(ManaOutputRestriction::Fixed(ManaRestriction::Predicate(
+                pred,
+            )))
+        }
+        v2::ManaSpendPurpose::TurnFaceUp(filter) => {
+            let action = lower_turn_face_up_action(filter.as_deref())?;
+            let mut pred = ManaSpendPredicate::default();
+            pred.special_actions.insert(action);
+            Some(ManaOutputRestriction::Fixed(ManaRestriction::Predicate(
+                pred,
+            )))
+        }
+        v2::ManaSpendPurpose::UnlockDoor | v2::ManaSpendPurpose::PayMorphCost => None,
     }
+}
+
+fn lower_turn_face_up_action(filter: Option<&v2::ObjectFilter>) -> Option<ManaSpecialAction> {
+    let Some(flt) = filter else {
+        return Some(ManaSpecialAction::TurnFaceUp);
+    };
+    let extra_flags = flt.flags.0 & !v2::FilterFlags::FACE_DOWN.0;
+    let no_extra = flt.forbidden_types.is_empty()
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.subtypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.color_arity.is_none()
+        && matches!(flt.controller, None | Some(ControllerRelation::You))
+        && flt.owner.is_none()
+        && flt.zones.is_empty()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.stat_bounds.is_empty()
+        && extra_flags == 0
+        && flt.predicates.is_empty()
+        && !flt.any_card
+        && !flt.any_spell
+        && !flt.is_ability;
+    if !no_extra {
+        return None;
+    }
+    let is_creature = (flt.all_types == AstCardTypeMask::CREATURE && flt.any_types.is_empty())
+        || (flt.any_types == AstCardTypeMask::CREATURE && flt.all_types.is_empty());
+    if is_creature && !flt.any_permanent {
+        return Some(ManaSpecialAction::TurnCreatureFaceUp);
+    }
+    if flt.all_types.is_empty() && flt.any_types.is_empty() && flt.any_permanent {
+        return Some(ManaSpecialAction::TurnFaceUp);
+    }
+    None
 }
 
 fn append_purpose_to_predicate(
@@ -2796,6 +2896,19 @@ fn append_purpose_to_predicate(
             }
             Some(())
         }
+        v2::ManaSpendPurpose::GainClassLevel => {
+            pred.ability_clauses.push(AbilityManaClause {
+                kind: Some(AbilitySpendKind::GainClassLevel),
+                ..Default::default()
+            });
+            Some(())
+        }
+        v2::ManaSpendPurpose::TurnFaceUp(filter) => {
+            let action = lower_turn_face_up_action(filter.as_deref())?;
+            pred.special_actions.insert(action);
+            Some(())
+        }
+        v2::ManaSpendPurpose::UnlockDoor | v2::ManaSpendPurpose::PayMorphCost => None,
     }
 }
 
@@ -3147,37 +3260,37 @@ fn lower_spell_mana_clauses(
     // Subtypes (single subtype or disjunctive `subtypes_match_any`)
     let mut clauses = Vec::new();
     for ct_opt in &type_variants {
-        let mut with_type = base.clone();
+        let mut with_type = base;
         with_type.card_type = *ct_opt;
         if flt.subtypes.is_empty() {
             clauses.push(with_type);
         } else if flt.subtypes.len() == 1 || flt.subtypes_match_any {
             for raw in &flt.subtypes {
                 if raw.eq_ignore_ascii_case("aura") {
-                    let mut c = with_type.clone();
+                    let mut c = with_type;
                     c.is_aura = true;
                     clauses.push(c);
                 } else if let Some(cts) = expand_mana_creature_subtypes(raw, ctx) {
                     for ct in cts {
-                        let mut c = with_type.clone();
+                        let mut c = with_type;
                         c.creature_type = Some(ct);
                         clauses.push(c);
                     }
                 } else if let Some(at) = LowerCtx::lookup_artifact_subtype(raw) {
-                    let mut c = with_type.clone();
+                    let mut c = with_type;
                     c.artifact_subtype = Some(at);
                     clauses.push(c);
                 } else if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
-                    let mut c = with_type.clone();
+                    let mut c = with_type;
                     c.enchantment_subtype = Some(et);
                     clauses.push(c);
                 } else if let Some(st) = LowerCtx::lookup_spell_subtype(raw) {
-                    let mut c = with_type.clone();
+                    let mut c = with_type;
                     c.spell_subtype = Some(st);
                     clauses.push(c);
                 } else {
                     let pt = PlaneswalkerSubtype::from_label(raw)?;
-                    let mut c = with_type.clone();
+                    let mut c = with_type;
                     c.planeswalker_subtype = Some(pt);
                     clauses.push(c);
                 }
@@ -3813,9 +3926,17 @@ pub(crate) fn lower_choice_count(count: v2::ChoiceCount, mode_len: usize) -> Low
         | v2::ChoiceCount::UpTo(_)
         | v2::ChoiceCount::UniqueOne
         | v2::ChoiceCount::UniqueOnePerTurn
+        | v2::ChoiceCount::UniqueOneNotChosen
         | v2::ChoiceCount::Repeatable(_)
+        | v2::ChoiceCount::RepeatableUpTo(_)
         | v2::ChoiceCount::RepeatableX
-        | v2::ChoiceCount::OneOrBothWithCommander => Err(LoweringError::Unsupported(
+        | v2::ChoiceCount::RepeatableUpToX
+        | v2::ChoiceCount::OneOrBothWithCommander
+        | v2::ChoiceCount::RandomOne
+        | v2::ChoiceCount::Random(_)
+        | v2::ChoiceCount::UpToX
+        | v2::ChoiceCount::UpToThatMany
+        | v2::ChoiceCount::EachModeDifferentPlayer { .. } => Err(LoweringError::Unsupported(
             "v2:modal:unsupported-choice-count",
         )),
     }
@@ -3881,7 +4002,14 @@ pub(crate) fn lower_modal_choice_spec(
             uniqueness: ModalUniqueness::None,
             conditional_maximum: None,
         }),
-        v2::ChoiceCount::UniqueOne => Ok(ModalChoiceSpec {
+        v2::ChoiceCount::RepeatableUpTo(n) if n > 0 => Ok(ModalChoiceSpec {
+            min: 0,
+            max: n,
+            allow_repeat: true,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+        }),
+        v2::ChoiceCount::UniqueOne | v2::ChoiceCount::UniqueOneNotChosen => Ok(ModalChoiceSpec {
             min: 1,
             max: 1,
             allow_repeat: false,
@@ -3920,7 +4048,14 @@ pub(crate) fn lower_modal_choice_spec(
         | v2::ChoiceCount::Exact(_)
         | v2::ChoiceCount::UpTo(_)
         | v2::ChoiceCount::Repeatable(_)
-        | v2::ChoiceCount::RepeatableX => Err(LoweringError::Unsupported(
+        | v2::ChoiceCount::RepeatableUpTo(_)
+        | v2::ChoiceCount::RepeatableX
+        | v2::ChoiceCount::RepeatableUpToX
+        | v2::ChoiceCount::RandomOne
+        | v2::ChoiceCount::Random(_)
+        | v2::ChoiceCount::UpToX
+        | v2::ChoiceCount::UpToThatMany
+        | v2::ChoiceCount::EachModeDifferentPlayer { .. } => Err(LoweringError::Unsupported(
             "v2:modal:unsupported-choice-count",
         )),
     }

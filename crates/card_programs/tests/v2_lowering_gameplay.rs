@@ -15462,3 +15462,459 @@ fn stage4b_mega_wave_b5_longtail_live_gameplay() {
         "When this creature dies, return it to the battlefield tapped under its owner's control at the beginning of their next upkeep.",
     );
 }
+
+#[test]
+fn stage4b_mega_wave_b6_pillar5_lockstep_live_gameplay() {
+    let vocab = test_vocab();
+
+    // 1. PlayFromZone { top_only: true } fix (Courser of Kruphix live + Elven Chorus / Melek compile)
+    let courser = compile_card(
+        &vocab,
+        "Courser of Kruphix",
+        "Enchantment Creature \u{2014} Centaur",
+        Some("{1}{G}{G}"),
+        Some(("2", "4")),
+        "Play with the top card of your library revealed.\nYou may play lands from the top of your library.\nWhenever a land you control enters, you gain 1 life.",
+    );
+    let _elven_chorus = compile_card(
+        &vocab,
+        "Elven Chorus",
+        "Enchantment",
+        Some("{3}{G}"),
+        None,
+        "You may look at the top card of your library any time.\nYou may cast creature spells from the top of your library.\nCreatures you control have \"{T}: Add one mana of any color.\"",
+    );
+    let _melek = compile_card(
+        &vocab,
+        "Melek, Izzet Paragon",
+        "Legendary Creature \u{2014} Weird Wizard",
+        Some("{4}{U}{R}"),
+        Some(("2", "4")),
+        "Play with the top card of your library revealed.\nYou may cast instant and sorcery spells from the top of your library.\nWhenever you cast an instant or sorcery spell from your library, copy it. You may choose new targets for the copy.",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+    let bears = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let giant = compile_card(
+        &vocab,
+        "Hill Giant",
+        "Creature \u{2014} Giant",
+        Some("{2}{R}"),
+        Some(("3", "3")),
+        "",
+    );
+
+    // 2. Pillar 5 FilterPredicate::ManaValueParity { odd: true }
+    let odd_kill = compile_card(
+        &vocab,
+        "Odd Removal Test",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "Destroy target creature with an odd mana value.",
+    );
+
+    // 3. Pillar 5 Effect::PutCardUnderLibraryTop (Unexpectedly Absent)
+    let absent = compile_card(
+        &vocab,
+        "Unexpectedly Absent",
+        "Instant",
+        Some("{X}{W}{W}"),
+        None,
+        "Put target nonland permanent into its owner's library just beneath the top X cards of that library.",
+    );
+
+    // 4. Pillar 5 RuleRestrictionKind::CantBeSacrificed + PlayerRestrictionKind::CantGetPoisonCounters
+    let shield_aura = compile_card(
+        &vocab,
+        "Sanctuary Shield Test",
+        "Enchantment",
+        Some("{2}{W}"),
+        None,
+        "Permanents you control can't be sacrificed.\nYou can't get poison counters.",
+    );
+    let toxic_edict = compile_card(
+        &vocab,
+        "Toxic Edict Test",
+        "Sorcery",
+        Some("{B}"),
+        None,
+        "Each player sacrifices a creature and gets a poison counter.",
+    );
+
+    // 5. Pillar 5 ConditionExpr::ValueParity
+    let even_life_draw = compile_card(
+        &vocab,
+        "Even Life Draw Test",
+        "Instant",
+        Some("{U}"),
+        None,
+        "If your life total is even, draw a card.",
+    );
+    let lose_one = compile_card(
+        &vocab,
+        "Lose One Life Test",
+        "Instant",
+        Some("{B}"),
+        None,
+        "You lose 1 life.",
+    );
+
+    // Seed library bottom-to-top via LibraryTop pushes:
+    // Alice library: CardId(3) Forest (bottom), CardId(4) Bears (middle), CardId(2) Forest (top)
+    // Bob library: CardId(14) Forest (bottom), CardId(13) Forest (middle), CardId(12) Forest (top)
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: courser,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bears.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: odd_kill,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bears.clone(),
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: absent,
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: giant,
+            },
+            SeedCard {
+                card: CardId(14),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(13),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest,
+            },
+            SeedCard {
+                card: CardId(15),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: shield_aura,
+            },
+            SeedCard {
+                card: CardId(16),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: toxic_edict,
+            },
+            SeedCard {
+                card: CardId(17),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: even_life_draw.clone(),
+            },
+            SeedCard {
+                card: CardId(18),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: lose_one,
+            },
+            SeedCard {
+                card: CardId(19),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: even_life_draw,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Black, 4),
+            (ALICE, ManaType::White, 4),
+            (ALICE, ManaType::Blue, 4),
+            (ALICE, ManaType::Colourless, 4),
+        ],
+    );
+
+    // (a) PlayFromZone { top_only: true }: negative (buried Forest CardId(3) rejected),
+    //     positive (top Forest CardId(2) plays from library and triggers Courser +1 life).
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::PlayLand {
+                land: object(&game, 3).id(),
+            },
+        })
+        .is_err(),
+        "Courser of Kruphix must reject playing a non-top land from library"
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::PlayLand {
+            land: object(&game, 2).id(),
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&game, 2).zone(),
+        ObjectZone::Battlefield,
+        "Courser of Kruphix must allow playing the top land from library"
+    );
+    game = resolve_top(&game);
+    assert_eq!(
+        life(&game, ALICE),
+        21.into(),
+        "Courser of Kruphix landfall trigger must gain 1 life (20 -> 21)"
+    );
+
+    // (b) ManaValueParity { odd: true }: rejects MV 2 Bear (CardId(6)), destroys MV 3 Giant (CardId(7)).
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&game, 5).id(),
+                target: Some(TargetRef::Object(object(&game, 6).id())),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Black, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Odd mana value removal must reject targeting a 2-MV creature"
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 5).id(),
+            target: Some(TargetRef::Object(object(&game, 7).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 7).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Odd mana value removal must destroy the 3-MV creature"
+    );
+
+    // (c) PutCardUnderLibraryTop (Unexpectedly Absent with X = 2 on Bob's CardId(9)):
+    //     Bob's library [12, 13, 14] becomes [12, 13, 9, 14] (exact 0-based index 2).
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 8).id(),
+            target: Some(TargetRef::Object(object(&game, 9).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::White, 2), (ManaType::Colourless, 2)]),
+                chosen_x: Some(2.into()),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let bob_lib: Vec<CardId> = game
+        .execution()
+        .window()
+        .cards()
+        .library(BOB)
+        .iter()
+        .filter_map(|id| game.execution().window().cards().get(*id)?.card_id())
+        .collect();
+    assert_eq!(
+        &bob_lib[..4],
+        &[CardId(12), CardId(13), CardId(9), CardId(14)],
+        "Unexpectedly Absent (X=2) must tuck target strictly beneath the top 2 cards"
+    );
+
+    // (d) CantBeSacrificed + CantGetPoisonCounters:
+    //     Alice keeps Courser (CardId(1)) and stays at 0 poison; Bob sacrifices Bear (CardId(6)) and gets 1 poison.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 16).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 1).zone(),
+        ObjectZone::Battlefield,
+        "CantBeSacrificed must keep Alice's creature on the battlefield"
+    );
+    assert_eq!(
+        object(&game, 6).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Unprotected Bob must sacrifice his creature"
+    );
+    assert_eq!(
+        game.execution().poison_counters(ALICE),
+        0.into(),
+        "CantGetPoisonCounters must keep Alice at 0 poison"
+    );
+    assert_eq!(
+        game.execution().poison_counters(BOB),
+        1.into(),
+        "Unprotected Bob must receive 1 poison counter"
+    );
+
+    // (e) ConditionExpr::ValueParity:
+    //     Alice is at 21 life (odd) -> Even Life Draw draws 0 cards.
+    //     Lose 1 life -> 20 life (even) -> Even Life Draw draws 1 card (CardId(4)).
+    let hand_before_odd = hand_count(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 17).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, ALICE),
+        hand_before_odd - 1,
+        "At 21 life (odd), even-life draw spell must draw 0 cards"
+    );
+
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 18).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(life(&game, ALICE), 20.into());
+
+    let hand_before_even = hand_count(&game, ALICE);
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 19).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, ALICE),
+        hand_before_even,
+        "At 20 life (even), casting the spell (-1) and drawing (+1) must preserve hand size"
+    );
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Hand(ALICE),
+        "At 20 life (even), Alice must have drawn CardId(4) from library"
+    );
+
+    // (f) Explicit fail-closed negative guards for unsupported Pillar 5 IR variants
+    for (name, type_line, oracle) in [
+        (
+            "Rain of Gore Guard",
+            "Enchantment",
+            "If a spell or ability would cause its controller to gain life, that player loses that much life instead.",
+        ),
+        (
+            "Cruel Entertainment Guard",
+            "Sorcery",
+            "Choose two target players. The first player controls the second player during the second player's next turn, and the second player controls the first player during the first player's next turn.",
+        ),
+        (
+            "Library of Leng Guard",
+            "Artifact",
+            "You have no maximum hand size.\nIf an effect causes you to discard a card, discard it, but you may put it on top of your library instead of into your graveyard.",
+        ),
+    ] {
+        assert!(
+            try_compile_card(&vocab, name, type_line, Some("{2}"), None, oracle).is_err(),
+            "Unsupported Pillar 5 card `{name}` must fail closed honestly"
+        );
+    }
+}

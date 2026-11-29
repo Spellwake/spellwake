@@ -21,8 +21,8 @@ use spellwake_engine::{
         ValueZone,
     },
     toolbox::{
-        BindingId, GraveyardSemantics, LibraryOrderPos, ObjectQuery, PlayerSelector, QueryZone,
-        ZoneController, ZoneDest as EngineZoneDest, ZoneSelection,
+        BindingId, GraveyardSemantics, LibraryOrderPos, ObjectQuery, PlayerSelector, PromptDomain,
+        QuerySlice, QueryZone, ZoneController, ZoneDest as EngineZoneDest, ZoneSelection,
     },
     turn::Step,
 };
@@ -319,7 +319,8 @@ fn collect_choice_bundles(
         | v2::ManaSpec::DifferentColors(_)
         | v2::ManaSpec::ChosenColor(_)
         | v2::ManaSpec::ThatColor(_)
-        | v2::ManaSpec::Scaled { .. } => {
+        | v2::ManaSpec::Scaled { .. }
+        | v2::ManaSpec::EqualToObjectManaCost(_) => {
             Err(LoweringError::Unsupported("v2:mana-spec:non-bundle-choice"))
         }
     }
@@ -496,11 +497,15 @@ pub(crate) fn lower_mana_spec(
                 }
                 v2::ManaSpec::ThatColor(_)
                 | v2::ManaSpec::Scaled { .. }
-                | v2::ManaSpec::AnyCombination { .. } => {
+                | v2::ManaSpec::AnyCombination { .. }
+                | v2::ManaSpec::EqualToObjectManaCost(_) => {
                     Err(LoweringError::Unsupported("v2:mana-spec:nested-scaled"))
                 }
             }
         }
+        v2::ManaSpec::EqualToObjectManaCost(_) => Err(LoweringError::Unsupported(
+            "v2:mana-spec:equal-to-object-mana-cost",
+        )),
     }
 }
 
@@ -1698,6 +1703,33 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
         v2::Duration::ForAsLongAsExiled => Err(LoweringError::Unsupported(
             "v2:duration:for-as-long-as-exiled",
         )),
+        v2::Duration::UntilNextTurnOf(v2::PlayerRef::You) => {
+            Ok(ResolvedDuration::UntilControllerNextTurn)
+        }
+        v2::Duration::UntilEndOfPlayersNextTurn(v2::PlayerRef::You) => {
+            Ok(ResolvedDuration::ThroughControllerNextTurn)
+        }
+        v2::Duration::UntilPlayersNextEndStep(v2::PlayerRef::You) => {
+            Ok(ResolvedDuration::UntilControllerNextEndStep)
+        }
+        v2::Duration::UntilNextTurnOf(_) => {
+            Err(LoweringError::Unsupported("v2:duration:until-next-turn-of"))
+        }
+        v2::Duration::UntilEndOfPlayersNextTurn(_) => Err(LoweringError::Unsupported(
+            "v2:duration:until-end-of-players-next-turn",
+        )),
+        v2::Duration::UntilPlayersNextEndStep(_) => Err(LoweringError::Unsupported(
+            "v2:duration:until-players-next-end-step",
+        )),
+        v2::Duration::DuringNextTurnOf(_) => Err(LoweringError::Unsupported(
+            "v2:duration:during-next-turn-of",
+        )),
+        v2::Duration::UntilEndOfThatTurn => Err(LoweringError::Unsupported(
+            "v2:duration:until-end-of-that-turn",
+        )),
+        v2::Duration::DuringThatCombat => {
+            Err(LoweringError::Unsupported("v2:duration:during-that-combat"))
+        }
     }
 }
 
@@ -1705,8 +1737,14 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
 pub(crate) fn lower_impulse_duration(dur: &v2::Duration) -> LowerResult<ImpulsePlayDuration> {
     match dur {
         v2::Duration::UntilEndOfTurn | v2::Duration::Instant => Ok(ImpulsePlayDuration::ThisTurn),
-        v2::Duration::UntilEndOfNextTurn => Ok(ImpulsePlayDuration::UntilEndOfNextTurn),
-        v2::Duration::UntilYourNextEndStep => Ok(ImpulsePlayDuration::UntilNextEndStep),
+        v2::Duration::UntilEndOfNextTurn
+        | v2::Duration::UntilEndOfPlayersNextTurn(v2::PlayerRef::You) => {
+            Ok(ImpulsePlayDuration::UntilEndOfNextTurn)
+        }
+        v2::Duration::UntilYourNextEndStep
+        | v2::Duration::UntilPlayersNextEndStep(v2::PlayerRef::You) => {
+            Ok(ImpulsePlayDuration::UntilNextEndStep)
+        }
         v2::Duration::UntilYourNextUpkeep => Ok(ImpulsePlayDuration::UntilNextUpkeep),
         v2::Duration::ForAsLongAsExiled
         | v2::Duration::ForTheRestOfTheGame
@@ -1719,6 +1757,24 @@ pub(crate) fn lower_impulse_duration(dur: &v2::Duration) -> LowerResult<ImpulseP
         )),
         v2::Duration::UntilSourceLeaves => Err(LoweringError::Unsupported(
             "v2:impulse-duration:until-source-leaves",
+        )),
+        v2::Duration::UntilNextTurnOf(_) => Err(LoweringError::Unsupported(
+            "v2:impulse-duration:until-next-turn-of",
+        )),
+        v2::Duration::UntilEndOfPlayersNextTurn(_) => Err(LoweringError::Unsupported(
+            "v2:impulse-duration:until-end-of-players-next-turn",
+        )),
+        v2::Duration::UntilPlayersNextEndStep(_) => Err(LoweringError::Unsupported(
+            "v2:impulse-duration:until-players-next-end-step",
+        )),
+        v2::Duration::DuringNextTurnOf(_) => Err(LoweringError::Unsupported(
+            "v2:impulse-duration:during-next-turn-of",
+        )),
+        v2::Duration::UntilEndOfThatTurn => Err(LoweringError::Unsupported(
+            "v2:impulse-duration:until-end-of-that-turn",
+        )),
+        v2::Duration::DuringThatCombat => Err(LoweringError::Unsupported(
+            "v2:impulse-duration:during-that-combat",
         )),
         v2::Duration::ForAsLongAs(cond) => match cond.as_ref() {
             v2::ConditionExpr::SubjectCheck {
@@ -1878,7 +1934,9 @@ pub(crate) fn lower_resolving_player(
             }
         }
         v2::PlayerRef::DefendingPlayer => Ok(ResolvingPlayer::DefendingPlayer),
-        v2::PlayerRef::ActivePlayer => Ok(ResolvingPlayer::ActivePlayer),
+        v2::PlayerRef::ActivePlayer | v2::PlayerRef::AttackingPlayer => {
+            Ok(ResolvingPlayer::ActivePlayer)
+        }
         v2::PlayerRef::EnchantedPlayer => Ok(ResolvingPlayer::EnchantedPlayer),
         v2::PlayerRef::ItsController | v2::PlayerRef::ThatObjectController => {
             if acc.target_set {
@@ -1996,6 +2054,40 @@ pub(crate) fn lower_resolving_player(
         v2::PlayerRef::SearchedLibraryPlayer => {
             Err(LoweringError::Unsupported("v2:player:searched-library"))
         }
+        v2::PlayerRef::PlayerToYourRight
+        | v2::PlayerRef::PlayerToYourLeft
+        | v2::PlayerRef::PlayerToTheirRight
+        | v2::PlayerRef::PlayerToTheirLeft
+        | v2::PlayerRef::OpponentToYourRight
+        | v2::PlayerRef::OpponentToYourLeft => {
+            Err(LoweringError::Unsupported("v2:player:seating-order"))
+        }
+        v2::PlayerRef::HighBidder => Err(LoweringError::Unsupported("v2:player:high-bidder")),
+        v2::PlayerRef::OpponentWithMostCardsInHand => {
+            Err(LoweringError::Unsupported("v2:player:opponent-most-cards"))
+        }
+        v2::PlayerRef::OpponentWithMostLife => {
+            Err(LoweringError::Unsupported("v2:player:opponent-most-life"))
+        }
+        v2::PlayerRef::TheVoter => Err(LoweringError::Unsupported("v2:player:the-voter")),
+        v2::PlayerRef::FirstPlayer
+        | v2::PlayerRef::SecondPlayer
+        | v2::PlayerRef::StartingPlayer => {
+            Err(LoweringError::Unsupported("v2:player:turn-order-ref"))
+        }
+        v2::PlayerRef::Monarch => Err(LoweringError::Unsupported("v2:player:monarch")),
+        v2::PlayerRef::ItsControllersOpponents | v2::PlayerRef::ThatPlayersOpponents => Err(
+            LoweringError::Unsupported("v2:player:other-players-opponents"),
+        ),
+        v2::PlayerRef::EachTeammate | v2::PlayerRef::EachPlayerOnYourTeam => {
+            Err(LoweringError::Unsupported("v2:player:team-member"))
+        }
+        v2::PlayerRef::AnotherOpponent => {
+            Err(LoweringError::Unsupported("v2:player:another-opponent"))
+        }
+        v2::PlayerRef::NextOpponentInTurnOrder => Err(LoweringError::Unsupported(
+            "v2:player:next-opponent-in-turn-order",
+        )),
     }
 }
 
@@ -2134,7 +2226,9 @@ pub(crate) fn lower_world_resolving_player(
             Ok(ResolvingPlayer::TargetPlayer)
         }
         v2::PlayerRef::DefendingPlayer => Ok(ResolvingPlayer::DefendingPlayer),
-        v2::PlayerRef::ActivePlayer => Ok(ResolvingPlayer::ActivePlayer),
+        v2::PlayerRef::ActivePlayer | v2::PlayerRef::AttackingPlayer => {
+            Ok(ResolvingPlayer::ActivePlayer)
+        }
         v2::PlayerRef::EnchantedPlayer => Ok(ResolvingPlayer::EnchantedPlayer),
         v2::PlayerRef::ChosenPlayer => Ok(ResolvingPlayer::SourceChosenPlayer),
         v2::PlayerRef::ThatPlayer => {
@@ -2207,6 +2301,40 @@ pub(crate) fn lower_world_resolving_player(
         v2::PlayerRef::SearchedLibraryPlayer => {
             Err(LoweringError::Unsupported("v2:player:searched-library"))
         }
+        v2::PlayerRef::PlayerToYourRight
+        | v2::PlayerRef::PlayerToYourLeft
+        | v2::PlayerRef::PlayerToTheirRight
+        | v2::PlayerRef::PlayerToTheirLeft
+        | v2::PlayerRef::OpponentToYourRight
+        | v2::PlayerRef::OpponentToYourLeft => {
+            Err(LoweringError::Unsupported("v2:player:seating-order"))
+        }
+        v2::PlayerRef::HighBidder => Err(LoweringError::Unsupported("v2:player:high-bidder")),
+        v2::PlayerRef::OpponentWithMostCardsInHand => {
+            Err(LoweringError::Unsupported("v2:player:opponent-most-cards"))
+        }
+        v2::PlayerRef::OpponentWithMostLife => {
+            Err(LoweringError::Unsupported("v2:player:opponent-most-life"))
+        }
+        v2::PlayerRef::TheVoter => Err(LoweringError::Unsupported("v2:player:the-voter")),
+        v2::PlayerRef::FirstPlayer
+        | v2::PlayerRef::SecondPlayer
+        | v2::PlayerRef::StartingPlayer => {
+            Err(LoweringError::Unsupported("v2:player:turn-order-ref"))
+        }
+        v2::PlayerRef::Monarch => Err(LoweringError::Unsupported("v2:player:monarch")),
+        v2::PlayerRef::ItsControllersOpponents | v2::PlayerRef::ThatPlayersOpponents => Err(
+            LoweringError::Unsupported("v2:player:other-players-opponents"),
+        ),
+        v2::PlayerRef::EachTeammate | v2::PlayerRef::EachPlayerOnYourTeam => {
+            Err(LoweringError::Unsupported("v2:player:team-member"))
+        }
+        v2::PlayerRef::AnotherOpponent => {
+            Err(LoweringError::Unsupported("v2:player:another-opponent"))
+        }
+        v2::PlayerRef::NextOpponentInTurnOrder => Err(LoweringError::Unsupported(
+            "v2:player:next-opponent-in-turn-order",
+        )),
     }
 }
 
@@ -2823,11 +2951,18 @@ fn subject_is_targeting(subj: &v2::SubjectRef) -> bool {
         v2::SubjectRef::AnyTarget
         | v2::SubjectRef::AnyTargetCounted { .. }
         | v2::SubjectRef::TargetPlayer { .. }
-        | v2::SubjectRef::TargetObject { .. } => true,
+        | v2::SubjectRef::TargetObject { .. }
+        | v2::SubjectRef::TargetPlayersWithCondition { .. } => true,
         v2::SubjectRef::Player(p) | v2::SubjectRef::HandOf(p) => {
             matches!(
                 p,
                 v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+            )
+        }
+        v2::SubjectRef::TopCardOf(z) => {
+            matches!(
+                z.owner,
+                v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent
             )
         }
         v2::SubjectRef::Compound(parts) => parts.iter().any(subject_is_targeting),
@@ -2889,6 +3024,25 @@ pub(crate) fn lower_subject_to_target(
         | v2::SubjectRef::HandOf(v2::PlayerRef::TargetOpponent) => {
             Ok((BodyTarget::SINGLE_OPPONENT, v2::TargetCount::Exact(1)))
         }
+        v2::SubjectRef::TopCardOf(z) if z.owner == v2::ZoneOwner::TargetPlayer => {
+            Ok((BodyTarget::SINGLE_PLAYER, v2::TargetCount::Exact(1)))
+        }
+        v2::SubjectRef::TopCardOf(z) if z.owner == v2::ZoneOwner::TargetOpponent => {
+            Ok((BodyTarget::SINGLE_OPPONENT, v2::TargetCount::Exact(1)))
+        }
+        v2::SubjectRef::TargetPlayersWithCondition { .. } => Err(LoweringError::Unsupported(
+            "v2:target:players-with-condition",
+        )),
+        v2::SubjectRef::PlayerOtherThanController { player, of }
+            if matches!(
+                player,
+                v2::PlayerRef::TargetPlayer | v2::PlayerRef::TargetOpponent
+            ) || subject_is_targeting(of) =>
+        {
+            Err(LoweringError::Unsupported(
+                "v2:target:player-other-than-controller",
+            ))
+        }
         v2::SubjectRef::TargetObject {
             filter,
             count,
@@ -2931,7 +3085,12 @@ pub(crate) fn lower_subject_to_target(
         | v2::SubjectRef::Group(_)
         | v2::SubjectRef::Counted { .. }
         | v2::SubjectRef::PlayersDealtCombatDamageBy { .. }
-        | v2::SubjectRef::PlayerWhoControls { .. } => {
+        | v2::SubjectRef::PlayerWhoControls { .. }
+        | v2::SubjectRef::PlayerWithCondition { .. }
+        | v2::SubjectRef::PlayerOtherThanController { .. }
+        | v2::SubjectRef::TopCardOf(_)
+        | v2::SubjectRef::LastChosenCard
+        | v2::SubjectRef::ExiledCardsUsedToCraft => {
             Ok((BodyTarget::None, v2::TargetCount::Exact(1)))
         }
     }
@@ -3502,6 +3661,34 @@ pub(crate) fn lower_subject_to_query(
         v2::SubjectRef::PlayerWhoControls { .. } => {
             Err(LoweringError::Unsupported("v2:subject:player-who-controls"))
         }
+        v2::SubjectRef::TopCardOf(zone) => {
+            if zone.zone != v2::ZoneKind::Library {
+                return Err(LoweringError::Unsupported(
+                    "v2:subject:top-card-non-library",
+                ));
+            }
+            let qz = lower_zone_ref(*zone, acc, ctx)?;
+            Ok(ObjectQuery::ZoneScan {
+                zone: qz,
+                filter: Box::new(EngineObjectFilter::any()),
+                slice: QuerySlice::Top(Box::new(EngineValueExpr::literal(1))),
+            })
+        }
+        v2::SubjectRef::PlayerWithCondition { .. } => Err(LoweringError::Unsupported(
+            "v2:subject:player-with-condition",
+        )),
+        v2::SubjectRef::TargetPlayersWithCondition { .. } => Err(LoweringError::Unsupported(
+            "v2:subject:target-players-with-condition",
+        )),
+        v2::SubjectRef::PlayerOtherThanController { .. } => Err(LoweringError::Unsupported(
+            "v2:subject:player-other-than-controller",
+        )),
+        v2::SubjectRef::LastChosenCard => {
+            Err(LoweringError::Unsupported("v2:subject:last-chosen-card"))
+        }
+        v2::SubjectRef::ExiledCardsUsedToCraft => Err(LoweringError::Unsupported(
+            "v2:subject:exiled-cards-used-to-craft",
+        )),
     }
 }
 
@@ -3520,6 +3707,20 @@ fn binding_origin_is_mill(instructions: &[Instruction], binding: BindingId) -> b
         | Instruction::ForEachPlayerQuery { body, .. }
         | Instruction::RepeatLoop { body, .. } => {
             binding_origin_is_mill(&body.instructions, binding)
+        }
+        _ => false,
+    })
+}
+
+fn binding_origin_is_object_choice(instructions: &[Instruction], binding: BindingId) -> bool {
+    instructions.iter().any(|ins| match ins {
+        Instruction::PromptChoice(spec) => {
+            spec.bind_to == binding && matches!(spec.domain, PromptDomain::Objects { .. })
+        }
+        Instruction::ForEach { body, .. }
+        | Instruction::ForEachPlayerQuery { body, .. }
+        | Instruction::RepeatLoop { body, .. } => {
+            binding_origin_is_object_choice(&body.instructions, binding)
         }
         _ => false,
     })
@@ -3724,6 +3925,23 @@ pub(crate) fn lower_anaphora_to_query(
             Err(LoweringError::Unsupported("v2:subject:blighted-creature"))
         }
         v2::AnaphoraRef::ThatDamage => Err(LoweringError::Unsupported("v2:subject:that-damage")),
+        v2::AnaphoraRef::ChosenObject => {
+            if let Some(binding) = ctx.last_moved_binding
+                && binding_origin_is_object_choice(&acc.instructions, binding)
+            {
+                Ok(ObjectQuery::Bound(binding))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:subject:unbound-chosen-object",
+                ))
+            }
+        }
+        v2::AnaphoraRef::FirstCreature => {
+            Err(LoweringError::Unsupported("v2:subject:first-creature"))
+        }
+        v2::AnaphoraRef::SecondCreature => {
+            Err(LoweringError::Unsupported("v2:subject:second-creature"))
+        }
     }
 }
 

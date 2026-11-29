@@ -194,6 +194,7 @@ fn controller_relation_to_player_ref(ctrl: ControllerRelation) -> PlayerRef {
         ControllerRelation::PlayerToRight => PlayerRef::PlayerToYourRight,
         ControllerRelation::YourTeam => PlayerRef::EachTeammate,
         ControllerRelation::ItsController => PlayerRef::ItsController,
+        ControllerRelation::EnchantedPlayer => PlayerRef::EnchantedPlayer,
         ControllerRelation::ThatPlayer
         | ControllerRelation::OwnerThatPlayer
         | ControllerRelation::ThatPlayerOrPlaneswalkerController

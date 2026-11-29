@@ -400,12 +400,34 @@ impl EffectWindow {
             None
         };
 
-        let candidates = self.eval_object_query_at(
+        let mut candidates = self.eval_object_query_at(
             controller,
             Some(entry),
             &spec.source,
             self.resolution_cursor(),
         )?;
+        if matches!(
+            spec.destination,
+            ZoneDest::Graveyard {
+                semantics: GraveyardSemantics::Sacrifice
+            }
+        ) && !candidates.is_empty()
+        {
+            let pre_eval = self.evaluated_characteristics()?;
+            let mut filtered = Vec::with_capacity(candidates.len());
+            for id in candidates {
+                if pre_eval.sacrifice_prohibited(id) {
+                    continue;
+                }
+                if let Some(obj_ctrl) = pre_eval.get(id).and_then(|o| o.controller)
+                    && self.opposing_sacrifice_prohibited(&pre_eval, obj_ctrl, controller)?
+                {
+                    continue;
+                }
+                filtered.push(id);
+            }
+            candidates = filtered;
+        }
 
         let (selected, unchosen): (Vec<ObjectId>, Vec<ObjectId>) = match &spec.selection {
             ZoneSelection::All => (candidates, Vec::new()),
@@ -707,6 +729,17 @@ impl EffectWindow {
                             }
                             self.damage.remove(&id);
                             let _ = self.window.enter_tapped(id);
+                            continue;
+                        }
+                    }
+                    if matches!(semantics, GraveyardSemantics::Sacrifice) {
+                        if evaluated.sacrifice_prohibited(id) {
+                            continue;
+                        }
+                        if let Some(obj_ctrl) = evaluated.get(id).and_then(|o| o.controller)
+                            && self
+                                .opposing_sacrifice_prohibited(&evaluated, obj_ctrl, controller)?
+                        {
                             continue;
                         }
                     }

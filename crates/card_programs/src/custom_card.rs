@@ -664,6 +664,14 @@ fn extract_face_ast_reading(
                     summary: "Case solved abilities".to_owned(),
                 });
             }
+            V2Ability::InfinityHarnessed(_) => {
+                out.push(AstReadingItem {
+                    face_index,
+                    kind: AstReadingKind::Static,
+                    label: "Infinity Harnessed".to_owned(),
+                    summary: "Harnessed abilities".to_owned(),
+                });
+            }
         }
     }
     if !face.spell_effects.is_empty() {

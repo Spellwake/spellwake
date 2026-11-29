@@ -2479,7 +2479,7 @@ fn collect_of_chosen_player(
 ) {
     for pred in &f.predicates {
         match pred {
-            v2::FilterPredicate::OfChosenPlayer(p) => {
+            v2::FilterPredicate::OfChosenPlayer(p) | v2::FilterPredicate::OfPlayerChoice(p) => {
                 if let Some(prev) = *found {
                     if prev != *p {
                         *conflict = true;
@@ -2503,8 +2503,12 @@ fn collect_of_chosen_player(
 }
 
 fn remove_of_chosen_player(f: &mut v2::ObjectFilter) {
-    f.predicates
-        .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenPlayer(_)));
+    f.predicates.retain(|p| {
+        !matches!(
+            p,
+            v2::FilterPredicate::OfChosenPlayer(_) | v2::FilterPredicate::OfPlayerChoice(_)
+        )
+    });
     for pred in &mut f.predicates {
         if let v2::FilterPredicate::AnyOf(subs) = pred {
             for sub in subs {
@@ -2516,7 +2520,7 @@ fn remove_of_chosen_player(f: &mut v2::ObjectFilter) {
 
 fn filter_has_of_chosen_player(f: &v2::ObjectFilter) -> bool {
     f.predicates.iter().any(|p| match p {
-        v2::FilterPredicate::OfChosenPlayer(_) => true,
+        v2::FilterPredicate::OfChosenPlayer(_) | v2::FilterPredicate::OfPlayerChoice(_) => true,
         v2::FilterPredicate::AnyOf(subs) => subs.iter().any(filter_has_of_chosen_player),
         _ => false,
     })
@@ -2917,7 +2921,7 @@ fn filter_references_player_or_that_player(f: &v2::ObjectFilter, target: v2::Pla
             .iter()
             .any(|sb| value_expr_references_player_or_that_player(&sb.value, target))
         || f.predicates.iter().any(|p| match p {
-            v2::FilterPredicate::OfChosenPlayer(p) => {
+            v2::FilterPredicate::OfChosenPlayer(p) | v2::FilterPredicate::OfPlayerChoice(p) => {
                 *p == v2::PlayerRef::ThatPlayer || *p == target
             }
             v2::FilterPredicate::AnyOf(subs) => subs
@@ -4573,7 +4577,9 @@ fn rewrite_filter_that_player_to_target(f: &mut v2::ObjectFilter, opponent_only:
             | v2::FilterPredicate::LeastStat { scope, .. } => {
                 changed |= rewrite_filter_that_player_to_target(scope, opponent_only);
             }
-            v2::FilterPredicate::OfChosenPlayer(p) if *p == v2::PlayerRef::ThatPlayer => {
+            v2::FilterPredicate::OfChosenPlayer(p) | v2::FilterPredicate::OfPlayerChoice(p)
+                if *p == v2::PlayerRef::ThatPlayer =>
+            {
                 *p = if opponent_only {
                     v2::PlayerRef::TargetOpponent
                 } else {

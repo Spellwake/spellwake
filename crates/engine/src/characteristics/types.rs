@@ -1542,6 +1542,8 @@ pub struct NumericPair {
     pub power: NumericExpression,
     pub toughness: NumericExpression,
 }
+// `BlockingRestriction` embeds an inline `ObjectFilter` (Copy), while `SetPT` embeds `NumericPair`.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StaticPart {
     /// Set the affected permanents' controller to the source's current controller.

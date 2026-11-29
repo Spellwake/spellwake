@@ -16,8 +16,9 @@ use spellwake_oracle_compiler::{ast, v2::ir as v2};
 
 use crate::v2_lowering::{
     atoms::{
-        lower_color_mask, lower_counter_kind, lower_stat_kind, lower_value_zone,
-        lower_world_affected_players, lower_world_query_zone, lower_world_resolving_player,
+        lower_color_mask, lower_counter_kind, lower_source_zone_filter, lower_stat_kind,
+        lower_value_zone, lower_world_affected_players, lower_world_query_zone,
+        lower_world_resolving_player,
     },
     ctx::{LowerCtx, TriggerEventKind},
     error::{LowerResult, LoweringError},
@@ -67,14 +68,38 @@ pub(crate) fn scan_value_expr_player_target(expr: &v2::ValueExpr) -> Option<Body
         | v2::ValueExpr::AggregateStat { filter: flt, .. }
         | v2::ValueExpr::ManaSpentFromFilter(flt)
         | v2::ValueExpr::DistinctCounterKinds(flt)
-        | v2::ValueExpr::DistinctCardTypesAmong(flt) => scan_filter_player_target(flt),
+        | v2::ValueExpr::DistinctCardTypesAmong(flt)
+        | v2::ValueExpr::MaxPlayerCount { filter: flt, .. }
+        | v2::ValueExpr::MinPlayerCount { filter: flt, .. } => scan_filter_player_target(flt),
         v2::ValueExpr::PlayerStat { player, .. }
         | v2::ValueExpr::PlayerCounterCount { player, .. }
         | v2::ValueExpr::DomainCount(player)
         | v2::ValueExpr::PartySize(player)
         | v2::ValueExpr::Speed(player)
         | v2::ValueExpr::CommanderCastCount(player)
-        | v2::ValueExpr::DamageDealtToPlayerThisTurn(player) => scan_player_ref_target(*player),
+        | v2::ValueExpr::DamageDealtToPlayerThisTurn(player)
+        | v2::ValueExpr::StartingLifeTotal(player)
+        | v2::ValueExpr::HalfStartingLifeTotal { player, .. }
+        | v2::ValueExpr::DungeonsCompleted { player, .. }
+        | v2::ValueExpr::TokensCreatedThisTurn { player, .. } => scan_player_ref_target(*player),
+        v2::ValueExpr::SpellsCastByPlayerThisTurn { player, filter }
+        | v2::ValueExpr::PermanentsSacrificedThisTurn { player, filter } => {
+            scan_player_ref_target(*player).or_else(|| scan_filter_player_target(filter))
+        }
+        v2::ValueExpr::ExcessOverYourCount {
+            player,
+            filter,
+            your_filter,
+        } => scan_player_ref_target(*player)
+            .or_else(|| scan_filter_player_target(filter))
+            .or_else(|| scan_filter_player_target(your_filter)),
+        v2::ValueExpr::CardsPutIntoGraveyardThisTurn { zone_owner, .. } => {
+            scan_zone_owner_target(*zone_owner)
+        }
+        v2::ValueExpr::DamageDealtToSubjectThisTurn { target, source } => {
+            scan_subject_player_target(target)
+                .or_else(|| source.as_deref().and_then(scan_filter_player_target))
+        }
         v2::ValueExpr::EventCountThisTurn {
             player: Some(p), ..
         } => scan_player_ref_target(*p),
@@ -680,7 +705,472 @@ pub(crate) fn lower_value_expr(
                 round_up: matches!(rounding, ast::Rounding::Up),
             })
         }
+        // --- Stage 4B Pillar 5 ---
+        v2::ValueExpr::StartingLifeTotal(player) => {
+            if *player == v2::PlayerRef::You {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::ControllerStartingLife,
+                ))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:starting-life-other"))
+            }
+        }
+        v2::ValueExpr::HalfStartingLifeTotal { player, rounding } => {
+            if *player != v2::PlayerRef::You {
+                return Err(LoweringError::Unsupported(
+                    "v2:value:half-starting-life-other",
+                ));
+            }
+            const TWO: NonZeroU16 = match NonZeroU16::new(2) {
+                Some(v) => v,
+                None => unreachable!(),
+            };
+            Ok(EngineValueExpr::DivConst {
+                expr: Box::new(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::ControllerStartingLife,
+                )),
+                divisor: TWO,
+                round_up: matches!(rounding, ast::Rounding::Up),
+            })
+        }
+        v2::ValueExpr::CoinsHeadsCount => {
+            Ok(EngineValueExpr::EventValue(EventValueKind::CoinFlipsWon))
+        }
+        v2::ValueExpr::MaxPlayerCount {
+            filter,
+            opponents_only,
+        } => lower_extreme_player_count(filter, *opponents_only, true, ctx),
+        v2::ValueExpr::MinPlayerCount {
+            filter,
+            opponents_only,
+        } => lower_extreme_player_count(filter, *opponents_only, false, ctx),
+        v2::ValueExpr::HighestOpponentLife => {
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentMaxLife))
+        }
+        v2::ValueExpr::CountersPutThisTurn {
+            player,
+            kind,
+            filter,
+        } => {
+            if *player == Some(v2::PlayerRef::You)
+                && *kind == v2::CounterKind::Any
+                && is_plain_creature_filter_no_ctrl(filter)
+            {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::CountersPlacedOnCreaturesThisTurn,
+                ))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:value:counters-put-this-turn",
+                ))
+            }
+        }
+        v2::ValueExpr::SpellsCastByPlayerThisTurn { player, filter } => {
+            if matches!(
+                player,
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyPlayer
+            ) {
+                return Err(LoweringError::Unsupported(
+                    "v2:value:spells-cast-by-player-quantifier",
+                ));
+            }
+            let mut cleaned = filter.as_ref().clone();
+            let from_zone = match cleaned.zones.as_slice() {
+                [] => None,
+                [only] => {
+                    let z = *only;
+                    cleaned.zones.clear();
+                    Some(lower_source_zone_filter(z)?)
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:value:spells-cast-multi-zone",
+                    ));
+                }
+            };
+            let players = lower_world_affected_players(*player, ctx)?;
+            let obj_filter = lower_object_filter(&cleaned, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::SpellsCastMatchingThisTurn {
+                    players,
+                    filter: Box::new(obj_filter),
+                    from_zone,
+                },
+            ))
+        }
+        v2::ValueExpr::PlayersBeingAttackedCount { opponents_only } => {
+            if *opponents_only {
+                Err(LoweringError::Unsupported(
+                    "v2:value:opponents-being-attacked-count",
+                ))
+            } else {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::PlayersBeingAttacked,
+                ))
+            }
+        }
+        v2::ValueExpr::TokensCreatedThisTurn { player, filter } => {
+            if *player == v2::PlayerRef::You && filter.is_none() {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::CreatedTokensThisTurn,
+                ))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:value:tokens-created-this-turn",
+                ))
+            }
+        }
+        v2::ValueExpr::PermanentsSacrificedThisTurn { player, filter } => {
+            if matches!(
+                player,
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyPlayer
+            ) {
+                return Err(LoweringError::Unsupported(
+                    "v2:value:permanents-sacrificed-quantifier",
+                ));
+            }
+            let players = lower_world_affected_players(*player, ctx)?;
+            let obj_filter = lower_object_filter(filter, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::SacrificedMatchingThisTurn {
+                    players,
+                    filter: Box::new(obj_filter),
+                },
+            ))
+        }
+        v2::ValueExpr::CardsPutIntoGraveyardThisTurn {
+            zone_owner,
+            from,
+            exclude_from,
+        } => match (*zone_owner, *from, *exclude_from) {
+            (v2::ZoneOwner::You | v2::ZoneOwner::Default, None, None) => Ok(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::CardsEnteredGraveyardThisTurn),
+            ),
+            (v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer, None, None) => {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                        filter: Box::new(EngineObjectFilter::any()),
+                        from_battlefield_only: false,
+                        controller: None,
+                    },
+                ))
+            }
+            (
+                v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
+                Some(v2::ZoneKind::Battlefield),
+                None,
+            ) => Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                    filter: Box::new(EngineObjectFilter::any()),
+                    from_battlefield_only: true,
+                    controller: None,
+                },
+            )),
+            (
+                v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
+                None,
+                Some(v2::ZoneKind::Battlefield),
+            ) => Ok(EngineValueExpr::Sub(
+                Box::new(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                        filter: Box::new(EngineObjectFilter::any()),
+                        from_battlefield_only: false,
+                        controller: None,
+                    },
+                )),
+                Box::new(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                        filter: Box::new(EngineObjectFilter::any()),
+                        from_battlefield_only: true,
+                        controller: None,
+                    },
+                )),
+            )),
+            _ => Err(LoweringError::Unsupported(
+                "v2:value:cards-put-into-graveyard-this-turn",
+            )),
+        },
+        v2::ValueExpr::PlayersAttackedThisCombat {
+            attacker,
+            opponents_only,
+        } => {
+            if *attacker == v2::PlayerRef::You && *opponents_only {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::OpponentsAttackedThisCombat,
+                ))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:value:players-attacked-this-combat",
+                ))
+            }
+        }
+        v2::ValueExpr::DistinctCardTypesSacrificedThisTurn { player, filter } => {
+            let filter_ok = filter.as_deref().is_none_or(is_plain_any_permanent_filter);
+            if *player == v2::PlayerRef::You && filter_ok {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::DistinctCardTypesSacrificedThisTurn,
+                ))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:value:distinct-card-types-sacrificed",
+                ))
+            }
+        }
+        v2::ValueExpr::DungeonsCompleted { player, distinct } => {
+            if *player == v2::PlayerRef::You && !*distinct {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::CompletedDungeons,
+                ))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:dungeons-completed"))
+            }
+        }
+        v2::ValueExpr::ExcessOverYourCount {
+            player,
+            filter,
+            your_filter,
+        } => lower_excess_over_your_count(*player, filter, your_filter, ctx),
+        v2::ValueExpr::DamageDealtToSubjectThisTurn { target, source } => {
+            if source.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:value:damage-dealt-to-subject-filtered",
+                ));
+            }
+            let vr = lower_value_object_ref(target, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::DamageReceivedThisTurn {
+                    subject: vr,
+                    excess_only: false,
+                },
+            ))
+        }
+        v2::ValueExpr::VotesCount { .. }
+        | v2::ValueExpr::ModesChosenCount(_)
+        | v2::ValueExpr::ManaSymbolSpentOnX(_)
+        | v2::ValueExpr::ChromaInManaCost { .. }
+        | v2::ValueExpr::ChromaInActivationCosts { .. }
+        | v2::ValueExpr::ChromaInZone { .. }
+        | v2::ValueExpr::MaxOpponentEventThisTurn { .. }
+        | v2::ValueExpr::EnergyTurnCount { .. }
+        | v2::ValueExpr::ExiledUnderOpponentsControlThisTurn(_)
+        | v2::ValueExpr::RingTemptedCount(_)
+        | v2::ValueExpr::DieRollDistinctResults
+        | v2::ValueExpr::PriorDifference
+        | v2::ValueExpr::HighBid
+        | v2::ValueExpr::TargetCount
+        | v2::ValueExpr::TargetsMatchingCount { .. }
+        | v2::ValueExpr::MaxSharedCreatureTypeCount(_)
+        | v2::ValueExpr::PlayersAttackedThisTurn { .. }
+        | v2::ValueExpr::AttackingPlayersTargetsCount { .. }
+        | v2::ValueExpr::TimesDescendedThisTurn(_)
+        | v2::ValueExpr::DistinctColorPairsAmong(_)
+        | v2::ValueExpr::DistinctSubtypesAmong { .. }
+        | v2::ValueExpr::DistinctSubtypesOfSubject(_)
+        | v2::ValueExpr::DistinctCounterKindsOfSubject(_)
+        | v2::ValueExpr::TotalTypesAndSubtypes(_)
+        | v2::ValueExpr::GenericManaInCost(_)
+        | v2::ValueExpr::MaxDamageDealtBySingleSourceThisTurn { .. }
+        | v2::ValueExpr::SpellsCastOutsideHandThisTurn(_)
+        | v2::ValueExpr::SharedCardTypesWithExiledBySelf
+        | v2::ValueExpr::DistinctManaCostsAmong(_)
+        | v2::ValueExpr::KeywordsAmongListCount { .. }
+        | v2::ValueExpr::GreatestNotedNumber
+        | v2::ValueExpr::ExtremeChosenNumber(_)
+        | v2::ValueExpr::ManaGroupSpentToCast(_)
+        | v2::ValueExpr::UnspentManaCount { .. }
+        | v2::ValueExpr::TimesAttackedThisTurn(_)
+        | v2::ValueExpr::PlayersWhoLostGame
+        | v2::ValueExpr::MatchingChosenColorsCount(_)
+        | v2::ValueExpr::KeywordNumericValue { .. }
+        | v2::ValueExpr::ManaColorsSpentThisWay(_)
+        | v2::ValueExpr::OpponentsDealtDamageThisWay { .. }
+        | v2::ValueExpr::CreaturesLeftBattlefieldThisTurn(_)
+        | v2::ValueExpr::DevotionToChosenColor
+        | v2::ValueExpr::RingBearerPower(_)
+        | v2::ValueExpr::MinimumDeckSize
+        | v2::ValueExpr::ManaByPlayerThisWay { .. } => {
+            Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
     }
+}
+
+fn lower_extreme_player_count(
+    filter: &v2::ObjectFilter,
+    opponents_only: bool,
+    is_max: bool,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EngineValueExpr> {
+    if filter.controller.is_some() {
+        return Err(LoweringError::Unsupported("v2:value:extreme-player-count"));
+    }
+    let mut cleaned = filter.clone();
+    let zone = match cleaned.zones.as_slice() {
+        [] => ValueZone::Battlefield,
+        [z] if matches!(
+            z.owner,
+            v2::ZoneOwner::Default
+                | v2::ZoneOwner::Any
+                | v2::ZoneOwner::All
+                | v2::ZoneOwner::EachPlayer
+                | v2::ZoneOwner::ThatPlayer
+                | v2::ZoneOwner::Opponent
+                | v2::ZoneOwner::Opponents
+        ) =>
+        {
+            let vz = match z.zone {
+                v2::ZoneKind::Battlefield => ValueZone::Battlefield,
+                v2::ZoneKind::Graveyard => ValueZone::Graveyard(ResolvingPlayer::Controller),
+                v2::ZoneKind::Hand => ValueZone::Hand(ResolvingPlayer::Controller),
+                v2::ZoneKind::Library => ValueZone::Library(ResolvingPlayer::Controller),
+                v2::ZoneKind::Exile => ValueZone::Exile(Some(ResolvingPlayer::Controller)),
+                v2::ZoneKind::CommandZone | v2::ZoneKind::Stack | v2::ZoneKind::OutsideTheGame => {
+                    return Err(LoweringError::Unsupported("v2:value:extreme-player-count"));
+                }
+            };
+            cleaned.zones.clear();
+            vz
+        }
+        _ => return Err(LoweringError::Unsupported("v2:value:extreme-player-count")),
+    };
+    let ef = lower_object_filter(&cleaned, ctx)?;
+    let opp_expr = if is_max {
+        EngineValueExpr::OpponentMaxCount {
+            zone,
+            filter: Box::new(ef),
+        }
+    } else {
+        EngineValueExpr::OpponentMinCount {
+            zone,
+            filter: Box::new(ef),
+        }
+    };
+    if opponents_only {
+        return Ok(opp_expr);
+    }
+    let you_expr = if zone == ValueZone::Battlefield {
+        EngineValueExpr::count_battlefield(ef.controlled())
+    } else {
+        EngineValueExpr::Count {
+            zone,
+            filter: Box::new(ef),
+            controller_scope: None,
+        }
+    };
+    let cmp = if is_max {
+        Comparison::GreaterOrEqual
+    } else {
+        Comparison::LessOrEqual
+    };
+    Ok(EngineValueExpr::conditional(
+        you_expr.clone(),
+        cmp,
+        opp_expr.clone(),
+        you_expr,
+        opp_expr,
+    ))
+}
+
+fn lower_excess_over_your_count(
+    player: v2::PlayerRef,
+    filter: &v2::ObjectFilter,
+    your_filter: &v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EngineValueExpr> {
+    let bf_only = |f: &v2::ObjectFilter| {
+        f.zones.is_empty() || (f.zones.len() == 1 && f.zones[0].zone == v2::ZoneKind::Battlefield)
+    };
+    if !bf_only(filter)
+        || !bf_only(your_filter)
+        || filter.controller.is_some()
+        || !matches!(
+            your_filter.controller,
+            None | Some(ast::ControllerRelation::You)
+        )
+    {
+        return Err(LoweringError::Unsupported(
+            "v2:value:excess-over-your-count",
+        ));
+    }
+    let rp = lower_world_resolving_player(player, ctx)?;
+    let mut other_cleaned = filter.clone();
+    other_cleaned.zones.clear();
+    let other_ef = lower_object_filter(&other_cleaned, ctx)?;
+    let mut your_cleaned = your_filter.clone();
+    your_cleaned.zones.clear();
+    your_cleaned.controller = None;
+    let your_ef = lower_object_filter(&your_cleaned, ctx)?.controlled();
+
+    let other_count = EngineValueExpr::count_player_battlefield(rp, other_ef);
+    let your_count = EngineValueExpr::count_battlefield(your_ef);
+    Ok(EngineValueExpr::conditional(
+        other_count.clone(),
+        Comparison::Greater,
+        your_count.clone(),
+        EngineValueExpr::Sub(Box::new(other_count), Box::new(your_count)),
+        EngineValueExpr::literal(0),
+    ))
+}
+
+fn is_plain_creature_filter_no_ctrl(f: &v2::ObjectFilter) -> bool {
+    let is_creature = (f.all_types == ast::CardTypeMask::CREATURE && f.any_types.is_empty())
+        || (f.any_types == ast::CardTypeMask::CREATURE && f.all_types.is_empty());
+    let zone_ok =
+        f.zones.is_empty() || (f.zones.len() == 1 && f.zones[0].zone == v2::ZoneKind::Battlefield);
+    is_creature
+        && zone_ok
+        && f.controller.is_none()
+        && f.owner.is_none()
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+        && !f.any_permanent
+        && !f.any_card
+        && !f.any_spell
+        && !f.is_ability
+}
+
+fn is_plain_any_permanent_filter(f: &v2::ObjectFilter) -> bool {
+    let zone_ok =
+        f.zones.is_empty() || (f.zones.len() == 1 && f.zones[0].zone == v2::ZoneKind::Battlefield);
+    let ctrl_ok = matches!(f.controller, None | Some(ast::ControllerRelation::You));
+    let flags_ok = f.flags.is_empty() || f.flags == v2::FilterFlags::LKI_PAST_TENSE;
+    zone_ok
+        && ctrl_ok
+        && flags_ok
+        && f.all_types.is_empty()
+        && f.any_types.is_empty()
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.owner.is_none()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.predicates.is_empty()
+        && !f.any_card
+        && !f.any_spell
+        && !f.is_ability
 }
 
 /// Resolve the four canonical party creature types (`Cleric`, `Rogue`, `Warrior`, `Wizard`).
@@ -731,7 +1221,9 @@ fn lower_prior_action_count(
         | v2::PriorActionKind::ReturnedThisWay
         | v2::PriorActionKind::MilledThisWay
         | v2::PriorActionKind::SearchedThisWay
-        | v2::PriorActionKind::CreatedThisWay => {
+        | v2::PriorActionKind::CreatedThisWay
+        | v2::PriorActionKind::ShuffledThisWay
+        | v2::PriorActionKind::PutIntoHandThisWay => {
             Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
         }
         v2::PriorActionKind::DestroyedThisWay => Ok(EngineValueExpr::EventValue(
@@ -882,6 +1374,16 @@ fn lower_prior_action_count(
                 Err(LoweringError::Unsupported("v2:value:prior-chosen-count"))
             }
         }
+        // --- Stage 4B Pillar 5 ---
+        v2::PriorActionKind::GoadedThisWay
+        | v2::PriorActionKind::ManaLostThisWay
+        | v2::PriorActionKind::ManaPaidThisWayPrior
+        | v2::PriorActionKind::CounteredThisWay
+        | v2::PriorActionKind::GainedControlThisWay
+        | v2::PriorActionKind::PhasedOutThisWay
+        | v2::PriorActionKind::PlayedOrCastThisWay => Err(LoweringError::Unsupported(
+            "v2:value:prior-action-unsupported-pillar5",
+        )),
     }
 }
 
@@ -1201,8 +1703,12 @@ fn lower_count_players_with_condition(
 fn strip_of_chosen_player_for_count(f: &v2::ObjectFilter) -> v2::ObjectFilter {
     let mut cleaned = f.clone();
     fn strip_rec(flt: &mut v2::ObjectFilter) {
-        flt.predicates
-            .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenPlayer(_)));
+        flt.predicates.retain(|p| {
+            !matches!(
+                p,
+                v2::FilterPredicate::OfChosenPlayer(_) | v2::FilterPredicate::OfPlayerChoice(_)
+            )
+        });
         for pred in &mut flt.predicates {
             if let v2::FilterPredicate::AnyOf(subs) = pred {
                 for sub in subs {

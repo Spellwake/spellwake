@@ -3,6 +3,9 @@ mod departure;
 mod legend;
 mod replacements;
 use replacements::CheckMoves;
+
+type FixedClauseDomains = ((usize, usize), Vec<TargetRef>);
+
 fn body_has_fixed_target_clauses(body: &ExecutableBody) -> bool {
     body.instructions
         .iter()
@@ -978,7 +981,7 @@ impl EffectWindow {
         body: &ExecutableBody,
         controller: SeatId,
         source: Option<&crate::occurrence::SupportedAppearance>,
-    ) -> Result<Option<((usize, usize), Vec<TargetRef>)>, EffectError> {
+    ) -> Result<Option<FixedClauseDomains>, EffectError> {
         let mut per_clause: Vec<Vec<TargetRef>> = Vec::new();
         let mut min_total = 0usize;
         let mut max_total = 0usize;
