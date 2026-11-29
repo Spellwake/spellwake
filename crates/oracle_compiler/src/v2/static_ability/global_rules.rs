@@ -451,25 +451,6 @@ pub(super) fn parse_trigger_doubler(ts: &mut TokenStream<'_>) -> PResult<StaticA
     }
     ts.restore(cp);
 
-    // `If <player> drawing a card causes a triggered ability of <perm_flt> to trigger, ...`
-    if ts.eat_word("if")
-        && try_parse(ts, crate::v2::filter::parse_player_ref).is_ok()
-        && ts.eat_phrase(&["drawing", "a", "card"])
-        && ts.eat_phrase(&["causes", "a", "triggered", "ability", "of"])
-        && let Some(permanent_filter) = parse_doubler_tail(ts)
-    {
-        return Ok(StaticAbility::TriggerModifier {
-            kind: TriggerModifierKind::AdditionalTriggers,
-            filter: ObjectFilter {
-                any_card: true,
-                ..Default::default()
-            },
-            permanent_filter: Some(permanent_filter),
-            extra_count: 1,
-        });
-    }
-    ts.restore(cp);
-
     if ts.eat_word("if")
         && let Ok(mut event_filter) = try_parse(ts, parse_object_filter)
     {

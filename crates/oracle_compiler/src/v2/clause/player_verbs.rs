@@ -1117,20 +1117,13 @@ pub(super) fn parse_player_verb_frame(
                 (),
             ));
         }
-        // Compositional delegation: `have <player> [other than <excl>] <player_verb_frame>` OR `have <subj> <subject_verb_frame>`
+        // Compositional delegation: `have <player> <player_verb_frame>` OR `have <subj> <subject_verb_frame>`
         {
             let pv_cp = ts.checkpoint();
-            if let Ok(sub_actor) = try_parse(ts, parse_player_ref) {
-                let excl_cp = ts.checkpoint();
-                if ts.eat_phrase(&["other", "than"])
-                    && !(ts.eat_any_phrase(&[&["its", "controller"], &["its", "owner"]])
-                        || try_parse(ts, parse_player_ref).is_ok())
-                {
-                    ts.restore(excl_cp);
-                }
-                if let Ok((effs, ())) = try_parse(ts, |s| parse_player_verb_frame(s, sub_actor)) {
-                    return Ok((effs, ()));
-                }
+            if let Ok(sub_actor) = try_parse(ts, parse_player_ref)
+                && let Ok((effs, ())) = try_parse(ts, |s| parse_player_verb_frame(s, sub_actor))
+            {
+                return Ok((effs, ()));
             }
             ts.restore(pv_cp);
         }
@@ -1329,49 +1322,6 @@ pub(super) fn parse_player_verb_frame(
                 ));
             }
             ts.restore(ncp);
-        }
-        // `copy the next (loyalty|activated) ability <player> activate(s) [dur] when <player> activate(s) it`
-        {
-            let lcp = ts.checkpoint();
-            if ts.eat_phrase(&["the", "next"])
-                && ts.eat_any_word(&["loyalty", "activated"])
-                && ts.eat_word("ability")
-                && let Ok(activator) = try_parse(ts, parse_player_ref)
-                && ts.eat_any_word(&["activate", "activates"])
-            {
-                let _ = parse_trailing_duration(ts);
-                if ts.eat_word("when")
-                    && try_parse(ts, parse_player_ref).is_ok()
-                    && ts.eat_any_word(&["activate", "activates"])
-                    && ts.eat_word("it")
-                {
-                    return Ok((
-                        vec![Effect::DelayedTrigger {
-                            trigger: crate::v2::ir::DelayedTriggerKind::Event(
-                                crate::v2::ir::TriggerSpec {
-                                    events: vec![crate::v2::ir::TriggerEvent::PlayerAction {
-                                        player: activator,
-                                        action:
-                                            crate::v2::ir::PlayerTriggerKind::LoyaltyAbilityActivated,
-                                    }],
-                                    intervening_if: None,
-                                },
-                            ),
-                            body: vec![Effect::CopyObject {
-                                actor,
-                                subject: SubjectRef::Anaphora(
-                                    crate::v2::ir::AnaphoraRef::ThatSpell,
-                                ),
-                                count: ValueExpr::Const(1),
-                                modifiers: EntryModifiers::default(),
-                                exceptions: Vec::new(),
-                            }],
-                        }],
-                        (),
-                    ));
-                }
-            }
-            ts.restore(lcp);
         }
         let subject = if ts.eat_any_phrase(&[
             &["that", "spell", "or", "ability"],
@@ -2362,32 +2312,22 @@ pub(super) fn parse_player_verb_frame(
             ts.restore(nb_cp);
         }
         if ts.eat_phrase(&["a", "nonland", "card", "name"])
-            || ((ts.eat_phrase(&["a", "noncreature"]) || ts.eat_phrase(&["a", "nonartifact"])) && {
+            || (ts.eat_phrase(&["a", "noncreature"]) && {
                 let _ = ts.eat_comma();
                 ts.eat_phrase(&["nonland", "card", "name"])
             })
         {
             return choose_char(CharacteristicKind::NonlandCardName);
         }
-        if ts.eat_any_phrase(&[
-            &["a", "creature", "card", "name"],
-            &["an", "artifact", "card", "name"],
-            &["a", "land", "card", "name"],
-            &["an", "enchantment", "card", "name"],
-            &["an", "instant", "card", "name"],
-            &["a", "sorcery", "card", "name"],
-            &["a", "planeswalker", "card", "name"],
-            &["a", "card", "name"],
-            &["any", "card", "name"],
-        ]) || (ts.eat_phrase(&["the", "name", "of"])
-            && try_parse(ts, parse_object_filter).is_ok())
+        if ts.eat_any_phrase(&[&["a", "card", "name"], &["any", "card", "name"]])
+            || (ts.eat_phrase(&["the", "name", "of"]) && try_parse(ts, parse_object_filter).is_ok())
         {
             return choose_char(CharacteristicKind::CardName);
         }
         if ts.eat_phrase(&["a", "basic", "land", "type"]) {
             return choose_char(CharacteristicKind::BasicLandType);
         }
-        if ts.eat_any_phrase(&[&["a", "nonbasic", "land", "type"], &["a", "land", "type"]]) {
+        if ts.eat_phrase(&["a", "land", "type"]) {
             return choose_char(CharacteristicKind::LandType);
         }
         {

@@ -212,7 +212,7 @@ pub(super) fn parse_subject_cant(
             return Ok(out);
         }
         if ts.eat_word("cast")
-            && let Ok(flt) = try_parse(ts, crate::v2::filter::parse_object_filter)
+            && let Ok(mut flt) = try_parse(ts, crate::v2::filter::parse_object_filter)
         {
             let duration = if ts.eat_any_phrase(&[
                 &["during", "that", "player's", "next", "turn"],
@@ -222,14 +222,27 @@ pub(super) fn parse_subject_cant(
             } else {
                 parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn)
             };
-            let base = apply_continuous(
+            let ability = if player == PlayerRef::EachOpponent && flt.controller.is_none() {
+                flt.controller = Some(crate::ast::ControllerRelation::Opponent);
                 StaticAbility::RuleRestriction {
                     subject: Some(SubjectRef::Group(Box::new(flt))),
                     rule: RuleRestrictionKind::CantBeCast,
                     condition: None,
-                },
-                duration,
-            );
+                }
+            } else if player == PlayerRef::EachPlayer {
+                StaticAbility::RuleRestriction {
+                    subject: Some(SubjectRef::Group(Box::new(flt))),
+                    rule: RuleRestrictionKind::CantBeCast,
+                    condition: None,
+                }
+            } else {
+                StaticAbility::CantCastSpellsMatching {
+                    player,
+                    filter: flt,
+                    condition: None,
+                }
+            };
+            let base = apply_continuous(ability, duration);
             let mut out = {
                 let icp = ts.checkpoint();
                 if ts.eat_word("if")
@@ -737,23 +750,18 @@ pub(super) fn parse_extra_subject_predicates(
                 "and",
                 "abilities",
             ],
-        ]) {
-            let ctrl_ok = ts.eat_phrase(&["you", "control"])
-                || (ts.eat_phrase(&["controlled", "by"])
-                    && try_parse(ts, crate::v2::filter::parse_player_ref).is_ok());
-            if ctrl_ok
-                && ts.eat_phrase(&["as", "though"])
-                && ts.eat_any_word(&["it", "they"])
-                && ts.eat_phrase(&["didn't", "have"])
-                && ts.eat_any_word(&["hexproof", "shroud"])
-            {
-                let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
-                return Ok(vec![mutate_obj(
-                    subject,
-                    ObjectMutation::ApplyRule(RuleRestrictionKind::CanBeTargetedWithoutHexproof),
-                    duration,
-                )]);
-            }
+        ]) && ts.eat_phrase(&["you", "control"])
+            && ts.eat_phrase(&["as", "though"])
+            && ts.eat_any_word(&["it", "they"])
+            && ts.eat_phrase(&["didn't", "have"])
+            && ts.eat_word("hexproof")
+        {
+            let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+            return Ok(vec![mutate_obj(
+                subject,
+                ObjectMutation::ApplyRule(RuleRestrictionKind::CanBeTargetedWithoutHexproof),
+                duration,
+            )]);
         }
         ts.restore(cp);
     }

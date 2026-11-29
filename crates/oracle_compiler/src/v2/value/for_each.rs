@@ -53,53 +53,18 @@ pub fn parse_for_each_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
 }
 
 fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
-    // `spell <player> [have/has] cast [from anywhere other than your/their hand] this turn [from anywhere other than your/their hand] [other than the first]`
+    // `spell <player> [have/has] cast this turn [other than the first]`
     {
         let cp = ts.checkpoint();
         if ts.eat_word("spell") {
             let player = eat_turn_event_actor(ts);
-            let outside_hand_filter = |p: Option<PlayerRef>| {
-                let controller = match p {
-                    Some(PlayerRef::You) => Some(ControllerRelation::You),
-                    Some(PlayerRef::ThatPlayer) => Some(ControllerRelation::ThatPlayer),
-                    Some(PlayerRef::AnyOpponent | PlayerRef::EachOpponent) => {
-                        Some(ControllerRelation::Opponent)
-                    }
-                    _ => None,
-                };
-                ValueExpr::Count(Box::new(ObjectFilter {
-                    any_spell: true,
-                    controller,
-                    predicates: vec![
-                        FilterPredicate::FromOutsideHand,
-                        FilterPredicate::AffectedByPriorAction(PriorActionKind::CastThisWay),
-                    ],
-                    ..Default::default()
-                }))
-            };
             if ts.eat_phrase(&["cast", "this", "turn"]) {
-                let oh_cp = ts.checkpoint();
-                if ts.eat_phrase(&["from", "anywhere", "other", "than"])
-                    && ts.eat_any_word(&["your", "their"])
-                    && ts.eat_any_word(&["hand", "hands"])
-                {
-                    return Ok(outside_hand_filter(player));
-                }
-                ts.restore(oh_cp);
                 let exclude_first = ts.eat_phrase(&["other", "than", "the", "first"]);
                 return Ok(ValueExpr::EventCountThisTurn {
                     event: TurnEventKind::SpellCast,
                     player,
                     exclude_first,
                 });
-            }
-            if ts.eat_word("cast")
-                && ts.eat_phrase(&["from", "anywhere", "other", "than"])
-                && ts.eat_any_word(&["your", "their"])
-                && ts.eat_any_word(&["hand", "hands"])
-                && ts.eat_phrase(&["this", "turn"])
-            {
-                return Ok(outside_hand_filter(player));
             }
         }
         ts.restore(cp);
@@ -410,11 +375,50 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     // `for each (one|permanent|creature|card) <player> gained control of this way`
     {
         let gcp = ts.checkpoint();
-        if ts.eat_any_word(&["one", "permanent", "creature", "card"])
-            && try_parse(ts, parse_player_ref).is_ok()
+        let kind_opt = if ts.eat_word("one") {
+            Some(0u8)
+        } else if ts.eat_word("permanent") {
+            Some(1)
+        } else if ts.eat_word("creature") {
+            Some(2)
+        } else if ts.eat_word("card") {
+            Some(3)
+        } else {
+            None
+        };
+        if let Some(kind) = kind_opt
+            && let Ok(player) = try_parse(ts, parse_player_ref)
             && ts.eat_phrase(&["gained", "control", "of", "this", "way"])
         {
-            return Ok(ValueExpr::PriorActionCount(PriorActionKind::ThatMany));
+            if kind == 0 && player == PlayerRef::You {
+                return Ok(ValueExpr::PriorActionCount(PriorActionKind::ThatMany));
+            }
+            let ctrl = match player {
+                PlayerRef::You => Some(ControllerRelation::You),
+                PlayerRef::ThatPlayer => Some(ControllerRelation::ThatPlayer),
+                PlayerRef::AnyOpponent | PlayerRef::EachOpponent => {
+                    Some(ControllerRelation::Opponent)
+                }
+                PlayerRef::TargetOpponent => Some(ControllerRelation::TargetOpponent),
+                PlayerRef::TargetPlayer => Some(ControllerRelation::TargetPlayer),
+                _ => None,
+            };
+            if let Some(ctrl) = ctrl {
+                let mut flt = ObjectFilter {
+                    controller: Some(ctrl),
+                    predicates: vec![FilterPredicate::AffectedByPriorAction(
+                        PriorActionKind::ThatMany,
+                    )],
+                    ..Default::default()
+                };
+                match kind {
+                    0 | 1 => flt.any_permanent = true,
+                    2 => flt.all_types = crate::ast::CardTypeMask::CREATURE,
+                    3 => flt.any_card = true,
+                    _ => {}
+                }
+                return Ok(ValueExpr::Count(Box::new(flt)));
+            }
         }
         ts.restore(gcp);
     }
@@ -480,23 +484,21 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                             });
                         }
                     }
-                    ts.restore(dcp);
-                    let _ = ts.eat_word("noncombat");
-                    let _ = ts.eat_phrase(&["damage", "dealt", "to"]);
-                    let player_opt = if ts.eat_word("them") {
-                        Some(PlayerRef::ThatPlayer)
-                    } else {
-                        try_parse(ts, parse_player_ref).ok()
-                    };
-                    if let Some(player) = player_opt {
-                        let _ = ts.eat_phrase(&["so", "far"]);
-                        if ts.eat_phrase(&["this", "turn"]) {
-                            return Ok(ValueExpr::DamageDealtToPlayerThisTurn(player));
+                    if !noncombat_only {
+                        ts.restore(dcp);
+                        if ts.eat_phrase(&["damage", "dealt", "to"]) {
+                            let player_opt = if ts.eat_word("them") {
+                                Some(PlayerRef::ThatPlayer)
+                            } else {
+                                try_parse(ts, parse_player_ref).ok()
+                            };
+                            if let Some(player) = player_opt {
+                                let _ = ts.eat_phrase(&["so", "far"]);
+                                if ts.eat_phrase(&["this", "turn"]) {
+                                    return Ok(ValueExpr::DamageDealtToPlayerThisTurn(player));
+                                }
+                            }
                         }
-                        let _ = ts.eat_phrase(&["this", "way"]);
-                        return Ok(ValueExpr::PriorActionCount(
-                            PriorActionKind::DealtDamageThisWay,
-                        ));
                     }
                 }
                 ts.restore(dcp);
@@ -572,8 +574,7 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                 let _ = ts.eat_any_phrase(&[&["who", "was"], &["that", "was"]]);
                 if ts.eat_word("dealt") {
                     let combat_only = ts.eat_word("combat");
-                    if ts.eat_word("damage") {
-                        let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "way"]]);
+                    if ts.eat_phrase(&["damage", "this", "turn"]) {
                         return Ok(ValueExpr::CountPlayersWithCondition {
                             opponents_only,
                             condition: Box::new(ConditionExpr::PlayerCheck {
@@ -699,24 +700,11 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     }
     {
         let kcp = ts.checkpoint();
-        if ts.eat_phrase(&["kind", "of", "counter", "among"])
-            || ts.eat_phrase(&["kind", "of", "counter", "on"])
+        if (ts.eat_phrase(&["kind", "of", "counter", "among"])
+            || ts.eat_phrase(&["kind", "of", "counter", "on"]))
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
         {
-            if let Ok(flt) = try_parse(ts, parse_object_filter) {
-                return Ok(ValueExpr::DistinctCounterKinds(Box::new(flt)));
-            }
-            if ts.eat_tilde()
-                || ts.eat_any_phrase(&[
-                    &["it"],
-                    &["them"],
-                    &["that", "creature"],
-                    &["that", "permanent"],
-                    &["target", "creature"],
-                    &["target", "permanent"],
-                ])
-            {
-                return Ok(ValueExpr::DistinctCounterKinds(Box::default()));
-            }
+            return Ok(ValueExpr::DistinctCounterKinds(Box::new(flt)));
         }
         ts.restore(kcp);
     }

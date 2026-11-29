@@ -1636,9 +1636,6 @@ fn parse_zone_verb_frame_inner(
             super::zone_ext::parse_trailing_under_control(ts, &mut dest);
         }
         let extra_counters = super::zone_ext::parse_trailing_with_counters(ts, &mut modifiers);
-        if ts.eat_word("blocking") {
-            let _ = try_parse(ts, parse_subject_ref);
-        }
         if ts.eat_word("from") {
             from.push(parse_zone_ref(ts)?);
         }

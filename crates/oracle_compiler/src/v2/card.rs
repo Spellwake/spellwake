@@ -18,10 +18,10 @@ use crate::v2::ir::{
     CompiledCardV2, CompiledFaceV2, ConditionExpr, ConditionFlag, Cost, DelayedTriggerKind,
     Duration, Effect, EntryModifiers, FilterFlags, FilterPredicate, KeywordKind, KeywordParam,
     LoyaltyDelta, ManaCost, ManaSymbol, ModalMode, ObjectFilter, ObjectMutation, ObjectStateKind,
-    ParseError, ParseStage, PlayerActionKind, PlayerMutation, PlayerObjectTriggerKind, PlayerRef,
-    Replacement, Span, SpreeMode, StaticAbility, StaticFlagKind, StickerPayload, SubjectRef,
-    SubjectTriggerKind, TableRowPayload, TargetCount, TokenSpec, TriggerEvent, TriggerSpec,
-    ValueExpr, VarName, ZoneKind, ZoneOwner, ZoneRef,
+    ParseError, ParseStage, PlayerObjectTriggerKind, PlayerRef, Replacement, Span, SpreeMode,
+    StaticAbility, StaticFlagKind, StickerPayload, SubjectRef, SubjectTriggerKind, TableRowPayload,
+    TargetCount, TokenSpec, TriggerEvent, TriggerSpec, ValueExpr, VarName, ZoneKind, ZoneOwner,
+    ZoneRef,
 };
 use crate::v2::lexer::{TokenKind, tokenize};
 use crate::v2::parser::{TokenStream, try_parse};
@@ -615,12 +615,17 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                     continue;
                 }
                 match parse_triggered_line(line, vocab) {
-                    Ok(ab) => out.abilities.push(ab),
-                    Err(errs) => out.errors.extend(errs),
-                }
-                i += 1;
-                if next_is_bullet && line.trim_end().ends_with(EM_DASH) {
-                    let _ = collect_modal_modes(&lines, &mut i, vocab, &mut out.errors);
+                    Ok(ab) => {
+                        out.abilities.push(ab);
+                        i += 1;
+                    }
+                    Err(errs) => {
+                        out.errors.extend(errs);
+                        i += 1;
+                        if next_is_bullet && line.trim_end().ends_with(EM_DASH) {
+                            let _ = collect_modal_modes(&lines, &mut i, vocab, &mut out.errors);
+                        }
+                    }
                 }
                 continue;
             }
@@ -736,33 +741,6 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                         out.abilities.push(ab);
                         i += 1;
                         continue;
-                    } else if kws.iter().any(|k| {
-                        matches!(
-                            k.kind,
-                            KeywordKind::Suspend | KeywordKind::Kicker | KeywordKind::Multikicker
-                        )
-                    }) {
-                        let mut eff_ts =
-                            TokenStream::new(line, &toks[ts.pos..], vocab, ParseStage::Effect);
-                        if let Ok(effs) = crate::v2::clause::parse_effect_sentence(&mut eff_ts)
-                            && {
-                                let _ = eff_ts.eat_period();
-                                eff_ts.is_eof()
-                            }
-                            && effs.len() == 1
-                            && matches!(
-                                effs[0],
-                                Effect::MutatePlayer {
-                                    mutation: PlayerMutation::Action(PlayerActionKind::XCantBeZero),
-                                    ..
-                                }
-                            )
-                        {
-                            out.keywords.extend(kws);
-                            out.spell_effects.extend(effs);
-                            i += 1;
-                            continue;
-                        }
                     }
                 }
             }
@@ -1210,11 +1188,16 @@ struct BulletTransform {
     duration: Duration,
 }
 
+enum ExtraModalEffects {
+    Raw(String),
+    Parsed(Vec<Effect>),
+}
+
 struct ModalHeaderInfo {
     chooser: PlayerRef,
     count: ChoiceCount,
     optional: bool,
-    extra_effects: Option<String>,
+    extra_effects: Option<ExtraModalEffects>,
     distinct_target_players: bool,
     at_random: bool,
     bind_x: Option<ValueExpr>,
@@ -1253,7 +1236,6 @@ const MODAL_COUNT_TABLE: &[(&str, ChoiceCount)] = &[
     ("up to five", ChoiceCount::UpTo(5)),
     ("up to x", ChoiceCount::VariableX),
     ("x", ChoiceCount::VariableX),
-    ("up to that many", ChoiceCount::VariableX),
     ("that many", ChoiceCount::VariableX),
     ("any number", ChoiceCount::AnyNumber),
     ("one that hasn't been chosen", ChoiceCount::UniqueOne),
@@ -1400,7 +1382,7 @@ fn parse_modal_header(
                     chooser,
                     count,
                     optional,
-                    extra_effects: Some(second_trimmed.to_string()),
+                    extra_effects: Some(ExtraModalEffects::Raw(second_trimmed.to_string())),
                     distinct_target_players: false,
                     at_random,
                     bind_x: None,
@@ -1450,7 +1432,7 @@ fn parse_modal_header(
                 chooser,
                 count,
                 optional,
-                extra_effects: Some(second_sent.trim().to_string()),
+                extra_effects: Some(ExtraModalEffects::Raw(second_sent.trim().to_string())),
                 distinct_target_players: false,
                 at_random,
                 bind_x: None,
@@ -1538,12 +1520,14 @@ fn parse_modal_header(
                     bullet_transform: Some(bt),
                 });
             }
-            if !second_trimmed.is_empty() && parse_effect_body_str(second_trimmed, vocab).is_ok() {
+            if !second_trimmed.is_empty()
+                && let Ok(effs) = parse_effect_body_str(second_trimmed, vocab)
+            {
                 return Some(ModalHeaderInfo {
                     chooser,
                     count,
                     optional,
-                    extra_effects: Some(second_trimmed.to_string()),
+                    extra_effects: Some(ExtraModalEffects::Parsed(effs)),
                     distinct_target_players: false,
                     at_random,
                     bind_x: None,
@@ -1563,6 +1547,9 @@ fn parse_modal_header(
     if let Some(where_idx) = rest_low.find(", where x is ") {
         let core = rest_low[..where_idx].trim();
         let val_str = rest_raw[where_idx + ", where x is ".len()..].trim();
+        if core == "up to x" {
+            return None;
+        }
         let count = MODAL_COUNT_TABLE
             .iter()
             .find_map(|(k, c)| (*k == core).then_some(*c))?;
@@ -1581,7 +1568,7 @@ fn parse_modal_header(
     }
     let (core, extra_effects) = if let Some(and_idx) = rest_low.find(" and ") {
         let after = rest_raw[and_idx + 5..].trim();
-        let extra = (!after.is_empty()).then(|| after.to_string());
+        let extra = (!after.is_empty()).then(|| ExtraModalEffects::Raw(after.to_string()));
         (rest_low[..and_idx].trim(), extra)
     } else {
         (rest_low.as_str(), None)
@@ -2112,9 +2099,12 @@ fn build_modal_effects(
         )]));
     }
     if let Some(extra) = hdr.extra_effects {
-        match parse_effect_body_str(&extra, vocab) {
-            Ok(effs) => body.extend(effs),
-            Err(errs) => errors.extend(errs),
+        match extra {
+            ExtraModalEffects::Parsed(effs) => body.extend(effs),
+            ExtraModalEffects::Raw(raw) => match parse_effect_body_str(&raw, vocab) {
+                Ok(effs) => body.extend(effs),
+                Err(errs) => errors.extend(errs),
+            },
         }
     }
     if let Some(expr) = hdr.bind_x {
@@ -2284,6 +2274,9 @@ fn try_compile_restricted_equip_keyword(
         ),
         KeywordParam::FilterAndCost(flt, cost) => {
             let mut f = (**flt).clone();
+            if f.all_types.is_empty() && f.any_types.is_empty() {
+                f.any_types = CardTypeMask::CREATURE;
+            }
             if f.controller.is_none() {
                 f.controller = Some(ControllerRelation::You);
             }

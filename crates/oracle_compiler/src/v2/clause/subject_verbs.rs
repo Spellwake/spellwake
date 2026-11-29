@@ -8,9 +8,8 @@ use crate::v2::filter::{
 };
 use crate::v2::ir::{
     AnaphoraRef, CharacteristicKind, ChoiceKind, Duration, Effect, ObjectKeywordAction,
-    ObjectMutation, ObjectStateAction, ParseStage, PlayerMutation, PlayerRef, Replacement,
-    RuleRestrictionKind, ScaledPlayerAction, StaticAbility, SubjectRef, SubjectStaticRule,
-    ValueExpr,
+    ObjectMutation, ObjectStateAction, PlayerMutation, PlayerRef, Replacement, RuleRestrictionKind,
+    ScaledPlayerAction, StaticAbility, SubjectRef, SubjectStaticRule, ValueExpr,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
@@ -327,19 +326,24 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
         }
 
         let mut out = Vec::new();
+        let mut pending_amount: Option<ValueExpr> = None;
         loop {
-            let _ = ts.eat_phrase(&["an", "additional"]);
-            let amount = if ts.eat_phrase(&["double", "that"]) {
-                ValueExpr::Mul(
-                    Box::new(ValueExpr::Const(2)),
-                    Box::new(ValueExpr::PriorActionCount(
-                        crate::v2::ir::PriorActionKind::DealtDamageThisWay,
-                    )),
-                )
-            } else if ts.eat_phrase(&["that", "much"]) {
-                ValueExpr::PriorActionCount(crate::v2::ir::PriorActionKind::DealtDamageThisWay)
+            let amount = if let Some(amt) = pending_amount.take() {
+                amt
             } else {
-                parse_value_expr(ts)?
+                let _ = ts.eat_phrase(&["an", "additional"]);
+                if ts.eat_phrase(&["double", "that"]) {
+                    ValueExpr::Mul(
+                        Box::new(ValueExpr::Const(2)),
+                        Box::new(ValueExpr::PriorActionCount(
+                            crate::v2::ir::PriorActionKind::DealtDamageThisWay,
+                        )),
+                    )
+                } else if ts.eat_phrase(&["that", "much"]) {
+                    ValueExpr::PriorActionCount(crate::v2::ir::PriorActionKind::DealtDamageThisWay)
+                } else {
+                    parse_value_expr(ts)?
+                }
             };
             let _ = ts.eat_word("of");
             let _ = ts.eat_word("additional");
@@ -406,59 +410,20 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                 } else {
                     None
                 };
-                if let Some(rp) = rel_player {
-                    if ts.eat_any_phrase(&[&["who", "didn't"], &["who", "can't"]]) {
-                        let ok = if let Some(tw_idx) =
-                            super::find_phrase_index(ts.tokens, ts.pos, &["this", "way"])
-                            && tw_idx > ts.pos
-                        {
-                            let act_slice = &ts.tokens[ts.pos..tw_idx];
-                            let mut act_ts = ts.sub_stream(act_slice, ParseStage::Effect);
-                            if super::parse_sentence_top(&mut act_ts).is_ok() && act_ts.is_eof() {
-                                ts.commit_substream_eof(tw_idx + 2, &act_ts);
-                                true
-                            } else {
-                                false
-                            }
-                        } else {
-                            let _ = ts.eat_phrase(&["do", "so"]);
-                            true
-                        };
-                        if ok {
-                            out.push(Effect::ForEach {
-                                over: crate::v2::ir::ForEachDomain::EachPlayerWhoCant(rp),
-                                body: vec![Effect::DealDamage {
-                                    source: subject.clone(),
-                                    target: SubjectRef::Player(PlayerRef::ThatPlayer),
-                                    amount,
-                                    divided_by: None,
-                                }],
-                            });
-                            break;
-                        }
-                    } else if ts.eat_word("who")
-                        && let Some(tw_idx) =
-                            super::find_phrase_index(ts.tokens, ts.pos, &["this", "way"])
-                        && tw_idx > ts.pos
-                    {
-                        let act_slice = &ts.tokens[ts.pos..tw_idx];
-                        let mut act_ts = ts.sub_stream(act_slice, ParseStage::Effect);
-                        if super::player_verbs::parse_player_verb_frame(&mut act_ts, rp).is_ok()
-                            && act_ts.is_eof()
-                        {
-                            ts.commit_substream_eof(tw_idx + 2, &act_ts);
-                            out.push(Effect::ForEach {
-                                over: crate::v2::ir::ForEachDomain::EachPlayerWhoDoes(rp),
-                                body: vec![Effect::DealDamage {
-                                    source: subject.clone(),
-                                    target: SubjectRef::Player(PlayerRef::ThatPlayer),
-                                    amount,
-                                    divided_by: None,
-                                }],
-                            });
-                            break;
-                        }
-                    }
+                if let Some(rp) = rel_player
+                    && ts.eat_any_phrase(&[&["who", "didn't"], &["who", "can't"]])
+                {
+                    let _ = ts.eat_phrase(&["do", "so"]);
+                    out.push(Effect::ForEach {
+                        over: crate::v2::ir::ForEachDomain::EachPlayerWhoCant(rp),
+                        body: vec![Effect::DealDamage {
+                            source: subject.clone(),
+                            target: SubjectRef::Player(PlayerRef::ThatPlayer),
+                            amount,
+                            divided_by: None,
+                        }],
+                    });
+                    break;
                 }
                 ts.restore(wp_cp);
             }
@@ -530,23 +495,25 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             } else {
                 ts.eat_word("and")
             };
-            if has_sep
-                && {
-                    let _ = ts.eat_phrase(&["an", "additional"]);
-                    ts.eat_phrase(&["that", "much"]) || opt(ts, parse_value_expr).is_some()
-                }
-                && {
-                    let _ = ts.eat_word("additional");
-                    ts.eat_word("damage")
-                }
-            {
-                ts.restore(cp);
-                if ts.eat_comma() {
-                    let _ = ts.eat_word("and");
+            if has_sep {
+                let _ = ts.eat_phrase(&["an", "additional"]);
+                let amt_opt = if ts.eat_phrase(&["that", "much"]) {
+                    Some(ValueExpr::PriorActionCount(
+                        crate::v2::ir::PriorActionKind::DealtDamageThisWay,
+                    ))
                 } else {
-                    ts.eat_word("and");
+                    try_parse(ts, parse_value_expr).ok()
+                };
+                if let Some(next_amt) = amt_opt {
+                    let _ = ts.eat_word("additional");
+                    if ts
+                        .peek_word()
+                        .is_some_and(|w| w.eq_ignore_ascii_case("damage"))
+                    {
+                        pending_amount = Some(next_amt);
+                        continue;
+                    }
                 }
-                continue;
             }
             ts.restore(cp);
             break;
@@ -969,7 +936,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                 break;
             }
             let mut additional = false;
-            let count = if ts.eat_phrase(&["an", "additional"]) {
+            let mut count = if ts.eat_phrase(&["an", "additional"]) {
                 additional = true;
                 ValueExpr::Const(1)
             } else if ts.eat_any_word(&["a", "an"]) {
@@ -987,7 +954,15 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                 && ts.eat_any_word(&["counters", "counter"])
                 && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]])
             {
-                let _ = ts.eat_rounded_modifier();
+                if let ValueExpr::Div { rounding, .. } = &mut count
+                    && let Some(round_up) = ts.eat_rounded_modifier()
+                {
+                    *rounding = if round_up {
+                        crate::ast::Rounding::Up
+                    } else {
+                        crate::ast::Rounding::Down
+                    };
+                }
                 let cond = if ts.eat_word("if") {
                     opt(ts, parse_condition)
                 } else {
@@ -1964,24 +1939,29 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                     None
                 };
                 let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
-                let flt = match subject {
-                    SubjectRef::Group(f) | SubjectRef::All(f) | SubjectRef::Each(f) => *f,
-                    _ => crate::v2::ir::ObjectFilter {
+                let flt = match &subject {
+                    SubjectRef::Group(f) | SubjectRef::All(f) | SubjectRef::Each(f) => {
+                        Some((**f).clone())
+                    }
+                    SubjectRef::Anaphora(AnaphoraRef::TheCopy) => None,
+                    _ => Some(crate::v2::ir::ObjectFilter {
                         any_spell: true,
                         ..Default::default()
-                    },
+                    }),
                 };
-                return Ok(vec![apply_continuous(
-                    StaticAbility::CostModifier {
-                        subject: flt,
-                        delta,
-                        less,
-                        scale,
-                        min_mana: None,
-                        condition: cond,
-                    },
-                    duration,
-                )]);
+                if let Some(flt) = flt {
+                    return Ok(vec![apply_continuous(
+                        StaticAbility::CostModifier {
+                            subject: flt,
+                            delta,
+                            less,
+                            scale,
+                            min_mana: None,
+                            condition: cond,
+                        },
+                        duration,
+                    )]);
+                }
             }
         }
         ts.restore(ccp);

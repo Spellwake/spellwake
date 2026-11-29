@@ -593,7 +593,7 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
     }
 
     // 0a1. `[You may] reveal the first card you draw (each turn | on each of your turns) [as you draw it]. Whenever you reveal <flt> this way, <body...>`
-    // (`Keranos, God of Storms`, `Primitive Etchings`, `Rowen`, `Inquisitor Eisenhorn`, `God-Eternal Kefnet`)
+    // (`Keranos, God of Storms`, `Primitive Etchings`, `Rowen`, `Inquisitor Eisenhorn`)
     {
         let rcp = ts.checkpoint();
         let optional = ts.eat_phrase(&["you", "may"]);
@@ -649,65 +649,6 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                                 let _ = ts.eat_period();
                                 continue;
                             }
-                            // `copy that card and you may cast the copy` (`God-Eternal Kefnet`)
-                            let mut ksub = ts.sub_stream(sl, crate::v2::ir::ParseStage::Effect);
-                            if ksub.eat_phrase(&["copy", "that", "card", "and"])
-                                && ksub.eat_phrase(&["you", "may", "cast", "the", "copy"])
-                                && ksub.is_eof()
-                            {
-                                branch_body.push(crate::v2::ir::Effect::CopyObject {
-                                    actor: PlayerRef::You,
-                                    subject: SubjectRef::Anaphora(
-                                        crate::v2::ir::AnaphoraRef::ThatCard,
-                                    ),
-                                    count: ValueExpr::Const(1),
-                                    modifiers: crate::v2::ir::EntryModifiers::default(),
-                                    exceptions: Vec::new(),
-                                });
-                                branch_body.push(crate::v2::ir::Effect::Optional {
-                                    actor: PlayerRef::You,
-                                    body: vec![crate::v2::ir::Effect::MutatePlayer {
-                                        player: PlayerRef::You,
-                                        mutation:
-                                            crate::v2::ir::PlayerMutation::GrantPlayPermission {
-                                                cast_only: true,
-                                                subject: Box::new(SubjectRef::Anaphora(
-                                                    crate::v2::ir::AnaphoraRef::TheCopy,
-                                                )),
-                                                free: false,
-                                            },
-                                        duration: crate::v2::ir::Duration::Instant,
-                                    }],
-                                });
-                                ts.commit_substream_eof(end, &ksub);
-                                let _ = ts.eat_period();
-                                continue;
-                            }
-                            // `That copy costs {M} less to cast` (`God-Eternal Kefnet`)
-                            let mut csub = ts.sub_stream(sl, crate::v2::ir::ParseStage::Static);
-                            if csub.eat_phrase(&["that", "copy", "costs"])
-                                && let Some(delta) = csub.eat_mana_cost()
-                                && csub.eat_phrase(&["less", "to", "cast"])
-                                && csub.is_eof()
-                            {
-                                branch_body.push(crate::v2::ir::Effect::ApplyContinuous {
-                                    effect: Box::new(crate::v2::ir::StaticAbility::CostModifier {
-                                        subject: ObjectFilter {
-                                            any_spell: true,
-                                            ..Default::default()
-                                        },
-                                        delta,
-                                        less: true,
-                                        scale: None,
-                                        min_mana: None,
-                                        condition: None,
-                                    }),
-                                    duration: crate::v2::ir::Duration::Instant,
-                                });
-                                ts.commit_substream_eof(end, &csub);
-                                let _ = ts.eat_period();
-                                continue;
-                            }
                             branch_body.clear();
                             break;
                         }
@@ -725,7 +666,7 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                         });
                     }
                     if !branches.is_empty() && eat_period_eof(ts) {
-                        let mut seq = vec![crate::v2::ir::Effect::ZoneOp {
+                        let mut reveal_and_branches = vec![crate::v2::ir::Effect::ZoneOp {
                             actor: PlayerRef::You,
                             op: crate::v2::ir::ZoneOpKind::Reveal,
                             subject: SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatCard),
@@ -735,13 +676,28 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                             except: None,
                             count: None,
                         }];
-                        seq.extend(branches);
+                        reveal_and_branches.extend(branches);
+                        let mut instead = vec![crate::v2::ir::Effect::ZoneOp {
+                            actor: PlayerRef::You,
+                            op: crate::v2::ir::ZoneOpKind::Draw,
+                            subject: SubjectRef::Player(PlayerRef::You),
+                            from: Vec::new(),
+                            to: None,
+                            modifiers: crate::v2::ir::EntryModifiers::default(),
+                            except: None,
+                            count: Some(crate::v2::ir::CountSpec {
+                                count: ValueExpr::Const(1),
+                                up_to: false,
+                                any_number: false,
+                            }),
+                        }];
+                        instead.extend(wrap_optional(optional, reveal_and_branches));
                         let inner = Replacement::EventInstead {
                             event: TriggerEvent::NthCardDrawn {
                                 player: PlayerRef::You,
                                 nth: 1,
                             },
-                            instead: wrap_optional(optional, seq),
+                            instead,
                         };
                         let cond = your_turn_only.then_some(crate::v2::ir::ConditionExpr::Flag(
                             crate::v2::ir::ConditionFlag::IsYourTurn,
@@ -939,11 +895,13 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                 if ts.eat_phrase(&["draw", "a", "card", "each", "turn"])
                     && ts.eat_word("except")
                     && ts.eat_phrase(&["the", "first", "card"])
-                    && try_parse(ts, crate::v2::filter::parse_player_ref).is_ok()
+                    && let Ok(p1) = try_parse(ts, crate::v2::filter::parse_player_ref)
+                    && p1 == PlayerRef::You
                     && ts.eat_any_word(&["draw", "draws"])
                     && ts.eat_phrase(&["during", "each", "of", "your", "draw", "steps"])
                     && ts.eat_comma()
-                    && try_parse(ts, crate::v2::filter::parse_player_ref).is_ok()
+                    && let Ok(p2) = try_parse(ts, crate::v2::filter::parse_player_ref)
+                    && p2 == PlayerRef::You
                     && ts.eat_any_word(&["draw", "draws"])
                     && let Some(n) = ts.next_number(false)
                     && n >= 2

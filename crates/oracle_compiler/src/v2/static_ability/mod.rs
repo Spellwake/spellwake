@@ -1060,23 +1060,22 @@ fn find_otherwise_split(
 fn parse_retain_attachment_sentence(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
     let rcp = ts.checkpoint();
     if ts.eat_phrase(&["this", "effect", "doesn't", "remove"]) {
-        if ts.eat_tilde() {
-            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
-        }
-        let acp = ts.checkpoint();
-        if try_parse(ts, parse_object_filter).is_ok()
-            && ts.eat_phrase(&["that", "are", "already", "attached", "to", "it"])
+        if ts.eat_tilde()
+            || (ts.eat_phrase(&["auras", "already", "attached", "to"])
+                && (ts.eat_word("it") || ts.eat_tilde()))
+            || ts.eat_phrase(&["auras", "that", "are", "already", "attached", "to", "it"])
         {
             return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
         }
-        ts.restore(acp);
-        if ts.eat_phrase(&["auras", "already", "attached", "to"])
-            && opt(ts, parse_subject_ref).is_some()
-        {
-            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
-        }
-        ts.restore(acp);
         if ts.eat_word("auras") {
+            let acp = ts.checkpoint();
+            if ts.eat_phrase(&["and", "equipment"]) {
+                let _ = ts.eat_phrase(&["you", "control"]);
+                if ts.eat_phrase(&["that", "are", "already", "attached", "to", "it"]) {
+                    return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+                }
+                ts.restore(acp);
+            }
             return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
         }
     }

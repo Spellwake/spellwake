@@ -29,10 +29,10 @@ use super::{
 
 /// Parse extended leading sentence forms before general clause dispatch.
 pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
-    // 1. Reflexive triggers: `When they do, <body>`, `When you pay this cost one or more times, <body>`, `When/Whenever damage [...] is prevented this way [this turn], <body>`, ...
+    // 1. Reflexive triggers: `When they do, <body>`, `When you pay this cost one or more times, <body>`, `When/Whenever damage is prevented this way, <body>`, ...
     {
         let cp = ts.checkpoint();
-        let mut matched = ts.eat_any_phrase(&[
+        let matched = ts.eat_any_phrase(&[
             &["when", "they", "do"],
             &["when", "that", "player", "does"],
             &["when", "a", "player", "does"],
@@ -40,56 +40,18 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             &["when", "it", "connives", "this", "way"],
             &["when", "it", "explores", "this", "way"],
             &["when", "it", "deals", "excess", "damage", "this", "way"],
-        ]);
-        if !matched {
-            ts.restore(cp);
-            matched = ts.eat_phrase(&["when", "you", "pay", "this"])
-                && ts.eat_word("cost")
-                && ts.eat_phrase(&["one", "or", "more", "times"]);
-        }
-        if !matched {
-            ts.restore(cp);
-            matched = ts.eat_phrase(&["when", "excess", "damage", "is", "dealt", "to"])
-                && try_parse(ts, parse_subject_ref).is_ok()
-                && ts.eat_phrase(&["this", "way"]);
-        }
-        if !matched {
-            ts.restore(cp);
-            matched = ts.eat_phrase(&["when", "you", "reveal"])
+            &["when", "damage", "is", "prevented", "this", "way"],
+            &["whenever", "damage", "is", "prevented", "this", "way"],
+            &[
+                "when", "you", "pay", "this", "cost", "one", "or", "more", "times",
+            ],
+        ]) || (ts.eat_phrase(&["when", "excess", "damage", "is", "dealt", "to"])
+            && try_parse(ts, parse_subject_ref).is_ok()
+            && ts.eat_phrase(&["this", "way"]))
+            || (ts.eat_phrase(&["when", "you", "reveal"])
                 && ts.eat_any_word(&["a", "an"])
                 && try_parse(ts, parse_object_filter).is_ok()
-                && ts.eat_phrase(&["this", "way"]);
-        }
-        if !matched {
-            ts.restore(cp);
-            matched = ts.eat_word("when")
-                && try_parse(ts, parse_object_filter).is_ok()
-                && ts.eat_phrase(&["is", "put", "onto", "the", "battlefield"])
-                && ts.eat_phrase(&["this", "way"]);
-        }
-        if !matched {
-            ts.restore(cp);
-            matched = ts.eat_phrase(&["when", "one", "or", "more"])
-                && try_parse(ts, parse_object_filter).is_ok()
-                && ts.eat_any_phrase(&[
-                    &["become", "attached", "to"],
-                    &["becomes", "attached", "to"],
-                ])
-                && try_parse(ts, parse_subject_ref).is_ok()
-                && ts.eat_phrase(&["this", "way"]);
-        }
-        if !matched {
-            ts.restore(cp);
-            matched = ts.eat_any_word(&["when", "whenever"]) && ts.eat_word("damage") && {
-                if ts.eat_word("from") {
-                    let _ = try_parse(ts, parse_object_filter);
-                }
-                ts.eat_phrase(&["is", "prevented", "this", "way"]) && {
-                    let _ = ts.eat_phrase(&["this", "turn"]);
-                    true
-                }
-            };
-        }
+                && ts.eat_phrase(&["this", "way"]));
         if matched
             && ts.eat_comma()
             && let Ok(body) = try_parse(ts, parse_sentence_top)
@@ -121,24 +83,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
     // 1a2. Extended inline delayed triggers inside effect clauses (`When/Whenever ...`)
     {
         let cp = ts.checkpoint();
-        // `Whenever a card is drawn this way, <body>` (`Explosion of Riches`)
-        if ts.eat_phrase(&["whenever", "a", "card", "is", "drawn", "this", "way"])
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
-        {
-            return Ok(vec![Effect::DelayedTrigger {
-                trigger: DelayedTriggerKind::Event(TriggerSpec {
-                    events: vec![TriggerEvent::PlayerAction {
-                        player: PlayerRef::AnyPlayer,
-                        action: crate::v2::ir::PlayerTriggerKind::CardDrawn,
-                    }],
-                    intervening_if: None,
-                }),
-                body,
-            }]);
-        }
-        ts.restore(cp);
-        // `Whenever (either|any) of those creatures deals combat damage [to a player] [this combat | this turn], <body>`
+        // `Whenever (either|any) of those creatures deals combat damage [to a player], <body>`
         if ts.eat_any_phrase(&[
             &["whenever", "either", "of", "those", "creatures"],
             &["whenever", "any", "of", "those", "creatures"],
@@ -149,7 +94,6 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             } else {
                 None
             };
-            let _ = ts.eat_any_phrase(&[&["this", "combat"], &["this", "turn"]]);
             if ts.eat_comma()
                 && let Ok(body) = try_parse(ts, parse_sentence_top)
             {
@@ -218,68 +162,7 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             }
         }
         ts.restore(cp);
-        // `Whenever that creature is dealt damage by <flt> this turn, <body>` (`Glyph of Life`)
-        if ts.eat_phrase(&[
-            "whenever", "that", "creature", "is", "dealt", "damage", "by",
-        ]) && try_parse(ts, parse_object_filter).is_ok()
-            && ts.eat_phrase(&["this", "turn"])
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
-        {
-            return Ok(vec![Effect::DelayedTrigger {
-                trigger: DelayedTriggerKind::Event(TriggerSpec {
-                    events: vec![TriggerEvent::DealtDamage {
-                        subject: SubjectRef::Anaphora(AnaphoraRef::ThatCreature),
-                        combat_only: false,
-                    }],
-                    intervening_if: None,
-                }),
-                body,
-            }]);
-        }
-        ts.restore(cp);
-        // `Whenever a creature dealt damage by that creature dies this turn, <body>` (`Touch of Moonglove`)
-        if ts.eat_phrase(&["whenever", "a", "creature", "dealt", "damage", "by"])
-            && try_parse(ts, parse_subject_ref).is_ok()
-            && ts.eat_phrase(&["dies", "this", "turn"])
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
-        {
-            return Ok(vec![Effect::DelayedTrigger {
-                trigger: DelayedTriggerKind::Event(TriggerSpec {
-                    events: vec![TriggerEvent::Dies {
-                        subject: SubjectRef::Group(Box::new(ObjectFilter {
-                            any_types: CardTypeMask::CREATURE,
-                            ..Default::default()
-                        })),
-                    }],
-                    intervening_if: None,
-                }),
-                body,
-            }]);
-        }
-        ts.restore(cp);
-        // `When you cast ~ from your hand, <body>` (`Banish into Fable`)
-        if ts.eat_phrase(&["when", "you", "cast"])
-            && ts.eat_tilde()
-            && ts.eat_phrase(&["from", "your", "hand"])
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
-        {
-            return Ok(vec![Effect::DelayedTrigger {
-                trigger: DelayedTriggerKind::Event(TriggerSpec {
-                    events: vec![TriggerEvent::SpellCast {
-                        caster: PlayerRef::You,
-                        spell: None,
-                        from_outside_hand: false,
-                    }],
-                    intervening_if: None,
-                }),
-                body,
-            }]);
-        }
-        ts.restore(cp);
-        // `When you next activate an [exhaust|loyalty] ability [that isn't a mana ability] [dur] [by spending <N> or more mana to activate it], <body>`
+        // `When you next activate an [exhaust|loyalty|activated] ability [that isn't a mana ability], <body>`
         if ts.eat_phrase(&["when", "you", "next", "activate"]) {
             let _ = ts.eat_any_word(&["a", "an"]);
             let is_exhaust = ts.eat_word("exhaust");
@@ -290,16 +173,6 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             if ts.eat_word("ability") {
                 let non_mana_only = ts.eat_phrase(&["that", "isn't", "a", "mana", "ability"])
                     || crate::v2::static_ability::eat_except_mana_abilities(ts);
-                let _ = parse_trailing_duration(ts);
-                let spend_cp = ts.checkpoint();
-                if ts.eat_phrase(&["by", "spending"])
-                    && ts.next_number(false).is_some()
-                    && ts.eat_phrase(&["or", "more", "mana"])
-                {
-                    let _ = ts.eat_phrase(&["to", "activate", "it"]);
-                } else {
-                    ts.restore(spend_cp);
-                }
                 if ts.eat_comma()
                     && let Ok(body) = try_parse(ts, parse_sentence_top)
                 {
@@ -330,73 +203,25 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             }
         }
         ts.restore(cp);
-        // `When you next cast an instant spell, cast a sorcery spell, or activate a loyalty ability this turn, <body>` (`Repeated Reverberation`)
-        if ts.eat_phrase(&["when", "you", "next", "cast", "an", "instant", "spell"])
-            && ts.eat_comma()
-            && ts.eat_phrase(&["cast", "a", "sorcery", "spell"])
-            && ts.eat_comma()
-            && ts.eat_phrase(&["or", "activate", "a", "loyalty", "ability"])
-        {
-            let _ = parse_trailing_duration(ts);
-            if ts.eat_comma()
-                && let Ok(body) = try_parse(ts, parse_sentence_top)
-            {
-                return Ok(vec![Effect::DelayedTrigger {
-                    trigger: DelayedTriggerKind::Event(TriggerSpec {
-                        events: vec![
-                            TriggerEvent::SpellCast {
-                                caster: PlayerRef::You,
-                                spell: Some(ObjectFilter {
-                                    any_types: CardTypeMask::INSTANT,
-                                    any_spell: true,
-                                    ..Default::default()
-                                }),
-                                from_outside_hand: false,
-                            },
-                            TriggerEvent::SpellCast {
-                                caster: PlayerRef::You,
-                                spell: Some(ObjectFilter {
-                                    any_types: CardTypeMask::SORCERY,
-                                    any_spell: true,
-                                    ..Default::default()
-                                }),
-                                from_outside_hand: false,
-                            },
-                            TriggerEvent::PlayerAction {
-                                player: PlayerRef::You,
-                                action: crate::v2::ir::PlayerTriggerKind::LoyaltyAbilityActivated,
-                            },
-                        ],
-                        intervening_if: None,
-                    }),
-                    body,
-                }]);
-            }
-        }
-        ts.restore(cp);
-        // `When <player> cast(s) <spell_flt> [for the first time] [dur], <body>` (`Medomai's Prophecy`, etc.)
+        // `When <player> cast(s) <spell_flt>, <body>`
         if ts.eat_word("when")
             && let Ok(caster) = try_parse(ts, crate::v2::filter::parse_player_ref)
             && ts.eat_any_word(&["cast", "casts"])
             && let Ok(spell_flt) = try_parse(ts, parse_object_filter)
+            && ts.eat_comma()
+            && let Ok(body) = try_parse(ts, parse_sentence_top)
         {
-            let _ = ts.eat_phrase(&["for", "the", "first", "time"]);
-            let _ = parse_trailing_duration(ts);
-            if ts.eat_comma()
-                && let Ok(body) = try_parse(ts, parse_sentence_top)
-            {
-                return Ok(vec![Effect::DelayedTrigger {
-                    trigger: DelayedTriggerKind::Event(TriggerSpec {
-                        events: vec![TriggerEvent::SpellCast {
-                            caster,
-                            spell: Some(spell_flt),
-                            from_outside_hand: false,
-                        }],
-                        intervening_if: None,
-                    }),
-                    body,
-                }]);
-            }
+            return Ok(vec![Effect::DelayedTrigger {
+                trigger: DelayedTriggerKind::Event(TriggerSpec {
+                    events: vec![TriggerEvent::SpellCast {
+                        caster,
+                        spell: Some(spell_flt),
+                        from_outside_hand: false,
+                    }],
+                    intervening_if: None,
+                }),
+                body,
+            }]);
         }
         ts.restore(cp);
     }
@@ -2338,42 +2163,14 @@ pub(super) fn parse_player_relative_clause(
         &["who", "sacrificed"],
         &["who", "discarded"],
         &["who", "drew"],
-    ]) {
-        if let Some(tw_idx) = find_phrase_index(ts.tokens, ts.pos, &["this", "way"])
-            && tw_idx > ts.pos
-            && tw_idx + 2 < ts.tokens.len()
-        {
-            let obj_slice = &ts.tokens[ts.pos..tw_idx];
-            let mut obj_ts = ts.sub_stream(obj_slice, ParseStage::Effect);
-            if parse_subject_ref(&mut obj_ts).is_ok() && obj_ts.is_eof() {
-                ts.commit_substream_eof(tw_idx + 2, &obj_ts);
-                let is_may = ts.eat_word("may");
-                if let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, player)) {
-                    let inner = if is_may {
-                        vec![Effect::Optional {
-                            actor: PlayerRef::ThatPlayer,
-                            body,
-                        }]
-                    } else {
-                        body
-                    };
-                    return Ok((
-                        vec![Effect::ForEach {
-                            over: ForEachDomain::EachPlayerWhoDoes(player),
-                            body: inner,
-                        }],
-                        Some(player),
-                    ));
-                }
-            }
-        }
-        ts.restore(cp);
-        if ts.eat_any_phrase(&[
-            &["who", "sacrificed"],
-            &["who", "discarded"],
-            &["who", "drew"],
-        ]) && try_parse(ts, parse_subject_ref).is_ok()
-        {
+    ]) && let Some(tw_idx) = find_phrase_index(ts.tokens, ts.pos, &["this", "way"])
+        && tw_idx > ts.pos
+        && tw_idx + 2 < ts.tokens.len()
+    {
+        let obj_slice = &ts.tokens[ts.pos..tw_idx];
+        let mut obj_ts = ts.sub_stream(obj_slice, ParseStage::Effect);
+        if parse_subject_ref(&mut obj_ts).is_ok() && obj_ts.is_eof() {
+            ts.commit_substream_eof(tw_idx + 2, &obj_ts);
             let is_may = ts.eat_word("may");
             if let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, player)) {
                 let inner = if is_may {
@@ -2396,72 +2193,35 @@ pub(super) fn parse_player_relative_clause(
     }
     ts.restore(cp);
 
-    // 3. `<player> who was dealt [combat] damage by <subj> this turn (<verb> | can't ...)`
-    if ts.eat_phrase(&["who", "was", "dealt"]) {
-        let _ = ts.eat_word("combat");
-        if ts.eat_phrase(&["damage", "by"])
-            && let Ok(src_subj) = try_parse(ts, parse_subject_ref)
-            && ts.eat_phrase(&["this", "turn"])
-        {
-            let body_opt =
-                if let Ok((b, ())) = try_parse(ts, |s| parse_player_verb_frame(s, player)) {
-                    Some(b)
-                } else if ts.eat_word("can't") {
-                    try_parse(ts, |s| {
-                        super::subject_combat::parse_subject_cant(s, SubjectRef::Player(player))
-                    })
-                    .ok()
-                } else {
-                    None
-                };
-            if let Some(body) = body_opt {
-                let src_flt = match src_subj {
-                    SubjectRef::Group(f) | SubjectRef::All(f) | SubjectRef::Each(f) => f,
-                    _ => Box::default(),
-                };
-                return Ok((
-                    vec![Effect::ForEach {
-                        over: ForEachDomain::PlayersMatching(Box::new(
-                            SubjectRef::PlayersDealtCombatDamageBy {
-                                player,
-                                source: src_flt,
-                                this_game: false,
-                            },
-                        )),
-                        body,
-                    }],
-                    Some(player),
-                ));
-            }
-        }
-    }
-    ts.restore(cp);
-
-    // 3b. `<player> other than (<player2> | ~'s owner | its controller) [each] [may] <verb>` (`Crown of Doom`, `Death by Dragons`)
-    if ts.eat_phrase(&["other", "than"]) {
-        let excluded_ok = (ts.eat_tilde() && ts.eat_phrase(&["'s", "owner"]))
-            || (ts.eat_tilde() && ts.eat_phrase(&["'s", "controller"]))
-            || ts.eat_any_phrase(&[&["its", "owner"], &["its", "controller"]])
-            || try_parse(ts, crate::v2::filter::parse_player_ref).is_ok();
-        if excluded_ok {
-            let _ = ts.eat_word("each");
-            let optional = ts.eat_word("may");
-            let eff_player = if player == PlayerRef::EachPlayer {
-                PlayerRef::EachOtherPlayer
-            } else {
-                player
-            };
-            if let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, eff_player)) {
-                let effs = if optional {
-                    vec![Effect::Optional {
-                        actor: eff_player,
-                        body,
-                    }]
-                } else {
-                    body
-                };
-                return Ok((effs, Some(eff_player)));
-            }
+    // 3. `<player> who was dealt combat damage by <flt> this turn (<verb> | can't ...)`
+    if ts.eat_phrase(&["who", "was", "dealt", "combat", "damage", "by"])
+        && let Ok(src_flt) = try_parse(ts, parse_object_filter)
+        && ts.eat_phrase(&["this", "turn"])
+    {
+        let body_opt = if let Ok((b, ())) = try_parse(ts, |s| parse_player_verb_frame(s, player)) {
+            Some(b)
+        } else if ts.eat_word("can't") {
+            try_parse(ts, |s| {
+                super::subject_combat::parse_subject_cant(s, SubjectRef::Player(player))
+            })
+            .ok()
+        } else {
+            None
+        };
+        if let Some(body) = body_opt {
+            return Ok((
+                vec![Effect::ForEach {
+                    over: ForEachDomain::PlayersMatching(Box::new(
+                        SubjectRef::PlayersDealtCombatDamageBy {
+                            player,
+                            source: Box::new(src_flt),
+                            this_game: false,
+                        },
+                    )),
+                    body,
+                }],
+                Some(player),
+            ));
         }
     }
     ts.restore(cp);

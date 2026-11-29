@@ -561,20 +561,24 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
     }
     {
         let pcp = ts.checkpoint();
-        if try_parse(ts, parse_player_ref).is_ok()
-            && ts.eat_any_word(&["haven't", "hasn't", "didn't"])
+        if ts.eat_word("you")
+            && ts.eat_any_word(&["haven't", "didn't"])
             && ts.eat_any_word(&["cast", "played"])
-            && ts.eat_any_phrase(&[
-                &["the", "card"],
-                &["that", "card"],
-                &["that", "spell"],
-                &["it"],
-                &["them"],
-            ])
+            && let Some(anaphora) = if ts.eat_any_phrase(&[&["the", "card"], &["that", "card"]]) {
+                Some(AnaphoraRef::ThatCard)
+            } else if ts.eat_phrase(&["that", "spell"]) {
+                Some(AnaphoraRef::ThatSpell)
+            } else if ts.eat_word("it") {
+                Some(AnaphoraRef::It)
+            } else if ts.eat_word("them") {
+                Some(AnaphoraRef::Them)
+            } else {
+                None
+            }
             && at_cond_boundary(ts)
         {
             return Ok(not_cond(ConditionExpr::SubjectCheck {
-                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                subject: Box::new(SubjectRef::Anaphora(anaphora)),
                 kind: SubjectConditionKind::WasCast,
             }));
         }
@@ -1488,14 +1492,27 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         }
         ts.restore(ecp);
     }
-    // `<player> don't/didn't/doesn't put <subj> <zone_dest> [this way]`
+    // `you don't/didn't put (it | them | that card | the card | the revealed card | a card) <zone_dest> [this way]`
     {
         let cp = ts.checkpoint();
-        if try_parse(ts, parse_player_ref).is_ok()
-            && ts.eat_any_word(&["don't", "didn't", "doesn't"])
-            && ts.eat_word("put")
-            && try_parse(ts, parse_subject_ref).is_ok()
-            && let Ok((dest, _)) = try_parse(ts, crate::v2::filter::parse_zone_dest)
+        if ts.eat_any_phrase(&[&["you", "don't", "put"], &["you", "didn't", "put"]])
+            && ts.eat_any_phrase(&[
+                &["the", "revealed", "card"],
+                &["the", "card"],
+                &["that", "card"],
+                &["a", "card"],
+                &["it"],
+                &["them"],
+            ])
+            && let Ok((dest, mods)) = try_parse(ts, crate::v2::filter::parse_zone_dest)
+            && mods == crate::v2::ir::EntryModifiers::default()
+            && dest.library_position.is_none()
+            && dest.library_order.is_none()
+            && dest.under_control.is_none()
+            && matches!(
+                dest.owner,
+                ZoneOwner::Default | ZoneOwner::Any | ZoneOwner::You | ZoneOwner::ItsOwner
+            )
         {
             let _ = ts.eat_phrase(&["this", "way"]);
             return Ok(ConditionExpr::EventCheck(EventCheckKind::DidntPutInZone(

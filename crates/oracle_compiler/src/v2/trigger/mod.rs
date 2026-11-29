@@ -274,37 +274,11 @@ fn merge_cond(prev: Option<ConditionExpr>, next: ConditionExpr) -> ConditionExpr
 
 fn parse_optional_intervening_if(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
     let cp = ts.checkpoint();
-    if ts.eat_comma() && ts.eat_word("if") {
-        // Per-permanent/creature first-time-this-turn clauses (`if it's the first time [<kind>] counters have been put on that permanent/creature this turn`,
-        // `if it's the first time that creature/permanent has become tapped this turn`) — match before `parse_condition`
-        // consumes bare `it's the first time`.
-        {
-            let fcp = ts.checkpoint();
-            if ts.eat_phrase(&["it's", "the", "first", "time"]) {
-                let inner_cp = ts.checkpoint();
-                let _ = opt(ts, parse_counter_kind);
-                if ts.eat_any_word(&["counters", "counter"])
-                    && ts.eat_any_phrase(&[
-                        &["have", "been", "put", "on"],
-                        &["has", "been", "put", "on"],
-                    ])
-                    && ts.eat_any_phrase(&[&["that", "permanent"], &["that", "creature"]])
-                    && ts.eat_phrase(&["this", "turn"])
-                {
-                    return Some(ConditionExpr::Flag(ConditionFlag::FirstTimeEachTurn));
-                }
-                ts.restore(inner_cp);
-                if ts.eat_any_phrase(&[&["that", "creature"], &["that", "permanent"]])
-                    && ts.eat_phrase(&["has", "become", "tapped", "this", "turn"])
-                {
-                    return Some(ConditionExpr::Flag(ConditionFlag::FirstTimeEachTurn));
-                }
-            }
-            ts.restore(fcp);
-        }
-        if let Ok(c) = parse_condition(ts) {
-            return Some(c);
-        }
+    if ts.eat_comma()
+        && ts.eat_word("if")
+        && let Ok(c) = parse_condition(ts)
+    {
+        return Some(c);
     }
     ts.restore(cp);
     None

@@ -914,11 +914,7 @@ pub(super) fn parse_player_or_subject_condition(
                 }
                 ts.restore(hcp);
             }
-            if ts.eat_phrase(&["has", "the", "chosen", "name"])
-                || (ts.eat_phrase(&["has", "the", "name"])
-                    && try_parse(ts, parse_player_ref).is_ok()
-                    && ts.eat_word("chose"))
-            {
+            if ts.eat_phrase(&["has", "the", "chosen", "name"]) {
                 return Ok(ConditionExpr::SubjectCheck {
                     subject: Box::new(subj),
                     kind: SubjectConditionKind::HasChosenName,
@@ -1549,7 +1545,7 @@ pub(super) fn parse_player_or_subject_condition(
                         }),
                     });
                 }
-                // `<subj> has the (greatest|least) <stat> [among <flt>] or is tied for [the] (greatest|least) [<stat>] [among <flt>]`
+                // `<subj> has the (greatest|least) <stat> or is tied for [the] (greatest|least) [<stat>]`
                 if let Some(cond) = parse_extreme_stat_tied_tail(ts) {
                     return Ok(cond);
                 }
@@ -1823,10 +1819,6 @@ fn parse_extreme_stat_tied_tail(ts: &mut TokenStream<'_>) -> Option<ConditionExp
         ts.restore(cp);
         return None;
     };
-    if ts.eat_word("among") && try_parse(ts, parse_object_filter).is_err() {
-        ts.restore(cp);
-        return None;
-    }
     let tied = ts.eat_any_phrase(&[
         &["or", "is", "tied", "for"],
         &["or", "was", "tied", "for"],
@@ -1845,8 +1837,9 @@ fn parse_extreme_stat_tied_tail(ts: &mut TokenStream<'_>) -> Option<ConditionExp
         ts.restore(cp);
         return None;
     }
-    let _ = eat_stat_kind(ts);
-    if ts.eat_word("among") && try_parse(ts, parse_object_filter).is_err() {
+    if let Some(stat2) = eat_stat_kind(ts)
+        && stat2 != stat
+    {
         ts.restore(cp);
         return None;
     }

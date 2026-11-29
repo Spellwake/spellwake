@@ -433,6 +433,182 @@ fn try_merge_round_up_each_time_sentence(
     false
 }
 
+/// Lossless expansion for follow-up sentences of the form:
+/// `[Then] repeat this process for <flt> with mana values <N1>[, <N2>]* and <Nk>.`
+/// (e.g. `Firemind's Foresight`). Clones the preceding sentence's effect sequence once per
+/// listed mana value, replacing only the `ManaValue == _` bound on matching zone operations.
+fn try_expand_repeat_process_for_mana_values(
+    out: &mut Vec<Effect>,
+    prev_sentence_start: usize,
+    slice: &[Token<'_>],
+    source: &str,
+    vocab: &Vocabulary,
+) -> bool {
+    let prev = &out[prev_sentence_start..];
+    if prev.is_empty() {
+        return false;
+    }
+    let end_trim = if matches!(slice.last().map(|t| &t.kind), Some(TokenKind::Period)) {
+        slice.len() - 1
+    } else {
+        slice.len()
+    };
+    let mut ts = TokenStream::new(source, &slice[..end_trim], vocab, ParseStage::Effect);
+    if ts.eat_word("then") {
+        let _ = ts.eat_comma();
+    }
+    if !ts.eat_phrase(&["repeat", "this", "process", "for"]) {
+        return false;
+    }
+    let Some(wmv_idx) = find_phrase_index(ts.tokens, ts.pos, &["with", "mana", "values"]) else {
+        return false;
+    };
+    if wmv_idx <= ts.pos {
+        return false;
+    }
+    let mut flt_ts = ts.sub_stream(&ts.tokens[ts.pos..wmv_idx], ParseStage::Effect);
+    let Ok(base_flt) = try_parse(&mut flt_ts, parse_object_filter) else {
+        return false;
+    };
+    if !flt_ts.is_eof() {
+        return false;
+    }
+    ts.commit_substream_eof(wmv_idx + 3, &flt_ts);
+    let mut values = Vec::new();
+    loop {
+        if !values.is_empty() {
+            let sep_cp = ts.checkpoint();
+            let had_comma = ts.eat_comma();
+            let had_and = ts.eat_word("and");
+            if !had_comma && !had_and {
+                ts.restore(sep_cp);
+                break;
+            }
+        }
+        let Some(n) = ts.next_number(false) else {
+            return false;
+        };
+        values.push(n);
+        if ts.is_eof() {
+            break;
+        }
+    }
+    if values.is_empty() || !ts.is_eof() {
+        return false;
+    }
+    let template = prev.to_vec();
+    let mut expanded = Vec::with_capacity(template.len() * values.len());
+    for mv in values {
+        let mut step = template.clone();
+        let mut replaced_any = false;
+        for eff in &mut step {
+            if let Effect::ZoneOp { subject, .. } = eff {
+                let flt_opt = match subject {
+                    SubjectRef::Group(f)
+                    | SubjectRef::Counted { filter: f, .. }
+                    | SubjectRef::TargetObject { filter: f, .. } => Some(f.as_mut()),
+                    _ => None,
+                };
+                if let Some(flt) = flt_opt
+                    && flt.any_types == base_flt.any_types
+                    && flt.all_types == base_flt.all_types
+                    && flt.forbidden_types == base_flt.forbidden_types
+                    && flt.subtypes == base_flt.subtypes
+                    && flt.any_colors == base_flt.any_colors
+                {
+                    for sb in &mut flt.stat_bounds {
+                        if sb.stat == crate::ast::StatKind::ManaValue
+                            && sb.op == crate::ast::CompareOp::Eq
+                        {
+                            *sb.value = crate::v2::ir::ValueExpr::Const(mv);
+                            replaced_any = true;
+                        }
+                    }
+                }
+            }
+        }
+        if !replaced_any {
+            return false;
+        }
+        expanded.extend(step);
+    }
+    out.extend(expanded);
+    true
+}
+
+/// Lossless expansion for `, then do the same for <subtype1>, <subtype2>, and <subtype3>`
+/// (e.g. `Grim Captain's Call`). Clones the preceding `ZoneOp` once per listed subtype.
+fn try_parse_do_the_same_for_subtypes(
+    ts: &mut TokenStream<'_>,
+    prev_effects: &[Effect],
+) -> Option<Vec<Effect>> {
+    let cp = ts.checkpoint();
+    if !ts.eat_phrase(&["do", "the", "same", "for"]) {
+        ts.restore(cp);
+        return None;
+    }
+    let template = prev_effects.last()?;
+    let has_single_subtype = matches!(
+        template,
+        Effect::ZoneOp {
+            subject: SubjectRef::Group(f)
+                | SubjectRef::Counted { filter: f, .. }
+                | SubjectRef::TargetObject { filter: f, .. },
+            ..
+        } if f.subtypes.len() == 1
+    );
+    if !has_single_subtype {
+        ts.restore(cp);
+        return None;
+    }
+    let mut subtypes = Vec::new();
+    loop {
+        if !subtypes.is_empty() {
+            let sep_cp = ts.checkpoint();
+            let had_comma = ts.eat_comma();
+            let had_and = ts.eat_word("and");
+            if !had_comma && !had_and {
+                ts.restore(sep_cp);
+                break;
+            }
+        }
+        let Some(w) = ts.peek_word() else {
+            ts.restore(cp);
+            return None;
+        };
+        let low = w.to_ascii_lowercase();
+        let Some(canon) = ts.vocab.lookup_subtype(&low).map(str::to_string) else {
+            ts.restore(cp);
+            return None;
+        };
+        ts.next_word();
+        subtypes.push(canon);
+        if ts.is_eof() {
+            break;
+        }
+    }
+    if subtypes.is_empty() {
+        ts.restore(cp);
+        return None;
+    }
+    let mut out = Vec::with_capacity(subtypes.len());
+    for sub in subtypes {
+        let mut cloned = template.clone();
+        if let Effect::ZoneOp {
+            subject:
+                SubjectRef::Group(f)
+                | SubjectRef::Counted { filter: f, .. }
+                | SubjectRef::TargetObject { filter: f, .. },
+            ..
+        } = &mut cloned
+        {
+            f.subtypes = vec![sub];
+        }
+        out.push(cloned);
+    }
+    Some(out)
+}
+
 fn try_parse_licid_body(
     source: &str,
     toks: &[Token<'_>],
@@ -547,6 +723,15 @@ pub fn parse_effect_body_str(
             return;
         }
         if try_merge_standalone_x_is_sentence(&mut out, prev_sentence_start, slice, body, vocab) {
+            return;
+        }
+        if try_expand_repeat_process_for_mana_values(
+            &mut out,
+            prev_sentence_start,
+            slice,
+            body,
+            vocab,
+        ) {
             return;
         }
         let mut ts = TokenStream::new(body, slice, vocab, ParseStage::Effect);
@@ -899,14 +1084,41 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         .is_some_and(|w| w.eq_ignore_ascii_case("when") || w.eq_ignore_ascii_case("whenever"))
     {
         let wcp = ts.checkpoint();
-        if let Ok(trig) = try_parse(ts, parse_trigger_header)
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
-        {
-            return Ok(vec![Effect::DelayedTrigger {
-                trigger: DelayedTriggerKind::Event(trig),
-                body,
-            }]);
+        let hdr_start = ts.pos;
+        if let Ok(trig) = try_parse(ts, parse_trigger_header) {
+            let hdr_end = ts.pos;
+            let scoped_dur = if hdr_end >= hdr_start + 2
+                && matches!(
+                    ts.tokens[hdr_end - 2].kind,
+                    TokenKind::Word(w) if w.eq_ignore_ascii_case("this")
+                ) {
+                match ts.tokens[hdr_end - 1].kind {
+                    TokenKind::Word(w) if w.eq_ignore_ascii_case("turn") => {
+                        Some(Duration::UntilEndOfTurn)
+                    }
+                    TokenKind::Word(w) if w.eq_ignore_ascii_case("combat") => {
+                        Some(Duration::UntilEndOfCombat)
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if ts.eat_comma()
+                && let Ok(body) = try_parse(ts, parse_sentence_top)
+            {
+                let delayed = Effect::DelayedTrigger {
+                    trigger: DelayedTriggerKind::Event(trig),
+                    body,
+                };
+                return Ok(vec![match scoped_dur {
+                    Some(duration) => Effect::ScopedDuration {
+                        duration,
+                        body: vec![delayed],
+                    },
+                    None => delayed,
+                }]);
+            }
         }
         ts.restore(wcp);
     }
@@ -1097,10 +1309,10 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             || ts.eat_phrase(&["when", "you", "cast", "your", "next"]))
             && let Ok(flt) = try_parse(ts, parse_object_filter)
         {
-            let _ = ts.eat_phrase(&["this", "turn"]);
+            let this_turn = ts.eat_phrase(&["this", "turn"]);
             if ts.eat_comma() {
                 let body = parse_sentence_top(ts)?;
-                return Ok(vec![Effect::DelayedTrigger {
+                let eff = Effect::DelayedTrigger {
                     trigger: DelayedTriggerKind::Event(crate::v2::ir::TriggerSpec {
                         events: vec![crate::v2::ir::TriggerEvent::SpellCast {
                             caster: PlayerRef::You,
@@ -1110,6 +1322,14 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                         intervening_if: None,
                     }),
                     body,
+                };
+                return Ok(vec![if this_turn {
+                    Effect::ScopedDuration {
+                        duration: Duration::UntilEndOfTurn,
+                        body: vec![eff],
+                    }
+                } else {
+                    eff
                 }]);
             }
         }
@@ -1122,12 +1342,20 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             .is_some_and(|w| w.eq_ignore_ascii_case("when") || w.eq_ignore_ascii_case("whenever"))
             && let Ok(trig) = try_parse(ts, parse_trigger_header)
         {
-            let _ = ts.eat_phrase(&["this", "turn"]);
+            let this_turn = ts.eat_phrase(&["this", "turn"]);
             if ts.eat_comma() {
                 let body = parse_sentence_top(ts)?;
-                return Ok(vec![Effect::DelayedTrigger {
+                let eff = Effect::DelayedTrigger {
                     trigger: DelayedTriggerKind::Event(trig),
                     body,
+                };
+                return Ok(vec![if this_turn {
+                    Effect::ScopedDuration {
+                        duration: Duration::UntilEndOfTurn,
+                        body: vec![eff],
+                    }
+                } else {
+                    eff
                 }]);
             }
         }
@@ -2048,23 +2276,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         let mut trig_ts = ts.sub_stream(trig_slice, ParseStage::Effect);
         let parsed_trig = try_parse(&mut trig_ts, parse_trigger_header)
             .ok()
-            .filter(|_| trig_ts.is_eof())
-            .or_else(|| {
-                let mut t2 = ts.sub_stream(&ts.tokens[w_idx + 1..], ParseStage::Effect);
-                if t2.eat_phrase(&["you", "lose", "control", "of"])
-                    && try_parse(&mut t2, parse_subject_ref).is_ok()
-                    && t2.is_eof()
-                {
-                    return Some(crate::v2::ir::TriggerSpec {
-                        events: vec![crate::v2::ir::TriggerEvent::PlayerAction {
-                            player: PlayerRef::You,
-                            action: crate::v2::ir::PlayerTriggerKind::GainsControlOfSelf,
-                        }],
-                        intervening_if: None,
-                    });
-                }
-                None
-            });
+            .filter(|_| trig_ts.is_eof());
         if let Some(trig) = parsed_trig {
             let mut body_ts = ts.sub_stream(body_slice, ParseStage::Effect);
             if let Ok(body) = parse_clause_seq(&mut body_ts, None)
@@ -2340,6 +2552,10 @@ fn parse_clause_seq(
         }
         // Optional `then` after `and`
         let _ = ts.eat_word("then");
+        if let Some(expanded) = try_parse_do_the_same_for_subtypes(ts, &effects) {
+            effects.extend(expanded);
+            continue;
+        }
         match try_parse(ts, |s| parse_single_clause(s, active_actor)) {
             Ok((next_effs, next_actor)) => {
                 effects.extend(wrap_optional_trailing_if(ts, next_effs));
@@ -2589,6 +2805,15 @@ fn parse_single_clause(
         let mut purposes = Vec::new();
         loop {
             let pcp = ts.checkpoint();
+            if !purposes.is_empty() {
+                let had_comma = ts.eat_comma();
+                let had_conj = ts.eat_any_word(&["or", "and"]);
+                if !had_comma && !had_conj {
+                    ts.restore(pcp);
+                    break;
+                }
+                let _ = ts.eat_word("to");
+            }
             if let Some(purpose) = restrictions::try_parse_extra_mana_spend_purpose(ts) {
                 purposes.push(purpose);
             } else if ts.eat_phrase(&["foretell", "a", "card", "from", "your", "hand"]) {
@@ -2623,30 +2848,6 @@ fn parse_single_clause(
                 purposes.push(crate::v2::ir::ManaSpendPurpose::CastSpells(Some(flt)));
             } else {
                 ts.restore(pcp);
-                break;
-            }
-            let or_cp = ts.checkpoint();
-            let had_comma = ts.eat_comma();
-            let had_conj = ts.eat_any_word(&["or", "and"]);
-            if !had_comma && !had_conj {
-                ts.restore(or_cp);
-                break;
-            }
-            let _ = ts.eat_word("to");
-            let next_cp = ts.checkpoint();
-            let can_continue = ts.peek_word().is_some_and(|w| {
-                let lw = w.to_ascii_lowercase();
-                matches!(
-                    lw.as_str(),
-                    "cast" | "activate" | "foretell" | "pay" | "turn"
-                )
-            }) || (matches!(
-                purposes.last(),
-                Some(crate::v2::ir::ManaSpendPurpose::CastSpells(_))
-            ) && try_parse(ts, parse_object_filter).is_ok());
-            ts.restore(next_cp);
-            if !can_continue {
-                ts.restore(or_cp);
                 break;
             }
         }
@@ -2720,7 +2921,7 @@ fn parse_single_clause(
                 try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
             {
                 b
-            } else if ts.eat_word("can't") {
+            } else if *source != ObjectFilter::default() && ts.eat_word("can't") {
                 subject_combat::parse_subject_cant(ts, SubjectRef::Player(PlayerRef::ThatPlayer))?
             } else {
                 parse_player_verb_frame(ts, PlayerRef::ThatPlayer)?.0

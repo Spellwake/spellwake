@@ -104,7 +104,7 @@ pub(super) fn parse_trailing_with_counters(
                 {
                     Some(ValueExpr::Const(1))
                 } else if let Ok(v) = try_parse(ts, parse_value_expr) {
-                    let _ = ts.eat_any_word(&["additional", "fewer"]);
+                    let _ = ts.eat_word("additional");
                     Some(v)
                 } else {
                     None
@@ -148,7 +148,7 @@ pub(super) fn parse_trailing_with_counters(
                 {
                     Some(ValueExpr::Const(1))
                 } else if let Ok(v) = try_parse(ts, parse_value_expr) {
-                    let _ = ts.eat_any_word(&["additional", "fewer"]);
+                    let _ = ts.eat_word("additional");
                     Some(v)
                 } else {
                     None

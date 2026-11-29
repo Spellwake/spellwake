@@ -199,7 +199,7 @@ pub(super) fn parse_player_static_ability(
     {
         let cp = ts.checkpoint();
         if let Ok(player) = try_parse(ts, parse_player_ref) {
-            // `<player> who ...` conditional player restrictions (`Ethersworn Canonist`, `Angelic Arbiter`, `Ward of Bones`)
+            // `<player> who ...` conditional player restrictions (`Ethersworn Canonist`, `Ward of Bones`)
             {
                 let wcp = ts.checkpoint();
                 if ts.eat_word("who") {
@@ -219,51 +219,6 @@ pub(super) fn parse_player_static_ability(
                             player,
                             filter: flt2,
                             condition: Some(and_cond(condition, cast_cond)),
-                        });
-                    }
-                    ts.restore(wcp);
-                    let _ = ts.eat_word("who");
-                    // `who cast a spell this turn can't attack with creatures` (`Angelic Arbiter`)
-                    if ts.eat_phrase(&["cast", "a", "spell", "this", "turn"])
-                        && ts.eat_phrase(&["can't", "attack", "with", "creatures"])
-                    {
-                        let cast_cond = ConditionExpr::PlayerTurnEvent {
-                            player,
-                            event: crate::v2::ir::TurnEventKind::SpellCast,
-                            filter: None,
-                            min_count: 1,
-                        };
-                        let ctrl = match player {
-                            PlayerRef::EachOpponent | PlayerRef::AnyOpponent => {
-                                Some(crate::ast::ControllerRelation::Opponent)
-                            }
-                            PlayerRef::You => Some(crate::ast::ControllerRelation::You),
-                            _ => None,
-                        };
-                        return Ok(StaticAbility::RuleRestriction {
-                            subject: Some(SubjectRef::All(Box::new(ObjectFilter {
-                                any_types: crate::ast::CardTypeMask::CREATURE,
-                                controller: ctrl,
-                                ..Default::default()
-                            }))),
-                            rule: RuleRestrictionKind::CantAttack,
-                            condition: Some(and_cond(condition, cast_cond)),
-                        });
-                    }
-                    ts.restore(wcp);
-                    let _ = ts.eat_word("who");
-                    // `who attacked with a creature this turn can't cast spells` (`Angelic Arbiter`)
-                    if ts.eat_phrase(&["attacked", "with", "a", "creature", "this", "turn"])
-                        && ts.eat_phrase(&["can't", "cast", "spells"])
-                    {
-                        let atk_cond = ConditionExpr::PlayerCheck {
-                            player,
-                            kind: crate::v2::ir::PlayerConditionKind::AttackedThisTurn,
-                        };
-                        return Ok(StaticAbility::PlayerRestriction {
-                            player,
-                            restriction: PlayerRestrictionKind::CantCastSpells,
-                            condition: Some(and_cond(condition, atk_cond)),
                         });
                     }
                     ts.restore(wcp);
@@ -525,31 +480,6 @@ pub(super) fn parse_player_static_ability(
                                 }],
                             });
                         }
-                    }
-                    ts.restore(oh_cp);
-                    // `when <caster> casts their first spell of the game, <sentences>`
-                    if ts.eat_word("when")
-                        && let Ok(caster) = try_parse(ts, parse_player_ref)
-                        && ts.eat_any_word(&["casts", "cast"])
-                        && ts.eat_phrase(&["their", "first", "spell", "of", "the", "game"])
-                        && ts.eat_comma()
-                        && let Some(body) = parse_opening_hand_sentences(ts)
-                    {
-                        return Ok(StaticAbility::RevealOpeningHand {
-                            effect: vec![crate::v2::ir::Effect::DelayedTrigger {
-                                trigger: crate::v2::ir::DelayedTriggerKind::Event(
-                                    crate::v2::ir::TriggerSpec {
-                                        events: vec![crate::v2::ir::TriggerEvent::SpellCast {
-                                            caster,
-                                            spell: None,
-                                            from_outside_hand: false,
-                                        }],
-                                        intervening_if: None,
-                                    },
-                                ),
-                                body,
-                            }],
-                        });
                     }
                     ts.restore(oh_cp);
                     if let Some(effs) = parse_opening_hand_sentences(ts) {

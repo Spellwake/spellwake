@@ -25,12 +25,13 @@ fn try_parse_player_relative_subject(ts: &mut TokenStream<'_>, p: PlayerRef) -> 
                     });
                 }
             } else if ts.eat_phrase(&["the", "fewest"]) || ts.eat_word("fewest") {
-                let flt = try_parse(ts, parse_object_filter).unwrap_or_default();
-                return Some(SubjectRef::PlayerWhoControls {
-                    player: PlayerRef::MostObjectsPlayer,
-                    filter: Box::new(flt),
-                    min_count: u16::MAX,
-                });
+                if let Ok(flt) = try_parse(ts, parse_object_filter) {
+                    return Some(SubjectRef::PlayerWhoControls {
+                        player: PlayerRef::MostObjectsPlayer,
+                        filter: Box::new(flt),
+                        min_count: u16::MAX,
+                    });
+                }
             } else {
                 let min_count = ts
                     .next_number(false)
@@ -48,7 +49,7 @@ fn try_parse_player_relative_subject(ts: &mut TokenStream<'_>, p: PlayerRef) -> 
         }
         ts.restore(wcp);
     }
-    // `<player> [who was|who were] dealt [combat] damage [this turn|this game] by (~|<flt>) [this turn|this game]`
+    // `<player> [who was|who were] dealt combat damage [this turn|this game] by (~|<flt>) [this turn|this game]`
     {
         let dcp = ts.checkpoint();
         let _ = ts.eat_any_phrase(&[&["who", "was"], &["who", "were"]]);
@@ -63,8 +64,7 @@ fn try_parse_player_relative_subject(ts: &mut TokenStream<'_>, p: PlayerRef) -> 
         }
         ts.restore(dcp);
         let _ = ts.eat_any_phrase(&[&["who", "was"], &["who", "were"]]);
-        if (ts.eat_phrase(&["dealt", "combat", "damage", "this", "turn", "by"])
-            || ts.eat_phrase(&["dealt", "damage", "this", "turn", "by"]))
+        if ts.eat_phrase(&["dealt", "combat", "damage", "this", "turn", "by"])
             && let Ok(src) = try_parse(ts, parse_object_filter)
         {
             return Some(SubjectRef::PlayersDealtCombatDamageBy {
@@ -75,12 +75,12 @@ fn try_parse_player_relative_subject(ts: &mut TokenStream<'_>, p: PlayerRef) -> 
         }
         ts.restore(dcp);
         let _ = ts.eat_any_phrase(&[&["who", "was"], &["who", "were"]]);
-        if ts.eat_any_phrase(&[
-            &["dealt", "combat", "damage", "by"],
-            &["dealt", "damage", "by"],
-        ]) {
+        if ts.eat_phrase(&["dealt", "combat", "damage", "by"]) {
             let src_opt = if ts.eat_tilde() {
-                Some(ObjectFilter::default())
+                Some(ObjectFilter {
+                    predicates: vec![FilterPredicate::NamedSelf],
+                    ..Default::default()
+                })
             } else {
                 try_parse(ts, parse_object_filter).ok()
             };
@@ -102,17 +102,15 @@ fn try_parse_player_relative_subject(ts: &mut TokenStream<'_>, p: PlayerRef) -> 
             }
         }
         ts.restore(dcp);
-        let _ = ts.eat_any_phrase(&[&["who", "was"], &["who", "were"]]);
-        if ts.eat_phrase(&["dealt", "damage", "this", "way"])
-            || ts.eat_phrase(&["dealt", "combat", "damage", "this", "way"])
-        {
-            return Some(SubjectRef::PlayersDealtCombatDamageBy {
-                player: p,
-                source: Box::new(ObjectFilter::default()),
-                this_game: false,
-            });
-        }
-        ts.restore(dcp);
+    }
+    if ts.eat_phrase(&["dealt", "damage", "this", "way"])
+        || ts.eat_phrase(&["dealt", "combat", "damage", "this", "way"])
+    {
+        return Some(SubjectRef::PlayersDealtCombatDamageBy {
+            player: p,
+            source: Box::new(ObjectFilter::default()),
+            this_game: false,
+        });
     }
     None
 }
@@ -438,62 +436,6 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                 SubjectRef::TargetObject {
                     filter: Box::new(ObjectFilter {
                         predicates: vec![FilterPredicate::Exclude(Box::new(excl_subj))],
-                        ..Default::default()
-                    }),
-                    count: TargetCount::Exact(1),
-                    another: false,
-                },
-            ]));
-        }
-        ts.restore(ex_cp);
-        // `any target that was dealt damage this turn` (`Needle Drop`)
-        if ts.eat_any_phrase(&[
-            &["that", "was", "dealt", "damage", "this", "turn"],
-            &["that", "has", "been", "dealt", "damage", "this", "turn"],
-        ]) {
-            return Ok(SubjectRef::Compound(vec![
-                SubjectRef::TargetPlayer {
-                    opponent_only: false,
-                    count: TargetCount::Exact(1),
-                },
-                SubjectRef::TargetObject {
-                    filter: Box::new(ObjectFilter {
-                        flags: FilterFlags::DEALT_DAMAGE_THIS_TURN,
-                        ..Default::default()
-                    }),
-                    count: TargetCount::Exact(1),
-                    another: false,
-                },
-            ]));
-        }
-        ts.restore(ex_cp);
-        // `any target of <player>'s choice` (`Cuombajj Witches`, `Pandemonium`)
-        const ANY_TARGET_CHOICE: &[(&[&str], PlayerRef)] = &[
-            (
-                &["of", "an", "opponent's", "choice"],
-                PlayerRef::AnyOpponent,
-            ),
-            (
-                &["of", "target", "opponent's", "choice"],
-                PlayerRef::TargetOpponent,
-            ),
-            (
-                &["of", "target", "player's", "choice"],
-                PlayerRef::TargetPlayer,
-            ),
-            (&["of", "that", "player's", "choice"], PlayerRef::ThatPlayer),
-            (&["of", "their", "choice"], PlayerRef::ThatPlayer),
-            (&["of", "your", "choice"], PlayerRef::You),
-        ];
-        if let Some(chooser) = super::eat_phrase_table(ts, ANY_TARGET_CHOICE) {
-            return Ok(SubjectRef::Compound(vec![
-                SubjectRef::TargetPlayer {
-                    opponent_only: false,
-                    count: TargetCount::Exact(1),
-                },
-                SubjectRef::TargetObject {
-                    filter: Box::new(ObjectFilter {
-                        predicates: vec![FilterPredicate::OfChosenPlayer(chooser)],
                         ..Default::default()
                     }),
                     count: TargetCount::Exact(1),
@@ -1822,15 +1764,6 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
         ),
         (
             &[
-                &["the", "first", "permanent"],
-                &["the", "second", "permanent"],
-            ],
-            AnaphoraRef::ThatPermanent,
-        ),
-        (
-            &[
-                &["the", "first", "creature"],
-                &["the", "second", "creature"],
                 &["that", "attacking", "creature"],
                 &["that", "blocking", "creature"],
                 &["that", "blocked", "creature"],

@@ -82,8 +82,6 @@ const PLAYER_REF_HEAD: &[(&[&[&str]], PlayerRef)] = &[
             &[
                 "the", "player", "who", "has", "the", "lowest", "life", "total",
             ],
-            &["an", "opponent", "with", "the", "lowest", "life", "total"],
-            &["an", "opponent", "with", "the", "least", "life"],
         ],
         PlayerRef::LowestLifePlayer,
     ),
@@ -96,20 +94,13 @@ const PLAYER_REF_HEAD: &[(&[&[&str]], PlayerRef)] = &[
             &["the", "player", "with", "the", "most", "life"],
             &["the", "player", "who", "has", "the", "most", "life"],
             &["a", "player", "with", "the", "most", "life"],
-            &["the", "opponent", "with", "the", "most", "life"],
-            &["an", "opponent", "with", "the", "most", "life"],
         ],
         PlayerRef::HighestLifePlayer,
     ),
     (
-        &[
-            &[
-                "the", "player", "with", "the", "most", "cards", "in", "hand",
-            ],
-            &[
-                "the", "opponent", "with", "the", "most", "cards", "in", "hand",
-            ],
-        ],
+        &[&[
+            "the", "player", "with", "the", "most", "cards", "in", "hand",
+        ]],
         PlayerRef::MostObjectsPlayer,
     ),
 ];
@@ -262,22 +253,10 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
             let _ = ts.eat_any_phrase(&[
                 &["or", "tied", "for", "the", "most", "life"],
                 &["or", "tied", "for", "most", "life"],
-                &["among", "your", "opponents"],
                 &["among", "players"],
             ]);
         }
         return Ok(p);
-    }
-    // Compositional `(the|a|an) (player|opponent) who has the most cards in hand`
-    {
-        let hcp = ts.checkpoint();
-        if ts.eat_any_word(&["the", "a", "an"])
-            && ts.eat_any_word(&["player", "opponent"])
-            && ts.eat_phrase(&["who", "has", "the", "most", "cards", "in", "hand"])
-        {
-            return Ok(PlayerRef::MostObjectsPlayer);
-        }
-        ts.restore(hcp);
     }
     if ts.eat_any_phrase(&[
         &[
@@ -310,12 +289,6 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
         &["the", "chosen", "player"],
         &["the", "player", "you", "chose"],
         &["the", "opponent", "you", "chose"],
-        &["a", "player", "of", "your", "choice"],
-        &["an", "opponent", "of", "your", "choice"],
-        &["a", "player", "of", "their", "choice"],
-        &["an", "opponent", "of", "their", "choice"],
-        &["a", "player", "of", "that", "player's", "choice"],
-        &["an", "opponent", "of", "that", "player's", "choice"],
     ]) {
         return Ok(PlayerRef::ChosenPlayer);
     }
@@ -567,12 +540,7 @@ pub fn parse_zone_ref(ts: &mut TokenStream<'_>) -> PResult<ZoneRef> {
         {
             let owner = match player {
                 PlayerRef::You => Some(ZoneOwner::You),
-                PlayerRef::ThatPlayer
-                | PlayerRef::ChosenPlayer
-                | PlayerRef::MostObjectsPlayer
-                | PlayerRef::HighestLifePlayer
-                | PlayerRef::LowestLifePlayer
-                | PlayerRef::ActivePlayer => Some(ZoneOwner::ThatPlayer),
+                PlayerRef::ThatPlayer | PlayerRef::ChosenPlayer => Some(ZoneOwner::ThatPlayer),
                 PlayerRef::TargetPlayer => Some(ZoneOwner::TargetPlayer),
                 PlayerRef::TargetOpponent => Some(ZoneOwner::TargetOpponent),
                 PlayerRef::AnyOpponent
@@ -862,18 +830,6 @@ pub fn parse_zone_dest(ts: &mut TokenStream<'_>) -> PResult<(ZoneDest, EntryModi
         }
         if ts.eat_any_phrase(&[&["and", "attacking"], &["attacking"]]) {
             modifiers.attacking = true;
-            let _ = ts.eat_any_phrase(&[
-                &["that", "opponent"],
-                &["that", "player"],
-                &["the", "defending", "player"],
-                &["defending", "player"],
-                &["them"],
-            ]);
-            let _ = ts.eat_any_phrase(&[
-                &["or", "a", "planeswalker", "they", "control"],
-                &["or", "a", "planeswalker", "that", "player", "controls"],
-                &["or", "a", "planeswalker", "that", "opponent", "controls"],
-            ]);
             continue;
         }
         if ts.eat_any_phrase(&[&["face", "down"], &["face-down"]]) {

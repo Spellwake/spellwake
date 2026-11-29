@@ -541,36 +541,24 @@ pub(super) fn parse_keyword_action_verb(
             PlayerActionKind::VentureIntoDungeon,
         ),
     ];
-    // `repeat this process (<val> [more] times | any number of times | as many times as <player> choose(s))`
+    // `repeat this process <val> [more] time(s)`
     {
         let rcp = ts.checkpoint();
         if ts.eat_any_phrase(&[
             &["repeat", "this", "process"],
             &["repeats", "this", "process"],
-        ]) {
-            if ts.eat_phrase(&["any", "number", "of", "times"])
-                || (ts.eat_phrase(&["as", "many", "times", "as"])
-                    && crate::v2::filter::parse_player_ref(ts).is_ok()
-                    && ts.eat_any_word(&["choose", "chooses"]))
-            {
-                return Ok(player_action(
-                    actor,
-                    PlayerActionKind::RepeatProcessOnce,
-                    Duration::Instant,
-                ));
-            }
-            if let Ok(val) = try_parse(ts, parse_value_expr) {
-                let _ = ts.eat_word("more");
-                if ts.eat_any_word(&["times", "time"]) {
-                    return Ok(Effect::ForEach {
-                        over: ForEachDomain::Count(val),
-                        body: vec![player_action(
-                            actor,
-                            PlayerActionKind::RepeatProcessOnce,
-                            Duration::Instant,
-                        )],
-                    });
-                }
+        ]) && let Ok(val) = try_parse(ts, parse_value_expr)
+        {
+            let _ = ts.eat_word("more");
+            if ts.eat_any_word(&["times", "time"]) {
+                return Ok(Effect::ForEach {
+                    over: ForEachDomain::Count(val),
+                    body: vec![player_action(
+                        actor,
+                        PlayerActionKind::RepeatProcessOnce,
+                        Duration::Instant,
+                    )],
+                });
             }
         }
         ts.restore(rcp);
@@ -1224,24 +1212,6 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                         kind,
                         count,
                         additional: true,
-                    },
-                    Duration::UntilEndOfTurn,
-                )]);
-            }
-            ts.restore(dcp);
-            // 5b5. `one or more <flt> enter this turn, they enter as copies of <subj>` (`Mystic Reflection`)
-            if ts.eat_phrase(&["one", "or", "more"])
-                && let Ok(flt) = try_parse(ts, parse_object_filter)
-                && ts.eat_phrase(&["enter", "this", "turn"])
-                && ts.eat_comma()
-                && ts.eat_phrase(&["they", "enter", "as", "copies", "of"])
-                && try_parse(ts, parse_subject_ref).is_ok()
-            {
-                return Ok(vec![apply_replacement(
-                    crate::v2::ir::Replacement::EnterAsCopy {
-                        optional: false,
-                        filter: flt,
-                        exceptions: Vec::new(),
                     },
                     Duration::UntilEndOfTurn,
                 )]);

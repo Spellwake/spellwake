@@ -90,8 +90,9 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                                         try_parse(&mut bsub, crate::v2::filter::parse_counter_kind)
                                     && bsub.eat_any_word(&["counter", "counters"])
                                     && bsub.eat_phrase(&["for", "each"])
-                                    && try_parse(&mut bsub, crate::v2::filter::parse_counter_kind)
-                                        .is_ok()
+                                    && let Ok(kind3) =
+                                        try_parse(&mut bsub, crate::v2::filter::parse_counter_kind)
+                                    && kind3 == kind1
                                     && bsub.eat_any_word(&["counter", "counters"])
                                     && bsub.eat_phrase(&["removed", "this", "way"])
                                     && bsub.is_eof()
@@ -1253,29 +1254,6 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
         ts.restore(cp);
     }
 
-    // 1g7. `If a spell or ability you control would counter a spell, <instead>` (`Guile`)
-    {
-        let cp = ts.checkpoint();
-        if let Ok(cause) = try_parse(ts, parse_object_filter)
-            && cause.any_spell
-            && cause.is_ability
-            && cause.controller == Some(crate::ast::ControllerRelation::You)
-            && ts.eat_phrase(&["would", "counter", "a", "spell"])
-            && ts.eat_comma()
-            && let Ok(instead) = parse_instead_clause(ts)
-            && eat_period_eof(ts)
-        {
-            return Ok(Replacement::EventInstead {
-                event: TriggerEvent::PlayerAction {
-                    player: PlayerRef::You,
-                    action: PlayerTriggerKind::CountersSpell,
-                },
-                instead,
-            });
-        }
-        ts.restore(cp);
-    }
-
     // 1g8. `If you would proliferate, proliferate twice instead.` (`Tekuthal, Inquiry Dominus`)
     {
         let cp = ts.checkpoint();
@@ -1354,78 +1332,6 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                 return Ok(Replacement::ConditionalEnters {
                     condition: untap_cond,
                     inner: Box::new(Replacement::EventInstead { event: ev, instead }),
-                });
-            }
-        }
-        ts.restore(cp);
-    }
-
-    // 1g11. `If <player> would search (a | their) library, <actor> searches/search the top <val> cards of that library instead.` (`Aven Mindcensor`)
-    {
-        let cp = ts.checkpoint();
-        if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
-            && ts.eat_phrase(&["would", "search"])
-        {
-            let their_lib = if ts.eat_phrase(&["their", "library"]) {
-                Some(true)
-            } else if ts.eat_phrase(&["a", "library"]) {
-                Some(false)
-            } else {
-                None
-            };
-            if let Some(their_lib) = their_lib
-                && ts.eat_comma()
-                && let Ok(actor) = try_parse(ts, crate::v2::filter::parse_player_ref)
-                && ts.eat_any_word(&["searches", "search"])
-                && ts.eat_phrase(&["the", "top"])
-                && let Ok(count) = try_parse(ts, parse_value_expr)
-                && ts.eat_any_word(&["cards", "card"])
-                && ts.eat_phrase(&["of", "that", "library", "instead"])
-                && eat_period_eof(ts)
-            {
-                let owner = if their_lib {
-                    crate::v2::ir::ZoneOwner::ThatPlayer
-                } else {
-                    crate::v2::ir::ZoneOwner::Any
-                };
-                return Ok(Replacement::EventInstead {
-                    event: TriggerEvent::PlayerAction {
-                        player,
-                        action: PlayerTriggerKind::SearchesLibrary,
-                    },
-                    instead: vec![crate::v2::ir::Effect::ZoneOp {
-                        actor,
-                        op: crate::v2::ir::ZoneOpKind::SearchLibrary {
-                            reveal: false,
-                            shuffle: false,
-                            exact: false,
-                        },
-                        subject: SubjectRef::Counted {
-                            filter: Box::new(ObjectFilter {
-                                any_card: true,
-                                ..Default::default()
-                            }),
-                            count: crate::v2::ir::CountSpec {
-                                count,
-                                up_to: false,
-                                any_number: false,
-                            },
-                        },
-                        from: vec![crate::v2::ir::ZoneRef {
-                            zone: crate::v2::ir::ZoneKind::Library,
-                            owner,
-                        }],
-                        to: Some(crate::v2::ir::ZoneDest {
-                            zone: crate::v2::ir::ZoneKind::Library,
-                            owner,
-                            library_position: Some(crate::v2::ir::LibraryPosition::Top),
-                            library_order: None,
-                            under_control: None,
-                        }),
-                        modifiers: crate::v2::ir::EntryModifiers::default(),
-                        except: None,
-                        count: None,
-                    }],
                 });
             }
         }

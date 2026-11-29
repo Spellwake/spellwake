@@ -522,17 +522,12 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
     }
     ts.restore(cp);
 
-    // `<flt> was exiled with ~['s <kw> ability]`
+    // `<flt> was exiled with ~['s delve ability]`
     if let Ok(mut flt) = try_parse(ts, parse_object_filter)
         && ts.eat_phrase(&["was", "exiled", "with"])
         && ts.eat_tilde()
     {
-        let kcp = ts.checkpoint();
-        if ts.eat_word("'s") && ts.next_word().is_some() && ts.eat_word("ability") {
-            // consumed optional `'s <kw> ability`
-        } else {
-            ts.restore(kcp);
-        }
+        let _ = ts.eat_phrase(&["'s", "delve", "ability"]);
         flt.flags = flt.flags.union(FilterFlags::EXILED_WITH_SELF);
         return Ok(ConditionExpr::Compare {
             lhs: Box::new(ValueExpr::Count(Box::new(flt))),
@@ -927,25 +922,6 @@ pub(crate) fn parse_static_value_expr(ts: &mut TokenStream<'_>) -> PResult<Value
         return Ok(ValueExpr::PlayerStat {
             player,
             stat: crate::ast::PlayerStatKind::CardsInHand,
-        });
-    }
-    ts.restore(cp);
-    // `half the highest life total among your opponents[, rounded up/down]` (`Malignus`)
-    if ts.eat_phrase(&["half", "the", "highest", "life", "total"])
-        && ts.eat_phrase(&["among", "your", "opponents"])
-    {
-        let rounding = if ts.eat_rounded_modifier() == Some(true) {
-            crate::ast::Rounding::Up
-        } else {
-            crate::ast::Rounding::Down
-        };
-        return Ok(ValueExpr::Div {
-            expr: Box::new(ValueExpr::PlayerStat {
-                player: PlayerRef::HighestLifePlayer,
-                stat: crate::ast::PlayerStatKind::LifeTotal,
-            }),
-            denom: 2,
-            rounding,
         });
     }
     ts.restore(cp);

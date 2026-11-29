@@ -737,18 +737,14 @@ pub(super) fn try_parse_player_verb_ext(
         ts.restore(cp);
     }
 
-    // 14. `repeat(s) this process [once | any number of times | as many times as <player> choose(s)]`
+    // 14. `repeat(s) this process [once]`
     {
         let cp = ts.checkpoint();
         if ts.eat_any_phrase(&[
             &["repeat", "this", "process"],
             &["repeats", "this", "process"],
         ]) {
-            let _ = ts.eat_word("once")
-                || ts.eat_phrase(&["any", "number", "of", "times"])
-                || (ts.eat_phrase(&["as", "many", "times", "as"])
-                    && crate::v2::filter::parse_player_ref(ts).is_ok()
-                    && ts.eat_any_word(&["choose", "chooses"]));
+            let _ = ts.eat_word("once");
             if ts.is_eof()
                 || matches!(
                     ts.peek().map(|t| &t.kind),
