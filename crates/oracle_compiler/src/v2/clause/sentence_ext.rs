@@ -71,51 +71,6 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
             }]);
         }
         ts.restore(cp);
-        // `When one or more <flt> become attached to <subj> this way, <body>` (`Thorin, Mountain-king`)
-        if ts.eat_phrase(&["when", "one", "or", "more"])
-            && let Ok(flt) = try_parse(ts, parse_object_filter)
-            && ts.eat_phrase(&["become", "attached", "to"])
-            && let Ok(subj) = try_parse(ts, parse_subject_ref)
-            && ts.eat_phrase(&["this", "way"])
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
-        {
-            return Ok(vec![Effect::IfPrevious {
-                succeeded: true,
-                body: vec![Effect::BranchCondition {
-                    condition: ConditionExpr::AttachedCount {
-                        subject: Box::new(subj),
-                        filter: Box::new(flt),
-                        min_count: 1,
-                    },
-                    then_body: vec![Effect::ReflexiveTrigger(body)],
-                    else_body: Vec::new(),
-                }],
-            }]);
-        }
-        ts.restore(cp);
-        // `When a/an <flt> is put onto the battlefield this way, <body>` (`Vivien's Invocation`)
-        if ts.eat_word("when")
-            && ts.eat_any_word(&["a", "an"])
-            && let Ok(flt) = try_parse(ts, parse_object_filter)
-            && ts.eat_phrase(&["is", "put", "onto", "the", "battlefield"])
-            && ts.eat_phrase(&["this", "way"])
-            && ts.eat_comma()
-            && let Ok(body) = try_parse(ts, parse_sentence_top)
-        {
-            return Ok(vec![Effect::IfPrevious {
-                succeeded: true,
-                body: vec![Effect::BranchCondition {
-                    condition: ConditionExpr::SubjectMatches {
-                        subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
-                        filter: Box::new(flt),
-                    },
-                    then_body: vec![Effect::ReflexiveTrigger(body)],
-                    else_body: Vec::new(),
-                }],
-            }]);
-        }
-        ts.restore(cp);
     }
 
     // 1a. Leading `unless <player> <cost>, <body>` (`Elder Spawn`)

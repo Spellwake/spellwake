@@ -989,10 +989,8 @@ fn parse_zone_verb_frame_inner(
             {
                 super::zone_ext::parse_trailing_under_control(ts, &mut dest);
                 if let Ok(subject) = try_parse(ts, parse_subject_ref) {
-                    let extra_counters =
-                        super::zone_ext::parse_trailing_with_counters(ts, &mut modifiers);
-                    let mut out = vec![move_zone_op(actor, subject, from, dest, modifiers, None)];
-                    out.extend(extra_counters);
+                    super::zone_ext::parse_trailing_with_counters(ts, &mut modifiers);
+                    let out = vec![move_zone_op(actor, subject, from, dest, modifiers, None)];
                     return Ok((out, ()));
                 }
             }
@@ -1057,7 +1055,7 @@ fn parse_zone_verb_frame_inner(
             modifiers.transformed = true;
             super::zone_ext::parse_trailing_under_control(ts, &mut dest);
         }
-        let extra_counters = super::zone_ext::parse_trailing_with_counters(ts, &mut modifiers);
+        super::zone_ext::parse_trailing_with_counters(ts, &mut modifiers);
         if ts.eat_word("from") {
             from.push(parse_zone_ref(ts)?);
         }
@@ -1118,7 +1116,6 @@ fn parse_zone_verb_frame_inner(
             except,
             count: return_count,
         }];
-        out.extend(extra_counters);
         // Optional chained `and [up to <val>] <subj2> <dest2>` (`Avatar Destiny`)
         {
             let r2_cp = ts.checkpoint();
@@ -1678,7 +1675,7 @@ fn parse_zone_verb_frame_inner(
             modifiers.transformed = true;
             super::zone_ext::parse_trailing_under_control(ts, &mut dest);
         }
-        let extra_counters = super::zone_ext::parse_trailing_with_counters(ts, &mut modifiers);
+        super::zone_ext::parse_trailing_with_counters(ts, &mut modifiers);
         if ts.eat_word("from") {
             from.push(parse_zone_ref(ts)?);
         }
@@ -1694,7 +1691,6 @@ fn parse_zone_verb_frame_inner(
         let mut out = super::zone_ext::maybe_wrap_put_or_dest(
             ts, actor, first_put, &subject, &from, &put_count,
         );
-        out.extend(extra_counters);
         let cp = ts.checkpoint();
         if ts.eat_word("and")
             && let Ok(s2) = try_parse(ts, parse_subject_ref)

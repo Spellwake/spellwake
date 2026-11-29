@@ -7867,6 +7867,41 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Artifact — Book",
             "When this artifact enters, search your library for five cards, exile them in a face-down pile, and shuffle that pile. Then shuffle your library.\n{2}: The next time you would draw a card this turn, instead put the top card of the exiled pile into its owner's hand.",
         ),
+        (
+            "Vivien's Invocation",
+            "Sorcery",
+            "Look at the top seven cards of your library. You may put a creature card from among them onto the battlefield. Put the rest on the bottom of your library in a random order. When a creature is put onto the battlefield this way, it deals damage equal to its power to target creature an opponent controls.",
+        ),
+        (
+            "Thorin, Mountain-king",
+            "Legendary Creature — Dwarf Noble",
+            "Trample\nWhen Thorin enters, attach any number of target Equipment you control to target creature you control. When one or more Equipment become attached to that creature this way, that creature deals damage equal to its power to up to one target creature.",
+        ),
+        (
+            "Elkin Lair",
+            "World Enchantment",
+            "At the beginning of each player's upkeep, that player exiles a card at random from their hand. The player may play that card this turn. At the beginning of the next end step, if the player hasn't played the card, they put it into their graveyard.",
+        ),
+        (
+            "Vision Quest",
+            "Sorcery",
+            "Search your library and/or graveyard for an artifact creature card with mana value X or less and put it onto the battlefield with X additional +1/+1 counters on it. If X is 4 or greater, it gains haste until end of turn. If you search your library this way, shuffle.",
+        ),
+        (
+            "Abuelo's Awakening",
+            "Sorcery",
+            "Return target artifact or non-Aura enchantment card from your graveyard to the battlefield with X additional +1/+1 counters on it. It's a 1/1 Spirit creature with flying in addition to its other types.",
+        ),
+        (
+            "Perennation",
+            "Sorcery",
+            "Return target permanent card from your graveyard to the battlefield with a hexproof counter and an indestructible counter on it.",
+        ),
+        (
+            "Reflecting Mirror",
+            "Artifact",
+            "{X}, {T}: Change the target of target spell with a single target if that target is you. The new target must be a player. X is twice the mana value of that spell.",
+        ),
     ];
 
     for &(name, type_line, oracle_text) in must_fail_closed {

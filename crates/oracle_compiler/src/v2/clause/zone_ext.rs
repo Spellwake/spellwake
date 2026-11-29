@@ -77,121 +77,42 @@ pub(super) fn parse_trailing_under_control(ts: &mut TokenStream<'_>, dest: &mut 
     }
 }
 
-/// Parse trailing `with <cnt> [additional|fewer] <kind> counter(s) [and ...] on it/them` or
-/// `and <cnt> [additional] <kind> counter(s) on it/them` (when `parse_zone_dest` already consumed
-/// the leading `with a <k1> counter`) after a `return` or `put` onto the battlefield.
+/// Parse a single constant-count trailing `with <N> [additional] <kind> counter(s) on it/them`
+/// entry modifier after a `return` or `put` onto the battlefield when `modifiers.with_counter` is
+/// not yet set. Dynamic counts (e.g., `X`, `a number of ... equal to ...`) and multi-counter entry
+/// replacements are intentionally left unconsumed so they fail closed rather than downgrading an
+/// entry replacement effect into a post-ETB `PutCounters` mutation.
 pub(super) fn parse_trailing_with_counters(
     ts: &mut TokenStream<'_>,
     modifiers: &mut EntryModifiers,
-) -> Vec<Effect> {
-    let mut extra = Vec::new();
+) {
+    if modifiers.with_counter.is_some() {
+        return;
+    }
     let cp = ts.checkpoint();
-    let mut pairs: Vec<(CounterKind, ValueExpr)> = Vec::new();
     if ts.eat_word("with") {
-        if ts.eat_phrase(&["a", "number", "of"])
+        let count_opt =
+            if ts.eat_phrase(&["an", "additional"]) || ts.eat_any_word(&["a", "an", "another"]) {
+                Some(1u16)
+            } else if let Some(n) = ts.next_number(false)
+                && n >= 1
+                && let Ok(u) = u16::try_from(n)
+            {
+                let _ = ts.eat_word("additional");
+                Some(u)
+            } else {
+                None
+            };
+        if let Some(cnt) = count_opt
             && let Ok(kind) = try_parse(ts, parse_counter_kind)
             && ts.eat_any_word(&["counters", "counter"])
             && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]])
-            && ts.eat_phrase(&["equal", "to"])
-            && let Ok(count) = try_parse(ts, parse_value_expr)
         {
-            extra.push(mutate_obj(
-                SubjectRef::Anaphora(AnaphoraRef::It),
-                ObjectMutation::PutCounters { kind, count },
-                Duration::Instant,
-            ));
-            return extra;
+            modifiers.with_counter = Some((kind, cnt));
+            return;
         }
-        ts.restore(cp);
-        if ts.eat_word("with") {
-            loop {
-                let icp = ts.checkpoint();
-                if !pairs.is_empty() {
-                    let had_comma = ts.eat_comma();
-                    let had_and = ts.eat_word("and");
-                    if !had_comma && !had_and {
-                        ts.restore(icp);
-                        break;
-                    }
-                }
-                let count_opt = if ts.eat_phrase(&["an", "additional"])
-                    || ts.eat_any_word(&["a", "an", "another"])
-                {
-                    Some(ValueExpr::Const(1))
-                } else if let Ok(v) = try_parse(ts, parse_value_expr) {
-                    let _ = ts.eat_word("additional");
-                    Some(v)
-                } else {
-                    None
-                };
-                if let Some(cnt) = count_opt
-                    && let Ok(kind) = try_parse(ts, parse_counter_kind)
-                    && ts.eat_any_word(&["counters", "counter"])
-                {
-                    pairs.push((kind, cnt));
-                    continue;
-                }
-                ts.restore(icp);
-                break;
-            }
-            if !pairs.is_empty() && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]]) {
-                for (kind, count) in pairs {
-                    if modifiers.with_counter.is_none()
-                        && let ValueExpr::Const(n) = count
-                        && let Ok(u) = u16::try_from(n)
-                    {
-                        modifiers.with_counter = Some((kind, u));
-                    } else {
-                        extra.push(mutate_obj(
-                            SubjectRef::Anaphora(AnaphoraRef::It),
-                            ObjectMutation::PutCounters { kind, count },
-                            Duration::Instant,
-                        ));
-                    }
-                }
-                return extra;
-            }
-        }
-        ts.restore(cp);
-    } else if modifiers.with_counter.is_some() {
-        // `parse_zone_dest` already consumed `with a <k1> counter`; consume chained `and <cnt2> [additional] <k2> counter(s) on it/them` (`Perennation`, `Gilraen`)
-        loop {
-            let icp = ts.checkpoint();
-            if ts.eat_word("and") {
-                let count_opt = if ts.eat_phrase(&["an", "additional"])
-                    || ts.eat_any_word(&["a", "an", "another"])
-                {
-                    Some(ValueExpr::Const(1))
-                } else if let Ok(v) = try_parse(ts, parse_value_expr) {
-                    let _ = ts.eat_word("additional");
-                    Some(v)
-                } else {
-                    None
-                };
-                if let Some(cnt) = count_opt
-                    && let Ok(kind) = try_parse(ts, parse_counter_kind)
-                    && ts.eat_any_word(&["counters", "counter"])
-                {
-                    pairs.push((kind, cnt));
-                    continue;
-                }
-            }
-            ts.restore(icp);
-            break;
-        }
-        if !pairs.is_empty() && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]]) {
-            for (kind, count) in pairs {
-                extra.push(mutate_obj(
-                    SubjectRef::Anaphora(AnaphoraRef::It),
-                    ObjectMutation::PutCounters { kind, count },
-                    Duration::Instant,
-                ));
-            }
-            return extra;
-        }
-        ts.restore(cp);
     }
-    extra
+    ts.restore(cp);
 }
 
 /// Parse extended `put(s)` clauses before general `put <subj> <dest>` dispatch.

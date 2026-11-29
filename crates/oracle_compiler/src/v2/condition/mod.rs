@@ -588,15 +588,6 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
     }
     {
         let pcp = ts.checkpoint();
-        if ts.eat_phrase(&["the", "player", "hasn't", "played", "the", "card"])
-            && at_cond_boundary(ts)
-        {
-            return Ok(ConditionExpr::SubjectCheck {
-                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatCard)),
-                kind: SubjectConditionKind::RemainsExiled,
-            });
-        }
-        ts.restore(pcp);
         if ts.eat_word("you")
             && ts.eat_any_word(&["haven't", "didn't"])
             && ts.eat_any_word(&["cast", "played"])

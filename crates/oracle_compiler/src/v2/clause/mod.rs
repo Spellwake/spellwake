@@ -291,6 +291,31 @@ fn update_choose_keyword_and_grant(
     updated
 }
 
+fn json_references_var_x(val: &serde_json::Value) -> bool {
+    match val {
+        serde_json::Value::String(s) => s == "VariableX",
+        serde_json::Value::Array(items) => items.iter().any(json_references_var_x),
+        serde_json::Value::Object(map) => {
+            if map.len() == 1
+                && map
+                    .get("Var")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|v| v == "X")
+            {
+                return true;
+            }
+            map.values().any(json_references_var_x)
+        }
+        _ => false,
+    }
+}
+
+fn effects_reference_var_x(effects: &[Effect]) -> bool {
+    serde_json::to_value(effects)
+        .map(|v| json_references_var_x(&v))
+        .unwrap_or(false)
+}
+
 fn try_merge_standalone_x_is_sentence(
     out: &mut Vec<Effect>,
     prev_sentence_start: usize,
@@ -315,6 +340,12 @@ fn try_merge_standalone_x_is_sentence(
         return false;
     };
     if !ts.is_eof() {
+        return false;
+    }
+    // Only bind `X` around the preceding sentence if that sentence actually references `X`;
+    // otherwise `"X is ..."` constrains an activation/cast cost `{X}` (e.g. `Reflecting Mirror`)
+    // and must fail closed rather than emitting a dead resolution-time `BindVariable(X)`.
+    if !effects_reference_var_x(&out[prev_sentence_start..]) {
         return false;
     }
     let body = out.split_off(prev_sentence_start);
