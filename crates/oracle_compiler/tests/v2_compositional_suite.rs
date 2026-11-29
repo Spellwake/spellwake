@@ -7832,6 +7832,26 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Legendary Creature — Human Noble",
             "At the beginning of your end step, choose an opponent. At the beginning of that player's next end step, you draw a card if they didn't attack you that turn. Otherwise, create three 1/1 white Human Soldier creature tokens.",
         ),
+        (
+            "The Deck of Many Things",
+            "Legendary Artifact",
+            "{2}, {T}: Roll a d20 and subtract the number of cards in your hand. If the result is 0 or less, discard your hand.\n1—9 | Return a card at random from your graveyard to your hand.\n10—19 | Draw two cards.\n20 | Put a creature card from any graveyard onto the battlefield under your control. When that creature dies, its owner loses the game.",
+        ),
+        (
+            "Diviner's Portent",
+            "Instant",
+            "Roll a d20 and add the number of cards in your hand.\n1—14 | Draw X cards.\n15+ | Scry X, then draw X cards.",
+        ),
+        (
+            "Eladamri, Korvecdal",
+            "Legendary Creature — Elf Warrior",
+            "You may look at the top card of your library any time.\nYou may cast creature spells from the top of your library.\n{G}, {T}, Tap two untapped creatures you control: Reveal a card from your hand or the top card of your library. If you reveal a creature card this way, put it onto the battlefield. Activate only during your turn.",
+        ),
+        (
+            "Cloak and Dagger, Entwined",
+            "Legendary Creature — Human Hero",
+            "Deathtouch, lifelink\nWhen Cloak and Dagger enter, choose target opponent and up to one target creature they control. They reveal their hand. You may exile a nonland card from their hand or the chosen creature until Cloak and Dagger leave the battlefield.",
+        ),
     ];
 
     for &(name, type_line, oracle_text) in must_fail_closed {

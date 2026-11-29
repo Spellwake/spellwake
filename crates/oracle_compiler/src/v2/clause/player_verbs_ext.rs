@@ -1105,28 +1105,6 @@ pub(super) fn try_parse_roll_ext(
             ChoiceKind::ChooseCharacteristic(CharacteristicKind::Number),
         ));
     }
-    let mod_cp = ts.checkpoint();
-    let is_add = ts.eat_phrase(&["and", "add"]);
-    let is_sub = !is_add && ts.eat_phrase(&["and", "subtract"]);
-    if is_add || is_sub {
-        if let Ok(delta) = try_parse(ts, parse_value_expr) {
-            let base = ValueExpr::PriorActionCount(PriorActionKind::DieRollResult);
-            let expr = if is_add {
-                ValueExpr::Add(Box::new(base), Box::new(delta))
-            } else {
-                ValueExpr::Sub(Box::new(base), Box::new(delta))
-            };
-            return Some(Ok((
-                vec![Effect::BindVariable {
-                    var: crate::v2::ir::VarName::X,
-                    expr,
-                    body: out,
-                }],
-                (),
-            )));
-        }
-        ts.restore(mod_cp);
-    }
     Some(Ok((out, ())))
 }
 

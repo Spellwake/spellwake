@@ -1362,66 +1362,6 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         }
         ts.restore(wcp);
     }
-    // `<flt> or (the top [<N>] card(s) of <zone> | the chosen <type> | the <flt2>)`
-    // (`Cloak and Dagger, Entwined`, `Eladamri, Korvecdal`, `Monstrous Emergence`)
-    {
-        let or_cp = ts.checkpoint();
-        if ts.eat_word("or") {
-            let t_cp = ts.checkpoint();
-            if ts.eat_phrase(&["the", "top"]) {
-                let cnt = ts.next_number(false).unwrap_or(1);
-                if ts.eat_any_word(&["card", "cards"])
-                    && ts.eat_word("of")
-                    && let Ok(zref) = try_parse(ts, parse_zone_ref)
-                    && is_safe_compound_follow(ts)
-                {
-                    return Ok(SubjectRef::Compound(vec![
-                        SubjectRef::Group(Box::new(flt)),
-                        SubjectRef::Counted {
-                            filter: Box::new(ObjectFilter {
-                                any_card: true,
-                                zones: vec![zref],
-                                ..Default::default()
-                            }),
-                            count: CountSpec {
-                                count: ValueExpr::Const(cnt),
-                                up_to: false,
-                                any_number: false,
-                            },
-                        },
-                    ]));
-                }
-            }
-            ts.restore(t_cp);
-            if ts
-                .peek_word()
-                .is_some_and(|w| w.eq_ignore_ascii_case("the") || w.eq_ignore_ascii_case("that"))
-            {
-                if let Some(an) = parse_anaphora(ts)
-                    && !matches!(an, AnaphoraRef::It | AnaphoraRef::Them)
-                    && is_safe_compound_follow(ts)
-                {
-                    return Ok(SubjectRef::Compound(vec![
-                        SubjectRef::Group(Box::new(flt)),
-                        SubjectRef::Anaphora(an),
-                    ]));
-                }
-                ts.restore(t_cp);
-                if ts
-                    .peek_word()
-                    .is_some_and(|w| w.eq_ignore_ascii_case("the"))
-                    && let Ok(flt2) = try_parse(ts, parse_object_filter)
-                    && is_safe_compound_follow(ts)
-                {
-                    return Ok(SubjectRef::Compound(vec![
-                        SubjectRef::Group(Box::new(flt)),
-                        SubjectRef::Group(Box::new(flt2)),
-                    ]));
-                }
-            }
-        }
-        ts.restore(or_cp);
-    }
     Ok(SubjectRef::Group(Box::new(flt)))
 }
 
