@@ -519,7 +519,13 @@ async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
                 .get(0);
             client
                 .execute(
-                    "INSERT INTO app.activity_consumer_cursor(game_id, consumer_key, initialized, last_sequence, revision) VALUES($1, 'quests-v1', true, 0, 1)",
+                    "INSERT INTO app.activity_consumer_cursor(game_id, consumer_key, initialized, last_sequence, revision) VALUES($1, 'quests-v1', false, 0, 0)",
+                    &[&game_id],
+                )
+                .await?;
+            client
+                .execute(
+                    "UPDATE app.activity_consumer_cursor SET initialized = true, last_sequence = 0, revision = 1 WHERE game_id = $1 AND consumer_key = 'quests-v1'",
                     &[&game_id],
                 )
                 .await?;
