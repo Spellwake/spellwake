@@ -7,20 +7,21 @@
 
 use crate::ast::Rounding;
 use crate::v2::filter::{
-    parse_counter_kind, parse_object_filter, parse_subject_ref, parse_zone_dest, parse_zone_ref,
+    parse_counter_kind, parse_keyword_list, parse_object_filter, parse_subject_ref,
+    parse_zone_dest, parse_zone_ref,
 };
 use crate::v2::ir::{
     AnaphoraRef, ChoiceKind, CountSpec, CounterKind, Duration, Effect, EntryModifiers,
-    FilterPredicate, ObjectFilter, ObjectMutation, PlayerRef, PriorActionKind, SubjectRef,
-    TargetCount, ValueExpr, ZoneDest, ZoneKind, ZoneOpKind, ZoneOwner, ZoneRef,
+    FilterPredicate, ObjectFilter, ObjectMutation, PlayerRef, PriorActionKind, Replacement,
+    SubjectRef, TargetCount, ValueExpr, ZoneDest, ZoneKind, ZoneOpKind, ZoneOwner, ZoneRef,
 };
 use crate::v2::parser::{PResult, TokenStream, try_parse};
 use crate::v2::value::parse_value_expr;
 
 use super::{
-    all_zone_cards_subject, counted_zone_op, eat_rounding, exact_count, exile_zone_op,
-    move_zone_op, mutate_obj, prompt_choice, shuffled_zone_dest, simple_zone_dest, simple_zone_op,
-    zone_cards_subject,
+    all_zone_cards_subject, apply_replacement, counted_zone_op, eat_rounding, exact_count,
+    exile_zone_op, move_zone_op, mutate_obj, prompt_choice, shuffled_zone_dest, simple_zone_dest,
+    simple_zone_op, zone_cards_subject,
 };
 
 /// Mark a `"those <flt>"` or `"<flt> from among them"` filter as drawn from the prior
@@ -86,33 +87,197 @@ pub(super) fn parse_trailing_with_counters(
     ts: &mut TokenStream<'_>,
     modifiers: &mut EntryModifiers,
 ) {
-    if modifiers.with_counter.is_some() {
+    let cp = ts.checkpoint();
+    let prev = modifiers.with_counter.clone();
+    let mut extra = Vec::new();
+    parse_trailing_with_counters_ext(
+        ts,
+        &SubjectRef::Anaphora(AnaphoraRef::It),
+        modifiers,
+        &mut extra,
+    );
+    if !extra.is_empty() {
+        modifiers.with_counter = prev;
+        ts.restore(cp);
+    }
+}
+
+/// Parse trailing `with <val> [additional] <kind> counter(s) [and a <kw> counter] on it/them`
+/// entry modifiers after a `return` or `put` onto the battlefield.
+pub(super) fn parse_trailing_with_counters_ext(
+    ts: &mut TokenStream<'_>,
+    subject: &SubjectRef,
+    modifiers: &mut EntryModifiers,
+    extra: &mut Vec<Effect>,
+) {
+    let cp = ts.checkpoint();
+    if !ts.eat_word("with") {
         return;
     }
-    let cp = ts.checkpoint();
-    if ts.eat_word("with") {
-        let count_opt =
-            if ts.eat_phrase(&["an", "additional"]) || ts.eat_any_word(&["a", "an", "another"]) {
-                Some(1u16)
-            } else if let Some(n) = ts.next_number(false)
-                && n >= 1
-                && let Ok(u) = u16::try_from(n)
-            {
-                let _ = ts.eat_word("additional");
-                Some(u)
-            } else {
-                None
-            };
+    let mut pairs: Vec<(ValueExpr, CounterKind, bool, bool)> = Vec::new();
+    loop {
+        let icp = ts.checkpoint();
+        if !pairs.is_empty() && !ts.eat_word("and") {
+            ts.restore(icp);
+            break;
+        }
+        let mut additional = false;
+        let mut fewer = false;
+        let count_opt = if ts.eat_phrase(&["an", "additional"]) {
+            additional = true;
+            Some(ValueExpr::Const(1))
+        } else if ts.eat_any_word(&["a", "an", "another"]) {
+            Some(ValueExpr::Const(1))
+        } else if let Ok(v) = try_parse(ts, parse_value_expr) {
+            if ts.eat_word("additional") {
+                additional = true;
+            } else if ts.eat_word("fewer") {
+                fewer = true;
+            }
+            Some(v)
+        } else {
+            None
+        };
         if let Some(cnt) = count_opt
             && let Ok(kind) = try_parse(ts, parse_counter_kind)
             && ts.eat_any_word(&["counters", "counter"])
-            && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]])
         {
-            modifiers.with_counter = Some((kind, cnt));
-            return;
+            pairs.push((cnt, kind, additional, fewer));
+            continue;
         }
+        ts.restore(icp);
+        break;
+    }
+    if !pairs.is_empty() && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]]) {
+        for (cnt, kind, additional, fewer) in pairs {
+            if fewer {
+                extra.push(apply_replacement(
+                    Replacement::EntersWithFewerCounters {
+                        subject: Some(subject.clone()),
+                        kind,
+                        count: cnt,
+                    },
+                    Duration::Instant,
+                ));
+            } else if modifiers.with_counter.is_none()
+                && !additional
+                && let ValueExpr::Const(n) = cnt
+                && n >= 1
+                && let Ok(u) = u16::try_from(n)
+            {
+                modifiers.with_counter = Some((kind, u));
+            } else {
+                extra.push(apply_replacement(
+                    Replacement::EntersWithCounters {
+                        subject: Some(subject.clone()),
+                        kind: kind.clone(),
+                        count: cnt,
+                        additional,
+                    },
+                    Duration::Instant,
+                ));
+            }
+        }
+        return;
     }
     ts.restore(cp);
+}
+
+pub(super) struct TrailingBattlefieldMods {
+    pub(super) defending: Option<PlayerRef>,
+    pub(super) or_planeswalker_or_battle: bool,
+    pub(super) blocked: Option<SubjectRef>,
+    pub(super) extra: Vec<Effect>,
+}
+
+/// Parse trailing battlefield entry modifiers (`tapped and attacking [defending]`,
+/// `blocking <subj>`, `with <val> [additional] <kind> counters on it`, `and gains <kws> [dur]`).
+pub(super) fn parse_trailing_battlefield_mods(
+    ts: &mut TokenStream<'_>,
+    subject: &SubjectRef,
+    dest: &mut ZoneDest,
+    modifiers: &mut EntryModifiers,
+) -> TrailingBattlefieldMods {
+    let mut extra = Vec::new();
+    let mut defending = None;
+    let mut or_planeswalker_or_battle = false;
+    let mut blocked = None;
+    if dest.zone != ZoneKind::Battlefield {
+        return TrailingBattlefieldMods {
+            defending,
+            or_planeswalker_or_battle,
+            blocked,
+            extra,
+        };
+    }
+    parse_trailing_under_control(ts, dest);
+    if ts.eat_phrase(&["tapped", "and", "attacking"]) {
+        modifiers.tapped = true;
+        modifiers.attacking = true;
+    } else if ts.eat_phrase(&["and", "attacking"]) || ts.eat_word("attacking") {
+        modifiers.attacking = true;
+    } else if ts.eat_word("tapped") {
+        modifiers.tapped = true;
+    }
+    if modifiers.attacking {
+        let (def, opb) = super::subject_verbs::parse_optional_defending_player(ts);
+        defending = def;
+        or_planeswalker_or_battle = opb;
+    } else if ts.eat_word("blocking") {
+        let bcp = ts.checkpoint();
+        if let Ok(b) = try_parse(ts, parse_subject_ref) {
+            blocked = Some(b);
+        } else {
+            ts.restore(bcp);
+        }
+    }
+    parse_trailing_under_control(ts, dest);
+    parse_trailing_with_counters_ext(ts, subject, modifiers, &mut extra);
+    {
+        let acp = ts.checkpoint();
+        if ts.eat_phrase(&["and", "a"]) || ts.eat_phrase(&["and", "an"]) {
+            if let Ok(kind) = try_parse(ts, parse_counter_kind)
+                && ts.eat_any_word(&["counter", "counters"])
+                && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]])
+            {
+                extra.push(apply_replacement(
+                    Replacement::EntersWithCounters {
+                        subject: Some(subject.clone()),
+                        kind: kind.clone(),
+                        count: ValueExpr::Const(1),
+                        additional: false,
+                    },
+                    Duration::Instant,
+                ));
+            } else {
+                ts.restore(acp);
+            }
+        }
+    }
+    {
+        let gcp = ts.checkpoint();
+        let _ = ts.eat_comma();
+        if ts.eat_any_phrase(&[&["and", "gains"], &["and", "gain"]])
+            && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
+            && !kws.is_empty()
+        {
+            let dur = super::subject_combat::parse_trailing_duration(ts)
+                .unwrap_or(Duration::UntilEndOfTurn);
+            extra.push(mutate_obj(
+                subject.clone(),
+                ObjectMutation::GrantKeywords(kws),
+                dur,
+            ));
+        } else {
+            ts.restore(gcp);
+        }
+    }
+    TrailingBattlefieldMods {
+        defending,
+        or_planeswalker_or_battle,
+        blocked,
+        extra,
+    }
 }
 
 /// Parse extended `put(s)` clauses before general `put <subj> <dest>` dispatch.
@@ -120,6 +285,41 @@ pub(super) fn try_parse_put_ext(
     ts: &mut TokenStream<'_>,
     actor: PlayerRef,
 ) -> Option<PResult<(Vec<Effect>, ())>> {
+    // 0. `put(s) your/their choice of a counter from among <k1>, <k2>, ..., and <kN> on <subj>`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["your", "choice", "of", "a", "counter", "from", "among"],
+            &["their", "choice", "of", "a", "counter", "from", "among"],
+            &["a", "counter", "from", "among"],
+        ]) {
+            let mut kinds = Vec::new();
+            while let Ok(k) = try_parse(ts, parse_counter_kind) {
+                kinds.push(k);
+                let scp = ts.checkpoint();
+                let had_comma = ts.eat_comma();
+                let had_conj = ts.eat_any_word(&["and", "or"]);
+                if !had_comma && !had_conj {
+                    ts.restore(scp);
+                    break;
+                }
+            }
+            if !kinds.is_empty()
+                && ts.eat_any_word(&["on", "onto"])
+                && let Ok(subject) = try_parse(ts, parse_subject_ref)
+            {
+                return Some(Ok((
+                    vec![prompt_choice(
+                        actor,
+                        ChoiceKind::ChooseCounterFromList { subject, kinds },
+                    )],
+                    (),
+                )));
+            }
+        }
+        ts.restore(cp);
+    }
+
     // 1. `put(s) those counters on <subj>`
     {
         let cp = ts.checkpoint();
@@ -1758,6 +1958,56 @@ pub(super) fn try_parse_exile_ext(
                 )],
                 (),
             )));
+        }
+        ts.restore(cp);
+    }
+
+    // 8b. `exile(s) all but the bottom (<val> cards | card) of <zone> [face down]`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["all", "but", "the", "bottom"]) {
+            let keep_opt = if ts.eat_word("card") {
+                Some(ValueExpr::Const(1))
+            } else if let Ok(v) = try_parse(ts, parse_value_expr)
+                && ts.eat_any_word(&["cards", "card"])
+            {
+                Some(v)
+            } else {
+                None
+            };
+            if let Some(keep_count) = keep_opt
+                && ts.eat_word("of")
+                && let Ok(zref) = try_parse(ts, parse_zone_ref)
+                && zref.zone == ZoneKind::Library
+            {
+                let face_down = ts.eat_phrase(&["face", "down"]);
+                let player_opt = match zref.owner {
+                    ZoneOwner::You => Some(PlayerRef::You),
+                    ZoneOwner::TargetPlayer => Some(PlayerRef::TargetPlayer),
+                    ZoneOwner::TargetOpponent => Some(PlayerRef::TargetOpponent),
+                    ZoneOwner::ThatPlayer => Some(PlayerRef::ThatPlayer),
+                    ZoneOwner::Opponent => Some(PlayerRef::AnyOpponent),
+                    ZoneOwner::Opponents => Some(PlayerRef::EachOpponent),
+                    ZoneOwner::DefendingPlayer => Some(PlayerRef::DefendingPlayer),
+                    ZoneOwner::EachPlayer => Some(PlayerRef::EachPlayer),
+                    ZoneOwner::ItsOwner => Some(PlayerRef::ItsOwner),
+                    ZoneOwner::Default
+                    | ZoneOwner::Any
+                    | ZoneOwner::All
+                    | ZoneOwner::TheirOwners
+                    | ZoneOwner::ThatCreatureOwner => None,
+                };
+                if let Some(player) = player_opt {
+                    return Some(Ok((
+                        vec![Effect::ExileAllButBottom {
+                            player,
+                            keep_count,
+                            face_down,
+                        }],
+                        (),
+                    )));
+                }
+            }
         }
         ts.restore(cp);
     }

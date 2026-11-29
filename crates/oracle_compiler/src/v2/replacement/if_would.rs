@@ -11,7 +11,184 @@ use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
 use crate::v2::static_ability::cond_ext::parse_static_condition;
 use crate::v2::value::parse_value_expr;
 
-use super::{eat_period_eof, lookup_predefined_token, parse_instead_clause, wrap_while_cond};
+use super::{
+    eat_period_eof, lookup_predefined_token, parse_effect_sentences_commit, parse_instead_clause,
+    parse_possessive_player_control, wrap_optional, wrap_while_cond,
+};
+
+fn parse_roll_dice_replacement(ts: &mut TokenStream<'_>) -> Option<Replacement> {
+    let cp = ts.checkpoint();
+    if !ts.eat_word("roll") {
+        return None;
+    }
+    let (single_die, planar) = if ts.eat_phrase(&["one", "or", "more"]) {
+        let planar = ts.eat_word("planar");
+        if !ts.eat_word("dice") {
+            ts.restore(cp);
+            return None;
+        }
+        (false, planar)
+    } else if ts.eat_word("a") {
+        let planar = ts.eat_word("planar");
+        if !ts.eat_word("die") {
+            ts.restore(cp);
+            return None;
+        }
+        (true, planar)
+    } else {
+        ts.restore(cp);
+        return None;
+    };
+    if !ts.eat_comma() {
+        ts.restore(cp);
+        return None;
+    }
+    let leading_instead = ts.eat_word("instead");
+    if !ts.eat_word("roll") {
+        ts.restore(cp);
+        return None;
+    }
+    let rolled_extra = if single_die {
+        ts.next_number(false) == Some(2)
+            && (!planar || ts.eat_word("planar"))
+            && ts.eat_word("dice")
+    } else {
+        ts.eat_phrase(&["that", "many"])
+            && (!planar || ts.eat_word("planar"))
+            && ts.eat_phrase(&["dice", "plus"])
+            && ts.next_number(false) == Some(1)
+    };
+    if !rolled_extra || !ts.eat_word("and") {
+        ts.restore(cp);
+        return None;
+    }
+    let rule = if !planar && ts.eat_phrase(&["ignore", "the", "lowest", "roll"]) {
+        PlayerReplacementKind::RollDicePlusOneIgnoreLowest
+    } else if ts.eat_word("ignore") && ts.next_number(false) == Some(1) {
+        let _ = ts.eat_any_phrase(&[&["of", "those", "rolls"], &["of", "them"]])
+            || ts.eat_any_word(&["roll", "result"]);
+        PlayerReplacementKind::RollDiceIgnoreOne { planar }
+    } else {
+        ts.restore(cp);
+        return None;
+    };
+    if (leading_instead || ts.eat_word("instead")) && eat_period_eof(ts) {
+        return Some(Replacement::PlayerRule {
+            player: PlayerRef::You,
+            rule,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_flip_two_coins_replacement(ts: &mut TokenStream<'_>) -> Option<Replacement> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["flip", "a", "coin"]) && ts.eat_comma() {
+        let leading_instead = ts.eat_word("instead");
+        if ts.eat_word("flip")
+            && ts.next_number(false) == Some(2)
+            && ts.eat_phrase(&["coins", "and", "ignore"])
+            && ts.next_number(false) == Some(1)
+            && (leading_instead || ts.eat_word("instead"))
+            && eat_period_eof(ts)
+        {
+            return Some(Replacement::PlayerRule {
+                player: PlayerRef::You,
+                rule: PlayerReplacementKind::FlipTwoCoinsIgnoreOne,
+            });
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_learn_instead_replacement(ts: &mut TokenStream<'_>) -> Option<Replacement> {
+    let cp = ts.checkpoint();
+    if ts.eat_word("learn") && ts.eat_comma() {
+        let optional = ts.eat_phrase(&["you", "may"]);
+        let lead_cp = ts.checkpoint();
+        if ts.eat_word("instead")
+            && let Some(effs) = parse_effect_sentences_commit(ts)
+            && !effs.is_empty()
+            && eat_period_eof(ts)
+        {
+            return Some(Replacement::PlayerRule {
+                player: PlayerRef::You,
+                rule: PlayerReplacementKind::LearnInstead(wrap_optional(optional, effs)),
+            });
+        }
+        ts.restore(lead_cp);
+        if let Ok(effs) = parse_instead_clause(ts)
+            && !effs.is_empty()
+            && eat_period_eof(ts)
+        {
+            return Some(Replacement::PlayerRule {
+                player: PlayerRef::You,
+                rule: PlayerReplacementKind::LearnInstead(wrap_optional(optional, effs)),
+            });
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_excess_damage_redirect(ts: &mut TokenStream<'_>) -> Option<Replacement> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["excess", "damage", "would", "be", "dealt", "to"])
+        && let Ok(orig_subj) = try_parse(ts, parse_subject_ref)
+    {
+        let _ = ts.eat_phrase(&["this", "way"]);
+        if ts.eat_comma() {
+            let leading_instead = ts.eat_word("instead");
+            if ts.eat_any_phrase(&[
+                &["that", "excess", "damage", "is", "dealt", "to"],
+                &["that", "damage", "is", "dealt", "to"],
+            ]) && let Ok(target) = try_parse(ts, parse_subject_ref)
+                && (leading_instead || ts.eat_word("instead"))
+                && eat_period_eof(ts)
+                && !matches!(
+                    orig_subj,
+                    SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::TheRest)
+                )
+            {
+                return Some(Replacement::ExcessDamageRedirect {
+                    from: orig_subj,
+                    target,
+                });
+            }
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_dying_dealt_damage_exile(ts: &mut TokenStream<'_>) -> Option<Replacement> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["a", "creature", "dealt", "damage"]) {
+        let _ = ts.eat_phrase(&["this", "turn"]);
+        if ts.eat_word("by") {
+            let tilde_cp = ts.checkpoint();
+            if ts.eat_tilde() {
+                ts.restore(cp);
+                return None;
+            }
+            ts.restore(tilde_cp);
+            if let Ok(source) = try_parse(ts, parse_object_filter) {
+                let _ = ts.eat_phrase(&["this", "turn"]);
+                if ts.eat_phrase(&["would", "die"])
+                    && ts.eat_comma()
+                    && ts.eat_phrase(&["exile", "it", "instead"])
+                    && eat_period_eof(ts)
+                {
+                    return Some(Replacement::DyingDealtDamageExile { source });
+                }
+            }
+        }
+    }
+    ts.restore(cp);
+    None
+}
 
 fn eat_mana_override_cost(ts: &mut TokenStream<'_>) -> Option<crate::v2::ir::ManaCost> {
     if let Some(mc) = ts.eat_mana_cost() {
@@ -156,22 +333,53 @@ fn resolve_optional_to_target(
 }
 
 pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
-    // 1a0. Opening hand battlefield start (`If ~ is in your opening hand, you may begin the game with it/~ on the battlefield.`)
+    // 1a0. Opening hand battlefield start (`If ~ is in your opening hand [and you're not the starting player], you may begin the game with it/~ on the battlefield [with a <kind> counter on it. If you do, <effects>.]`)
     {
         let cp = ts.checkpoint();
-        if ts.eat_tilde()
-            && ts.eat_phrase(&["is", "in", "your", "opening", "hand"])
-            && ts.eat_comma()
-            && ts.eat_phrase(&["you", "may", "begin", "the", "game", "with"])
-            && (ts.eat_word("it") || ts.eat_tilde())
-            && ts.eat_phrase(&["on", "the", "battlefield"])
-            && eat_period_eof(ts)
-        {
-            return Ok(Replacement::Rule(
-                ReplacementRuleKind::OpeningHandOnBattlefield,
-            ));
+        if ts.eat_tilde() && ts.eat_phrase(&["is", "in", "your", "opening", "hand"]) {
+            let not_starting = eat_and_not_starting_player(ts);
+            if ts.eat_comma() && eat_you_may_begin_on_battlefield(ts) {
+                let counter_opt = eat_optional_with_counter_on_it(ts);
+                let rider_opt = eat_optional_if_you_do_effects(ts);
+                if eat_period_eof(ts) {
+                    let mut parts = vec![Replacement::Rule(
+                        ReplacementRuleKind::OpeningHandOnBattlefield,
+                    )];
+                    if let Some(kind) = counter_opt {
+                        parts.push(Replacement::EntersWithCounters {
+                            subject: None,
+                            kind,
+                            count: ValueExpr::Const(1),
+                            additional: false,
+                        });
+                    }
+                    if let Some(effs) = rider_opt {
+                        parts.push(Replacement::AsEnters(effs));
+                    }
+                    let inner = if parts.len() == 1 {
+                        parts.remove(0)
+                    } else {
+                        Replacement::Compound(parts)
+                    };
+                    return Ok(if not_starting {
+                        Replacement::ConditionalEnters {
+                            condition: crate::v2::ir::ConditionExpr::Flag(
+                                crate::v2::ir::ConditionFlag::NotStartingPlayer,
+                            ),
+                            inner: Box::new(inner),
+                        }
+                    } else {
+                        inner
+                    });
+                }
+            }
         }
         ts.restore(cp);
+    }
+
+    // 1a0b. Wave 3 `If ... would ...` and `If tapped for mana, ...` replacements
+    if let Some(w3) = parse_wave3_if_would_replacement(ts) {
+        return Ok(w3);
     }
 
     // 1a0c2. Subject `would` replacements
@@ -200,26 +408,40 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
             if matches!(subj, SubjectRef::SelfObject)
                 && ts.eat_word("die")
                 && ts.eat_comma()
-                && let Ok(instead) = try_parse(ts, parse_instead_clause)
-                && eat_period_eof(ts)
+                && let Ok(mut instead) = try_parse(ts, parse_instead_clause)
             {
-                return Ok(Replacement::EventInstead {
-                    event: TriggerEvent::Dies {
-                        subject: SubjectRef::SelfObject,
-                    },
-                    instead,
-                });
+                if eat_until_next_turn_revealed_cant_play(ts) {
+                    instead.push(crate::v2::ir::Effect::ApplyContinuous {
+                        effect: Box::new(crate::v2::ir::StaticAbility::RuleRestriction {
+                            subject: Some(SubjectRef::Anaphora(
+                                crate::v2::ir::AnaphoraRef::ThatCard,
+                            )),
+                            rule: crate::v2::ir::RuleRestrictionKind::RevealedAndCantBePlayed,
+                            condition: None,
+                        }),
+                        duration: crate::v2::ir::Duration::UntilNextTurnOf(PlayerRef::ThatPlayer),
+                    });
+                }
+                if eat_period_eof(ts) {
+                    return Ok(Replacement::EventInstead {
+                        event: TriggerEvent::Dies {
+                            subject: SubjectRef::SelfObject,
+                        },
+                        instead,
+                    });
+                }
             }
         }
         ts.restore(cp);
     }
 
-    // 1a0c2b. `If you tap a [basic] land for mana, it produces (twice|three times) as much of that mana instead.`
+    // 1a0c2b. `If you tap a [basic] (land|permanent) for mana, it produces (twice|three times) as much of that mana instead.`
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["you", "tap", "a"]) {
-            let basic_only = ts.eat_word("basic");
-            if ts.eat_word("land")
+            let is_perm = ts.eat_word("permanent");
+            let basic_only = !is_perm && ts.eat_word("basic");
+            if (is_perm || ts.eat_word("land"))
                 && ts.eat_phrase(&["for", "mana"])
                 && ts.eat_comma()
                 && ts.eat_phrase(&["it", "produces"])
@@ -236,6 +458,9 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                     && ts.eat_word("instead")
                     && eat_period_eof(ts)
                 {
+                    if is_perm {
+                        return Ok(Replacement::PermanentTappedManaMultiply { factor });
+                    }
                     return Ok(Replacement::PlayerRule {
                         player: PlayerRef::You,
                         rule: PlayerReplacementKind::TapLandManaMultiply { basic_only, factor },
@@ -246,26 +471,21 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
         ts.restore(cp);
     }
 
-    // 1a0c3. `If you would scry / roll dice / get counters / draw ...`
+    // 1a0c3. `If you would scry / roll dice / flip a coin / learn / get counters / draw ...`
     {
         let ycp = ts.checkpoint();
         if ts.eat_phrase(&["you", "would"]) {
             let ybody = ts.checkpoint();
-            if ts.eat_word("roll")
-                && ts.eat_phrase(&["one", "or", "more", "dice"])
-                && ts.eat_comma()
-                && ts.eat_word("instead")
-                && ts.eat_word("roll")
-                && ts.eat_phrase(&["that", "many", "dice", "plus"])
-                && ts.next_number(false) == Some(1)
-                && ts.eat_word("and")
-                && ts.eat_phrase(&["ignore", "the", "lowest", "roll"])
-                && eat_period_eof(ts)
-            {
-                return Ok(Replacement::PlayerRule {
-                    player: PlayerRef::You,
-                    rule: PlayerReplacementKind::RollDicePlusOneIgnoreLowest,
-                });
+            if let Some(rep) = parse_roll_dice_replacement(ts) {
+                return Ok(rep);
+            }
+            ts.restore(ybody);
+            if let Some(rep) = parse_flip_two_coins_replacement(ts) {
+                return Ok(rep);
+            }
+            ts.restore(ybody);
+            if let Some(rep) = parse_learn_instead_replacement(ts) {
+                return Ok(rep);
             }
             ts.restore(ybody);
             if ts.eat_phrase(&["scry", "a", "number", "of", "cards"]) && ts.eat_comma() {
@@ -573,6 +793,11 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
         ts.restore(cp);
     }
 
+    // 1a0f2. `If ([<player> tap(s)] <land_flt> [is tapped]) for [<N> or more] mana, it produces <mana_spec> instead of any other type [and amount].`
+    if let Some(rep) = parse_land_tapped_mana_override(ts) {
+        return Ok(rep);
+    }
+
     // 1a0b. Daybound enter (`If it's neither day nor night, it becomes day as ~ enters.`)
     {
         let cp = ts.checkpoint();
@@ -588,6 +813,14 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
             }
         }
         ts.restore(cp);
+    }
+
+    // Stage 4B Pillar 5: excess damage redirect and dying creature dealt damage by <flt> exile
+    if let Some(rep) = parse_excess_damage_redirect(ts) {
+        return Ok(rep);
+    }
+    if let Some(rep) = parse_dying_dealt_damage_exile(ts) {
+        return Ok(rep);
     }
 
     // 1a. Token creation replacements
@@ -635,12 +868,33 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                 None
             };
             if ts.eat_phrase(&["tokens", "would", "be", "created"]) {
-                let controller = if ts.eat_phrase(&["under", "your", "control"]) {
-                    PlayerRef::You
+                let under_cp = ts.checkpoint();
+                let explicit_from = if ts.eat_word("under") {
+                    try_parse(ts, parse_possessive_player_control).ok()
                 } else {
-                    PlayerRef::EachPlayer
+                    None
                 };
+                if explicit_from.is_none() {
+                    ts.restore(under_cp);
+                }
+                let controller = explicit_from.unwrap_or(PlayerRef::EachPlayer);
                 if ts.eat_comma() {
+                    if filter.is_none()
+                        && let Some(from) = explicit_from
+                    {
+                        let ov_cp = ts.checkpoint();
+                        if ts.eat_any_phrase(&[
+                            &["those", "tokens", "are", "created", "under"],
+                            &["they", "are", "created", "under"],
+                            &["they're", "created", "under"],
+                        ]) && let Ok(to) = try_parse(ts, parse_possessive_player_control)
+                            && ts.eat_word("instead")
+                            && eat_period_eof(ts)
+                        {
+                            return Ok(Replacement::TokenControllerOverride { from, to });
+                        }
+                        ts.restore(ov_cp);
+                    }
                     if let Some(factor) = eat_token_multiplier(ts)
                         && ts.eat_phrase(&["of", "those", "tokens", "are", "created", "instead"])
                     {
@@ -961,7 +1215,7 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
         if ts.eat_phrase(&["you", "would", "put", "one", "or", "more"]) {
             let kind = opt(ts, parse_counter_kind);
             if ts.eat_phrase(&["counters", "on"]) {
-                let (flt_opt, include_players) =
+                let (flt_opt, include_players, or_on_self) =
                     if ts.eat_phrase(&["a", "permanent", "or", "player"]) {
                         (
                             Some(ObjectFilter {
@@ -969,10 +1223,12 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                                 ..Default::default()
                             }),
                             true,
+                            false,
                         )
                     } else {
                         let f = try_parse(ts, parse_object_filter).ok();
-                        (f, false)
+                        let self_flag = f.is_some() && ts.eat_phrase(&["or", "on", "yourself"]);
+                        (f, self_flag, self_flag)
                     };
                 if let Some(flt) = flt_opt
                     && ts.eat_comma()
@@ -1000,6 +1256,13 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                             && ts.eat_word("instead")
                             && eat_period_eof(ts)
                         {
+                            if or_on_self && add == 1 && factor == 1 {
+                                return Ok(Replacement::AddCounterPlusOne {
+                                    filter: flt,
+                                    kind,
+                                    include_player: Some(PlayerRef::You),
+                                });
+                            }
                             return Ok(Replacement::CounterRule {
                                 filter: flt,
                                 include_players,
@@ -2545,4 +2808,570 @@ fn apply_graveyard_owner_to_subject(
         },
         None => false,
     }
+}
+
+fn parse_mana_override_spec(ts: &mut TokenStream<'_>) -> Option<crate::v2::ir::ManaSpec> {
+    let cp = ts.checkpoint();
+    if let Some(mc) = eat_mana_override_cost(ts) {
+        return Some(crate::v2::ir::ManaSpec::Exact(mc));
+    }
+    ts.restore(cp);
+    let _ = ts.eat_word("one");
+    if ts.eat_phrase(&["mana", "of"])
+        && (ts.eat_phrase(&["any", "color"])
+            || ts.eat_phrase(&["a", "color", "of", "your", "choice"]))
+    {
+        return Some(crate::v2::ir::ManaSpec::AnyColor {
+            amount: ValueExpr::Const(1),
+            single_color: true,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn eat_and_not_starting_player(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_phrase(&["and", "you're", "not", "the", "starting", "player"])
+}
+
+fn eat_you_may_begin_on_battlefield(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["you", "may", "begin", "the", "game", "with"])
+        && (ts.eat_word("it") || ts.eat_tilde())
+        && ts.eat_phrase(&["on", "the", "battlefield"])
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_optional_with_counter_on_it(ts: &mut TokenStream<'_>) -> Option<crate::v2::ir::CounterKind> {
+    let cp = ts.checkpoint();
+    if ts.eat_word("with")
+        && ts.eat_any_word(&["a", "an"])
+        && let Ok(kind) = try_parse(ts, parse_counter_kind)
+        && ts.eat_word("counter")
+        && ts.eat_phrase(&["on", "it"])
+    {
+        return Some(kind);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn eat_optional_if_you_do_effects(ts: &mut TokenStream<'_>) -> Option<Vec<crate::v2::ir::Effect>> {
+    let cp = ts.checkpoint();
+    if ts.eat_period()
+        && ts.eat_phrase(&["if", "you", "do"])
+        && ts.eat_comma()
+        && let Ok(effs) = try_parse(ts, parse_effect_sentence)
+        && !effs.is_empty()
+    {
+        return Some(effs);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn eat_in_hand_cant_play_it(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_phrase(&["in", "their", "hand", "and", "can't", "play", "it"])
+}
+
+fn eat_revealed_in_hand_cant_play(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["plays", "with", "that", "card", "revealed"]) && eat_in_hand_cant_play_it(ts)
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_until_next_turn_revealed_cant_play(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_period()
+        && ts.eat_phrase(&["until", "that", "player's", "next", "turn"])
+        && ts.eat_comma()
+        && matches!(
+            try_parse(ts, crate::v2::filter::parse_player_ref),
+            Ok(PlayerRef::ThatPlayer)
+        )
+        && eat_revealed_in_hand_cant_play(ts)
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_cant_get_additional_poison_this_turn(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_phrase(&[
+        "can't",
+        "get",
+        "additional",
+        "poison",
+        "counters",
+        "this",
+        "turn",
+    ])
+}
+
+fn eat_put_card_into_owners_graveyard(ts: &mut TokenStream<'_>) -> Option<bool> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["if", "a", "player", "does"])
+        && ts.eat_comma()
+        && ts.eat_phrase(&["put", "that", "card", "into"])
+        && matches!(
+            try_parse(ts, crate::v2::filter::parse_zone_ref),
+            Ok(z) if z.zone == ZoneKind::Graveyard
+        )
+    {
+        let ocp = ts.checkpoint();
+        let otherwise_draw = ts.eat_period()
+            && ts.eat_word("otherwise")
+            && ts.eat_comma()
+            && matches!(
+                try_parse(ts, crate::v2::filter::parse_player_ref),
+                Ok(PlayerRef::ThatPlayer)
+            )
+            && ts.eat_phrase(&["draws", "a", "card"]);
+        if !otherwise_draw {
+            ts.restore(ocp);
+        }
+        return Some(otherwise_draw);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn eat_one_of_opponents_libraries(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_phrase(&["one", "of", "their", "opponents'", "libraries"])
+}
+
+fn eat_face_down_instead(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_phrase(&["face", "down", "instead"])
+}
+
+fn eat_exiles_top_of_opponent_library_face_down(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["exiles", "the", "top", "card", "of"])
+        && eat_one_of_opponents_libraries(ts)
+        && eat_face_down_instead(ts)
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_spell_or_ability_gain_life_tail(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["would", "cause", "its", "controller", "to", "gain", "life"])
+        && ts.eat_comma()
+        && matches!(
+            try_parse(ts, crate::v2::filter::parse_player_ref),
+            Ok(PlayerRef::ThatPlayer)
+        )
+        && ts.eat_phrase(&["loses", "that", "much", "life", "instead"])
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_optional_choose_new_targets_copy(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_period()
+        && matches!(
+            try_parse(ts, crate::v2::filter::parse_player_ref),
+            Ok(PlayerRef::You)
+        )
+        && ts.eat_phrase(&["may", "choose", "new", "targets", "for"])
+        && ts.eat_any_phrase(&[&["the", "additional", "copy"], &["the", "copies"]])
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_basic_land_mana_mapping(
+    ts: &mut TokenStream<'_>,
+) -> Option<(String, crate::v2::ir::ManaCost)> {
+    let cp = ts.checkpoint();
+    let land_type = if ts.eat_word("plains") {
+        Some("Plains")
+    } else if ts.eat_word("islands") {
+        Some("Island")
+    } else if ts.eat_word("swamps") {
+        Some("Swamp")
+    } else if ts.eat_word("mountains") {
+        Some("Mountain")
+    } else if ts.eat_word("forests") {
+        Some("Forest")
+    } else {
+        None
+    };
+    if let Some(land) = land_type
+        && ts.eat_word("produce")
+        && let Some(mana) = ts.eat_mana_cost()
+    {
+        return Some((land.to_string(), mana));
+    }
+    ts.restore(cp);
+    None
+}
+
+fn eat_modular_put_counters_clause(ts: &mut TokenStream<'_>) -> Option<ObjectFilter> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["would", "put", "one", "or", "more"])
+        && matches!(
+            try_parse(ts, parse_counter_kind),
+            Ok(crate::v2::ir::CounterKind::PlusOnePlusOne)
+        )
+        && ts.eat_phrase(&["counters", "on"])
+        && let Ok(filter) = try_parse(ts, parse_object_filter)
+        && !filter.is_empty()
+        && ts.eat_comma()
+    {
+        return Some(filter);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn eat_that_many_plus_one_counters_instead(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["that", "many", "plus"])
+        && ts.next_number(false) == Some(1)
+        && matches!(
+            try_parse(ts, parse_counter_kind),
+            Ok(crate::v2::ir::CounterKind::PlusOnePlusOne)
+        )
+        && ts.eat_phrase(&["counters", "are", "put", "on", "it", "instead"])
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_self_power_ref(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_tilde() && ts.eat_phrase(&["'s", "power"]) {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_floor_damage_instead_clause(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["that", "source", "deals", "damage", "equal", "to"])
+        && eat_self_power_ref(ts)
+        && ts.eat_word("instead")
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_less_than_self_power(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["less", "than"]) && eat_self_power_ref(ts) {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_instead_copy_plus_one(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["instead", "copy", "it", "that", "many", "times"])
+        && eat_plus_an_additional_time(ts)
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_plus_an_additional_time(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_phrase(&["plus", "an", "additional", "time"])
+}
+
+fn parse_wave3_if_would_replacement(ts: &mut TokenStream<'_>) -> Option<Replacement> {
+    let cp = ts.checkpoint();
+
+    // `If tapped for mana, Plains produce {R}, ... instead of any other type.`
+    if ts.eat_phrase(&["tapped", "for", "mana"]) && ts.eat_comma() {
+        let mut mappings = Vec::new();
+        while let Some(pair) = eat_basic_land_mana_mapping(ts) {
+            mappings.push(pair);
+            let sep_cp = ts.checkpoint();
+            let had_comma = ts.eat_comma();
+            let _ = ts.eat_word("and");
+            if !had_comma {
+                ts.restore(sep_cp);
+                break;
+            }
+        }
+        if mappings.len() >= 2
+            && ts.eat_phrase(&["instead", "of", "any", "other", "type"])
+            && eat_period_eof(ts)
+        {
+            return Some(Replacement::BasicLandManaOverride(mappings));
+        }
+    }
+    ts.restore(cp);
+
+    // `If a spell or ability would cause its controller to gain life, that player loses that much life instead.`
+    if ts.eat_phrase(&["a", "spell", "or", "ability"])
+        && eat_spell_or_ability_gain_life_tail(ts)
+        && eat_period_eof(ts)
+    {
+        return Some(Replacement::SpellOrAbilityLifeGainBecomesLoss);
+    }
+    ts.restore(cp);
+
+    // `If a modular triggered ability would put one or more +1/+1 counters on <flt>, that many plus one +1/+1 counters are put on it instead.`
+    if ts.eat_phrase(&["a", "modular", "triggered", "ability"])
+        && let Some(filter) = eat_modular_put_counters_clause(ts)
+        && eat_that_many_plus_one_counters_instead(ts)
+        && eat_period_eof(ts)
+    {
+        return Some(Replacement::ModularCounterPlusOne { filter });
+    }
+    ts.restore(cp);
+
+    // `If <source> would deal an amount of noncombat damage less than ~'s power to an opponent, that source deals damage equal to ~'s power instead.`
+    if let Ok(source) = try_parse(ts, parse_object_filter)
+        && !source.is_empty()
+        && ts.eat_phrase(&["would", "deal", "an", "amount", "of", "noncombat", "damage"])
+        && eat_less_than_self_power(ts)
+        && ts.eat_word("to")
+        && matches!(
+            try_parse(ts, crate::v2::filter::parse_player_ref),
+            Ok(PlayerRef::AnyOpponent)
+        )
+        && ts.eat_comma()
+        && eat_floor_damage_instead_clause(ts)
+        && eat_period_eof(ts)
+    {
+        return Some(Replacement::DamageRule(
+            DamageReplacement::FloorNoncombatDamageToSelfPower { source },
+        ));
+    }
+    ts.restore(cp);
+
+    // Player-headed Wave 3 replacements
+    if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+        && ts.eat_word("would")
+    {
+        let wcp = ts.checkpoint();
+
+        // `If you would draw a card, you may skip that draw instead.`
+        if ts.eat_phrase(&["draw", "a", "card"]) && ts.eat_comma() {
+            let dcp = ts.checkpoint();
+            if matches!(
+                try_parse(ts, crate::v2::filter::parse_player_ref),
+                Ok(PlayerRef::You | PlayerRef::ThatPlayer)
+            ) && ts.eat_phrase(&["may", "skip", "that", "draw", "instead"])
+                && eat_period_eof(ts)
+            {
+                return Some(Replacement::PlayerRule {
+                    player,
+                    rule: PlayerReplacementKind::MaySkipDraw,
+                });
+            }
+            ts.restore(dcp);
+
+            // `If a player would draw a card, they reveal it instead. Then any other player may pay <cost>. If a player does, put that card into its owner's graveyard. [Otherwise, that player draws a card.]`
+            if matches!(
+                try_parse(ts, crate::v2::filter::parse_player_ref),
+                Ok(PlayerRef::ThatPlayer)
+            ) && ts.eat_phrase(&["reveal", "it", "instead"])
+                && ts.eat_period()
+                && ts.eat_phrase(&["then", "any", "other", "player", "may"])
+                && let Ok(mut costs) = try_parse(ts, crate::v2::cost::parse_cost_list)
+                && costs.len() == 1
+                && ts.eat_period()
+                && let Some(otherwise_draw) = eat_put_card_into_owners_graveyard(ts)
+                && eat_period_eof(ts)
+            {
+                return Some(Replacement::PlayerRule {
+                    player,
+                    rule: PlayerReplacementKind::DrawRevealOptionalPayDiscard {
+                        cost: Box::new(costs.remove(0)),
+                        otherwise_draw,
+                    },
+                });
+            }
+            ts.restore(dcp);
+
+            // `If a player would draw a card, that player exiles the top card of one of their opponents' libraries face down instead.`
+            if matches!(
+                try_parse(ts, crate::v2::filter::parse_player_ref),
+                Ok(PlayerRef::ThatPlayer)
+            ) && eat_exiles_top_of_opponent_library_face_down(ts)
+                && eat_period_eof(ts)
+            {
+                return Some(Replacement::PlayerRule {
+                    player,
+                    rule: PlayerReplacementKind::DrawExileOpponentLibraryFaceDown,
+                });
+            }
+        }
+        ts.restore(wcp);
+
+        // `If you would get one or more poison counters, instead you get one poison counter and you can't get additional poison counters this turn.`
+        if ts.eat_phrase(&["get", "one", "or", "more", "poison", "counters"])
+            && ts.eat_comma()
+            && ts.eat_word("instead")
+            && matches!(
+                try_parse(ts, crate::v2::filter::parse_player_ref),
+                Ok(PlayerRef::You)
+            )
+            && ts.eat_word("get")
+            && ts.next_number(false) == Some(1)
+            && ts.eat_phrase(&["poison", "counter", "and"])
+            && matches!(
+                try_parse(ts, crate::v2::filter::parse_player_ref),
+                Ok(PlayerRef::You)
+            )
+            && eat_cant_get_additional_poison_this_turn(ts)
+            && eat_period_eof(ts)
+        {
+            return Some(Replacement::PlayerRule {
+                player,
+                rule: PlayerReplacementKind::PoisonCapOnePerTurn,
+            });
+        }
+        ts.restore(wcp);
+
+        // `If you would copy a spell one or more times, instead copy it that many times plus an additional time. [You may choose new targets for ...]`
+        if ts.eat_phrase(&["copy", "a", "spell", "one", "or", "more", "times"])
+            && ts.eat_comma()
+            && eat_instead_copy_plus_one(ts)
+        {
+            let may_choose_new_targets = eat_optional_choose_new_targets_copy(ts);
+            if eat_period_eof(ts) {
+                return Some(Replacement::PlayerRule {
+                    player,
+                    rule: PlayerReplacementKind::CopySpellPlusOne {
+                        may_choose_new_targets,
+                    },
+                });
+            }
+        }
+        ts.restore(wcp);
+
+        // `If an opponent would face a villainous choice, they face that choice an additional time.`
+        if ts.eat_phrase(&["face", "a", "villainous", "choice"])
+            && ts.eat_comma()
+            && matches!(
+                try_parse(ts, crate::v2::filter::parse_player_ref),
+                Ok(PlayerRef::ThatPlayer)
+            )
+            && ts.eat_phrase(&["face", "that", "choice", "an", "additional", "time"])
+            && eat_period_eof(ts)
+        {
+            return Some(Replacement::PlayerRule {
+                player,
+                rule: PlayerReplacementKind::VillainousChoiceAdditionalTime,
+            });
+        }
+        ts.restore(wcp);
+
+        // `If you would begin your turn while ~ is tapped, you may skip that turn instead. If you do, <effects>.`
+        if player == PlayerRef::You
+            && ts.eat_phrase(&["begin", "your", "turn", "while"])
+            && ts.eat_tilde()
+            && ts.eat_phrase(&["is", "tapped"])
+            && ts.eat_comma()
+            && matches!(
+                try_parse(ts, crate::v2::filter::parse_player_ref),
+                Ok(PlayerRef::You)
+            )
+            && ts.eat_phrase(&["may", "skip", "that", "turn", "instead"])
+            && let Some(instead) = eat_optional_if_you_do_effects(ts)
+            && eat_period_eof(ts)
+        {
+            return Some(Replacement::PlayerRule {
+                player: PlayerRef::You,
+                rule: PlayerReplacementKind::MaySkipTurnIf {
+                    condition: Box::new(crate::v2::ir::ConditionExpr::SubjectState {
+                        subject: Box::new(SubjectRef::SelfObject),
+                        state: crate::v2::ir::ObjectStateKind::Tapped,
+                    }),
+                    rider: instead,
+                },
+            });
+        }
+    }
+    ts.restore(cp);
+
+    None
+}
+
+fn parse_land_tapped_mana_override(ts: &mut TokenStream<'_>) -> Option<Replacement> {
+    let cp = ts.checkpoint();
+    let (player, filter) = {
+        let pcp = ts.checkpoint();
+        if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && ts.eat_any_word(&["tap", "taps"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+        {
+            (Some(player), flt)
+        } else {
+            ts.restore(pcp);
+            if let Ok(flt) = try_parse(ts, parse_object_filter)
+                && !flt.is_empty()
+                && ts.eat_phrase(&["is", "tapped"])
+            {
+                (None, flt)
+            } else {
+                ts.restore(cp);
+                return None;
+            }
+        }
+    };
+    if !ts.eat_word("for") {
+        ts.restore(cp);
+        return None;
+    }
+    let min_mana = {
+        let ncp = ts.checkpoint();
+        if let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+            && ts.eat_phrase(&["or", "more"])
+        {
+            Some(n)
+        } else {
+            ts.restore(ncp);
+            None
+        }
+    };
+    if ts.eat_word("mana")
+        && ts.eat_comma()
+        && ts.eat_phrase(&["it", "produces"])
+        && let Some(produce) = parse_mana_override_spec(ts)
+        && ts.eat_phrase(&["instead", "of", "any", "other", "type"])
+    {
+        let override_amount = ts.eat_phrase(&["and", "amount"]);
+        if eat_period_eof(ts) {
+            return Some(Replacement::LandTappedManaOverride {
+                player,
+                filter,
+                min_mana,
+                produce,
+                override_amount,
+            });
+        }
+    }
+    ts.restore(cp);
+    None
 }

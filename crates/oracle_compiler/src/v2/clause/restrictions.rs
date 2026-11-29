@@ -15,6 +15,53 @@ use crate::v2::parser::{PResult, TokenStream, try_parse};
 use crate::v2::static_ability::parse_static_ability;
 use crate::vocab::{lookup_card_type, lookup_color};
 
+pub(super) fn eat_additional_turn_step(
+    ts: &mut TokenStream<'_>,
+) -> Option<(crate::ast::TurnStepAst, bool)> {
+    use crate::ast::TurnStepAst;
+    const STEP_TABLE: &[(&[&str], TurnStepAst, bool)] = &[
+        (&["upkeep", "steps"], TurnStepAst::Upkeep, false),
+        (&["upkeep", "step"], TurnStepAst::Upkeep, false),
+        (&["upkeeps"], TurnStepAst::Upkeep, false),
+        (&["upkeep"], TurnStepAst::Upkeep, false),
+        (&["untap", "steps"], TurnStepAst::UntapStep, false),
+        (&["untap", "step"], TurnStepAst::UntapStep, false),
+        (&["beginning", "phases"], TurnStepAst::UntapStep, true),
+        (&["beginning", "phase"], TurnStepAst::UntapStep, true),
+        (&["draw", "steps"], TurnStepAst::DrawStep, false),
+        (&["draw", "step"], TurnStepAst::DrawStep, false),
+        (
+            &["precombat", "main", "phases"],
+            TurnStepAst::PrecombatMain,
+            false,
+        ),
+        (
+            &["precombat", "main", "phase"],
+            TurnStepAst::PrecombatMain,
+            false,
+        ),
+        (
+            &["postcombat", "main", "phases"],
+            TurnStepAst::PostcombatMain,
+            false,
+        ),
+        (
+            &["postcombat", "main", "phase"],
+            TurnStepAst::PostcombatMain,
+            false,
+        ),
+        (&["main", "phases"], TurnStepAst::MainPhase, false),
+        (&["main", "phase"], TurnStepAst::MainPhase, false),
+        (&["end", "steps"], TurnStepAst::EndStep, false),
+        (&["end", "step"], TurnStepAst::EndStep, false),
+        (&["cleanup", "steps"], TurnStepAst::CleanupStep, false),
+        (&["cleanup", "step"], TurnStepAst::CleanupStep, false),
+    ];
+    STEP_TABLE
+        .iter()
+        .find_map(|&(phrase, step, is_beg)| ts.eat_phrase(phrase).then_some((step, is_beg)))
+}
+
 pub(super) fn parse_additional_combat(ts: &mut TokenStream<'_>) -> PResult<Effect> {
     let _ = ts.eat_any_phrase(&[
         &["after", "this", "phase"],
@@ -40,6 +87,23 @@ pub(super) fn parse_additional_combat(ts: &mut TokenStream<'_>) -> PResult<Effec
             });
         }
         ts.restore(cp);
+        if let Ok(count) = try_parse(ts, crate::v2::value::parse_value_expr)
+            && ts.eat_word("additional")
+            && let Some((step, is_beginning_phase)) = eat_additional_turn_step(ts)
+        {
+            let _ = ts.eat_any_phrase(&[
+                &["after", "this", "phase"],
+                &["after", "this", "step"],
+                &["after", "this", "one"],
+            ]);
+            return Ok(Effect::AdditionalStep {
+                player: None,
+                step,
+                is_beginning_phase,
+                count,
+            });
+        }
+        ts.restore(cp);
     }
     if ts.eat_any_phrase(&[
         &["there", "is", "an", "additional", "combat", "phase"],
@@ -59,6 +123,27 @@ pub(super) fn parse_additional_combat(ts: &mut TokenStream<'_>) -> PResult<Effec
             Duration::UntilEndOfTurn,
         ));
     }
+    {
+        let scp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["there", "is", "an", "additional"],
+            &["there's", "an", "additional"],
+        ]) && let Some((step, is_beginning_phase)) = eat_additional_turn_step(ts)
+        {
+            let _ = ts.eat_any_phrase(&[
+                &["after", "this", "phase"],
+                &["after", "this", "step"],
+                &["after", "this", "one"],
+            ]);
+            return Ok(Effect::AdditionalStep {
+                player: None,
+                step,
+                is_beginning_phase,
+                count: ValueExpr::Const(1),
+            });
+        }
+        ts.restore(scp);
+    }
     Err(ts.err("expected additional combat phase clause"))
 }
 
@@ -73,13 +158,42 @@ pub(super) fn try_parse_extra_mana_spend_purpose(
         let _ = ts.eat_phrase(&["from", "your", "hand"]);
         return Some(ManaSpendPurpose::Foretell);
     }
+    if ts.eat_any_phrase(&[
+        &["gain", "a", "class", "level"],
+        &["gain", "class", "levels"],
+    ]) {
+        return Some(ManaSpendPurpose::GainClassLevel);
+    }
+    if ts.eat_any_phrase(&[&["unlock", "a", "door"], &["unlock", "doors"]]) {
+        return Some(ManaSpendPurpose::UnlockDoor);
+    }
+    if ts.eat_any_phrase(&[&["pay", "a", "morph", "cost"], &["pay", "morph", "costs"]]) {
+        return Some(ManaSpendPurpose::PayMorphCost);
+    }
+    {
+        let tcp = ts.checkpoint();
+        if ts.eat_word("turn")
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+            && ts.eat_phrase(&["face", "up"])
+        {
+            return Some(ManaSpendPurpose::TurnFaceUp(Some(Box::new(flt))));
+        }
+        ts.restore(tcp);
+    }
+    if ts.eat_phrase(&["pay", "a", "mana", "cost"])
+        && ts.eat_phrase(&["to", "turn"])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && !flt.is_empty()
+        && ts.eat_phrase(&["face", "up"])
+    {
+        return Some(ManaSpendPurpose::TurnFaceUp(Some(Box::new(flt))));
+    }
+    ts.restore(cp);
     const ACTIVATE_PURPOSES: &[&[&str]] = &[
         &["pay", "cumulative", "upkeep", "costs"],
         &["pay", "a", "disturb", "cost"],
-        &["pay", "a", "morph", "cost"],
         &["pay", "generic", "mana", "costs"],
-        &["turn", "permanents", "face", "up"],
-        &["turn", "a", "permanent", "face", "up"],
         &["activate", "power-up", "abilities"],
         &["activate", "equip", "abilities"],
         &["activate", "an", "equip", "ability"],
@@ -235,6 +349,9 @@ pub(super) fn parse_activation_restrictions(
             out.push(ActivationRestriction::DuringYourUpkeep);
         } else if ts.eat_phrase(&["during", "any", "upkeep", "step"])
             || ts.eat_phrase(&["during", "any", "upkeep"])
+            || ts.eat_phrase(&["during", "any", "player's", "upkeep"])
+            || ts.eat_phrase(&["during", "each", "player's", "upkeep"])
+            || ts.eat_phrase(&["during", "each", "upkeep"])
         {
             out.push(ActivationRestriction::OnlyIf(Box::new(
                 crate::v2::ir::ConditionExpr::EventCheck(
@@ -256,12 +373,79 @@ pub(super) fn parse_activation_restrictions(
                     )),
                 ),
             )));
+        } else if ts.eat_phrase(&["during", "your", "draw", "step"]) {
+            out.push(ActivationRestriction::OnlyIf(Box::new(
+                crate::v2::ir::ConditionExpr::And(
+                    Box::new(crate::v2::ir::ConditionExpr::Flag(
+                        crate::v2::ir::ConditionFlag::IsYourTurn,
+                    )),
+                    Box::new(crate::v2::ir::ConditionExpr::EventCheck(
+                        crate::v2::ir::EventCheckKind::DuringStep(
+                            crate::ast::TurnStepAst::DrawStep,
+                        ),
+                    )),
+                ),
+            )));
+        } else if ts.eat_phrase(&["during", "your", "precombat", "main", "phase"]) {
+            out.push(ActivationRestriction::OnlyIf(Box::new(
+                crate::v2::ir::ConditionExpr::And(
+                    Box::new(crate::v2::ir::ConditionExpr::Flag(
+                        crate::v2::ir::ConditionFlag::IsYourTurn,
+                    )),
+                    Box::new(crate::v2::ir::ConditionExpr::EventCheck(
+                        crate::v2::ir::EventCheckKind::DuringStep(
+                            crate::ast::TurnStepAst::PrecombatMain,
+                        ),
+                    )),
+                ),
+            )));
+        } else if ts.eat_phrase(&["during", "your", "postcombat", "main", "phase"]) {
+            out.push(ActivationRestriction::OnlyIf(Box::new(
+                crate::v2::ir::ConditionExpr::And(
+                    Box::new(crate::v2::ir::ConditionExpr::Flag(
+                        crate::v2::ir::ConditionFlag::IsYourTurn,
+                    )),
+                    Box::new(crate::v2::ir::ConditionExpr::EventCheck(
+                        crate::v2::ir::EventCheckKind::DuringStep(
+                            crate::ast::TurnStepAst::PostcombatMain,
+                        ),
+                    )),
+                ),
+            )));
+        } else if ts.eat_phrase(&["during", "your", "main", "phase"]) {
+            out.push(ActivationRestriction::OnlyIf(Box::new(
+                crate::v2::ir::ConditionExpr::And(
+                    Box::new(crate::v2::ir::ConditionExpr::Flag(
+                        crate::v2::ir::ConditionFlag::IsYourTurn,
+                    )),
+                    Box::new(crate::v2::ir::ConditionExpr::EventCheck(
+                        crate::v2::ir::EventCheckKind::DuringStep(
+                            crate::ast::TurnStepAst::MainPhase,
+                        ),
+                    )),
+                ),
+            )));
         } else if ts.eat_phrase(&["during", "your", "end", "step"]) {
             out.push(ActivationRestriction::OnlyIf(Box::new(
                 crate::v2::ir::ConditionExpr::And(
                     Box::new(crate::v2::ir::ConditionExpr::Flag(
                         crate::v2::ir::ConditionFlag::IsYourTurn,
                     )),
+                    Box::new(crate::v2::ir::ConditionExpr::EventCheck(
+                        crate::v2::ir::EventCheckKind::DuringStep(crate::ast::TurnStepAst::EndStep),
+                    )),
+                ),
+            )));
+        } else if ts.eat_phrase(&["during", "an", "opponent's", "end", "step"])
+            || ts.eat_phrase(&["during", "each", "opponent's", "end", "step"])
+        {
+            out.push(ActivationRestriction::OnlyIf(Box::new(
+                crate::v2::ir::ConditionExpr::And(
+                    Box::new(crate::v2::ir::ConditionExpr::Not(Box::new(
+                        crate::v2::ir::ConditionExpr::Flag(
+                            crate::v2::ir::ConditionFlag::IsYourTurn,
+                        ),
+                    ))),
                     Box::new(crate::v2::ir::ConditionExpr::EventCheck(
                         crate::v2::ir::EventCheckKind::DuringStep(crate::ast::TurnStepAst::EndStep),
                     )),
@@ -289,6 +473,18 @@ pub(super) fn parse_activation_restrictions(
             out.push(ActivationRestriction::DuringYourTurn);
             if ts.eat_comma() && ts.eat_phrase(&["before", "attackers", "are", "declared"]) {
                 out.push(ActivationRestriction::BeforeAttackers);
+            } else if ts.eat_phrase(&["after", "their", "upkeep", "step"])
+                || ts.eat_phrase(&["after", "the", "upkeep", "step"])
+            {
+                out.push(ActivationRestriction::OnlyIf(Box::new(
+                    crate::v2::ir::ConditionExpr::Not(Box::new(
+                        crate::v2::ir::ConditionExpr::EventCheck(
+                            crate::v2::ir::EventCheckKind::DuringStep(
+                                crate::ast::TurnStepAst::Upkeep,
+                            ),
+                        ),
+                    )),
+                )));
             }
         } else if ts.eat_phrase(&["during", "an", "opponent's", "turn"])
             || ts.eat_phrase(&["on", "an", "opponent's", "turn"])
@@ -301,6 +497,18 @@ pub(super) fn parse_activation_restrictions(
             )));
             if ts.eat_comma() && ts.eat_phrase(&["before", "attackers", "are", "declared"]) {
                 out.push(ActivationRestriction::BeforeAttackers);
+            } else if ts.eat_phrase(&["after", "their", "upkeep", "step"])
+                || ts.eat_phrase(&["after", "the", "upkeep", "step"])
+            {
+                out.push(ActivationRestriction::OnlyIf(Box::new(
+                    crate::v2::ir::ConditionExpr::Not(Box::new(
+                        crate::v2::ir::ConditionExpr::EventCheck(
+                            crate::v2::ir::EventCheckKind::DuringStep(
+                                crate::ast::TurnStepAst::Upkeep,
+                            ),
+                        ),
+                    )),
+                )));
             }
         } else if ts.eat_phrase(&["during", "combat", "on", "an", "opponent's", "turn"])
             || ts.eat_phrase(&["during", "combat", "on", "opponents'", "turns"])
@@ -311,18 +519,26 @@ pub(super) fn parse_activation_restrictions(
                     crate::v2::ir::ConditionFlag::IsYourTurn,
                 ))),
             )));
+            let bcp = ts.checkpoint();
+            let _ = ts.eat_comma();
             if ts.eat_phrase(&["before", "blockers", "are", "declared"]) {
                 out.push(ActivationRestriction::DuringCombatStep(
                     CombatStepKind::DeclareAttackers,
                 ));
+            } else {
+                ts.restore(bcp);
             }
         } else if ts.eat_phrase(&["during", "combat", "on", "your", "turn"]) {
             out.push(ActivationRestriction::DuringCombat);
             out.push(ActivationRestriction::DuringYourTurn);
+            let bcp = ts.checkpoint();
+            let _ = ts.eat_comma();
             if ts.eat_phrase(&["before", "blockers", "are", "declared"]) {
                 out.push(ActivationRestriction::DuringCombatStep(
                     CombatStepKind::DeclareAttackers,
                 ));
+            } else {
+                ts.restore(bcp);
             }
         } else if ts.eat_phrase(&["during", "the", "declare", "attackers", "step"]) {
             out.push(ActivationRestriction::DuringCombatStep(
@@ -396,7 +612,7 @@ pub(super) fn parse_activation_restrictions(
         {
             out.push(ActivationRestriction::ControlledContinuously);
         } else if ts.eat_word("if") {
-            // Split before trailing `[,] and only ...` (`Activate only if <cond>[,] and only once each turn`)
+            // Split before trailing `[,] and only ...` (`Activate only if <cond> [or if <cond2>][,] and only once each turn`)
             if let Some(ao_idx) = find_phrase_index(ts.tokens, ts.pos, &["and", "only"])
                 && ao_idx > ts.pos
             {
@@ -407,13 +623,17 @@ pub(super) fn parse_activation_restrictions(
                 };
                 let cond_slice = &ts.tokens[ts.pos..end_idx];
                 let mut cond_ts = ts.sub_stream(cond_slice, ParseStage::Effect);
-                let cond = parse_condition(&mut cond_ts)?;
+                let mut cond = parse_condition(&mut cond_ts)?;
+                while cond_ts.eat_phrase(&["or", "if"]) {
+                    let c2 = parse_condition(&mut cond_ts)?;
+                    cond = crate::v2::ir::ConditionExpr::Or(Box::new(cond), Box::new(c2));
+                }
                 cond_ts.expect_eof()?;
                 ts.commit_substream_eof(end_idx, &cond_ts);
                 out.push(ActivationRestriction::OnlyIf(Box::new(cond)));
             } else {
                 let mut cond = parse_condition(ts)?;
-                if ts.eat_phrase(&["or", "if"]) {
+                while ts.eat_phrase(&["or", "if"]) {
                     let c2 = parse_condition(ts)?;
                     cond = crate::v2::ir::ConditionExpr::Or(Box::new(cond), Box::new(c2));
                 }
@@ -446,6 +666,21 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["this", "ability"]) {
+            if ts.eat_phrase(&["can't", "cause", "the", "total", "number", "of"])
+                && let Ok(kind) = try_parse(ts, crate::v2::filter::parse_counter_kind)
+                && ts.eat_any_word(&["counters", "counter"])
+                && ts.eat_word("on")
+                && (ts.eat_tilde() || ts.eat_word("it"))
+                && ts.eat_phrase(&["to", "be", "greater", "than"])
+                && let Some(max) = ts.next_number(false).and_then(|n| u16::try_from(n).ok())
+                && ts.is_eof()
+            {
+                return Ok(vec![Effect::AbilityCounterCap { kind, max }]);
+            }
+            ts.restore(cp);
+            if !ts.eat_phrase(&["this", "ability"]) {
+                return Err(ts.err("expected `this ability`"));
+            }
             if ts.eat_phrase(&["can't", "be", "copied"]) {
                 let mut out = vec![Effect::MutateObject {
                     subject: SubjectRef::SelfObject,
@@ -760,6 +995,237 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
                     ActivationRestriction::OnlyIf(Box::new(non_combat_cond)),
                 ])]);
             }
+        }
+        ts.restore(cp);
+    }
+
+    // `During that/this turn/combat, damage can't be prevented`
+    {
+        let cp = ts.checkpoint();
+        let dur_opt = if ts.eat_phrase(&["during", "this", "turn"]) {
+            Some(Duration::UntilEndOfTurn)
+        } else if ts.eat_phrase(&["during", "that", "turn"]) {
+            Some(Duration::UntilEndOfThatTurn)
+        } else if ts.eat_phrase(&["during", "this", "combat"]) {
+            Some(Duration::UntilEndOfCombat)
+        } else if ts.eat_phrase(&["during", "that", "combat"]) {
+            Some(Duration::DuringThatCombat)
+        } else {
+            None
+        };
+        if let Some(dur) = dur_opt
+            && ts.eat_comma()
+            && ts.eat_phrase(&["damage", "can't", "be", "prevented"])
+            && ts.is_eof()
+        {
+            return Ok(vec![apply_continuous(
+                StaticAbility::RuleRestriction {
+                    subject: None,
+                    rule: RuleRestrictionKind::DamageCantBePrevented,
+                    condition: None,
+                },
+                dur,
+            )]);
+        }
+        ts.restore(cp);
+    }
+
+    // `Only [the chosen] <filter> can attack during that/this combat [phase]`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_word("only") {
+            let flt_opt = if ts.eat_phrase(&["the", "chosen"]) {
+                try_parse(ts, parse_object_filter).ok().map(|mut f| {
+                    f.predicates
+                        .push(crate::v2::ir::FilterPredicate::AffectedByPriorAction(
+                            crate::v2::ir::PriorActionKind::ChosenThisWay,
+                        ));
+                    f
+                })
+            } else {
+                try_parse(ts, parse_object_filter).ok()
+            };
+            if let Some(flt) = flt_opt
+                && ts.eat_phrase(&["can", "attack"])
+            {
+                let dur_opt = if ts.eat_any_phrase(&[
+                    &["during", "that", "combat", "phase"],
+                    &["during", "that", "combat"],
+                ]) {
+                    Some(Duration::DuringThatCombat)
+                } else if ts.eat_any_phrase(&[
+                    &["during", "this", "combat", "phase"],
+                    &["during", "this", "combat"],
+                    &["this", "combat"],
+                ]) {
+                    Some(Duration::UntilEndOfCombat)
+                } else if ts.eat_phrase(&["this", "turn"]) {
+                    Some(Duration::UntilEndOfTurn)
+                } else {
+                    None
+                };
+                if let Some(duration) = dur_opt
+                    && ts.is_eof()
+                {
+                    return Ok(vec![Effect::OnlyFilterCanAttack {
+                        filter: flt,
+                        duration,
+                    }]);
+                }
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // `You may activate [the] loyalty abilities [of <subj>] twice this turn rather than only once`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["you", "may", "activate"]) {
+            let _ = ts.eat_word("the");
+            let subj_opt = if ts.eat_phrase(&["loyalty", "abilities", "of"]) {
+                try_parse(ts, crate::v2::filter::parse_subject_ref)
+                    .ok()
+                    .map(Some)
+            } else if ts.eat_tilde() && ts.eat_phrase(&["'s", "loyalty", "abilities"]) {
+                Some(Some(SubjectRef::SelfObject))
+            } else if ts.eat_phrase(&["loyalty", "abilities"]) {
+                Some(None)
+            } else {
+                None
+            };
+            if let Some(subj) = subj_opt {
+                let additional_opt = if ts.eat_phrase(&["twice", "more", "this", "turn"]) {
+                    Some(true)
+                } else if ts.eat_phrase(&["twice", "this", "turn"])
+                    && ts.eat_phrase(&["rather", "than", "only", "once"])
+                {
+                    Some(false)
+                } else {
+                    None
+                };
+                if let Some(additional) = additional_opt
+                    && ts.is_eof()
+                {
+                    return Ok(vec![Effect::ActivateLoyaltyTwiceThisTurn {
+                        subject: subj,
+                        additional,
+                    }]);
+                }
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // `power-up abilities can't be activated` (also reachable inside `During that turn, ...`)
+    {
+        let cp = ts.checkpoint();
+        let dur = if ts.eat_phrase(&["during", "that", "turn"]) && ts.eat_comma() {
+            Duration::UntilEndOfThatTurn
+        } else {
+            Duration::UntilEndOfTurn
+        };
+        if ts.eat_phrase(&["power-up", "abilities", "can't", "be", "activated"]) && ts.is_eof() {
+            return Ok(vec![apply_continuous(
+                crate::v2::ir::StaticAbility::RuleRestriction {
+                    subject: None,
+                    rule: crate::v2::ir::RuleRestrictionKind::CategoryAbilitiesCantBeActivated(
+                        crate::v2::ir::ActivationAbilityCategory::PowerUp,
+                    ),
+                    condition: None,
+                },
+                dur,
+            )]);
+        }
+        ts.restore(cp);
+    }
+
+    // `Ignore this effect for each <filter>`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["ignore", "this", "effect", "for", "each"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::ForEach {
+                over: crate::v2::ir::ForEachDomain::Object(Box::new(flt)),
+                body: vec![player_action(
+                    PlayerRef::You,
+                    PlayerActionKind::IgnoreThisEffect,
+                    Duration::Instant,
+                )],
+            }]);
+        }
+        ts.restore(cp);
+    }
+
+    // `<player> may <cost> for that player to ignore this effect [until end of turn]`
+    {
+        let cp = ts.checkpoint();
+        if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && ts.eat_word("may")
+            && let Ok(cost) = try_parse(ts, crate::v2::cost::parse_cost_atom)
+            && ts.eat_any_phrase(&[
+                &["for", "that", "player", "to", "ignore", "this", "effect"],
+                &["for", "them", "to", "ignore", "this", "effect"],
+                &["to", "ignore", "this", "effect"],
+            ])
+        {
+            let duration =
+                super::subject_combat::parse_trailing_duration(ts).unwrap_or(Duration::Instant);
+            if ts.is_eof() {
+                return Ok(vec![apply_continuous(
+                    StaticAbility::IgnoreEffectWithCost {
+                        player,
+                        cost,
+                        duration: duration.clone(),
+                        inner: None,
+                    },
+                    duration,
+                )]);
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // `This cost is reduced by <mana> [for each <val>]`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["this", "cost", "is", "reduced", "by"])
+            && let Some(delta) = ts.eat_mana_cost()
+        {
+            let scale = try_parse(ts, crate::v2::value::parse_for_each_expr).ok();
+            if ts.is_eof() {
+                return Ok(vec![Effect::CostReducedBy { delta, scale }]);
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // `You may discard ~ any time you could cast an instant`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["you", "may", "discard"])
+            && let Ok(subject) = try_parse(ts, crate::v2::filter::parse_subject_ref)
+            && ts.eat_phrase(&["any", "time"])
+            && let Ok(p) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && ts.eat_phrase(&["could", "cast", "an", "instant"])
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::DiscardAnyTimeAsInstant { player: p, subject }]);
+        }
+        ts.restore(cp);
+    }
+
+    // Bidding termination sentence (`The bidding ends if the high bid stands`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "bidding", "ends", "if"])
+            && ts.eat_phrase(&["the", "high", "bid", "stands"])
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::BiddingAction(
+                crate::v2::ir::BiddingActionKind::EndIfHighBidStands,
+            )]);
         }
         ts.restore(cp);
     }

@@ -367,6 +367,19 @@ fn parse_landwalk_prefix(
 
 /// Parse a keyword specification including optional typed parameter.
 pub fn parse_keyword_spec(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
+    parse_keyword_spec_inner(ts, true)
+}
+
+/// Parse a keyword specification without deferring trailing `. Activate only ...` clauses.
+pub(crate) fn parse_keyword_spec_unrestricted(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
+    parse_keyword_spec_inner(ts, false)
+}
+
+fn parse_keyword_spec_inner(
+    ts: &mut TokenStream<'_>,
+    defer_activate_only: bool,
+) -> PResult<KeywordSpec> {
+    let spec_start_cp = ts.checkpoint();
     // Capture multi-word `<type/supertype> <type>cycling <cost>` (e.g. `Artifact landcycling {2}`)
     // losslessly into `KeywordParam::FilterAndCost`.
     {
@@ -491,7 +504,7 @@ pub fn parse_keyword_spec(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
         KeywordKind::Equip => {
             // `Equip {2}`, `Equip Soldier {1}`, `Equip legendary creature {2}`, `Equip worthy {1}`
             let _ = ts.eat_em_dash();
-            if let Ok(costs) = try_parse(ts, parse_cost_list) {
+            let eq_param = if let Ok(costs) = try_parse(ts, parse_cost_list) {
                 Some(KeywordParam::Cost(costs))
             } else if ts.eat_word("worthy")
                 && let Ok(costs) = try_parse(ts, parse_cost_list)
@@ -511,7 +524,19 @@ pub fn parse_keyword_spec(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
                 Some(KeywordParam::FilterAndCost(Box::new(flt), costs))
             } else {
                 None
+            };
+            // Defer `Equip <cost>. Activate only ...` to `StaticAbility::EquipWithRestriction`.
+            if defer_activate_only && eq_param.is_some() {
+                let act_cp = ts.checkpoint();
+                if ts.eat_period() && ts.eat_phrase(&["activate", "only"]) {
+                    ts.restore(spec_start_cp);
+                    return Err(
+                        ts.err("equip with activation restriction deferred to static parser")
+                    );
+                }
+                ts.restore(act_cp);
             }
+            eq_param
         }
         KeywordKind::Suspend
         | KeywordKind::Awaken
@@ -596,12 +621,35 @@ pub fn parse_keyword_spec(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
                     .map(KeywordParam::Number)
             }
         }
-        KeywordKind::Devour => parse_x_bound_or_number(ts),
-        KeywordKind::CumulativeUpkeep
-        | KeywordKind::Ward
+        KeywordKind::Devour => parse_x_bound_or_number(ts).or_else(|| {
+            // `Devour <filter> <N|X>` (e.g. `Devour artifact 1`)
+            let dcp = ts.checkpoint();
+            if let Ok(flt) = try_parse(ts, parse_object_filter) {
+                let amount = if ts.eat_word("x") {
+                    Some(ValueExpr::Var(crate::v2::ir::VarName::X))
+                } else {
+                    ts.next_number(false).map(ValueExpr::Const)
+                };
+                if let Some(amount) = amount {
+                    return Some(KeywordParam::FilterAndNumber(Box::new(flt), amount));
+                }
+            }
+            ts.restore(dcp);
+            None
+        }),
+        KeywordKind::CumulativeUpkeep => {
+            let had_em_dash = ts.eat_em_dash();
+            let p = opt(ts, parse_cost_list).map(KeywordParam::Cost);
+            if had_em_dash && p.is_none() && !ts.is_eof() {
+                ts.restore(spec_start_cp);
+                return Err(ts.err("cumulative upkeep action deferred to static parser"));
+            }
+            p
+        }
+        KeywordKind::Ward
         | KeywordKind::Kicker
-        | KeywordKind::Multikicker
         | KeywordKind::Flashback
+        | KeywordKind::Multikicker
         | KeywordKind::Cycling
         | KeywordKind::Typecycling
         | KeywordKind::BasicLandcycling
@@ -731,7 +779,8 @@ pub fn parse_keyword_spec(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
                 None
             }
         }
-        KeywordKind::Crew
+        KeywordKind::Casualty
+        | KeywordKind::Crew
         | KeywordKind::Saddle
         | KeywordKind::Toxic
         | KeywordKind::Afflict
@@ -742,7 +791,6 @@ pub fn parse_keyword_spec(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
         | KeywordKind::Renown
         | KeywordKind::Fabricate
         | KeywordKind::Afterlife
-        | KeywordKind::Casualty
         | KeywordKind::Backup
         | KeywordKind::Mobilize
         | KeywordKind::Rampage
@@ -810,6 +858,14 @@ pub fn parse_keyword_spec(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
         }
         _ => None,
     };
+    if defer_activate_only {
+        let act_cp = ts.checkpoint();
+        if ts.eat_period() && ts.eat_phrase(&["activate", "only"]) {
+            ts.restore(spec_start_cp);
+            return Err(ts.err("keyword with activation restriction deferred to static parser"));
+        }
+        ts.restore(act_cp);
+    }
     Ok(KeywordSpec { kind, param })
 }
 
@@ -858,14 +914,24 @@ fn parse_from_clause(ts: &mut TokenStream<'_>) -> Option<KeywordParam> {
     if ts.eat_word("everything") {
         return Some(KeywordParam::Everything);
     }
-    // `from each color among <flt>` / `from each color`
-    if ts.eat_phrase(&["each", "color"]) {
-        if ts.eat_word("among")
-            && let Ok(flt) = try_parse(ts, parse_object_filter)
-        {
-            return Some(KeywordParam::Filter(Box::new(flt)));
+    // `from each color among <flt>` / `from each color` (defer relative clauses like `each color that's not ...`)
+    {
+        let ec_cp = ts.checkpoint();
+        if ts.eat_phrase(&["each", "color"]) {
+            if ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("that's") || w.eq_ignore_ascii_case("that"))
+            {
+                ts.restore(ec_cp);
+                return None;
+            }
+            if ts.eat_word("among")
+                && let Ok(flt) = try_parse(ts, parse_object_filter)
+            {
+                return Some(KeywordParam::Filter(Box::new(flt)));
+            }
+            return Some(KeywordParam::Color(all_colors()));
         }
-        return Some(KeywordParam::Color(all_colors()));
     }
     if ts.eat_any_phrase(&[&["all", "colors"], &["any", "color"]]) {
         return Some(KeywordParam::Color(all_colors()));
@@ -963,6 +1029,27 @@ fn parse_from_clause(ts: &mut TokenStream<'_>) -> Option<KeywordParam> {
         }
         ts.restore(mv_cp);
     }
+    // `from even/odd mana value(s)`
+    {
+        let parity_cp = ts.checkpoint();
+        let odd_opt = if ts.eat_word("odd") {
+            Some(true)
+        } else if ts.eat_word("even") {
+            Some(false)
+        } else {
+            None
+        };
+        if let Some(odd) = odd_opt
+            && ts.eat_word("mana")
+            && ts.eat_any_word(&["values", "value"])
+        {
+            return Some(KeywordParam::Filter(Box::new(ObjectFilter {
+                predicates: vec![FilterPredicate::ManaValueParity { odd }],
+                ..Default::default()
+            })));
+        }
+        ts.restore(parity_cp);
+    }
     // `from mana value <N> or less|greater`
     {
         let mv_cp = ts.checkpoint();
@@ -1002,11 +1089,92 @@ fn parse_from_clause(ts: &mut TokenStream<'_>) -> Option<KeywordParam> {
         break;
     }
     if !colors.is_empty() {
+        // Support mixed `from <color> and from <filter>`
+        let mix_cp = ts.checkpoint();
+        let _ = ts.eat_comma();
+        if ts.eat_any_phrase(&[&["and", "from"], &["from"]])
+            && let Ok(mut next_f) = try_parse(ts, parse_object_filter)
+        {
+            attach_protection_filter_tails(ts, &mut next_f);
+            let mut filters = vec![
+                ObjectFilter {
+                    any_colors: colors,
+                    ..Default::default()
+                },
+                next_f,
+            ];
+            collect_more_protection_from_filters(ts, &mut filters);
+            return Some(KeywordParam::Filter(Box::new(ObjectFilter {
+                predicates: vec![FilterPredicate::AnyOf(filters)],
+                ..Default::default()
+            })));
+        }
+        ts.restore(mix_cp);
         return Some(KeywordParam::Color(colors));
     }
     ts.restore(cp);
-    let first = opt(ts, parse_object_filter)?;
+    let mut first = opt(ts, parse_object_filter)?;
+    attach_protection_filter_tails(ts, &mut first);
     let mut filters = vec![first];
+    collect_more_protection_from_filters(ts, &mut filters);
+    if filters.len() == 1 {
+        Some(KeywordParam::Filter(Box::new(filters.remove(0))))
+    } else {
+        Some(KeywordParam::Filter(Box::new(ObjectFilter {
+            predicates: vec![FilterPredicate::AnyOf(filters)],
+            ..Default::default()
+        })))
+    }
+}
+
+fn attach_protection_filter_tails(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) {
+    loop {
+        let cp = ts.checkpoint();
+        if ts.eat_word("with") {
+            let odd_opt = if ts.eat_word("odd") {
+                Some(true)
+            } else if ts.eat_word("even") {
+                Some(false)
+            } else {
+                None
+            };
+            if let Some(odd) = odd_opt
+                && ts.eat_word("mana")
+                && ts.eat_any_word(&["values", "value"])
+            {
+                flt.predicates
+                    .push(FilterPredicate::ManaValueParity { odd });
+                continue;
+            }
+            ts.restore(cp);
+            if ts.eat_word("with")
+                && let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+                && ts.eat_phrase(&["or", "more"])
+            {
+                if ts.eat_phrase(&["creature", "types"]) {
+                    flt.predicates.push(FilterPredicate::MinCreatureTypes(n));
+                    continue;
+                }
+                if ts.eat_phrase(&["card", "types"]) {
+                    flt.predicates.push(FilterPredicate::MinCardTypes(n));
+                    continue;
+                }
+            }
+        }
+        ts.restore(cp);
+        if ts.eat_any_phrase(&[
+            &["that", "were", "cast", "this", "turn"],
+            &["that", "was", "cast", "this", "turn"],
+        ]) {
+            flt.predicates.push(FilterPredicate::CastThisTurn);
+            continue;
+        }
+        ts.restore(cp);
+        break;
+    }
+}
+
+fn collect_more_protection_from_filters(ts: &mut TokenStream<'_>, filters: &mut Vec<ObjectFilter>) {
     loop {
         let fcp = ts.checkpoint();
         let _ = ts.eat_comma();
@@ -1018,21 +1186,24 @@ fn parse_from_clause(ts: &mut TokenStream<'_>) -> Option<KeywordParam> {
                 });
                 continue;
             }
-            if let Ok(next_f) = try_parse(ts, parse_object_filter) {
+            if let Ok(mut next_f) = try_parse(ts, parse_object_filter) {
+                attach_protection_filter_tails(ts, &mut next_f);
                 filters.push(next_f);
+                continue;
+            }
+            if let Some(w) = ts.peek_word()
+                && let Some(c) = lookup_color(&w.to_ascii_lowercase())
+            {
+                ts.next_word();
+                filters.push(ObjectFilter {
+                    any_colors: c,
+                    ..Default::default()
+                });
                 continue;
             }
         }
         ts.restore(fcp);
         break;
-    }
-    if filters.len() == 1 {
-        Some(KeywordParam::Filter(Box::new(filters.remove(0))))
-    } else {
-        Some(KeywordParam::Filter(Box::new(ObjectFilter {
-            predicates: vec![FilterPredicate::AnyOf(filters)],
-            ..Default::default()
-        })))
     }
 }
 

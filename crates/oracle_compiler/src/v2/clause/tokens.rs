@@ -438,11 +438,20 @@ fn parse_token_creation_named(
         }
     }
 
-    // Trailing `that are blue, black, and red` / `that's all colors`
+    // Trailing `that are blue, black, and red` / `that's all colors` / `that is every basic land type`
     {
         let that_cp = ts.checkpoint();
-        if ts.eat_phrase(&["that", "are"]) || ts.eat_phrase(&["that's"]) {
-            if ts.eat_phrase(&["all", "colors"]) {
+        if ts.eat_phrase(&["that", "are"])
+            || ts.eat_phrase(&["that's"])
+            || ts.eat_phrase(&["that", "is"])
+        {
+            if ts.eat_phrase(&["every", "basic", "land", "type"]) {
+                for basic in ["Plains", "Island", "Swamp", "Mountain", "Forest"] {
+                    if !subtypes.iter().any(|s| s.eq_ignore_ascii_case(basic)) {
+                        subtypes.push(basic.to_string());
+                    }
+                }
+            } else if ts.eat_phrase(&["all", "colors"]) {
                 colors = ColorMask::WHITE
                     .union(ColorMask::BLUE)
                     .union(ColorMask::BLACK)
@@ -556,6 +565,92 @@ fn parse_token_creation_named(
     ))
 }
 
+pub(super) fn eat_proper_name_words(ts: &mut TokenStream<'_>) -> Option<String> {
+    let cp = ts.checkpoint();
+    let mut words: Vec<&str> = Vec::new();
+    while words.len() < 7 {
+        let Some(w) = ts.peek_word() else {
+            break;
+        };
+        let low = w.to_ascii_lowercase();
+        let is_stop = matches!(
+            low.as_str(),
+            "with"
+                | "and"
+                | "or"
+                | "until"
+                | "unless"
+                | "if"
+                | "in"
+                | "that"
+                | "that's"
+                | "tapped"
+                | "attacking"
+                | "blocking"
+                | "except"
+                | "loses"
+                | "lose"
+                | "gains"
+                | "gain"
+                | "has"
+                | "have"
+                | "becomes"
+                | "become"
+                | "isn't"
+                | "aren't"
+                | "onto"
+                | "under"
+        );
+        if is_stop && !words.is_empty() {
+            break;
+        }
+        let is_cap = w.chars().next().is_some_and(|c| c.is_ascii_uppercase());
+        let is_connector = !words.is_empty()
+            && matches!(
+                low.as_str(),
+                "the" | "of" | "to" | "at" | "on" | "from" | "for"
+            );
+        if is_cap || is_connector {
+            ts.next_word();
+            words.push(w);
+            let ccp = ts.checkpoint();
+            if ts.eat_comma() {
+                let next_ok = ts.peek_word().is_some_and(|nw| {
+                    nw.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                        || nw.eq_ignore_ascii_case("the")
+                });
+                if next_ok {
+                    words.push(",");
+                } else {
+                    ts.restore(ccp);
+                    break;
+                }
+            }
+        } else {
+            break;
+        }
+    }
+    if words.is_empty() {
+        ts.restore(cp);
+        None
+    } else {
+        Some(words.join(" ").replace(" ,", ","))
+    }
+}
+
+pub(super) fn eat_optional_named_clause(ts: &mut TokenStream<'_>) -> Option<String> {
+    let cp = ts.checkpoint();
+    if !ts.eat_word("named") {
+        return None;
+    }
+    if let Some(name) = eat_proper_name_words(ts) {
+        Some(name)
+    } else {
+        ts.restore(cp);
+        None
+    }
+}
+
 /// Shared strictly-typed parser for `, except ...` copy clauses used across copy tokens,
 /// `copy <spell>` effects, and `becomes a copy of <src>` effects.
 pub(crate) fn parse_copy_exceptions(ts: &mut TokenStream<'_>) -> Vec<CopyException> {
@@ -628,15 +723,61 @@ pub(crate) fn parse_copy_exceptions(ts: &mut TokenStream<'_>) -> Vec<CopyExcepti
         let item_cp = ts.checkpoint();
         if ts.eat_any_phrase(HAS_THIS_AB) {
             exceptions.push(CopyException::HasThisAbility);
-        } else if ((ts.eat_tilde() && ts.eat_phrase(&["'s", "name", "is"]))
+        } else if (ts.eat_tilde() && ts.eat_phrase(&["'s", "name", "is"]))
             || ts.eat_any_phrase(&[
                 &["its", "name", "is"],
                 &["his", "name", "is"],
                 &["her", "name", "is"],
-            ]))
-            && ts.eat_tilde()
+                &["the", "token's", "name", "is"],
+                &["the", "copy's", "name", "is"],
+            ])
         {
-            exceptions.push(CopyException::KeepOwnName);
+            if ts.eat_tilde() {
+                exceptions.push(CopyException::KeepOwnName);
+            } else if let Some(name) = eat_proper_name_words(ts) {
+                exceptions.push(CopyException::SetName(name));
+            } else {
+                ts.restore(item_cp);
+                break;
+            }
+        } else if let Some(name) = eat_optional_named_clause(ts) {
+            exceptions.push(CopyException::SetName(name));
+        } else if ts.eat_any_phrase(NOT_LEGENDARY) {
+            exceptions.push(CopyException::NotLegendary);
+        } else if ts.eat_any_phrase(&[
+            &["it", "isn't", "a"],
+            &["it", "isn't", "an"],
+            &["they", "aren't"],
+            &["the", "token", "isn't", "a"],
+            &["the", "token", "isn't", "an"],
+            &["the", "copy", "isn't", "a"],
+            &["the", "copy", "isn't", "an"],
+            &["isn't", "a"],
+            &["isn't", "an"],
+            &["aren't"],
+        ]) {
+            let mut removed = Vec::new();
+            while let Some(w) = ts.peek_word() {
+                let low = w.to_ascii_lowercase();
+                if let Some(sub) = ts.vocab.lookup_subtype(&low) {
+                    ts.next_word();
+                    removed.push(sub.to_string());
+                    let ocp = ts.checkpoint();
+                    if ts.eat_any_word(&["or", "and"]) {
+                        let _ = ts.eat_any_word(&["a", "an"]);
+                    } else {
+                        ts.restore(ocp);
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            }
+            if removed.is_empty() {
+                ts.restore(item_cp);
+                break;
+            }
+            exceptions.push(CopyException::RemoveSubtypes(removed));
         } else if ts.eat_any_phrase(ENTERS_WITH) {
             let count = if ts.eat_phrase(&["an", "additional"]) || ts.eat_any_word(&["a", "an"]) {
                 ValueExpr::Const(1)
@@ -697,8 +838,20 @@ pub(crate) fn parse_copy_exceptions(ts: &mut TokenStream<'_>) -> Vec<CopyExcepti
                 ts.restore(item_cp);
                 break;
             }
-        } else if ts.eat_any_phrase(NOT_LEGENDARY) {
-            exceptions.push(CopyException::NotLegendary);
+        } else if !ts.peek_phrase(&["it", "loses", "all", "other", "card", "types"])
+            && !ts.peek_phrase(&["they", "lose", "all", "other", "card", "types"])
+            && !ts.peek_phrase(&["loses", "all", "other", "card", "types"])
+            && !ts.peek_phrase(&["lose", "all", "other", "card", "types"])
+            && ts.eat_any_phrase(&[&["it", "loses"], &["they", "lose"], &["loses"], &["lose"]])
+        {
+            if let Ok((kws, _)) = crate::v2::parser::try_parse(ts, parse_keyword_list)
+                && !kws.is_empty()
+            {
+                exceptions.push(CopyException::RemoveKeywords(kws));
+            } else {
+                ts.restore(item_cp);
+                break;
+            }
         } else if ts.eat_any_phrase(IS_TYPE_PREFIXES) {
             let mut pt = ts.next_base_pt();
             let mut colors = ColorMask::EMPTY;
@@ -763,6 +916,7 @@ pub(crate) fn parse_copy_exceptions(ts: &mut TokenStream<'_>) -> Vec<CopyExcepti
                     }
                 }
             }
+            let inline_name = eat_optional_named_clause(ts);
             let keep_existing_types = ts.eat_in_addition_to_other_types()
                 || ts.eat_any_phrase(&[
                     &["in", "addition", "to", "his", "other", "types"],
@@ -783,6 +937,9 @@ pub(crate) fn parse_copy_exceptions(ts: &mut TokenStream<'_>) -> Vec<CopyExcepti
                     types,
                     keep_existing_types,
                 });
+                if let Some(name) = inline_name {
+                    exceptions.push(CopyException::SetName(name));
+                }
                 if let Some(kws) = inline_kws {
                     exceptions.push(CopyException::AddKeywords(kws));
                 }
@@ -791,11 +948,19 @@ pub(crate) fn parse_copy_exceptions(ts: &mut TokenStream<'_>) -> Vec<CopyExcepti
                 }
             } else if !colors.is_empty() {
                 exceptions.push(CopyException::SetColor(colors));
+                if let Some(name) = inline_name {
+                    exceptions.push(CopyException::SetName(name));
+                }
             } else if !supertypes.is_empty() {
                 exceptions.push(CopyException::AddSupertypes {
                     supertypes,
                     keep_existing_types,
                 });
+                if let Some(name) = inline_name {
+                    exceptions.push(CopyException::SetName(name));
+                }
+            } else if let Some(name) = inline_name {
+                exceptions.push(CopyException::SetName(name));
             } else {
                 ts.restore(item_cp);
                 break;

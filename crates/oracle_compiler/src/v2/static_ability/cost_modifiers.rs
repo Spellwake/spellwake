@@ -163,38 +163,36 @@ pub(super) fn parse_cost_modifier(
         nth_spell = Some(2);
     }
 
-    let mut flt: ObjectFilter = if ts.eat_tilde()
-        || ts.eat_phrase(&["this", "spell"])
-        || ts.eat_phrase(&["those", "spells"])
-        || ts.eat_word("it")
-    {
-        ObjectFilter {
-            any_spell: true,
-            ..Default::default()
-        }
-    } else if ts.eat_phrase(&["your", "commander"]) {
-        ObjectFilter {
-            any_spell: true,
-            controller: Some(ControllerRelation::You),
-            flags: crate::v2::ir::FilterFlags::IS_COMMANDER,
-            ..Default::default()
-        }
-    } else {
-        let first = parse_object_filter(ts)?;
-        // Support `<flt1> and <flt2> [you cast] cost ...`
-        let acp = ts.checkpoint();
-        if ts.eat_word("and")
-            && let Ok(second) = try_parse(ts, parse_object_filter)
-        {
+    let self_only = ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]);
+    let mut flt: ObjectFilter =
+        if self_only || ts.eat_phrase(&["those", "spells"]) || ts.eat_word("it") {
             ObjectFilter {
-                predicates: vec![FilterPredicate::AnyOf(vec![first, second])],
+                any_spell: true,
+                ..Default::default()
+            }
+        } else if ts.eat_phrase(&["your", "commander"]) {
+            ObjectFilter {
+                any_spell: true,
+                controller: Some(ControllerRelation::You),
+                flags: crate::v2::ir::FilterFlags::IS_COMMANDER,
                 ..Default::default()
             }
         } else {
-            ts.restore(acp);
-            first
-        }
-    };
+            let first = parse_object_filter(ts)?;
+            // Support `<flt1> and <flt2> [you cast] cost ...`
+            let acp = ts.checkpoint();
+            if ts.eat_word("and")
+                && let Ok(second) = try_parse(ts, parse_object_filter)
+            {
+                ObjectFilter {
+                    predicates: vec![FilterPredicate::AnyOf(vec![first, second])],
+                    ..Default::default()
+                }
+            } else {
+                ts.restore(acp);
+                first
+            }
+        };
 
     // Preserve caster relation explicitly!
     if ts.eat_phrase(&["you", "cast"]) {
@@ -300,6 +298,40 @@ pub(super) fn parse_cost_modifier(
             }
         }
         ts.restore(acp);
+    }
+
+    // `<flt> cost(s) <N> life more to cast [for each <scale>]`
+    {
+        let lcp = ts.checkpoint();
+        if let Ok(amt) = try_parse(ts, crate::v2::value::parse_value_expr)
+            && ts.eat_word("life")
+            && ts.eat_phrase(&["more", "to", "cast"])
+        {
+            let scale = parse_cost_scale_expr(ts);
+            let mut final_cond = condition;
+            if let Some(c) = inline_cond {
+                final_cond = Some(match final_cond {
+                    Some(prev) => ConditionExpr::And(Box::new(prev), Box::new(c)),
+                    None => c,
+                });
+            }
+            let inner = StaticAbility::AdditionalNonManaCost {
+                subject: flt,
+                is_activation: false,
+                mana_abilities_only: false,
+                self_only,
+                cost: crate::v2::ir::Cost::PayLife(amt),
+                scale,
+            };
+            return Ok(match final_cond {
+                Some(c) => StaticAbility::Conditional {
+                    condition: c,
+                    inner: Box::new(inner),
+                },
+                None => inner,
+            });
+        }
+        ts.restore(lcp);
     }
 
     let delta = ts

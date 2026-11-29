@@ -80,8 +80,96 @@ fn try_parse_mana_color_domain(ts: &mut TokenStream<'_>) -> Option<ManaColorDoma
     None
 }
 
+fn eat_subject_possessive_mana_cost(ts: &mut TokenStream<'_>) -> Option<SubjectRef> {
+    let cp = ts.checkpoint();
+    let subj = if ts.eat_tilde() && ts.eat_word("'s") {
+        Some(SubjectRef::SelfObject)
+    } else if ts.eat_word("its") {
+        Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It))
+    } else if ts.eat_phrase(&["enchanted", "permanent's"]) {
+        Some(SubjectRef::Anaphora(
+            crate::v2::ir::AnaphoraRef::EnchantedPermanent,
+        ))
+    } else if ts.eat_phrase(&["enchanted", "creature's"]) {
+        Some(SubjectRef::Anaphora(
+            crate::v2::ir::AnaphoraRef::EnchantedCreature,
+        ))
+    } else if ts.eat_phrase(&["equipped", "creature's"]) {
+        Some(SubjectRef::Anaphora(
+            crate::v2::ir::AnaphoraRef::EquippedCreature,
+        ))
+    } else if ts.eat_phrase(&["that", "permanent's"]) {
+        Some(SubjectRef::Anaphora(
+            crate::v2::ir::AnaphoraRef::ThatPermanent,
+        ))
+    } else if ts.eat_phrase(&["that", "creature's"]) {
+        Some(SubjectRef::Anaphora(
+            crate::v2::ir::AnaphoraRef::ThatCreature,
+        ))
+    } else if ts.eat_phrase(&["that", "card's"]) {
+        Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatCard))
+    } else if ts.eat_phrase(&["that", "spell's"]) {
+        Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatSpell))
+    } else if let Ok(s) = try_parse(ts, parse_subject_ref)
+        && ts.eat_word("'s")
+    {
+        Some(s)
+    } else {
+        None
+    };
+    if let Some(s) = subj
+        && ts.eat_phrase(&["mana", "cost"])
+    {
+        return Some(s);
+    }
+    ts.restore(cp);
+    // General possessive noun ending in `'s` before `mana cost` (e.g. `target creature's mana cost`)
+    let start_idx = ts.pos;
+    for offset in 0..8 {
+        let Some(tok) = ts.tokens.get(start_idx + offset) else {
+            break;
+        };
+        if let crate::v2::lexer::TokenKind::Word(w) = tok.kind
+            && let Some(stem) = w.strip_suffix("'s").or_else(|| w.strip_suffix("\u{2019}s"))
+            && !stem.is_empty()
+            && ts.tokens.get(start_idx + offset + 1).is_some_and(|t1| {
+                matches!(t1.kind, crate::v2::lexer::TokenKind::Word(w1) if w1.eq_ignore_ascii_case("mana"))
+            })
+            && ts.tokens.get(start_idx + offset + 2).is_some_and(|t2| {
+                matches!(t2.kind, crate::v2::lexer::TokenKind::Word(w2) if w2.eq_ignore_ascii_case("cost"))
+            })
+        {
+            let mut synthetic: Vec<crate::v2::lexer::Token<'_>> =
+                ts.tokens[start_idx..=start_idx + offset].to_vec();
+            if let Some(last) = synthetic.last_mut() {
+                last.kind = crate::v2::lexer::TokenKind::Word(stem);
+            }
+            let mut sub_ts = TokenStream::new(ts.source, &synthetic, ts.vocab, ts.stage);
+            if let Ok(s) = parse_subject_ref(&mut sub_ts)
+                && sub_ts.is_eof()
+            {
+                for _ in 0..=offset + 2 {
+                    ts.next_tok();
+                }
+                return Some(s);
+            }
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
 pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec> {
     let _ = ts.eat_phrase(&["an", "additional"]);
+    {
+        let mc_cp = ts.checkpoint();
+        if ts.eat_phrase(&["mana", "equal", "to"])
+            && let Some(subj) = eat_subject_possessive_mana_cost(ts)
+        {
+            return Ok(ManaSpec::EqualToObjectManaCost(Box::new(subj)));
+        }
+        ts.restore(mc_cp);
+    }
     {
         let tm_cp = ts.checkpoint();
         if ts.eat_phrase(&["twice", "that", "much"])
@@ -115,15 +203,21 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
         if ts.eat_phrase(&["an", "amount", "of", "mana", "of"]) {
             let chosen = ts.eat_phrase(&["the", "chosen", "color"]);
             let that_c = !chosen && ts.eat_phrase(&["that", "color"]);
-            if (chosen || that_c)
-                && ts.eat_phrase(&["equal", "to"])
-                && let Ok(amount) = try_parse(ts, parse_value_expr)
-            {
-                return Ok(if chosen {
-                    ManaSpec::ChosenColor(amount)
+            if (chosen || that_c) && ts.eat_phrase(&["equal", "to"]) {
+                let amount_opt = if ts.eat_phrase(&["your", "devotion", "to", "that", "color"])
+                    || ts.eat_phrase(&["your", "devotion", "to", "the", "chosen", "color"])
+                {
+                    Some(ValueExpr::DevotionToChosenColor)
                 } else {
-                    ManaSpec::ThatColor(amount)
-                });
+                    try_parse(ts, parse_value_expr).ok()
+                };
+                if let Some(amount) = amount_opt {
+                    return Ok(if chosen {
+                        ManaSpec::ChosenColor(amount)
+                    } else {
+                        ManaSpec::ThatColor(amount)
+                    });
+                }
             }
         }
         ts.restore(amt_cp);
@@ -234,6 +328,20 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
                 if ts.eat_phrase(&["of", "any", "one", "color"])
                     || ts.eat_phrase(&["of", "any", "color"])
                 {
+                    let other_cp = ts.checkpoint();
+                    if ts.eat_word("and")
+                        && let Ok(amount2) = try_parse(ts, parse_value_expr)
+                        && ts.eat_phrase(&["mana", "of", "any", "other", "color"])
+                    {
+                        if amount == ValueExpr::Const(1) && amount2 == ValueExpr::Const(1) {
+                            return Ok(ManaSpec::DifferentColors(ValueExpr::Const(2)));
+                        }
+                        ts.restore(cp);
+                        return Err(ts.err(
+                            "unsupported non-1+1 `of any one color and <N> mana of any other color`",
+                        ));
+                    }
+                    ts.restore(other_cp);
                     if let Some(domain) = try_parse_mana_color_domain(ts) {
                         return Ok(ManaSpec::ColorFromDomain { amount, domain });
                     }
@@ -329,6 +437,34 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
 }
 
 pub(super) fn parse_prevent_damage(ts: &mut TokenStream<'_>) -> PResult<Effect> {
+    // `Prevent [up to] <val> of that damage [to <subj>]`
+    {
+        let ucp = ts.checkpoint();
+        let up_to = ts.eat_phrase(&["up", "to"]);
+        if let Ok(amount) = try_parse(ts, parse_value_expr)
+            && ts.eat_phrase(&["of", "that", "damage"])
+        {
+            let target = {
+                let tcp = ts.checkpoint();
+                if ts.eat_word("to") {
+                    if let Ok(subj) = try_parse(ts, parse_subject_ref) {
+                        Some(subj)
+                    } else {
+                        ts.restore(tcp);
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+            return Ok(Effect::PreventUpToDamage {
+                target,
+                amount,
+                up_to,
+            });
+        }
+        ts.restore(ucp);
+    }
     let (amount, combat_only) = if ts.eat_phrase(&["all", "combat", "damage"]) {
         (None, true)
     } else if ts.eat_phrase(&["all", "damage"]) {
@@ -988,6 +1124,38 @@ pub(super) fn parse_keyword_action_verb(
             });
         }
     }
+    if ts.eat_any_phrase(&[
+        &["end", "the", "combat", "phase"],
+        &["ends", "the", "combat", "phase"],
+    ]) {
+        return Ok(player_action(
+            actor,
+            PlayerActionKind::EndCombatPhase,
+            Duration::Instant,
+        ));
+    }
+    if ts.eat_any_phrase(&[
+        &["lock", "or", "unlock", "a", "door", "of"],
+        &["locks", "or", "unlocks", "a", "door", "of"],
+    ]) {
+        let subject = parse_subject_ref(ts)?;
+        return Ok(mutate_obj(
+            subject,
+            ObjectMutation::StateAction(ObjectStateAction::LockOrUnlockDoor),
+            Duration::Permanent,
+        ));
+    }
+    if ts.eat_any_phrase(&[
+        &["unlock", "a", "door", "of"],
+        &["unlocks", "a", "door", "of"],
+    ]) {
+        let subject = parse_subject_ref(ts)?;
+        return Ok(mutate_obj(
+            subject,
+            ObjectMutation::StateAction(ObjectStateAction::UnlockDoor),
+            Duration::Permanent,
+        ));
+    }
     const OBJECT_STATE_VERBS: &[(&[&str], ObjectStateAction, Duration)] = &[
         (
             &["flip", "flips"],
@@ -1412,6 +1580,11 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
                     }
                 }
             }
+            ts.restore(dcp);
+            // 5d. General `The next time <player/subj> [would] <event> [this turn|this combat], [instead] <effects>`
+            if let Some(eff) = try_parse_general_next_time_replacement(ts) {
+                return Ok(vec![eff]);
+            }
         }
         ts.restore(ncp);
     }
@@ -1660,4 +1833,232 @@ pub(crate) fn parse_extra_sentence_effect(ts: &mut TokenStream<'_>) -> PResult<V
         ts.restore(scp);
     }
     Err(ts.err("not an auxiliary effect sentence"))
+}
+
+fn try_parse_next_time_event(
+    event_toks: &[crate::v2::lexer::Token<'_>],
+    source: &str,
+    vocab: &crate::vocab::Vocabulary,
+) -> Option<(PlayerRef, crate::v2::ir::TriggerEvent)> {
+    use crate::v2::ir::{PlayerTriggerKind, TriggerEvent, ZoneKind};
+    use crate::v2::lexer::{Token, TokenKind};
+    if event_toks.is_empty() {
+        return None;
+    }
+    // Trim optional trailing `this turn` / `this combat` from event slice.
+    let mut trimmed_end = event_toks.len();
+    if trimmed_end >= 2
+        && matches!(event_toks[trimmed_end - 2].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("this"))
+        && matches!(event_toks[trimmed_end - 1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("turn") || w.eq_ignore_ascii_case("combat"))
+    {
+        trimmed_end -= 2;
+    }
+    let slice = &event_toks[..trimmed_end];
+    if slice.is_empty() {
+        return None;
+    }
+
+    // Fast path: `<player> [would] draw a card` / `<player> [would] roll one or more dice`
+    {
+        let mut ets = TokenStream::new(source, slice, vocab, crate::v2::ir::ParseStage::Trigger);
+        if let Ok(p) = try_parse(&mut ets, crate::v2::filter::parse_player_ref) {
+            let _ = ets.eat_word("would");
+            if ets.eat_phrase(&["draw", "a", "card"]) && ets.is_eof() {
+                return Some((
+                    p,
+                    TriggerEvent::PlayerAction {
+                        player: p,
+                        action: PlayerTriggerKind::CardDrawn,
+                    },
+                ));
+            }
+            if (ets.eat_phrase(&["roll", "one", "or", "more", "dice"])
+                || ets.eat_phrase(&["roll", "a", "die"])
+                || ets.eat_phrase(&["rolls", "one", "or", "more", "dice"])
+                || ets.eat_phrase(&["rolls", "a", "die"]))
+                && ets.is_eof()
+            {
+                return Some((
+                    p,
+                    TriggerEvent::RolledDie {
+                        player: p,
+                        value: 0,
+                    },
+                ));
+            }
+        }
+    }
+
+    // Fast path: `<subj> would be destroyed` / `<subj> [would] enter(s) [the battlefield]` / `<subj> adapt(s)`
+    {
+        let mut ets = TokenStream::new(source, slice, vocab, crate::v2::ir::ParseStage::Trigger);
+        if let Ok(subj) = try_parse(&mut ets, parse_subject_ref) {
+            if ets.eat_phrase(&["would", "be", "destroyed"]) && ets.is_eof() {
+                return Some((PlayerRef::You, TriggerEvent::WouldBeDestroyed(subj)));
+            }
+            let ecp = ets.checkpoint();
+            let _ = ets.eat_word("would");
+            if ets.eat_any_word(&["enter", "enters"]) {
+                let _ = ets.eat_phrase(&["the", "battlefield"]);
+                if ets.is_eof() {
+                    return Some((
+                        PlayerRef::You,
+                        TriggerEvent::ZoneChange {
+                            from: None,
+                            exclude_from: None,
+                            to: Some(ZoneKind::Battlefield),
+                            subject: subj,
+                        },
+                    ));
+                }
+            }
+            ets.restore(ecp);
+            if ets.eat_any_word(&["adapt", "adapts"]) && ets.is_eof() {
+                return Some((
+                    PlayerRef::You,
+                    TriggerEvent::SubjectState {
+                        subject: subj,
+                        event: crate::v2::ir::SubjectTriggerKind::Adapts,
+                    },
+                ));
+            }
+        }
+    }
+
+    // Compositional path: synthesize `Whenever <event without "would">` and delegate to `parse_trigger_header`.
+    let span0 = slice[0].span;
+    let mut synth: Vec<Token<'_>> = Vec::with_capacity(slice.len() + 1);
+    synth.push(Token {
+        kind: TokenKind::Word("Whenever"),
+        span: span0,
+    });
+    for tok in slice {
+        if matches!(tok.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("would")) {
+            continue;
+        }
+        synth.push(tok.clone());
+    }
+    let mut tts = TokenStream::new(source, &synth, vocab, crate::v2::ir::ParseStage::Trigger);
+    if let Ok(spec) = crate::v2::trigger::parse_trigger_header(&mut tts)
+        && tts.is_eof()
+        && let Some(ev) = spec.events.into_iter().next()
+    {
+        let player = match &ev {
+            TriggerEvent::SpellCast { caster, .. } => *caster,
+            TriggerEvent::PlayerAction { player, .. }
+            | TriggerEvent::PlayerObjectEvent { player, .. }
+            | TriggerEvent::PlayerShufflesLibrary { player }
+            | TriggerEvent::ActivateKeywordAbility { player, .. }
+            | TriggerEvent::ActivateLoyaltyAbilityOf { player, .. }
+            | TriggerEvent::ActivateAbilityWithoutTap { player, .. } => *player,
+            _ => PlayerRef::You,
+        };
+        return Some((player, ev));
+    }
+    None
+}
+
+fn try_parse_general_next_time_replacement(ts: &mut TokenStream<'_>) -> Option<Effect> {
+    use crate::v2::lexer::TokenKind;
+    let cp = ts.checkpoint();
+    for comma_idx in
+        (ts.pos..ts.tokens.len()).filter(|&idx| matches!(ts.tokens[idx].kind, TokenKind::Comma))
+    {
+        if comma_idx <= ts.pos || comma_idx + 1 >= ts.tokens.len() {
+            continue;
+        }
+        let event_slice = &ts.tokens[ts.pos..comma_idx];
+        let has_would = event_slice
+            .iter()
+            .any(|t| matches!(t.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("would")));
+        let mut has_instead = false;
+        let mut body_start = comma_idx + 1;
+        if matches!(
+            ts.tokens.get(body_start).map(|t| &t.kind),
+            Some(TokenKind::Word(w)) if w.eq_ignore_ascii_case("instead")
+        ) {
+            has_instead = true;
+            body_start += 1;
+            if matches!(
+                ts.tokens.get(body_start).map(|t| &t.kind),
+                Some(TokenKind::Comma)
+            ) {
+                body_start += 1;
+            }
+        }
+        let mut body_end = ts.tokens.len();
+        if body_end > body_start
+            && matches!(
+                ts.tokens[body_end - 1].kind,
+                TokenKind::Word(w) if w.eq_ignore_ascii_case("instead")
+            )
+        {
+            has_instead = true;
+            body_end -= 1;
+        }
+        let is_cr614_as_though_or_copy = {
+            let b_words: Vec<&str> = ts.tokens[body_start..body_end]
+                .iter()
+                .take(4)
+                .filter_map(|t| match t.kind {
+                    TokenKind::Word(w) => Some(w),
+                    _ => None,
+                })
+                .collect();
+            (b_words.len() >= 4
+                && b_words[0].eq_ignore_ascii_case("it")
+                && b_words[1].eq_ignore_ascii_case("adapts")
+                && b_words[2].eq_ignore_ascii_case("as")
+                && b_words[3].eq_ignore_ascii_case("though"))
+                || (b_words.len() >= 4
+                    && (b_words[0].eq_ignore_ascii_case("they")
+                        || b_words[0].eq_ignore_ascii_case("it"))
+                    && (b_words[1].eq_ignore_ascii_case("enter")
+                        || b_words[1].eq_ignore_ascii_case("enters"))
+                    && b_words[2].eq_ignore_ascii_case("as")
+                    && (b_words[3].eq_ignore_ascii_case("copies")
+                        || b_words[3].eq_ignore_ascii_case("a")))
+        };
+        if !has_would && !has_instead && !is_cr614_as_though_or_copy {
+            continue;
+        }
+        let Some((player, event)) = try_parse_next_time_event(event_slice, ts.source, ts.vocab)
+        else {
+            continue;
+        };
+        let duration = if comma_idx >= ts.pos + 2
+            && matches!(ts.tokens[comma_idx - 2].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("this"))
+        {
+            match ts.tokens[comma_idx - 1].kind {
+                TokenKind::Word(w) if w.eq_ignore_ascii_case("turn") => Duration::UntilEndOfTurn,
+                TokenKind::Word(w) if w.eq_ignore_ascii_case("combat") => {
+                    Duration::UntilEndOfCombat
+                }
+                _ => Duration::Permanent,
+            }
+        } else {
+            Duration::Permanent
+        };
+        if body_end <= body_start {
+            continue;
+        }
+        let mut body_ts = ts.sub_stream(
+            &ts.tokens[body_start..body_end],
+            crate::v2::ir::ParseStage::Effect,
+        );
+        if let Ok(instead) = super::parse_effect_sentence(&mut body_ts)
+            && body_ts.is_eof()
+            && !instead.is_empty()
+        {
+            ts.commit_substream_eof(ts.tokens.len(), &body_ts);
+            return Some(Effect::NextTimeReplacement {
+                player,
+                event: Box::new(event),
+                instead,
+                duration,
+            });
+        }
+    }
+    ts.restore(cp);
+    None
 }
