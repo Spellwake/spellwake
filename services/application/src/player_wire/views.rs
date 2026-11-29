@@ -35,6 +35,16 @@ pub enum PlayerManaSpendEffect {
     SharedCommanderTypeScry,
     RetainUntilCleanup,
     RetainUntilEndOfCombat,
+    CantBeCountered,
+    GrantKeyword,
+    GrantRiot,
+    EntryPlusOneCounters,
+    EntryPlusOneAndHexproofUntilNextTurn,
+    CastDraw,
+    CastGainLife,
+    CastScry,
+    CastCopySpell,
+    ExileOnResolveLinked,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

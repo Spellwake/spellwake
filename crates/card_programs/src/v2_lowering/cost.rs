@@ -1982,6 +1982,7 @@ fn try_lower_pure_mana_abilities(
     // Extract AddMana + optional spend rule + optional life-gain/damage-self side effect.
     let mut mana_spec: Option<&v2::ManaSpec> = None;
     let mut mana_restriction: Option<ManaOutputRestriction> = None;
+    let mut spend_effect: Option<spellwake_engine::mana::ManaSpendEffect> = None;
     let mut side_effect: Option<ManaSideEffect> = None;
 
     for eff in body {
@@ -1995,6 +1996,28 @@ fn try_lower_pure_mana_abilities(
                     return Ok(None);
                 }
                 mana_spec = Some(spec);
+            }
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation:
+                    v2::PlayerMutation::AddManaSpendRider {
+                        spell_filter,
+                        rider,
+                    },
+                duration: _,
+            } => {
+                if spend_effect.is_some() {
+                    return Ok(None);
+                }
+                let Some(effect) = crate::v2_lowering::mutation::try_lower_mana_spend_rider(
+                    spell_filter,
+                    rider,
+                    ctx,
+                )
+                .and_then(|r| r.to_spend_effect()) else {
+                    return Ok(None);
+                };
+                spend_effect = Some(effect);
             }
             v2::Effect::MutatePlayer {
                 player: v2::PlayerRef::You,
@@ -2178,6 +2201,9 @@ fn try_lower_pure_mana_abilities(
         }
         if let Some(rule) = mana_restriction.clone() {
             out = out.with_modifier(ManaOutputModifier::Restrict(rule));
+        }
+        if let Some(effect) = spend_effect {
+            out = out.spend_effect(effect);
         }
         if let Some(paid) = paid_mana.clone() {
             out = out.paid(paid);

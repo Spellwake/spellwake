@@ -461,6 +461,18 @@ fn lower_dynamic_stat_anchor(
                 Some(DynamicStatAnchor::TargetManaValue)
             }
             (
+                v2::SubjectRef::TargetObject {
+                    count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                    ..
+                },
+                stat_kind,
+            ) if ctx.has_object_target => match stat_kind {
+                ast::StatKind::Power => Some(DynamicStatAnchor::TargetPower),
+                ast::StatKind::Toughness => Some(DynamicStatAnchor::TargetToughness),
+                ast::StatKind::ManaValue => Some(DynamicStatAnchor::TargetManaValue),
+                ast::StatKind::Loyalty => None,
+            },
+            (
                 v2::SubjectRef::Anaphora(
                     v2::AnaphoraRef::It
                     | v2::AnaphoraRef::ThatCreature
@@ -581,13 +593,16 @@ fn lower_dynamic_stat_anchor(
                 && f.any_types.is_empty()
                 && f.subtypes.is_empty()
                 && let [zone] = f.zones.as_slice()
-                && matches!(zone.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You)
             {
-                return match zone.zone {
-                    v2::ZoneKind::Graveyard => Some(DynamicStatAnchor::ControllerGraveyardCount),
-                    v2::ZoneKind::Hand => Some(DynamicStatAnchor::ControllerHandSize),
-                    _ => None,
-                };
+                if matches!(zone.owner, v2::ZoneOwner::Default | v2::ZoneOwner::You) {
+                    return match zone.zone {
+                        v2::ZoneKind::Graveyard => {
+                            Some(DynamicStatAnchor::ControllerGraveyardCount)
+                        }
+                        v2::ZoneKind::Hand => Some(DynamicStatAnchor::ControllerHandSize),
+                        _ => None,
+                    };
+                }
             }
             if f.controller.is_none()
                 && f.subtypes.is_empty()
@@ -610,8 +625,39 @@ fn lower_dynamic_stat_anchor(
                         .map(DynamicStatAnchor::ControllerGraveyardTypeCount);
                 }
             }
+            let obj_controller_bf = f.zones.is_empty()
+                && f.subtypes.is_empty()
+                && (f.controller == Some(ast::ControllerRelation::ItsController)
+                    || (f.controller == Some(ast::ControllerRelation::ThatPlayer)
+                        && !ctx.in_loop_player
+                        && !ctx.in_trigger
+                        && !ctx.is_spell_body
+                        && ctx.last_player_target.is_none()));
+            if obj_controller_bf {
+                let all = lower_card_type_set(f.all_types);
+                let any = lower_card_type_set(f.any_types);
+                if all.len() == 1 && any.is_empty() {
+                    return all
+                        .into_iter()
+                        .next()
+                        .map(DynamicStatAnchor::ObjectControllerControlledCount);
+                }
+                if any.len() == 1 && all.is_empty() {
+                    return any
+                        .into_iter()
+                        .next()
+                        .map(DynamicStatAnchor::ObjectControllerControlledCount);
+                }
+            }
             let controlled_bf = (f.controller == Some(ast::ControllerRelation::You)
-                && f.zones.is_empty())
+                && (f.zones.is_empty()
+                    || matches!(
+                        f.zones.as_slice(),
+                        [v2::ZoneRef {
+                            zone: v2::ZoneKind::Battlefield,
+                            owner: v2::ZoneOwner::Default | v2::ZoneOwner::You
+                        }]
+                    )))
                 || (f.controller.is_none()
                     && matches!(
                         f.zones.as_slice(),
@@ -4373,7 +4419,9 @@ fn lower_selector_power_anchor(
         | DynamicStatAnchor::ControllerGraveyardCount
         | DynamicStatAnchor::ControllerControlledCount(_)
         | DynamicStatAnchor::ControllerLandSubtypeCount(_)
-        | DynamicStatAnchor::ControllerSubtypeCount(_) => Some(anchor),
+        | DynamicStatAnchor::ControllerSubtypeCount(_)
+        | DynamicStatAnchor::ObjectControllerGraveyardCount
+        | DynamicStatAnchor::ObjectControllerControlledCount(_) => Some(anchor),
         _ => None,
     }
 }

@@ -381,6 +381,10 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
         crate::program::BodyTarget::Spell { filter, .. } => {
             filter.rewrite_creature_type(change.from, change.to);
         }
+        crate::program::BodyTarget::SpellOrPermanent { spell, permanent } => {
+            spell.rewrite_creature_type(change.from, change.to);
+            permanent.rewrite_creature_type(change.from, change.to);
+        }
         _ => {}
     }
     for instruction in &mut value.instructions {

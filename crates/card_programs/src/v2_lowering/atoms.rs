@@ -1835,6 +1835,7 @@ pub(crate) fn lower_resolving_player(
                         zone: TargetZone::Battlefield,
                         ..
                     }
+                    | BodyTarget::SpellOrPermanent { .. }
                     | BodyTarget::AnyTarget(_) => Ok(ResolvingPlayer::TargetController),
                     BodyTarget::Object {
                         zone:
@@ -1889,6 +1890,7 @@ pub(crate) fn lower_resolving_player(
                         zone: TargetZone::Battlefield,
                         ..
                     }
+                    | BodyTarget::SpellOrPermanent { .. }
                     | BodyTarget::AnyTarget(_) => {
                         return Ok(ResolvingPlayer::TargetController);
                     }
@@ -1922,6 +1924,7 @@ pub(crate) fn lower_resolving_player(
                         zone: TargetZone::Battlefield,
                         ..
                     }
+                    | BodyTarget::SpellOrPermanent { .. }
                     | BodyTarget::AnyTarget(_) => {
                         return Ok(ResolvingPlayer::TargetController);
                     }
@@ -1969,6 +1972,7 @@ pub(crate) fn lower_resolving_player(
                         include_abilities: false,
                         ..
                     }
+                    | BodyTarget::SpellOrPermanent { .. }
                     | BodyTarget::AnyTarget(_) => return Ok(ResolvingPlayer::TargetOwner),
                     _ => {}
                 }
@@ -2050,6 +2054,7 @@ pub(crate) fn lower_player_ref(
                         ..
                     } | BodyTarget::Spell { .. }
                         | BodyTarget::StackEntry(_)
+                        | BodyTarget::SpellOrPermanent { .. }
                         | BodyTarget::AnyTarget(_)
                 )
             {
@@ -2084,7 +2089,8 @@ pub(crate) fn lower_player_ref(
                     } | BodyTarget::Spell {
                         include_abilities: false,
                         ..
-                    } | BodyTarget::AnyTarget(_)
+                    } | BodyTarget::SpellOrPermanent { .. }
+                        | BodyTarget::AnyTarget(_)
                 )
             {
                 return Ok(PlayerSelector::Resolving(lower_resolving_player(
@@ -2836,6 +2842,7 @@ pub(crate) fn target_is_object_like(target: BodyTarget) -> bool {
             | BodyTarget::AnyTarget(_)
             | BodyTarget::Spell { .. }
             | BodyTarget::StackEntry(_)
+            | BodyTarget::SpellOrPermanent { .. }
     )
 }
 
@@ -2940,6 +2947,8 @@ fn lower_target_object_filter(
         if !only_stack_or_empty {
             return Err(LoweringError::Unsupported("v2:target:ability-non-stack"));
         }
+        let single_target_only = filter.flags.contains(v2::FilterFlags::SINGLE_TARGET);
+        let extra_flags = filter.flags.0 & !v2::FilterFlags::SINGLE_TARGET.0;
         let no_unsupported_outer = filter.forbidden_types.is_empty()
             && filter.required_supertypes.is_empty()
             && filter.forbidden_supertypes.is_empty()
@@ -2954,7 +2963,7 @@ fn lower_target_object_filter(
             && filter.required_keywords.is_empty()
             && filter.forbidden_keywords.is_empty()
             && filter.stat_bounds.is_empty()
-            && filter.flags.is_empty()
+            && extra_flags == 0
             && !filter.any_permanent
             && !filter.any_card;
         if !no_unsupported_outer {
@@ -2968,8 +2977,9 @@ fn lower_target_object_filter(
             .collect();
 
         // Preserve unambiguous "ability that targets each/all permanent(s) you control"
-        // (SubjectRef::Group is ambiguous with "from a permanent you control" in v2 grammar).
-        if filter.all_types.is_empty()
+        // (SubjectRef::Group with controller=You is ambiguous with "from a permanent you control").
+        if !single_target_only
+            && filter.all_types.is_empty()
             && filter.any_types.is_empty()
             && filter.controller.is_none()
             && filter.color_arity.is_none()
@@ -3004,20 +3014,6 @@ fn lower_target_object_filter(
             return Ok(BodyTarget::STACK_ENTRY_TARGETING_CONTROLLED_PERMANENT);
         }
 
-        // The v2 grammar maps both "from a <source>" and "that targets a <permanent>"
-        // to TargetsSubject(Group(tf)), so fail closed on any remaining extra predicates.
-        if !extra_preds.is_empty() {
-            return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
-        }
-
-        let extract_disjunctive_types =
-            |all_t: ast::CardTypeMask, any_t: ast::CardTypeMask| -> Option<EngineCardTypeMask> {
-                if !all_t.is_empty() && (!any_t.is_empty() || all_t.0.count_ones() > 1) {
-                    return None;
-                }
-                Some(lower_engine_type_mask(all_t.union(any_t)))
-            };
-
         let controller = match filter.controller {
             None => ControllerFilter::Any,
             Some(ast::ControllerRelation::You) => ControllerFilter::You,
@@ -3028,35 +3024,74 @@ fn lower_target_object_filter(
             Some(_) => return Err(LoweringError::Unsupported("v2:target:filtered-ability")),
         };
 
-        let colorless_source = match filter.color_arity {
-            None => false,
-            Some(ast::ColorArity::Colorless) => true,
-            Some(_) => return Err(LoweringError::Unsupported("v2:target:filtered-ability")),
-        };
-
-        let Some(source_types) = extract_disjunctive_types(filter.all_types, filter.any_types)
-        else {
+        let source_filter = if extra_preds.is_empty() {
+            if filter.all_types.is_empty()
+                && filter.any_types.is_empty()
+                && filter.color_arity.is_none()
+            {
+                None
+            } else {
+                let outer_src = v2::ObjectFilter {
+                    all_types: filter.all_types,
+                    any_types: filter.any_types,
+                    color_arity: filter.color_arity,
+                    ..v2::ObjectFilter::default()
+                };
+                Some(lower_object_filter(&outer_src, ctx)?)
+            }
+        } else if !single_target_only
+            && filter.all_types.is_empty()
+            && filter.any_types.is_empty()
+            && filter.color_arity.is_none()
+            && let [v2::FilterPredicate::TargetsSubject(subj)] = extra_preds.as_slice()
+            && let v2::SubjectRef::Group(src_flt) = subj.as_ref()
+            && src_flt.zones.is_empty()
+            && src_flt.controller.is_none()
+            && src_flt.owner.is_none()
+            && src_flt.predicates.is_empty()
+            && !src_flt.any_card
+            && !src_flt.any_spell
+            && !src_flt.is_ability
+            && (!src_flt.all_types.is_empty()
+                || !src_flt.any_types.is_empty()
+                || !src_flt.forbidden_types.is_empty()
+                || !src_flt.any_colors.is_empty()
+                || !src_flt.forbidden_colors.is_empty()
+                || src_flt.color_arity.is_some()
+                || !src_flt.subtypes.is_empty())
+        {
+            Some(lower_object_filter(src_flt, ctx)?)
+        } else {
             return Err(LoweringError::Unsupported("v2:target:filtered-ability"));
         };
 
-        if source_types.is_empty() {
-            match (controller, colorless_source) {
-                (ControllerFilter::Any, false) => return Ok(BodyTarget::SINGLE_STACK_ENTRY),
-                (ControllerFilter::You, c) => return Ok(BodyTarget::controlled_ability(c)),
+        if source_filter.is_none() && !single_target_only {
+            match controller {
+                ControllerFilter::Any => return Ok(BodyTarget::SINGLE_STACK_ENTRY),
+                ControllerFilter::You => return Ok(BodyTarget::controlled_ability(false)),
                 _ => {}
             }
         }
         return Ok(BodyTarget::StackEntry(StackTargetKind::FilteredAbility {
-            controller,
             activated_only: false,
             triggered_only: false,
-            source_types,
-            colorless_source,
+            controller,
+            source_filter,
+            single_target_only,
         }));
     }
 
     if filter.any_spell && filter.any_permanent {
-        return Err(LoweringError::Unsupported("v2:target:spell-or-permanent"));
+        if !filter.zones.is_empty() || filter.is_ability {
+            return Err(LoweringError::Unsupported("v2:target:spell-or-permanent"));
+        }
+        let mut perm_f = filter.clone();
+        perm_f.any_spell = false;
+        let permanent = lower_object_filter(&perm_f, ctx)?;
+        let mut spell_f = filter.clone();
+        spell_f.any_permanent = false;
+        let spell = lower_spell_filter(&spell_f, ctx)?;
+        return Ok(BodyTarget::SpellOrPermanent { spell, permanent });
     }
 
     if filter.any_spell || stack_zone {

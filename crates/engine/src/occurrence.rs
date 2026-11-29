@@ -883,6 +883,14 @@ pub enum RulesOccurrence {
         player: SeatId,
         units: RulesInteger,
     },
+    /// A mana-spend rider triggered when mana with a spend effect was spent to cast a matching spell.
+    ManaSpendTriggered {
+        source: Box<SupportedAppearance>,
+        player: SeatId,
+        body: Box<ExecutableBody>,
+        stack_subject: Option<StackEntryId>,
+        units: RulesInteger,
+    },
     /// Mana added by a resolving effect, not a mana-ability activation.
     ManaAddedByEffect {
         entry: StackEntryId,
@@ -3354,6 +3362,49 @@ impl TriggerState {
                                 ),
                             ))],
                         ),
+                        upkeep_keyword: None,
+                    };
+                    self.next_instance = self
+                        .next_instance
+                        .checked_add(1)
+                        .ok_or(TriggerError::InstanceIdentityExhausted)?;
+                    self.waiting.insert(instance.id, instance.clone());
+                    discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
+                }
+            }
+            if let RulesOccurrence::ManaSpendTriggered {
+                source,
+                player,
+                body,
+                stack_subject,
+                units,
+            } = &occurrence.value
+            {
+                let related = match stack_subject {
+                    Some(entry_id) => TriggerRelated::TargetingEntry(*entry_id),
+                    None => TriggerRelated::ManaSource(source.object.id()),
+                };
+                let causes = TriggerCauseSet::new(
+                    id,
+                    TriggerCauseKey::Occurrence(occurrence.id),
+                    vec![TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(*player),
+                        related,
+                    }],
+                )?;
+                for _ in 0..units
+                    .to_usize()
+                    .ok_or(TriggerError::InstanceIdentityExhausted)?
+                {
+                    let instance = WaitingInstance {
+                        id: TriggerInstanceId(self.next_instance),
+                        definition: TriggeredAbilityId(0),
+                        granting_effect: None,
+                        causes: causes.clone(),
+                        source: source.as_ref().clone(),
+                        controller: *player,
+                        body: body.as_ref().clone(),
                         upkeep_keyword: None,
                     };
                     self.next_instance = self

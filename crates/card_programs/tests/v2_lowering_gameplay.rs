@@ -45,6 +45,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Centaur".to_string(),
         "Cleric".to_string(),
         "Construct".to_string(),
+        "Dragon".to_string(),
         "Druid".to_string(),
         "Elemental".to_string(),
         "Elf".to_string(),
@@ -62,6 +63,7 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Rogue".to_string(),
         "Shaman".to_string(),
         "Shapeshifter".to_string(),
+        "Snake".to_string(),
         "Soldier".to_string(),
         "Spirit".to_string(),
         "Turtle".to_string(),
@@ -13868,5 +13870,926 @@ fn stage4b_mega_wave_b3_pillar3_live_gameplay() {
         Some("{2}{U}"),
         Some(("2", "3")),
         "{2}{U}, {T}: The controller of target instant or sorcery spell copies it. That player may choose new targets for the copy.",
+    );
+}
+
+#[test]
+fn stage4b_mega_wave_b4_pillar4_live_gameplay() {
+    let vocab = test_vocab();
+
+    // 1. BodyTarget::SpellOrPermanent: Venser, Shaper Savant bounces a spell on the stack
+    //    AND can also bounce a permanent on the battlefield.
+    let venser = compile_card(
+        &vocab,
+        "Venser, Shaper Savant",
+        "Legendary Creature \u{2014} Human Wizard",
+        Some("{2}{U}{U}"),
+        Some(("2", "2")),
+        "Flash\nWhen Venser, Shaper Savant enters, return target spell or permanent to its owner's hand.",
+    );
+    let bolt = compile_card(
+        &vocab,
+        "Lightning Bolt",
+        "Instant",
+        Some("{R}"),
+        None,
+        "Lightning Bolt deals 3 damage to any target.",
+    );
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let mut g_spell = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: venser.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: bolt.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 4), (BOB, ManaType::Red, 1)],
+        4,
+    );
+    g_spell = advance(&g_spell, ALICE, GameCommand::Pass).into_state();
+    g_spell = advance(
+        &g_spell,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g_spell, 2).id(),
+            target: Some(TargetRef::Player(ALICE)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let bolt_stack_id = g_spell.execution().window().entries()[0].id();
+    g_spell = advance(&g_spell, BOB, GameCommand::Pass).into_state();
+    g_spell = advance(
+        &g_spell,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_spell, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_spell = resolve_top(&g_spell);
+    if g_spell.pending_decision().is_some() {
+        g_spell = reply(
+            &g_spell,
+            DecisionReply::TriggerTarget(TargetRef::Stack(bolt_stack_id)),
+        );
+    }
+    g_spell = resolve_top(&g_spell);
+    assert_eq!(
+        g_spell.execution().window().entries().len(),
+        0,
+        "Venser ETB must remove targeted Lightning Bolt from the stack"
+    );
+    assert_eq!(
+        object(&g_spell, 2).zone(),
+        ObjectZone::Hand(BOB),
+        "Lightning Bolt must return to Bob's hand"
+    );
+    assert_eq!(
+        life(&g_spell, ALICE),
+        20.into(),
+        "Bounced Lightning Bolt must not deal damage"
+    );
+
+    // Positive B: Venser bouncing a permanent on the battlefield.
+    let mut g_perm = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: venser,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 4)],
+        4,
+    );
+    let opp_bear = object(&g_perm, 2).id();
+    g_perm = advance(
+        &g_perm,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_perm, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 4)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_perm = resolve_top(&g_perm);
+    if g_perm.pending_decision().is_some() {
+        g_perm = reply(
+            &g_perm,
+            DecisionReply::TriggerTarget(TargetRef::Object(opp_bear)),
+        );
+    }
+    g_perm = resolve_top(&g_perm);
+    assert_eq!(
+        object(&g_perm, 2).zone(),
+        ObjectZone::Hand(BOB),
+        "Venser ETB must bounce targeted battlefield permanent to owner's hand"
+    );
+
+    // 2. StackTargetKind::FilteredAbility: Rust counters an artifact activated ability (positive)
+    //    and rejects a creature activated ability (negative).
+    let rust = compile_card(
+        &vocab,
+        "Rust",
+        "Instant",
+        Some("{G}"),
+        None,
+        "Counter target activated ability from an artifact source.",
+    );
+    let rod = compile_card(
+        &vocab,
+        "Ping Rod",
+        "Artifact",
+        Some("{2}"),
+        None,
+        "{T}: Ping Rod deals 1 damage to any target.",
+    );
+    let hasty_pinger = compile_card(
+        &vocab,
+        "Hasty Pinger",
+        "Creature \u{2014} Wizard",
+        Some("{2}{R}"),
+        Some(("1", "1")),
+        "Haste\n{T}: Hasty Pinger deals 1 damage to any target.",
+    );
+    let mut g_rust = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rust.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: rod,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+        4,
+    );
+    g_rust = advance(&g_rust, ALICE, GameCommand::Pass).into_state();
+    g_rust = advance(
+        &g_rust,
+        BOB,
+        GameCommand::ActivateAbility {
+            source: object(&g_rust, 2).id(),
+            ability: first_activated_id(&g_rust, 2),
+            target: TargetRef::Player(ALICE),
+            payment: None,
+        },
+    )
+    .into_state();
+    let rod_ability_entry = g_rust.execution().window().entries()[0].id();
+    g_rust = advance(&g_rust, BOB, GameCommand::Pass).into_state();
+    g_rust = advance(
+        &g_rust,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_rust, 1).id(),
+            target: Some(TargetRef::Stack(rod_ability_entry)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_rust = resolve_top(&g_rust);
+    assert_eq!(
+        g_rust.execution().window().entries().len(),
+        0,
+        "Rust must counter artifact activated ability"
+    );
+    assert_eq!(
+        life(&g_rust, ALICE),
+        20.into(),
+        "Countered Ping Rod ability must deal 0 damage"
+    );
+
+    // Negative: Rust must reject activated ability from a non-artifact creature source.
+    let mut g_rust_neg = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: rust,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: hasty_pinger,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+        4,
+    );
+    g_rust_neg = advance(&g_rust_neg, ALICE, GameCommand::Pass).into_state();
+    g_rust_neg = advance(
+        &g_rust_neg,
+        BOB,
+        GameCommand::ActivateAbility {
+            source: object(&g_rust_neg, 2).id(),
+            ability: first_activated_id(&g_rust_neg, 2),
+            target: TargetRef::Player(ALICE),
+            payment: None,
+        },
+    )
+    .into_state();
+    let pinger_entry = g_rust_neg.execution().window().entries()[0].id();
+    g_rust_neg = advance(&g_rust_neg, BOB, GameCommand::Pass).into_state();
+    assert!(
+        g_rust_neg
+            .advance(GameInput {
+                basis: g_rust_neg.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::CastWithResources {
+                    spell: object(&g_rust_neg, 1).id(),
+                    target: Some(TargetRef::Stack(pinger_entry)),
+                    payment: CastingPayment {
+                        mana: pay_mana(&[(ManaType::Green, 1)]),
+                        ..Default::default()
+                    },
+                },
+            })
+            .is_err(),
+        "Rust must reject activated ability from a non-artifact creature source"
+    );
+
+    // 3. Empower: first cast creates a Jace token with 6 loyalty; second cast adds 2 loyalty
+    //    to the existing Jace token without creating a second token.
+    let empower_spell = compile_card(
+        &vocab,
+        "Protege's Awakening",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "Empower Jace 6.",
+    );
+    let empower_small = compile_card(
+        &vocab,
+        "Jace's Study",
+        "Sorcery",
+        Some("{U}"),
+        None,
+        "Empower Jace 2.",
+    );
+    let mut g_emp = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: empower_spell,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: empower_small,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 2)],
+        4,
+    );
+    g_emp = advance(
+        &g_emp,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_emp, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_emp = resolve_top(&g_emp);
+    let jace_tokens: Vec<_> = g_emp
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield && c.is_token())
+        .map(|c| c.id())
+        .collect();
+    assert_eq!(
+        jace_tokens.len(),
+        1,
+        "First Empower must create 1 Jace token"
+    );
+    assert_eq!(
+        g_emp
+            .execution()
+            .loyalty_counters()
+            .get(&jace_tokens[0])
+            .cloned(),
+        Some(6.into()),
+        "First Empower Jace 6 must put 6 loyalty counters on the created Jace token"
+    );
+    g_emp = advance(
+        &g_emp,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_emp, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_emp = resolve_top(&g_emp);
+    let jace_tokens_after: Vec<_> = g_emp
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Battlefield && c.is_token())
+        .map(|c| c.id())
+        .collect();
+    assert_eq!(
+        jace_tokens_after.len(),
+        1,
+        "Second Empower must NOT create a second Jace token"
+    );
+    assert_eq!(
+        g_emp
+            .execution()
+            .loyalty_counters()
+            .get(&jace_tokens_after[0])
+            .cloned(),
+        Some(8.into()),
+        "Second Empower Jace 2 must add 2 loyalty counters to existing Jace token (6 + 2 = 8)"
+    );
+
+    // 4. ManaSpendRider: Boseiju, Who Shelters All makes a sorcery uncounterable (positive),
+    //    whereas ordinary mana does NOT protect it from Counterspell (negative).
+    let boseiju = compile_card(
+        &vocab,
+        "Boseiju, Who Shelters All",
+        "Legendary Land",
+        None,
+        None,
+        "Boseiju, Who Shelters All enters tapped.\n{T}, Pay 2 life: Add {C}. If that mana is spent on an instant or sorcery spell, that spell can't be countered.",
+    );
+    let counterspell = compile_card(
+        &vocab,
+        "Counterspell",
+        "Instant",
+        Some("{U}{U}"),
+        None,
+        "Counter target spell.",
+    );
+    let hammer = compile_card(
+        &vocab,
+        "Volcanic Hammer",
+        "Sorcery",
+        Some("{1}{R}"),
+        None,
+        "Volcanic Hammer deals 3 damage to any target.",
+    );
+    let mut g_bos = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: boseiju.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: hammer.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: counterspell.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Red, 1), (BOB, ManaType::Blue, 2)],
+        4,
+    );
+    // Activate Boseiju's ability (pure mana ability or activated ability).
+    if let Some(mana_ab) = boseiju.mana.first() {
+        g_bos = advance(
+            &g_bos,
+            ALICE,
+            GameCommand::ActivateMana {
+                source: object(&g_bos, 1).id(),
+                ability: spellwake_engine::mana::ManaAbilityRef::Printed(mana_ab.id),
+            },
+        )
+        .into_state();
+    } else {
+        g_bos = advance(
+            &g_bos,
+            ALICE,
+            GameCommand::ActivateUntargetedAbility {
+                source: object(&g_bos, 1).id(),
+                ability: first_activated_id(&g_bos, 1),
+                payment: None,
+            },
+        )
+        .into_state();
+        g_bos = resolve_top(&g_bos);
+    }
+    let bos_lot_id = g_bos
+        .execution()
+        .floating_mana_lots()
+        .next()
+        .expect("Boseiju must record a floating mana lot with CantBeCountered")
+        .0;
+    let mut bos_pay = ManaPayment {
+        spend: vec![
+            ManaSpend {
+                mana_type: ManaType::Colourless,
+                amount: 1.into(),
+            },
+            ManaSpend {
+                mana_type: ManaType::Red,
+                amount: 1.into(),
+            },
+        ],
+        from_lots: Default::default(),
+    };
+    bos_pay.from_lots.insert(bos_lot_id, 1.into());
+    g_bos = advance(
+        &g_bos,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_bos, 2).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: Some(bos_pay),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let hammer_entry = g_bos.execution().window().entries()[0].id();
+    g_bos = advance(&g_bos, ALICE, GameCommand::Pass).into_state();
+    g_bos = advance(
+        &g_bos,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g_bos, 3).id(),
+            target: Some(TargetRef::Stack(hammer_entry)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_bos = resolve_top(&g_bos); // Counterspell resolves but cannot counter Hammer
+    g_bos = resolve_top(&g_bos); // Volcanic Hammer resolves and deals 3 to Bob
+    assert_eq!(
+        life(&g_bos, BOB),
+        17.into(),
+        "Boseiju mana must prevent Counterspell from countering Volcanic Hammer"
+    );
+
+    // Negative: Volcanic Hammer cast with ordinary mana IS countered by Counterspell.
+    let mut g_bos_neg = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: hammer,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: counterspell,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Colourless, 1),
+            (ALICE, ManaType::Red, 1),
+            (BOB, ManaType::Blue, 2),
+        ],
+        4,
+    );
+    g_bos_neg = advance(
+        &g_bos_neg,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_bos_neg, 2).id(),
+            target: Some(TargetRef::Player(BOB)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Colourless, 1), (ManaType::Red, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    let hammer_entry_neg = g_bos_neg.execution().window().entries()[0].id();
+    g_bos_neg = advance(&g_bos_neg, ALICE, GameCommand::Pass).into_state();
+    g_bos_neg = advance(
+        &g_bos_neg,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&g_bos_neg, 3).id(),
+            target: Some(TargetRef::Stack(hammer_entry_neg)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_bos_neg = resolve_top(&g_bos_neg);
+    assert_eq!(
+        life(&g_bos_neg, BOB),
+        20.into(),
+        "Without Boseiju mana, Counterspell must counter Volcanic Hammer"
+    );
+
+    // 5. ManaSpendRider CastDraw: Gilanra, Caller of Wirewood draws on MV >= 6 (positive)
+    //    and does NOT draw on MV 2 (negative).
+    let gilanra = compile_card(
+        &vocab,
+        "Gilanra, Caller of Wirewood",
+        "Legendary Creature \u{2014} Elf Druid",
+        Some("{2}{G}"),
+        Some(("1", "2")),
+        "Haste\n{T}: Add {G}. When you spend this mana to cast a spell with mana value 6 or greater, draw a card.",
+    );
+    let wurm = compile_card(
+        &vocab,
+        "Colossal Beast",
+        "Creature \u{2014} Beast",
+        Some("{4}{G}{G}"),
+        Some(("6", "4")),
+        "",
+    );
+    let mut g_gil = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: gilanra.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: wurm,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 5)],
+        4,
+    );
+    g_gil = advance(
+        &g_gil,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g_gil, 1).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(gilanra.mana[0].id),
+        },
+    )
+    .into_state();
+    let gil_lot = g_gil
+        .execution()
+        .floating_mana_lots()
+        .next()
+        .expect("Gilanra mana lot")
+        .0;
+    let hand_before = g_gil
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    let mut gil_pay = ManaPayment {
+        spend: vec![ManaSpend {
+            mana_type: ManaType::Green,
+            amount: 6.into(),
+        }],
+        from_lots: Default::default(),
+    };
+    gil_pay.from_lots.insert(gil_lot, 1.into());
+    g_gil = advance(
+        &g_gil,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_gil, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: Some(gil_pay),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g_gil.execution().window().entries().len(),
+        2,
+        "Gilanra cast trigger must be placed on stack above Craw Wurm"
+    );
+    g_gil = resolve_top(&g_gil);
+    let hand_after = g_gil
+        .execution()
+        .window()
+        .cards()
+        .iter()
+        .filter(|c| c.zone() == ObjectZone::Hand(ALICE))
+        .count();
+    assert_eq!(
+        hand_after, hand_before,
+        "Casting Craw Wurm (-1) then resolving Gilanra draw (+1) must restore Alice's hand size"
+    );
+
+    // Negative: Gilanra mana spent on Grizzly Bears (MV 2) must NOT trigger draw.
+    let gil_mana_id = gilanra.mana[0].id;
+    let mut g_gil_neg = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: gilanra,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Green, 1)],
+        4,
+    );
+    g_gil_neg = advance(
+        &g_gil_neg,
+        ALICE,
+        GameCommand::ActivateMana {
+            source: object(&g_gil_neg, 1).id(),
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(gil_mana_id),
+        },
+    )
+    .into_state();
+    let gil_lot_neg = g_gil_neg
+        .execution()
+        .floating_mana_lots()
+        .next()
+        .expect("Gilanra neg mana lot")
+        .0;
+    let mut gil_pay_neg = ManaPayment {
+        spend: vec![ManaSpend {
+            mana_type: ManaType::Green,
+            amount: 2.into(),
+        }],
+        from_lots: Default::default(),
+    };
+    gil_pay_neg.from_lots.insert(gil_lot_neg, 1.into());
+    g_gil_neg = advance(
+        &g_gil_neg,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_gil_neg, 2).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: Some(gil_pay_neg),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        g_gil_neg.execution().window().entries().len(),
+        1,
+        "Gilanra mana spent on MV 2 Grizzly Bears must NOT put a draw trigger on the stack"
+    );
+
+    // 6. Champion (CR 702.72a): ETB exiles another creature; LTB returns it to the battlefield.
+    let champ = compile_card(
+        &vocab,
+        "Changeling Titan",
+        "Creature \u{2014} Shapeshifter",
+        Some("{4}{G}"),
+        Some(("7", "7")),
+        "Changeling\nChampion a creature",
+    );
+    let murder = compile_card(
+        &vocab,
+        "Murder",
+        "Instant",
+        Some("{1}{B}{B}"),
+        None,
+        "Destroy target creature.",
+    );
+    let mut g_ch = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: champ,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: murder,
+            },
+        ],
+        &[(ALICE, ManaType::Green, 5), (ALICE, ManaType::Black, 3)],
+        4,
+    );
+    let ally_bear = object(&g_ch, 2).id();
+    g_ch = advance(
+        &g_ch,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_ch, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 5)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_ch = resolve_top(&g_ch); // Titan enters, Champion ETB trigger goes on stack
+    g_ch = resolve_top(&g_ch); // Resolve Champion ETB trigger
+    if g_ch.pending_decision().is_some() {
+        g_ch = reply(
+            &g_ch,
+            DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![ally_bear])),
+        );
+    }
+    assert_eq!(
+        object(&g_ch, 2).zone(),
+        ObjectZone::Exile,
+        "Champion ETB must exile the championed creature"
+    );
+    let titan_bf = object(&g_ch, 1).id();
+    g_ch = advance(
+        &g_ch,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_ch, 3).id(),
+            target: Some(TargetRef::Object(titan_bf)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Black, 3)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_ch = resolve_top(&g_ch); // Murder destroys Titan -> Champion LTB trigger stacks
+    g_ch = resolve_top(&g_ch); // Champion LTB trigger returns Grizzly Bears
+    assert_eq!(
+        object(&g_ch, 2).zone(),
+        ObjectZone::Battlefield,
+        "Champion LTB must return the exiled creature to the battlefield"
+    );
+
+    // 7. Compile-and-validate regressions for remaining Mega-Wave B4 Pillar 4 staples.
+    let _mage_ring = compile_card(
+        &vocab,
+        "Mage-Ring Network",
+        "Land",
+        None,
+        None,
+        "{T}: Add {C}.\n{1}, {T}: Put a storage counter on Mage-Ring Network.\n{T}, Remove any number of storage counters from Mage-Ring Network: Add {C} for each storage counter removed this way.",
+    );
+    let _goryos = compile_card(
+        &vocab,
+        "Goryo's Vengeance",
+        "Instant \u{2014} Arcane",
+        Some("{1}{B}"),
+        None,
+        "Return target legendary creature card from your graveyard to the battlefield. That creature gains haste. Exile it at the beginning of the next end step.\nSplice onto Arcane {2}{B}",
+    );
+    let _slaughter = compile_card(
+        &vocab,
+        "Slaughter the Strong",
+        "Sorcery",
+        Some("{1}{W}{W}"),
+        None,
+        "Each player chooses any number of creatures they control with total power 4 or less, then sacrifices all other creatures they control.",
+    );
+    let _drakuseth = compile_card(
+        &vocab,
+        "Drakuseth, Maw of Flames",
+        "Legendary Creature \u{2014} Dragon",
+        Some("{4}{R}{R}{R}"),
+        Some(("7", "7")),
+        "Flying\nWhenever Drakuseth, Maw of Flames attacks, it deals 4 damage to any target and 3 damage to each of up to two other targets.",
+    );
+    let _hall_bandit = compile_card(
+        &vocab,
+        "Hall of the Bandit Lord",
+        "Legendary Land",
+        None,
+        None,
+        "Hall of the Bandit Lord enters tapped.\n{T}, Pay 3 life: Add {C}. If that mana is spent on a creature spell, it gains haste.",
+    );
+    let _jade_orb = compile_card(
+        &vocab,
+        "Jade Orb of Dragonkind",
+        "Artifact",
+        Some("{2}{G}"),
+        None,
+        "{T}: Add {G}. When you spend this mana to cast a Dragon creature spell, it enters with an additional +1/+1 counter on it and gains hexproof until your next turn.",
+    );
+    let _pyro_goggles = compile_card(
+        &vocab,
+        "Pyromancer's Goggles",
+        "Legendary Artifact",
+        Some("{5}"),
+        None,
+        "{T}: Add {R}. When that mana is spent to cast a red instant or sorcery spell, copy that spell and you may choose new targets for the copy.",
+    );
+    let _weaver = compile_card(
+        &vocab,
+        "Weaver of Harmony",
+        "Enchantment Creature \u{2014} Snake Druid",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "Other enchantment creatures you control get +1/+1.\n{G}, {T}: Copy target activated or triggered ability you control from an enchantment source. You may choose new targets for the copy.",
+    );
+    let _reroute = compile_card(
+        &vocab,
+        "Reroute",
+        "Instant",
+        Some("{1}{R}"),
+        None,
+        "Change the target of target activated ability with a single target.\nDraw a card.",
+    );
+    let _fell_mighty = compile_card(
+        &vocab,
+        "Fell the Mighty",
+        "Sorcery",
+        Some("{4}{W}"),
+        None,
+        "Destroy all creatures with power greater than target creature's power.",
     );
 }

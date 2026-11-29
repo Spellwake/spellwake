@@ -291,60 +291,69 @@ impl EffectWindow {
         } else {
             selected
         };
-        let modal_activation = if let Some(spec) =
-            current.printed_text.activation_modes.get(&selected.id)
-        {
-            let ActivationOrigin::Modal(chosen_modes) = &origin else {
-                return Err(EffectError::InvalidCastResource);
-            };
-            let bodies = std::iter::once(&selected.body)
-                .chain(&spec.additional)
-                .collect::<Vec<_>>();
-            let (body, segments, choices) = self.compose_modes_with_wrap(
-                &bodies,
-                chosen_modes,
-                (usize::from(spec.minimum), usize::from(spec.maximum)),
-                spec.allow_repeat,
-                spec.prefix.as_deref(),
-                spec.suffix.as_deref(),
-                |_, mode_body, target| {
-                    let bound = mode_body.target.with_ability_source(source);
-                    let legal_target = if bound == mode_body.target {
-                        self.legal_body_target_in(mode_body, target, actor, &evaluated)
-                    } else {
-                        self.legal_target_kind_in(bound, target, actor, &evaluated)
-                    };
-                    !(matches!(mode_body.target, BodyTarget::Object { zone: crate::program::TargetZone::Battlefield, filter } if filter.excludes_ability_source())
-                        && target == TargetRef::Object(source))
-                        && !Self::protected_target(
-                            target,
-                            &protection::ProtectionSource::from(current).with_ability_controller(actor),
-                            &evaluated,
-                        )
-                        && legal_target
-                },
-            )?;
-            let mut extra_cost = ManaCost::free();
-            if !spec.mode_costs.is_empty() {
-                for c in chosen_modes {
-                    let price = spec
-                        .mode_costs
-                        .get(usize::from(c.mode))
-                        .ok_or(EffectError::InvalidCastResource)?;
-                    extra_cost.generic = extra_cost.generic.plus(&price.generic);
-                    for (&color, amt) in &price.required {
-                        let slot = extra_cost.required.entry(color).or_insert_with(|| 0.into());
-                        *slot = slot.plus(amt);
+        let modal_activation =
+            if let Some(spec) = current.printed_text.activation_modes.get(&selected.id) {
+                let ActivationOrigin::Modal(chosen_modes) = &origin else {
+                    return Err(EffectError::InvalidCastResource);
+                };
+                let bodies = std::iter::once(&selected.body)
+                    .chain(&spec.additional)
+                    .collect::<Vec<_>>();
+                let (body, segments, choices) = self.compose_modes_with_wrap(
+                    &bodies,
+                    chosen_modes,
+                    (usize::from(spec.minimum), usize::from(spec.maximum)),
+                    spec.allow_repeat,
+                    spec.prefix.as_deref(),
+                    spec.suffix.as_deref(),
+                    |_, mode_body, target| {
+                        let bound = mode_body.target.with_ability_source(source);
+                        let legal_target = if bound == mode_body.target {
+                            self.legal_body_target_in(mode_body, target, actor, &evaluated)
+                        } else {
+                            self.legal_target_kind_in(bound, target, actor, &evaluated)
+                        };
+                        !(matches!(
+                            mode_body.target,
+                            BodyTarget::Object {
+                                zone: crate::program::TargetZone::Battlefield,
+                                filter,
+                            }
+                            | BodyTarget::SpellOrPermanent {
+                                permanent: filter,
+                                ..
+                            } if filter.excludes_ability_source()
+                        ) && target == TargetRef::Object(source))
+                            && !Self::protected_target(
+                                target,
+                                &protection::ProtectionSource::from(current)
+                                    .with_ability_controller(actor),
+                                &evaluated,
+                            )
+                            && legal_target
+                    },
+                )?;
+                let mut extra_cost = ManaCost::free();
+                if !spec.mode_costs.is_empty() {
+                    for c in chosen_modes {
+                        let price = spec
+                            .mode_costs
+                            .get(usize::from(c.mode))
+                            .ok_or(EffectError::InvalidCastResource)?;
+                        extra_cost.generic = extra_cost.generic.plus(&price.generic);
+                        for (&color, amt) in &price.required {
+                            let slot = extra_cost.required.entry(color).or_insert_with(|| 0.into());
+                            *slot = slot.plus(amt);
+                        }
                     }
                 }
-            }
-            Some((body, segments, choices, extra_cost))
-        } else {
-            if matches!(origin, ActivationOrigin::Modal(_)) {
-                return Err(EffectError::InvalidCastResource);
-            }
-            None
-        };
+                Some((body, segments, choices, extra_cost))
+            } else {
+                if matches!(origin, ActivationOrigin::Modal(_)) {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                None
+            };
         let fixed_activation = if modal_activation.is_none()
             && selected
                 .body
@@ -1023,14 +1032,42 @@ impl EffectWindow {
                         .permanent_target_bounds()
                         .ok_or(EffectError::InconsistentProgram)?;
                     let bound_target = selected.body.target.with_ability_source(source);
-                    if !(min..=max).contains(&targets.len()) || targets.iter().any(|target|
-                        (matches!(selected.body.target, BodyTarget::Object { zone: crate::program::TargetZone::Battlefield, filter } if filter.excludes_ability_source()) && *target == TargetRef::Object(source)) ||
-                        Self::protected_target(*target,&protection::ProtectionSource::from(current).with_ability_controller(actor),&evaluated)
-                        || if bound_target == selected.body.target {
-                            !self.legal_body_target_in(&selected.body, *target, actor, &evaluated)
-                        } else {
-                            !self.legal_target_kind_in(bound_target, *target, actor, &evaluated)
-                        }) {
+                    if !(min..=max).contains(&targets.len())
+                        || targets.iter().any(|target| {
+                            (matches!(
+                                selected.body.target,
+                                BodyTarget::Object {
+                                    zone: crate::program::TargetZone::Battlefield,
+                                    filter,
+                                }
+                                | BodyTarget::SpellOrPermanent {
+                                    permanent: filter,
+                                    ..
+                                } if filter.excludes_ability_source()
+                            ) && *target == TargetRef::Object(source))
+                                || Self::protected_target(
+                                    *target,
+                                    &protection::ProtectionSource::from(current)
+                                        .with_ability_controller(actor),
+                                    &evaluated,
+                                )
+                                || if bound_target == selected.body.target {
+                                    !self.legal_body_target_in(
+                                        &selected.body,
+                                        *target,
+                                        actor,
+                                        &evaluated,
+                                    )
+                                } else {
+                                    !self.legal_target_kind_in(
+                                        bound_target,
+                                        *target,
+                                        actor,
+                                        &evaluated,
+                                    )
+                                }
+                        })
+                    {
                         return Err(EffectError::IllegalTarget);
                     }
                 }
@@ -1105,8 +1142,17 @@ impl EffectWindow {
             } else {
                 self.legal_target_kind_in(bound_target, target, actor, &evaluated)
             };
-            if (matches!(selected.body.target, BodyTarget::Object { zone: crate::program::TargetZone::Battlefield, filter } if filter.excludes_ability_source())
-                && target == TargetRef::Object(source))
+            if (matches!(
+                selected.body.target,
+                BodyTarget::Object {
+                    zone: crate::program::TargetZone::Battlefield,
+                    filter,
+                }
+                | BodyTarget::SpellOrPermanent {
+                    permanent: filter,
+                    ..
+                } if filter.excludes_ability_source()
+            ) && target == TargetRef::Object(source))
                 || Self::protected_target(
                     target,
                     &protection::ProtectionSource::from(current).with_ability_controller(actor),
@@ -2044,7 +2090,7 @@ impl EffectWindow {
                     *slot = slot.minus(&item.amount).max(0.into());
                 }
             }
-            next.pay_extra_costs_with_reserved_mana(
+            let extra_paid_counters = next.pay_extra_costs_with_reserved_mana(
                 actor,
                 Some(source),
                 entry,
@@ -2056,6 +2102,14 @@ impl EffectWindow {
                 &reserved_unrestricted,
                 &mut append,
             )?;
+            if let Some(extra_removed) = extra_paid_counters
+                && let Some(StackPayload::Instructions(value)) = next.payloads.get_mut(&entry)
+            {
+                value.paid_named_counters = Some(match &value.paid_named_counters {
+                    Some(prev) => prev.plus(&extra_removed),
+                    None => extra_removed,
+                });
+            }
             if defer_x_nonzero
                 && restriction.as_ref().is_some_and(restriction_has_x_nonzero)
                 && !next

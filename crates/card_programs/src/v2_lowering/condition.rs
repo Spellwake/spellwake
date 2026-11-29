@@ -2477,17 +2477,41 @@ pub(crate) fn lower_resolution_condition(
             | v2::PriorActionKind::SearchedThisWay
             | v2::PriorActionKind::CreatedThisWay
             | v2::PriorActionKind::ChosenThisWay => {
-                let obj_filter = lower_object_filter(filter, ctx)?;
-                Ok(rc_ge_one(EngineValueExpr::LastActionMatchingCount(
-                    Box::new(obj_filter),
-                )))
+                let simplified = simplify_any_of_predicates(filter);
+                let obj_filter = lower_object_filter(&simplified, ctx)?;
+                if filter.zones.is_empty()
+                    && !matches!(
+                        action,
+                        v2::PriorActionKind::CreatedThisWay | v2::PriorActionKind::SearchedThisWay
+                    )
+                    && let Some(binding) = ctx.last_moved_binding
+                {
+                    Ok(rc_ge_one(EngineValueExpr::BoundCount {
+                        binding,
+                        filter: Some(Box::new(obj_filter)),
+                    }))
+                } else {
+                    Ok(rc_ge_one(EngineValueExpr::LastActionMatchingCount(
+                        Box::new(obj_filter),
+                    )))
+                }
             }
             v2::PriorActionKind::TappedThisWay => {
-                let obj_filter = lower_object_filter(filter, ctx)?;
-                Ok(rc_ge_one(EngineValueExpr::object_matches(
-                    MatchObjectRef::LastAffected,
-                    obj_filter,
-                )))
+                let simplified = simplify_any_of_predicates(filter);
+                let obj_filter = lower_object_filter(&simplified, ctx)?;
+                if filter.zones.is_empty()
+                    && let Some(binding) = ctx.last_moved_binding
+                {
+                    Ok(rc_ge_one(EngineValueExpr::BoundCount {
+                        binding,
+                        filter: Some(Box::new(obj_filter)),
+                    }))
+                } else {
+                    Ok(rc_ge_one(EngineValueExpr::object_matches(
+                        MatchObjectRef::LastAffected,
+                        obj_filter,
+                    )))
+                }
             }
             v2::PriorActionKind::DamagePreventedThisWay if filter.is_empty() => Ok(rc_ge_one(
                 EngineValueExpr::EventValue(EventValueKind::DamagePreventedThisWay),
@@ -2498,13 +2522,39 @@ pub(crate) fn lower_resolution_condition(
                 )))
             }
             v2::PriorActionKind::DealtDamageThisWay if ctx.last_damage_was_self => {
-                let obj_filter = lower_object_filter(filter, ctx)?
+                let simplified = simplify_any_of_predicates(filter);
+                let obj_filter = lower_object_filter(&simplified, ctx)?
                     .with_flags(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_TURN);
                 Ok(rc_ge_one(EngineValueExpr::Count {
                     zone: ValueZone::Battlefield,
                     filter: Box::new(obj_filter),
                     controller_scope: None,
                 }))
+            }
+            v2::PriorActionKind::EnergyPaidThisWay if filter.is_empty() => Ok(rc_ge_one(
+                EngineValueExpr::EventValue(EventValueKind::PaidEnergy),
+            )),
+            v2::PriorActionKind::CountersRemovedThisWay if filter.is_empty() => {
+                if ctx.last_moved_binding.is_some() {
+                    Ok(rc_ge_one(EngineValueExpr::EventValue(
+                        EventValueKind::LastActionSucceeded,
+                    )))
+                } else if ctx.last_counter_removed_cost
+                    || (!ctx.is_spell_body && !ctx.in_trigger && ctx.self_antecedent)
+                {
+                    Ok(rc_ge_one(EngineValueExpr::EventValue(
+                        EventValueKind::PaidNamedCounters,
+                    )))
+                } else if matches!(
+                    ctx.trigger_event_kind,
+                    Some(crate::v2_lowering::ctx::TriggerEventKind::Counter)
+                ) {
+                    Ok(rc_ge_one(EngineValueExpr::EventValue(
+                        EventValueKind::TriggerEventCount,
+                    )))
+                } else {
+                    Err(LoweringError::Unsupported("v2:cond:prior-action-matched"))
+                }
             }
             v2::PriorActionKind::ExcessDamageThisWay
                 if filter.is_empty() && (ctx.last_damage_was_self || !ctx.in_trigger) =>
@@ -2516,7 +2566,8 @@ pub(crate) fn lower_resolution_condition(
             v2::PriorActionKind::NotChosenThisWay
                 if let Some(binding) = ctx.last_unchosen_binding =>
             {
-                let obj_filter = lower_object_filter(filter, ctx)?;
+                let simplified = simplify_any_of_predicates(filter);
+                let obj_filter = lower_object_filter(&simplified, ctx)?;
                 Ok(rc_ge_one(EngineValueExpr::BoundCount {
                     binding,
                     filter: Some(Box::new(obj_filter)),
@@ -4697,7 +4748,8 @@ fn lower_event_check_condition(
             | v2::KeywordKind::Overload
             | v2::KeywordKind::Prototype
             | v2::KeywordKind::Disturb
-            | v2::KeywordKind::MoreThanMeetsTheEye => Ok(rc_ge_one(EngineValueExpr::EventValue(
+            | v2::KeywordKind::MoreThanMeetsTheEye
+            | v2::KeywordKind::Offering => Ok(rc_ge_one(EngineValueExpr::EventValue(
                 EventValueKind::PaidAlternative,
             ))),
             v2::KeywordKind::Foretell | v2::KeywordKind::Plot => Ok(rc_ge_one(
@@ -4712,6 +4764,7 @@ fn lower_event_check_condition(
             v2::KeywordKind::Buyback
             | v2::KeywordKind::Entwine
             | v2::KeywordKind::Spree
+            | v2::KeywordKind::Tiered
             | v2::KeywordKind::Escalate
             | v2::KeywordKind::Offspring
             | v2::KeywordKind::Squad

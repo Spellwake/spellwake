@@ -146,6 +146,117 @@ impl EffectWindow {
         )
     }
 
+    fn move_zone_op_batch(
+        &mut self,
+        to_move: &[(ObjectId, ObjectDestination)],
+    ) -> Result<Vec<crate::object_identity::ObjectMovement>, EffectError> {
+        let has_stack_card = to_move.iter().any(|(id, _)| {
+            self.window
+                .cards()
+                .get(*id)
+                .is_some_and(|card| card.zone() == ObjectZone::Stack)
+        });
+        if !has_stack_card {
+            let (window, movements) = self.window.record_linked_return_moves(to_move)?;
+            self.window = window;
+            return Ok(movements);
+        }
+        let mut stack_moves = Vec::new();
+        let mut non_stack_moves = Vec::new();
+        for &(id, dest) in to_move {
+            if self
+                .window
+                .cards()
+                .get(id)
+                .is_some_and(|card| card.zone() == ObjectZone::Stack)
+            {
+                stack_moves.push((id, dest));
+            } else {
+                non_stack_moves.push((id, dest));
+            }
+        }
+        let removed_entries: Vec<(crate::stack_window::StackEntryId, SeatId)> = stack_moves
+            .iter()
+            .filter_map(|(id, _)| {
+                self.window.entries().iter().find_map(|e| match e.kind() {
+                    StackKind::CardSpell(obj) if *obj == *id => Some((e.id(), e.controller())),
+                    _ => None,
+                })
+            })
+            .collect();
+        let mut movements = Vec::with_capacity(to_move.len());
+        for (id, dest) in stack_moves {
+            let (window, exit) =
+                self.window
+                    .resolution_move_with_exit(self.window.revision(), id, dest)?;
+            self.window = window;
+            if let crate::stack_window::StackExit::Object(movement) = exit {
+                movements.push(movement);
+            }
+        }
+        for (entry_id, spell_ctrl) in removed_entries {
+            self.payloads.remove(&entry_id);
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.results.countered_spell_controller = Some((entry_id, spell_ctrl));
+            }
+        }
+        if !non_stack_moves.is_empty() {
+            let (window, rest) = self.window.record_linked_return_moves(&non_stack_moves)?;
+            self.window = window;
+            movements.extend(rest);
+        }
+        Ok(movements)
+    }
+
+    fn move_targeted_spell_copies(
+        &mut self,
+        entry: &StackEntry,
+        index: usize,
+        dest: ObjectDestination,
+    ) -> Result<usize, EffectError> {
+        let mode = self.instruction_mode(entry.id(), index);
+        let copy_targets: Vec<(crate::TargetId, crate::stack_window::StackEntryId, SeatId)> = self
+            .window
+            .target_assessment()
+            .map(|assessment| {
+                assessment
+                    .results()
+                    .iter()
+                    .filter(|row| {
+                        row.legality == crate::targets::TargetLegality::Legal
+                            && mode.is_none_or(|m| m.targets().any(|(id, _)| id == row.choice.id))
+                    })
+                    .filter_map(|row| match row.choice.target {
+                        TargetRef::Stack(sid) => self
+                            .window
+                            .entries()
+                            .iter()
+                            .find(|e| {
+                                e.id() == sid && matches!(e.kind(), StackKind::SpellCopy { .. })
+                            })
+                            .map(|e| (row.choice.id, sid, e.controller())),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut moved = 0usize;
+        for (target_id, entry_id, spell_ctrl) in copy_targets {
+            let (window, _) = self.window.record_targeted_resolution_move_with_exit(
+                self.window.revision(),
+                target_id,
+                dest,
+            )?;
+            self.window = window;
+            self.payloads.remove(&entry_id);
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.results.countered_spell_controller = Some((entry_id, spell_ctrl));
+            }
+            moved += 1;
+        }
+        Ok(moved)
+    }
+
     fn apply_exile_if_leaves_replacement(&self, moves: &mut [(ObjectId, ObjectDestination)]) {
         for (obj_id, dest) in moves {
             if !matches!(dest, ObjectDestination::Exile)
@@ -443,6 +554,7 @@ impl EffectWindow {
 
         let mut moved_ids = Vec::new();
         let mut moved_pre_ids = Vec::new();
+        let mut moved_copies = 0usize;
         let mut destroyed_pre_ids = Vec::new();
         let mut shuffle_owners: BTreeSet<SeatId> = BTreeSet::new();
         let resolving_spell_id = match entry.kind() {
@@ -717,8 +829,7 @@ impl EffectWindow {
                 self.apply_exile_if_leaves_replacement(&mut to_move);
                 if !to_move.is_empty() {
                     let before = self.rules_snapshot(None)?;
-                    let (window, movements) = self.window.record_linked_return_moves(&to_move)?;
-                    self.window = window;
+                    let movements = self.move_zone_op_batch(&to_move)?;
                     moved_pre_ids = movements.iter().map(|m| m.before.id()).collect();
                     moved_ids = movements.iter().map(|m| m.after.id()).collect();
                     if matches!(semantics, GraveyardSemantics::Destroy { .. }) {
@@ -867,9 +978,7 @@ impl EffectWindow {
                     let mut newly_exiled = Vec::new();
                     if !to_move.is_empty() {
                         let before = self.rules_snapshot(None)?;
-                        let (window, movements) =
-                            self.window.record_linked_return_moves(&to_move)?;
-                        self.window = window;
+                        let movements = self.move_zone_op_batch(&to_move)?;
                         newly_exiled = movements.iter().map(|m| m.after.id()).collect();
                         moved_pre_ids.extend(movements.iter().map(|m| m.before.id()));
                         moved_ids.extend(newly_exiled.iter().copied());
@@ -1006,6 +1115,20 @@ impl EffectWindow {
                             }
                         }
                     }
+                    if !skip_until_leaves
+                        && matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
+                    {
+                        moved_copies += self.move_targeted_spell_copies(
+                            entry,
+                            index,
+                            ObjectDestination::Exile,
+                        )?;
+                    }
+                } else if !skip_until_leaves
+                    && matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
+                {
+                    moved_copies +=
+                        self.move_targeted_spell_copies(entry, index, ObjectDestination::Exile)?;
                 }
             }
             ZoneDest::Hand => {
@@ -1036,8 +1159,7 @@ impl EffectWindow {
                 self.apply_exile_if_leaves_replacement(&mut to_move);
                 if !to_move.is_empty() {
                     let before = self.rules_snapshot(None)?;
-                    let (window, movements) = self.window.record_linked_return_moves(&to_move)?;
-                    self.window = window;
+                    let movements = self.move_zone_op_batch(&to_move)?;
                     moved_pre_ids.extend(movements.iter().map(|m| m.before.id()));
                     moved_ids.extend(movements.iter().map(|m| m.after.id()));
                     self.emit_zone_op_moves(
@@ -1048,6 +1170,10 @@ impl EffectWindow {
                         ZoneReason::ReturnToOwnersHand,
                         ctx.append,
                     )?;
+                }
+                if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
+                    moved_copies +=
+                        self.move_targeted_spell_copies(entry, index, ObjectDestination::Hand)?;
                 }
             }
             ZoneDest::Library { position } => {
@@ -1138,8 +1264,7 @@ impl EffectWindow {
                 self.apply_exile_if_leaves_replacement(&mut to_move);
                 if !to_move.is_empty() {
                     let before = self.rules_snapshot(None)?;
-                    let (window, movements) = self.window.record_linked_return_moves(&to_move)?;
-                    self.window = window;
+                    let movements = self.move_zone_op_batch(&to_move)?;
                     moved_pre_ids.extend(movements.iter().map(|m| m.before.id()));
                     moved_ids.extend(movements.iter().map(|m| m.after.id()));
                     self.emit_zone_op_moves(
@@ -1150,6 +1275,9 @@ impl EffectWindow {
                         ZoneReason::PutIntoOwnersLibrary(placement),
                         ctx.append,
                     )?;
+                }
+                if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
+                    moved_copies += self.move_targeted_spell_copies(entry, index, dest)?;
                 }
             }
             ZoneDest::Battlefield {
@@ -1519,7 +1647,7 @@ impl EffectWindow {
             Vec::new()
         };
 
-        let succeeded = !moved_ids.is_empty();
+        let succeeded = !moved_ids.is_empty() || moved_copies > 0;
         if let Some(cur) = self.resolution_cursor_mut() {
             if let Some(slot) = spec.bind_moved {
                 cur.env.bind(slot, ExecValue::Objects(moved_ids.clone()));
@@ -1568,7 +1696,7 @@ impl EffectWindow {
             cur.results.last_moved_objects = moved_ids;
             cur.results.last_action_succeeded = succeeded;
             cur.results.last_action_count = Some(RulesInteger::from_usize(
-                cur.results.last_moved_objects.len(),
+                cur.results.last_moved_objects.len() + moved_copies,
             ));
         }
 

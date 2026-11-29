@@ -780,6 +780,16 @@ impl Projection<'_, '_> {
                         ManaSpendEffect::RetainUntilEndOfCombat => PlayerManaSpendEffect::RetainUntilEndOfCombat,
                         ManaSpendEffect::CommanderEntryCounters => PlayerManaSpendEffect::CommanderEntryCounters,
                         ManaSpendEffect::SharedCommanderTypeScry => PlayerManaSpendEffect::SharedCommanderTypeScry,
+                        ManaSpendEffect::CantBeCountered(_) => PlayerManaSpendEffect::CantBeCountered,
+                        ManaSpendEffect::GrantKeyword { .. } => PlayerManaSpendEffect::GrantKeyword,
+                        ManaSpendEffect::GrantRiot(_) => PlayerManaSpendEffect::GrantRiot,
+                        ManaSpendEffect::EntryPlusOneCounters { .. } => PlayerManaSpendEffect::EntryPlusOneCounters,
+                        ManaSpendEffect::EntryPlusOneAndHexproofUntilNextTurn(_) => PlayerManaSpendEffect::EntryPlusOneAndHexproofUntilNextTurn,
+                        ManaSpendEffect::CastDraw { .. } => PlayerManaSpendEffect::CastDraw,
+                        ManaSpendEffect::CastGainLife { .. } => PlayerManaSpendEffect::CastGainLife,
+                        ManaSpendEffect::CastScry { .. } => PlayerManaSpendEffect::CastScry,
+                        ManaSpendEffect::CastCopySpell(_) => PlayerManaSpendEffect::CastCopySpell,
+                        ManaSpendEffect::ExileOnResolveLinked(_) => PlayerManaSpendEffect::ExileOnResolveLinked,
                     };
                     Ok(PlayerManaLot { id, effect, color: mana(lot.mana_type), amount: quantity(&lot.remaining)? })
                 }).collect::<Result<_,NativeProjectionError>>()?,

@@ -305,7 +305,7 @@ native!(ExecutableBody, self, {
                 !include_abilities
                     && (filter == SpellFilter::creature() || filter == SpellFilter::noncreature())
             }
-            BodyTarget::StackEntry(_) => true,
+            BodyTarget::StackEntry(_) | BodyTarget::SpellOrPermanent { .. } => true,
         }
     };
     if target_rejected {
@@ -1737,6 +1737,7 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::PermanentTargeted { .. }
         | RulesOccurrence::PlayerTargeted { .. }
         | RulesOccurrence::CommanderTypeManaSpent { .. }
+        | RulesOccurrence::ManaSpendTriggered { .. }
         | RulesOccurrence::ReflexiveDiscardDamage { .. }
         | RulesOccurrence::ManaAddedByEffect { .. }
         | RulesOccurrence::EmblemActivated { .. }

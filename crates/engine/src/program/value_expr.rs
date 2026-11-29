@@ -2009,7 +2009,8 @@ impl ValueExpr {
                     BodyTarget::Object {
                         zone: TargetZone::Battlefield,
                         ..
-                    } => Ok(Some(OperandFamily::Permanent)),
+                    }
+                    | BodyTarget::SpellOrPermanent { .. } => Ok(Some(OperandFamily::Permanent)),
                     BodyTarget::Player { .. } => Ok(Some(OperandFamily::Player)),
                     BodyTarget::Spell {
                         include_abilities: false,
@@ -2027,7 +2028,8 @@ impl ValueExpr {
                     BodyTarget::Object {
                         zone: TargetZone::Battlefield,
                         ..
-                    } => Ok(Some(OperandFamily::Permanent)),
+                    }
+                    | BodyTarget::SpellOrPermanent { .. } => Ok(Some(OperandFamily::Permanent)),
                     BodyTarget::Object {
                         zone: TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. },
                         ..
@@ -2258,7 +2260,8 @@ impl ValueExpr {
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield,
                     ..
-                } => Ok(Some(OperandFamily::Permanent)),
+                }
+                | BodyTarget::SpellOrPermanent { .. } => Ok(Some(OperandFamily::Permanent)),
                 BodyTarget::AnyTarget(
                     AnyTargetKind::Any
                     | AnyTargetKind::CreatureOrPlayer

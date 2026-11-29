@@ -32,23 +32,24 @@ use spellwake_engine::{
         CardType, CastCopyKeyword, CastEntryKind, CastReduction, CombatTriggerKeyword, Comparison,
         ConditionalCastCost, ControllerFilter, CounterKeyword, DiesTriggerMode, EffectManaYield,
         EndStepCast, EntryCounterAbility, EventValueKind, ExecutableBody, ExileAction, GiftKind,
-        GrowthKeyword, Instruction, LibrarySearch, LookTopKeepDest, LookTopRestDest, MiracleCost,
-        MoveSubjectRef, ObjectFilter, ObjectStatKind, PermanentTypeFilter, PlayerRelation, Program,
-        ProgramKind, ResolutionCondition, ResolvingPlayer, SearchBattlefieldPostEntry,
-        SearchCardMatcher, SearchDestination, SearchManaValue, SpliceAbility, SpliceQuality,
-        SubjectDestination, TokenKeyword, TransferKeyword, TriggerCondition, TriggerEvent,
-        TriggerFromZone, TriggerGrouping, TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec,
-        TriggerZone, TriggeredAbility, UpkeepKeyword, ValueExpr as EngineValueExpr, ValueObjectRef,
+        GrowthKeyword, Instruction, LibrarySearch, LinkedExileGroup, LookTopKeepDest,
+        LookTopRestDest, MiracleCost, MoveSubjectRef, ObjectFilter, ObjectStatKind,
+        PermanentTypeFilter, PlayerRelation, Program, ProgramKind, ResolutionCondition,
+        ResolvingPlayer, SearchBattlefieldPostEntry, SearchCardMatcher, SearchDestination,
+        SearchManaValue, SpliceAbility, SpliceQuality, SubjectDestination, TokenKeyword,
+        TransferKeyword, TriggerCondition, TriggerEvent, TriggerFromZone, TriggerGrouping,
+        TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec, TriggerZone, TriggeredAbility,
+        UpkeepKeyword, ValueExpr as EngineValueExpr, ValueObjectRef,
     },
     token::{
         AttackingDefenderScope, TokenCreation, TokenDefinition, TokenName, TokenRecipients,
         TokenSubtype,
     },
     toolbox::{
-        ApplyContinuousSpec, ConditionExpr as EngineConditionExpr, CounterOp, DrawCardsSpec,
-        GraveyardSemantics, MutateObjectSpec, MutatePlayerSpec, ObjectMutation, ObjectQuery,
-        PlayerSelector, PromptChoiceSpec, StackOpSpec, TapStateOp, TokenCopySpec, ZoneDest,
-        ZoneOpSpec,
+        ApplyContinuousSpec, ChoiceCategory, ConditionExpr as EngineConditionExpr, CounterOp,
+        DrawCardsSpec, GraveyardSemantics, MutateObjectSpec, MutatePlayerSpec, ObjectMutation,
+        ObjectQuery, PlayerSelector, PromptChoiceSpec, QueryZone, StackOpSpec, TapStateOp,
+        TokenCopySpec, ZoneController, ZoneDest, ZoneOpSpec, ZoneSelection,
     },
     turn::Step,
 };
@@ -3132,6 +3133,87 @@ pub(crate) fn apply_face_keyword(
         v2::KeywordKind::Compleated => Err(LoweringError::Unsupported("v2:kw:compleated")),
         v2::KeywordKind::Craft => Err(LoweringError::Unsupported("v2:kw:craft")),
         v2::KeywordKind::AuraSwap => Err(LoweringError::Unsupported("v2:kw:aura-swap")),
+        // Champion a/an <filter> (CR 702.72)
+        v2::KeywordKind::Champion if !is_spell => {
+            let Some(v2::KeywordParam::Filter(flt)) = &spec.param else {
+                return Err(LoweringError::Unsupported("v2:kw:champion-param"));
+            };
+            if !flt.zones.is_empty()
+                || flt.controller.is_some()
+                || flt.owner.is_some()
+                || flt.any_spell
+                || flt.any_card
+                || flt.is_ability
+            {
+                return Err(LoweringError::Unsupported("v2:kw:champion-filter"));
+            }
+            let champion_filter = lower_object_filter(flt, ctx)
+                .map_err(|_| LoweringError::Unsupported("v2:kw:champion-filter"))?
+                .controlled()
+                .other_than_ability_source();
+            // ETB trigger: "When this permanent enters, sacrifice it unless you exile another
+            // <filter> you control."
+            let exile_other = Instruction::ZoneOp(Box::new(ZoneOpSpec::simple(
+                ObjectQuery::zone(QueryZone::Battlefield, champion_filter),
+                ZoneSelection::Prompt {
+                    chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    category: ChoiceCategory::Generic,
+                    hidden: false,
+                },
+                ZoneDest::Exile {
+                    face_down: false,
+                    viewer: None,
+                    link_to_source: false,
+                    delayed_return: None,
+                    link_group: Some(LinkedExileGroup::SourceLinked),
+                },
+            )));
+            let sacrifice_if_not_exiled = Instruction::BranchCondition {
+                condition: Box::new(EngineConditionExpr::Resolution(Box::new(
+                    ResolutionCondition {
+                        left: EngineValueExpr::EventValue(EventValueKind::LastActionSucceeded),
+                        comparison: Comparison::Less,
+                        right: EngineValueExpr::Literal(1.into()),
+                    },
+                ))),
+                destination: 3,
+            };
+            let sacrifice_self = Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                ObjectQuery::Source,
+                ZoneDest::Graveyard {
+                    semantics: GraveyardSemantics::Sacrifice,
+                },
+            )));
+            program.triggered.push(TriggeredAbility {
+                id: ctx.alloc_triggered_id(),
+                condition: TriggerSpec::self_enters(),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![exile_other, sacrifice_if_not_exiled, sacrifice_self],
+                ),
+            });
+            // LTB trigger: "When this permanent leaves the battlefield, return the exiled card
+            // to the battlefield under its owner's control."
+            program.triggered.push(TriggeredAbility {
+                id: ctx.alloc_triggered_id(),
+                condition: TriggerSpec::leaves_battlefield(ObjectFilter::self_object()),
+                grouping: TriggerGrouping::EachOccurrence,
+                body: ExecutableBody::new(
+                    BodyTarget::None,
+                    vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
+                        ObjectQuery::LinkedExile {
+                            group: Some(LinkedExileGroup::SourceLinked),
+                        },
+                        ZoneDest::battlefield(ZoneController::Owner),
+                    )))],
+                ),
+            });
+            Ok(())
+        }
         v2::KeywordKind::Champion => Err(LoweringError::Unsupported("v2:kw:champion")),
         v2::KeywordKind::HiddenAgenda => Err(LoweringError::Unsupported("v2:kw:hidden-agenda")),
         v2::KeywordKind::Meld => Err(LoweringError::Unsupported("v2:kw:meld")),

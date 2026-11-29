@@ -608,7 +608,10 @@ impl ResolvingPlayer {
                 BodyTarget::None
                 | BodyTarget::Object { .. }
                 | BodyTarget::Player { .. }
-                | BodyTarget::AnyTarget(_) => Err(DefinitionError::ResolvingPlayerTarget),
+                | BodyTarget::AnyTarget(_)
+                | BodyTarget::SpellOrPermanent { .. } => {
+                    Err(DefinitionError::ResolvingPlayerTarget)
+                }
             },
             Self::TargetPlayer => match target {
                 BodyTarget::Player { .. } => Ok(Some(OperandFamily::Player)),
@@ -616,7 +619,10 @@ impl ResolvingPlayer {
                 | BodyTarget::Object { .. }
                 | BodyTarget::AnyTarget(_)
                 | BodyTarget::Spell { .. }
-                | BodyTarget::StackEntry(_) => Err(DefinitionError::ResolvingPlayerTarget),
+                | BodyTarget::StackEntry(_)
+                | BodyTarget::SpellOrPermanent { .. } => {
+                    Err(DefinitionError::ResolvingPlayerTarget)
+                }
             },
             Self::TargetController => match target {
                 BodyTarget::Player { .. } => Ok(Some(OperandFamily::Player)),
@@ -634,7 +640,8 @@ impl ResolvingPlayer {
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield,
                     ..
-                } => Ok(Some(OperandFamily::Permanent)),
+                }
+                | BodyTarget::SpellOrPermanent { .. } => Ok(Some(OperandFamily::Permanent)),
                 BodyTarget::AnyTarget(
                     AnyTargetKind::Any
                     | AnyTargetKind::CreatureOrPlayer
@@ -647,7 +654,8 @@ impl ResolvingPlayer {
                 BodyTarget::Object {
                     zone: TargetZone::Battlefield,
                     ..
-                } => Ok(Some(OperandFamily::Permanent)),
+                }
+                | BodyTarget::SpellOrPermanent { .. } => Ok(Some(OperandFamily::Permanent)),
                 BodyTarget::Object {
                     zone: TargetZone::OwnGraveyard | TargetZone::AnyGraveyard { .. },
                     ..
@@ -3345,13 +3353,13 @@ pub enum StackTargetKind {
     ControlledAbility {
         colorless_source: bool,
     },
-    /// Activated and/or triggered ability filtered by controller, kind, and source characteristics.
+    /// Activated and/or triggered ability filtered by kind, controller, source, and target count.
     FilteredAbility {
-        controller: ControllerFilter,
         activated_only: bool,
         triggered_only: bool,
-        source_types: CardTypeMask,
-        colorless_source: bool,
+        controller: ControllerFilter,
+        source_filter: Option<ObjectFilter>,
+        single_target_only: bool,
     },
 }
 
@@ -3372,6 +3380,10 @@ pub enum BodyTarget {
         include_abilities: bool,
     },
     StackEntry(StackTargetKind),
+    SpellOrPermanent {
+        spell: SpellFilter,
+        permanent: ObjectFilter,
+    },
 }
 
 impl BodyTarget {
@@ -3492,6 +3504,11 @@ impl BodyTarget {
         Self::StackEntry(StackTargetKind::ControlledAbility { colorless_source })
     }
 
+    #[must_use]
+    pub const fn spell_or_permanent(spell: SpellFilter, permanent: ObjectFilter) -> Self {
+        Self::SpellOrPermanent { spell, permanent }
+    }
+
     pub fn guarantees_creature(self) -> bool {
         matches!(
             self,
@@ -3556,7 +3573,8 @@ fn toolbox_object_target_family(target: BodyTarget) -> Result<OperandFamily, Def
         BodyTarget::Object {
             zone: TargetZone::Battlefield,
             ..
-        } => Ok(OperandFamily::Permanent),
+        }
+        | BodyTarget::SpellOrPermanent { .. } => Ok(OperandFamily::Permanent),
         BodyTarget::Object {
             zone:
                 TargetZone::OwnGraveyard
@@ -3588,7 +3606,8 @@ fn inherited_target_family(target: BodyTarget) -> Option<OperandFamily> {
         BodyTarget::Object {
             zone: TargetZone::Battlefield,
             ..
-        } => Some(OperandFamily::Permanent),
+        }
+        | BodyTarget::SpellOrPermanent { .. } => Some(OperandFamily::Permanent),
         BodyTarget::AnyTarget(
             AnyTargetKind::Any
             | AnyTargetKind::CreatureOrPlayer
@@ -3950,16 +3969,32 @@ pub(super) enum OperandFamily {
 impl BodyTarget {
     /// Bind source-relative targeting to the exact permanent incarnation.
     pub(crate) fn with_ability_source(self, source: crate::object_identity::ObjectId) -> Self {
-        let Self::Object {
-            zone: TargetZone::Battlefield,
-            filter,
-        } = self
-        else {
-            return self;
-        };
-        Self::Object {
-            zone: TargetZone::Battlefield,
-            filter: filter.with_ability_source(source),
+        match self {
+            Self::Object {
+                zone: TargetZone::Battlefield,
+                filter,
+            } => Self::Object {
+                zone: TargetZone::Battlefield,
+                filter: filter.with_ability_source(source),
+            },
+            Self::SpellOrPermanent { spell, permanent } => Self::SpellOrPermanent {
+                spell,
+                permanent: permanent.with_ability_source(source),
+            },
+            Self::StackEntry(StackTargetKind::FilteredAbility {
+                activated_only,
+                triggered_only,
+                controller,
+                source_filter,
+                single_target_only,
+            }) => Self::StackEntry(StackTargetKind::FilteredAbility {
+                activated_only,
+                triggered_only,
+                controller,
+                source_filter: source_filter.map(|f| f.with_ability_source(source)),
+                single_target_only,
+            }),
+            other => other,
         }
     }
 }
@@ -4382,12 +4417,31 @@ impl ExecutableBody {
             }
             return Ok(());
         }
-        if let BodyTarget::Object { filter, .. } = self.target {
-            filter.validate_vocabulary(vocabulary)?;
+        match self.target {
+            BodyTarget::Object { filter, .. } => {
+                filter.validate_vocabulary(vocabulary)?;
+            }
+            BodyTarget::Spell { filter, .. } => {
+                filter.object.validate_vocabulary(vocabulary)?;
+            }
+            BodyTarget::SpellOrPermanent { spell, permanent } => {
+                spell.object.validate_vocabulary(vocabulary)?;
+                permanent.validate_vocabulary(vocabulary)?;
+            }
+            BodyTarget::StackEntry(StackTargetKind::FilteredAbility {
+                source_filter: Some(filter),
+                ..
+            }) => {
+                filter.validate_vocabulary(vocabulary)?;
+            }
+            _ => {}
         }
         if let BodyTarget::Object {
             zone: TargetZone::Battlefield,
             filter,
+        }
+        | BodyTarget::SpellOrPermanent {
+            permanent: filter, ..
         } = self.target
         {
             if filter.has_bound_exclusion() {
@@ -7109,7 +7163,7 @@ impl ExecutableBody {
                             } | BodyTarget::Spell {
                                 include_abilities: false,
                                 ..
-                            }
+                            } | BodyTarget::SpellOrPermanent { .. }
                         ) {
                             return Err(DefinitionError::InvalidInstruction);
                         }
@@ -8106,7 +8160,8 @@ impl ExecutableBody {
                             BodyTarget::Object {
                                 zone: TargetZone::Battlefield,
                                 ..
-                            } => Some(OperandFamily::Permanent),
+                            }
+                            | BodyTarget::SpellOrPermanent { .. } => Some(OperandFamily::Permanent),
                             BodyTarget::AnyTarget(
                                 AnyTargetKind::Any
                                 | AnyTargetKind::CreatureOrPlayer
@@ -8183,6 +8238,12 @@ impl ExecutableBody {
                             BodyTarget::Player { .. },
                             OperandFamily::Player | OperandFamily::DamageRecipient
                         ) | (BodyTarget::AnyTarget(_), OperandFamily::DamageRecipient)
+                            | (
+                                BodyTarget::SpellOrPermanent { .. },
+                                OperandFamily::Permanent
+                                    | OperandFamily::Spell
+                                    | OperandFamily::DamageRecipient
+                            )
                     )
                 {
                     return Err(DefinitionError::OperandFamily);
@@ -9892,46 +9953,47 @@ mod zone_replacement;
 pub use zone_replacement::*;
 
 impl Program {
-    /// Whether this spell's complete copied effect uses a supported splice instruction.
+    /// Whether this spell's complete copied effect can be honestly executed by splice.
     pub fn supports_splice_text(&self) -> bool {
         let ProgramKind::Spell(spell) = &self.kind else {
             return false;
         };
-        spell.modes.is_none()
-            && (matches!(
-                spell.body.instructions.as_slice(),
-                [Instruction::DealDamage(_)
-                    | Instruction::DrawCards(_)
-                    | Instruction::AdjustLife(_)
-                    | Instruction::CreateTokens { .. }]
-            ) || matches!(
-                spell.body.instructions.as_slice(),
-                [Instruction::MutatePlayer(spec)]
-                    if matches!(
-                        spec.op,
-                        crate::toolbox::PlayerMutation::AddMana(EffectManaYield::Fixed(_))
-                            | crate::toolbox::PlayerMutation::LibraryTop(
-                                crate::toolbox::LibraryTopAction::Mill(_)
-                            )
-                    )
-            ) || matches!(
-                spell.body.instructions.as_slice(),
-                [Instruction::ApplyContinuous(spec)]
-                    if matches!(
-                        spec.payload,
-                        crate::toolbox::ContinuousPayload::ChosenColorProtection { .. }
-                    )
-            ) || matches!(
-                spell.body.instructions.as_slice(),
-                [Instruction::ZoneOp(spec)]
-                    if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
-                        && matches!(
-                            spec.destination,
-                            crate::toolbox::ZoneDest::Graveyard {
-                                semantics: crate::toolbox::GraveyardSemantics::Destroy { .. }
-                            }
-                        )
-            ))
+        if spell.modes.is_some()
+            || spell.body.instructions.is_empty()
+            || spell.body.permanent_target_bounds().is_some()
+            || spell.body.ordered_any_target_bounds().is_some()
+            || spell.body.dependent_targets().is_some()
+            || spell.body.has_x_target_count()
+            || spell.body.has_up_to_x_target_count()
+            || spell.body.is_up_to_one_target()
+            || self.x_mana_symbols > 0
+        {
+            return false;
+        }
+        !spell
+            .body
+            .instructions
+            .iter()
+            .any(|op| matches!(op, Instruction::FixedTargetClause(_)))
+    }
+
+    fn extra_cost_removes_counters(cost: &crate::activated::ExtraActivationCost) -> bool {
+        use crate::activated::{CounterCostDelta, ExtraActivationCost};
+        match cost {
+            ExtraActivationCost::SourceCounter {
+                delta:
+                    CounterCostDelta::Remove(_)
+                    | CounterCostDelta::RemoveAll
+                    | CounterCostDelta::RemoveX,
+                ..
+            }
+            | ExtraActivationCost::RemovePermanentCounters { .. }
+            | ExtraActivationCost::RemoveCountersAmong { .. } => true,
+            ExtraActivationCost::Either(a, b) => {
+                Self::extra_cost_removes_counters(a) || Self::extra_cost_removes_counters(b)
+            }
+            _ => false,
+        }
     }
 
     /// The physical card's chosen color at admission, if it has a pregame color definition.
@@ -11509,6 +11571,10 @@ impl Program {
                             } if n.get() == 1
                         )
                     });
+                let has_counter_removal_cast_cost = self
+                    .extra_cast_costs
+                    .iter()
+                    .any(Self::extra_cost_removes_counters);
                 let cost_context = if has_reveal_cost {
                     BodyContext::RevealedCreature
                 } else if has_exile_gy_cost {
@@ -11517,6 +11583,10 @@ impl Program {
                     BodyContext::SacrificedCreature
                 } else if self.tap_creatures_cast_cost {
                     BodyContext::TapCreatureCost
+                } else if has_counter_removal_cast_cost {
+                    BodyContext::Activated {
+                        named_counter_cost: true,
+                    }
                 } else {
                     BodyContext::Unbound
                 };
@@ -11848,6 +11918,13 @@ impl Program {
             {
                 return Err(DefinitionError::InvalidInstruction);
             }
+            let extra_costs = self
+                .extra_activation_costs
+                .get(&ability.id)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let has_counter_removal_extra =
+                extra_costs.iter().any(Self::extra_cost_removes_counters);
             if matches!(
                 ability.body.target,
                 BodyTarget::Object {
@@ -11861,10 +11938,11 @@ impl Program {
                     ..
                 } | SourceCost::GenericX { .. }
                     | SourceCost::Counter {
-                        delta: CounterCostDelta::RemoveAll,
+                        delta: CounterCostDelta::RemoveAll | CounterCostDelta::RemoveX,
                         ..
                     }
-            ) && !self.loyalty_costs.contains_key(&ability.id)
+            ) && !has_counter_removal_extra
+                && !self.loyalty_costs.contains_key(&ability.id)
             {
                 return Err(DefinitionError::InvalidInstruction);
             }
@@ -11929,11 +12007,6 @@ impl Program {
             if !ability.mana_cost.valid() {
                 return Err(DefinitionError::CastingCost);
             }
-            let extra_costs = self
-                .extra_activation_costs
-                .get(&ability.id)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
             let has_reveal_extra = extra_costs.iter().any(|cost| {
                 matches!(
                     cost,
@@ -11957,9 +12030,18 @@ impl Program {
                 SourceCost::Counter { kind, .. } if !kind.is_permanent() => {
                     return Err(DefinitionError::InvalidInstruction);
                 }
-                SourceCost::Counter { delta: CounterCostDelta::Remove(_) | CounterCostDelta::RemoveAll, .. } => {
-                    BodyContext::Activated { named_counter_cost: true }
-                }
+                SourceCost::Counter {
+                    delta:
+                        CounterCostDelta::Remove(_)
+                            | CounterCostDelta::RemoveAll
+                            | CounterCostDelta::RemoveX,
+                    ..
+                } => BodyContext::Activated {
+                    named_counter_cost: true,
+                },
+                _ if has_counter_removal_extra => BodyContext::Activated {
+                    named_counter_cost: true,
+                },
                 SourceCost::ExileGraveyard { filter: GraveyardExileCost::Creature { pay_mana_cost: true }, .. }
                 | SourceCost::Discard { mode: DiscardCostMode::WholeHand, .. } => BodyContext::ACTIVATED,
                 SourceCost::ExileGraveyard {

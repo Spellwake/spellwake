@@ -3874,6 +3874,14 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
         } => {
             json!({"tag":"CommanderTypeManaSpent","source":appearance(source),"player":player.0,"units":units})
         }
+        RulesOccurrence::ManaSpendTriggered {
+            source,
+            player,
+            units,
+            ..
+        } => {
+            json!({"tag":"ManaSpendTriggered","source":appearance(source),"player":player.0,"units":units})
+        }
         RulesOccurrence::ReflexiveDiscardDamage {
             source,
             controller,

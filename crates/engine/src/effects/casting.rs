@@ -1339,7 +1339,7 @@ impl EffectWindow {
                 }
             }
         }
-        let spliced = self.prepare_splice(&payment.splice, actor, current_spell, &current)?;
+        let mut spliced = self.prepare_splice(&payment.splice, actor, current_spell, &current)?;
         let mut mode_targets = Vec::new();
         let mut mode_clauses = Vec::new();
         let via_gy_alt_cost = if from_graveyard
@@ -3514,6 +3514,23 @@ impl EffectWindow {
                     maximum: 1,
                 })
                 .collect();
+        }
+        if !spliced.is_empty()
+            && let StackPayload::Instructions(ref base) = payload
+        {
+            let mut offset = base.body.instructions.len();
+            for addition in &mut spliced {
+                let shift =
+                    isize::try_from(offset).map_err(|_| EffectError::InconsistentProgram)?;
+                if shift != 0 {
+                    for op in &mut addition.body.instructions {
+                        op.shift_jumps(shift, 0);
+                    }
+                }
+                offset = offset
+                    .checked_add(addition.body.instructions.len())
+                    .ok_or(EffectError::InconsistentProgram)?;
+            }
         }
         splice::append_splice_text(&mut payload, &spliced, &mut mode_clauses, &mut mode_targets)?;
         if !mode_clauses.is_empty() {

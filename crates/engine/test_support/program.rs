@@ -10833,20 +10833,25 @@ pub fn body(value: &ExecutableBody) -> Value {
                 json!({"tag":"ControlledAbility","colorless_source":colorless_source})
             }
             StackTargetKind::FilteredAbility {
-                controller,
                 activated_only,
                 triggered_only,
-                source_types,
-                colorless_source,
+                controller,
+                source_filter,
+                single_target_only,
             } => json!({
                 "tag": "FilteredAbility",
-                "controller": format!("{controller:?}"),
                 "activated_only": activated_only,
                 "triggered_only": triggered_only,
-                "source_types": format!("{source_types:?}"),
-                "colorless_source": colorless_source,
+                "controller": format!("{controller:?}"),
+                "source_filter": format!("{source_filter:?}"),
+                "single_target_only": single_target_only,
             }),
         },
+        BodyTarget::SpellOrPermanent { spell, permanent } => json!({
+            "tag": "SpellOrPermanent",
+            "spell": format!("{spell:?}"),
+            "permanent": format!("{permanent:?}"),
+        }),
     };
     let instructions = value
         .instructions

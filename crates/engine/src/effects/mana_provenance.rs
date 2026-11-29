@@ -25,11 +25,22 @@ impl Default for ManaSourceTraitCounts {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ManaEntryKeywordDuration {
+    Permanent,
+    UntilEndOfTurn,
+    UntilControllerNextTurn,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(super) struct ManaProvenance {
     pub(super) next_id: u64,
     lots: BTreeMap<u64, Lot>,
     commander_entries: BTreeMap<ObjectId, RulesInteger>,
+    pub(super) spell_entry_plus_one: BTreeMap<ObjectId, RulesInteger>,
+    pub(super) spell_entry_keywords:
+        BTreeMap<ObjectId, Vec<(KeywordAbility, ManaEntryKeywordDuration)>>,
+    pub(super) spell_entry_riot: BTreeMap<ObjectId, usize>,
     cast_spending: BTreeMap<StackEntryId, Vec<SpentManaLot>>,
     pub(super) source_traits: BTreeMap<(SeatId, ManaType), ManaSourceTraitCounts>,
 }
@@ -424,12 +435,6 @@ impl EffectWindow {
         };
         let object = *object;
         let spell = view.get(object).ok_or(EffectError::InconsistentProgram)?;
-        let commanders = self.window.cards().iter().filter(|card| {
-            card.owner() == payer
-                && card
-                    .card_id()
-                    .is_some_and(|id| self.commanders.contains_key(&id))
-        });
         let is_commander = self.window.cards().get(object).is_some_and(|card| {
             card.owner() == payer
                 && card
@@ -439,11 +444,18 @@ impl EffectWindow {
         // CR 903.3e makes commanders discoverable even in hand and library. A face-down
         // card in exile has no characteristics. Phased-out permanents are absent from cards().iter().
         let shared = spell.is_creature()
-            && commanders
+            && self
+                .window
+                .cards()
+                .iter()
                 .filter(|card| {
-                    card.zone() != ObjectZone::Exile
-                        || (self.face_down_exile_viewer(card.id()).is_none()
-                            && self.foretold_on(card.id()).is_none())
+                    card.owner() == payer
+                        && card
+                            .card_id()
+                            .is_some_and(|id| self.commanders.contains_key(&id))
+                        && (card.zone() != ObjectZone::Exile
+                            || (self.face_down_exile_viewer(card.id()).is_none()
+                                && self.foretold_on(card.id()).is_none()))
                 })
                 .filter_map(|card| view.get(card.id()))
                 .any(|commander| {
@@ -452,7 +464,28 @@ impl EffectWindow {
                         .is_disjoint(&spell.current_creature_subtypes)
                 });
         let mut events = Vec::new();
+        let excluded = BTreeSet::new();
         for (effect, source, count) in spent {
+            let filter_matches = match effect {
+                ManaSpendEffect::CantBeCountered(filter)
+                | ManaSpendEffect::GrantKeyword { filter, .. }
+                | ManaSpendEffect::GrantRiot(filter)
+                | ManaSpendEffect::EntryPlusOneCounters { filter, .. }
+                | ManaSpendEffect::EntryPlusOneAndHexproofUntilNextTurn(filter)
+                | ManaSpendEffect::CastDraw { filter, .. }
+                | ManaSpendEffect::CastGainLife { filter, .. }
+                | ManaSpendEffect::CastScry { filter, .. }
+                | ManaSpendEffect::CastCopySpell(filter)
+                | ManaSpendEffect::ExileOnResolveLinked(filter) => self.matches_object_filter(
+                    filter,
+                    spell,
+                    payer,
+                    Some(source.object.id()),
+                    &excluded,
+                    view,
+                ),
+                _ => false,
+            };
             match effect {
                 ManaSpendEffect::CommanderEntryCounters if is_commander => {
                     let amount = self
@@ -468,6 +501,138 @@ impl EffectWindow {
                         player: payer,
                         units: count,
                     });
+                }
+                ManaSpendEffect::CantBeCountered(_) if filter_matches => {
+                    self.window.mark_protected_by_spent_mana(entry)?;
+                }
+                ManaSpendEffect::GrantKeyword {
+                    keyword,
+                    until_end_of_turn,
+                    ..
+                } if filter_matches => {
+                    let duration = if until_end_of_turn {
+                        ManaEntryKeywordDuration::UntilEndOfTurn
+                    } else {
+                        ManaEntryKeywordDuration::Permanent
+                    };
+                    self.floating_mana
+                        .spell_entry_keywords
+                        .entry(object)
+                        .or_default()
+                        .push((keyword, duration));
+                }
+                ManaSpendEffect::GrantRiot(_) if filter_matches => {
+                    let entry_riot = self
+                        .floating_mana
+                        .spell_entry_riot
+                        .entry(object)
+                        .or_insert(0);
+                    *entry_riot = entry_riot.saturating_add(1);
+                }
+                ManaSpendEffect::EntryPlusOneCounters { amount, .. } if filter_matches => {
+                    let added = RulesInteger::from(i64::from(amount)).times(&count);
+                    let slot = self
+                        .floating_mana
+                        .spell_entry_plus_one
+                        .entry(object)
+                        .or_insert_with(|| 0.into());
+                    *slot = slot.plus(&added);
+                }
+                ManaSpendEffect::EntryPlusOneAndHexproofUntilNextTurn(_) if filter_matches => {
+                    let slot = self
+                        .floating_mana
+                        .spell_entry_plus_one
+                        .entry(object)
+                        .or_insert_with(|| 0.into());
+                    *slot = slot.plus(&count);
+                    self.floating_mana
+                        .spell_entry_keywords
+                        .entry(object)
+                        .or_default()
+                        .push((
+                            KeywordAbility::Hexproof,
+                            ManaEntryKeywordDuration::UntilControllerNextTurn,
+                        ));
+                }
+                ManaSpendEffect::CastDraw { amount, .. } if filter_matches => {
+                    events.push(RulesOccurrence::ManaSpendTriggered {
+                        source,
+                        player: payer,
+                        body: Box::new(ExecutableBody::new(
+                            crate::program::BodyTarget::None,
+                            vec![crate::program::Instruction::DrawCards(Box::new(
+                                crate::toolbox::DrawCardsSpec::simple(
+                                    crate::toolbox::PlayerSelector::Resolving(
+                                        crate::program::ResolvingPlayer::Controller,
+                                    ),
+                                    crate::program::ValueExpr::Literal(i64::from(amount).into()),
+                                ),
+                            ))],
+                        )),
+                        stack_subject: None,
+                        units: count,
+                    });
+                }
+                ManaSpendEffect::CastGainLife { amount, .. } if filter_matches => {
+                    events.push(RulesOccurrence::ManaSpendTriggered {
+                        source,
+                        player: payer,
+                        body: Box::new(ExecutableBody::new(
+                            crate::program::BodyTarget::None,
+                            vec![crate::program::Instruction::AdjustLife(Box::new(
+                                crate::toolbox::AdjustLifeSpec::gain(
+                                    crate::toolbox::PlayerSelector::Resolving(
+                                        crate::program::ResolvingPlayer::Controller,
+                                    ),
+                                    crate::program::ValueExpr::Literal(i64::from(amount).into()),
+                                ),
+                            ))],
+                        )),
+                        stack_subject: None,
+                        units: count,
+                    });
+                }
+                ManaSpendEffect::CastScry { amount, .. } if filter_matches => {
+                    events.push(RulesOccurrence::ManaSpendTriggered {
+                        source,
+                        player: payer,
+                        body: Box::new(ExecutableBody::new(
+                            crate::program::BodyTarget::None,
+                            vec![crate::program::Instruction::MutatePlayer(Box::new(
+                                crate::toolbox::MutatePlayerSpec::scry(
+                                    crate::program::ResolvingPlayer::Controller,
+                                    crate::program::ValueExpr::Literal(i64::from(amount).into()),
+                                ),
+                            ))],
+                        )),
+                        stack_subject: None,
+                        units: count,
+                    });
+                }
+                ManaSpendEffect::CastCopySpell(_) if filter_matches => {
+                    events.push(RulesOccurrence::ManaSpendTriggered {
+                        source,
+                        player: payer,
+                        body: Box::new(ExecutableBody::new(
+                            crate::program::BodyTarget::None,
+                            vec![crate::program::Instruction::StackOp(Box::new(
+                                crate::toolbox::StackOpSpec::copy_stack(
+                                    crate::program::StackCopyTarget::TriggeringSpell,
+                                    crate::program::ValueExpr::Literal(1.into()),
+                                    true,
+                                ),
+                            ))],
+                        )),
+                        stack_subject: Some(entry),
+                        units: count,
+                    });
+                }
+                ManaSpendEffect::ExileOnResolveLinked(_) if filter_matches => {
+                    if let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+                    {
+                        payload.exile_on_resolve = true;
+                        payload.exile_on_resolve_link = Some(source.object.id());
+                    }
                 }
                 _ => {}
             }
@@ -492,5 +657,8 @@ impl EffectWindow {
     }
     pub(super) fn forget_departed_commander_mana(&mut self, spell: ObjectId) {
         self.floating_mana.commander_entries.remove(&spell);
+        self.floating_mana.spell_entry_plus_one.remove(&spell);
+        self.floating_mana.spell_entry_keywords.remove(&spell);
+        self.floating_mana.spell_entry_riot.remove(&spell);
     }
 }

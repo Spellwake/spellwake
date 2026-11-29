@@ -187,12 +187,9 @@ impl EffectWindow {
                         .locals()
                         .clone();
                     for obj_id in affected {
-                        let Some(card) = self
-                            .window
-                            .cards()
-                            .get(obj_id)
-                            .filter(|c| c.zone() == ObjectZone::Battlefield)
-                        else {
+                        let Some(card) = self.window.cards().get(obj_id).filter(|c| {
+                            matches!(c.zone(), ObjectZone::Battlefield | ObjectZone::Stack)
+                        }) else {
                             continue;
                         };
                         let owner = card.owner();

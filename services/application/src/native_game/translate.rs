@@ -417,6 +417,7 @@ fn translate_mana_predicate(
                 }),
                 no_abilities: c.no_abilities,
                 min_mana_value: c.min_mana_value,
+                max_mana_value: None,
             })
         })
         .collect::<Result<Vec<_>, NativeBridgeError>>()?;
@@ -465,6 +466,7 @@ fn translate_mana_predicate(
         disallow_generic: pred.disallow_generic,
         allow_cost_containing_colorless: pred.allow_cost_containing_colorless,
         allow_cost_containing_x: pred.allow_cost_containing_x,
+        spend_rider: None,
     };
     out.canonicalize();
     Ok(out)

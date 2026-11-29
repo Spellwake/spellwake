@@ -209,7 +209,9 @@ pub(crate) fn lower_value_object_ref(
                     Ok(ValueObjectRef::BoundObject(slot))
                 } else if let Some(slot) = ctx.in_loop_object {
                     Ok(ValueObjectRef::BoundObject(slot))
-                } else if !ctx.in_trigger && ctx.last_zone_put.is_none() {
+                } else if ctx.last_zone_put.is_some() {
+                    Ok(ValueObjectRef::LastMoved)
+                } else if !ctx.in_trigger {
                     Ok(ValueObjectRef::ExiledCostCreature)
                 } else {
                     Err(LoweringError::Unsupported("v2:value:exiled-object-stat"))
@@ -220,6 +222,8 @@ pub(crate) fn lower_value_object_ref(
                     Ok(ValueObjectRef::BoundObject(slot))
                 } else if let Some(slot) = ctx.in_loop_object {
                     Ok(ValueObjectRef::BoundObject(slot))
+                } else if ctx.last_zone_put.is_some() {
+                    Ok(ValueObjectRef::LastMoved)
                 } else {
                     Err(LoweringError::Unsupported("v2:value:object-stat-anaphora"))
                 }
@@ -269,12 +273,19 @@ pub(crate) fn lower_value_object_ref(
                     Ok(ValueObjectRef::TargetObject)
                 } else if ctx.attached_host_antecedent {
                     Ok(ValueObjectRef::AttachedHost)
+                } else if matches!(anaph, v2::AnaphoraRef::ThatCard) && ctx.last_zone_put.is_some()
+                {
+                    Ok(ValueObjectRef::LastMoved)
                 } else if ctx.in_trigger {
                     Ok(ValueObjectRef::TriggerSubject)
                 } else if ctx.is_spell_body {
-                    Err(LoweringError::Unsupported(
-                        "v2:value:unbound-spell-object-stat",
-                    ))
+                    if ctx.last_zone_put.is_some() {
+                        Ok(ValueObjectRef::LastMoved)
+                    } else {
+                        Err(LoweringError::Unsupported(
+                            "v2:value:unbound-spell-object-stat",
+                        ))
+                    }
                 } else {
                     Ok(ValueObjectRef::AbilitySource)
                 }
@@ -573,8 +584,28 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::DamageDealtToPlayerThisTurn(_) => Err(LoweringError::Unsupported(
             "v2:value:damage-dealt-to-player",
         )),
-        v2::ValueExpr::StatDifference(_) => {
-            Err(LoweringError::Unsupported("v2:value:stat-difference"))
+        v2::ValueExpr::StatDifference(subject) => {
+            let power = lower_value_expr(
+                &v2::ValueExpr::ObjectStat {
+                    subject: subject.clone(),
+                    stat: ast::StatKind::Power,
+                },
+                ctx,
+            )?;
+            let toughness = lower_value_expr(
+                &v2::ValueExpr::ObjectStat {
+                    subject: subject.clone(),
+                    stat: ast::StatKind::Toughness,
+                },
+                ctx,
+            )?;
+            Ok(EngineValueExpr::conditional(
+                power.clone(),
+                Comparison::GreaterOrEqual,
+                toughness.clone(),
+                EngineValueExpr::Sub(Box::new(power.clone()), Box::new(toughness.clone())),
+                EngineValueExpr::Sub(Box::new(toughness), Box::new(power)),
+            ))
         }
         v2::ValueExpr::HighestLifeTotal => {
             let you = EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLife);
@@ -591,8 +622,21 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::VisitedAttractionsThisTurn => {
             Err(LoweringError::Unsupported("v2:value:visited-attractions"))
         }
-        v2::ValueExpr::DifferenceBetween(_, _) => {
-            Err(LoweringError::Unsupported("v2:value:difference-between"))
+        v2::ValueExpr::DifferenceBetween(a, b) => {
+            // Identical plural operands represent two distinct objects or players from the same
+            // group (e.g. "those creatures' powers") and must stay fail-closed.
+            if a == b {
+                return Err(LoweringError::Unsupported("v2:value:difference-between"));
+            }
+            let va = lower_value_expr(a, ctx)?;
+            let vb = lower_value_expr(b, ctx)?;
+            Ok(EngineValueExpr::conditional(
+                va.clone(),
+                Comparison::GreaterOrEqual,
+                vb.clone(),
+                EngineValueExpr::Sub(Box::new(va.clone()), Box::new(vb.clone())),
+                EngineValueExpr::Sub(Box::new(vb), Box::new(va)),
+            ))
         }
         v2::ValueExpr::CountPlayersWithCondition {
             opponents_only,
@@ -712,7 +756,7 @@ fn lower_prior_action_count(
                 ))
             } else if ctx.last_energy_paid {
                 Ok(EngineValueExpr::EventValue(EventValueKind::PaidEnergy))
-            } else if ctx.last_moved_binding.is_some() {
+            } else if ctx.last_moved_binding.is_some() || ctx.last_zone_put.is_some() {
                 Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
             } else if ctx.last_counter_removed_cost {
                 Ok(EngineValueExpr::EventValue(
@@ -818,8 +862,25 @@ fn lower_prior_action_count(
         v2::PriorActionKind::DieRollResult => {
             Ok(EngineValueExpr::EventValue(EventValueKind::LastDieRoll))
         }
-        v2::PriorActionKind::ChosenThisWay | v2::PriorActionKind::NotChosenThisWay => {
-            Err(LoweringError::Unsupported("v2:value:prior-chosen-count"))
+        v2::PriorActionKind::ChosenThisWay => {
+            if let Some(binding) = ctx.last_moved_binding {
+                Ok(EngineValueExpr::BoundCount {
+                    binding,
+                    filter: None,
+                })
+            } else {
+                Err(LoweringError::Unsupported("v2:value:prior-chosen-count"))
+            }
+        }
+        v2::PriorActionKind::NotChosenThisWay => {
+            if let Some(binding) = ctx.last_unchosen_binding {
+                Ok(EngineValueExpr::BoundCount {
+                    binding,
+                    filter: None,
+                })
+            } else {
+                Err(LoweringError::Unsupported("v2:value:prior-chosen-count"))
+            }
         }
     }
 }
@@ -1530,6 +1591,16 @@ fn lower_count_expr(
         } else {
             lower_object_filter(&stripped_prior, ctx)?
         };
+        if prior.affected_is_not_chosen {
+            if let Some(slot) = ctx.last_unchosen_binding {
+                return Ok(EngineValueExpr::Count {
+                    zone: ValueZone::Bound(slot),
+                    filter: Box::new(ef),
+                    controller_scope: None,
+                });
+            }
+            return Err(LoweringError::Unsupported("v2:value:prior-chosen-count"));
+        }
         if let Some(slot) = ctx.last_moved_binding {
             return Ok(EngineValueExpr::Count {
                 zone: ValueZone::Bound(slot),
@@ -1835,6 +1906,7 @@ struct PriorSetMatch {
     had_among: bool,
     had_affected: bool,
     affected_is_chosen: bool,
+    affected_is_not_chosen: bool,
 }
 
 fn is_prior_set_action(kind: v2::PriorActionKind) -> bool {
@@ -1849,6 +1921,7 @@ fn is_prior_set_action(kind: v2::PriorActionKind) -> bool {
             | v2::PriorActionKind::ReturnedThisWay
             | v2::PriorActionKind::CreatedThisWay
             | v2::PriorActionKind::ChosenThisWay
+            | v2::PriorActionKind::NotChosenThisWay
             | v2::PriorActionKind::TappedThisWay
             | v2::PriorActionKind::SearchedThisWay
     )
@@ -1860,6 +1933,7 @@ fn split_prior_set_predicate(
     let mut had_among = false;
     let mut had_affected = false;
     let mut affected_is_chosen = false;
+    let mut affected_is_not_chosen = false;
     for pred in &filter.predicates {
         match pred {
             v2::FilterPredicate::AmongPriorCards => had_among = true,
@@ -1867,6 +1941,9 @@ fn split_prior_set_predicate(
                 had_affected = true;
                 if *kind == v2::PriorActionKind::ChosenThisWay {
                     affected_is_chosen = true;
+                }
+                if *kind == v2::PriorActionKind::NotChosenThisWay {
+                    affected_is_not_chosen = true;
                 }
             }
             _ => {}
@@ -1889,6 +1966,7 @@ fn split_prior_set_predicate(
             had_among,
             had_affected,
             affected_is_chosen,
+            affected_is_not_chosen,
         }),
     )
 }
@@ -1911,6 +1989,17 @@ fn try_lower_prior_set_aggregate(
     } else {
         lower_object_filter(&stripped, ctx)?
     };
+    if prior.affected_is_not_chosen {
+        if let Some(slot) = ctx.last_unchosen_binding {
+            return Ok(Some(EngineValueExpr::zone_aggregate(
+                ValueZone::Bound(slot),
+                ef,
+                stat_kind,
+                agg_op,
+            )));
+        }
+        return Err(LoweringError::Unsupported("v2:value:prior-chosen-count"));
+    }
     if let Some(slot) = ctx.last_moved_binding {
         return Ok(Some(EngineValueExpr::zone_aggregate(
             ValueZone::Bound(slot),
@@ -2447,6 +2536,39 @@ fn lower_distinct_card_types_among(
             }
             _ => {}
         }
+    }
+
+    let (stripped_prior, prior_match) = split_prior_set_predicate(filter);
+    if let Some(prior) = prior_match
+        && stripped_prior.zones.is_empty()
+    {
+        let ef = if stripped_prior.is_empty() {
+            EngineObjectFilter::any()
+        } else {
+            lower_object_filter(&stripped_prior, ctx)?
+        };
+        let vz = if prior.affected_is_not_chosen {
+            let Some(slot) = ctx.last_unchosen_binding else {
+                return Err(LoweringError::Unsupported("v2:value:prior-chosen-count"));
+            };
+            ValueZone::Bound(slot)
+        } else if let Some(slot) = ctx.last_moved_binding {
+            ValueZone::Bound(slot)
+        } else if prior.had_among && ctx.in_trigger {
+            ValueZone::TriggerSubjects
+        } else if prior.had_affected {
+            ValueZone::LastMoved
+        } else {
+            return Err(LoweringError::Unsupported(
+                "v2:filter:pred:among-prior-cards",
+            ));
+        };
+        return Ok(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::DistinctCardTypesMatching {
+                zone: vz,
+                filter: Box::new(ef),
+            },
+        ));
     }
 
     let mut cleaned = filter.clone();

@@ -205,6 +205,16 @@ pub(crate) fn lower_triggered_ability(
     );
     let remaining_cond = extracted.remaining.as_ref();
 
+    if grouping == TriggerGrouping::OneOrMoreTogether
+        && (effects_reference_that_player(&exec_effects)
+            || remaining_cond.is_some_and(cond_references_that_player))
+        && specs
+            .iter()
+            .all(|s| trigger_event_captures_subject_player(&s.event))
+    {
+        grouping = TriggerGrouping::OneOrMoreByPlayer;
+    }
+
     let extra_guard = if extracted.self_dies_had_counters {
         if grouping != TriggerGrouping::EachOccurrence {
             return Err(LoweringError::Unsupported(
@@ -556,6 +566,15 @@ fn lower_trigger_events_inner(
         return Err(LoweringError::Unsupported("v2:trigger-empty-lowered"));
     }
 
+    if grouping == TriggerGrouping::OneOrMoreTogether
+        && remaining_cond.is_some_and(cond_references_that_player)
+        && lowered_specs
+            .iter()
+            .all(|s| trigger_event_captures_subject_player(&s.event))
+    {
+        grouping = TriggerGrouping::OneOrMoreByPlayer;
+    }
+
     let (trigger_cond, world_res_cond) = match remaining_cond {
         None => (None, None),
         Some(cond) => {
@@ -706,7 +725,398 @@ fn is_player_damage_recipient(recipient: DamageTriggerRecipient) -> bool {
             | DamageTriggerRecipient::Opponent
             | DamageTriggerRecipient::Controller
             | DamageTriggerRecipient::EnchantedPlayer
+            | DamageTriggerRecipient::PlayerOrPlaneswalker
+            | DamageTriggerRecipient::OpponentOrPlaneswalker
+            | DamageTriggerRecipient::ControllerOrPlaneswalker
+            | DamageTriggerRecipient::PlayerOrBattle
+            | DamageTriggerRecipient::OpponentOrBattle
+            | DamageTriggerRecipient::PlayerPlaneswalkerOrBattle
     )
+}
+
+fn trigger_event_captures_subject_player(event: &EngineTriggerEvent) -> bool {
+    match event {
+        EngineTriggerEvent::AnyOf(events) => {
+            !events.is_empty() && events.iter().all(trigger_event_captures_subject_player)
+        }
+        EngineTriggerEvent::DealsDamage { .. }
+        | EngineTriggerEvent::DealsNoncombatDamage { .. }
+        | EngineTriggerEvent::DealsAtLeastDamage { .. }
+        | EngineTriggerEvent::SpellCast { .. }
+        | EngineTriggerEvent::PlayerAction { .. }
+        | EngineTriggerEvent::ScopedPlayerAction { .. }
+        | EngineTriggerEvent::LifeChanged { .. }
+        | EngineTriggerEvent::PlayerTargeted { .. }
+        | EngineTriggerEvent::PlayerLosesGame(_)
+        | EngineTriggerEvent::ScopedPlayerLosesGame(_)
+        | EngineTriggerEvent::AbilityActivated { .. }
+        | EngineTriggerEvent::StepBegan { .. }
+        | EngineTriggerEvent::PutIntoGraveyard { .. }
+        | EngineTriggerEvent::LeavesGraveyard { .. }
+        | EngineTriggerEvent::Targeted { .. }
+        | EngineTriggerEvent::TargetedByController { .. }
+        | EngineTriggerEvent::ChoiceMade { .. }
+        | EngineTriggerEvent::Dies { .. }
+        | EngineTriggerEvent::LeavesBattlefield { .. }
+        | EngineTriggerEvent::LeavesBattlefieldWithoutDying { .. }
+        | EngineTriggerEvent::Exiled { .. }
+        | EngineTriggerEvent::ReturnedToHand { .. }
+        | EngineTriggerEvent::Enters {
+            from_zone: spellwake_engine::program::TriggerFromZone::Any,
+            ..
+        } => true,
+        EngineTriggerEvent::BlocksOrBlocked { kind, .. } => matches!(
+            kind,
+            BlockTriggerKind::BlocksMatching(_)
+                | BlockTriggerKind::BlockedByMatching(_)
+                | BlockTriggerKind::BlocksOrBlockedByMatching(_)
+                | BlockTriggerKind::BlocksOrBlockedByEach { .. }
+                | BlockTriggerKind::BlockedByEach { .. }
+                | BlockTriggerKind::BecomesBlocked {
+                    capture_defender: true,
+                }
+        ),
+        EngineTriggerEvent::DealtDamage { linked_player, .. } => *linked_player,
+        EngineTriggerEvent::Attacks { mode, .. } => matches!(
+            mode,
+            AttackTriggerMode::AtController
+                | AttackTriggerMode::AtOpponent
+                | AttackTriggerMode::AtPlayer
+                | AttackTriggerMode::AtEnchantedPlayer
+                | AttackTriggerMode::AtControllerOrPlaneswalker
+                | AttackTriggerMode::AtOpponentOrPlaneswalker
+                | AttackTriggerMode::OpponentsAtController { .. }
+                | AttackTriggerMode::GroupAtLeast(_)
+        ),
+        _ => false,
+    }
+}
+
+const fn player_ref_is_that_player(player: v2::PlayerRef) -> bool {
+    matches!(player, v2::PlayerRef::ThatPlayer)
+}
+
+const fn zone_owner_is_that_player(owner: v2::ZoneOwner) -> bool {
+    matches!(owner, v2::ZoneOwner::ThatPlayer)
+}
+
+const fn controller_rel_is_that_player(rel: ControllerRelation) -> bool {
+    matches!(
+        rel,
+        ControllerRelation::ThatPlayer
+            | ControllerRelation::OwnerThatPlayer
+            | ControllerRelation::ThatPlayerOrPlaneswalkerController
+    )
+}
+
+fn filter_references_that_player(filter: &v2::ObjectFilter) -> bool {
+    if filter.controller.is_some_and(controller_rel_is_that_player)
+        || filter.owner.is_some_and(controller_rel_is_that_player)
+        || filter
+            .zones
+            .iter()
+            .any(|z| zone_owner_is_that_player(z.owner))
+        || filter
+            .stat_bounds
+            .iter()
+            .any(|b| value_references_that_player(&b.value))
+    {
+        return true;
+    }
+    filter.predicates.iter().any(|p| match p {
+        v2::FilterPredicate::AnyOf(sub) => sub.iter().any(filter_references_that_player),
+        v2::FilterPredicate::AttachedTo(s)
+        | v2::FilterPredicate::Exclude(s)
+        | v2::FilterPredicate::TargetsSubject(s) => subject_references_that_player(s),
+        v2::FilterPredicate::SharesPropertyWith { reference, .. } => {
+            subject_references_that_player(reference)
+        }
+        v2::FilterPredicate::AttackedPlayerThisTurn(p)
+        | v2::FilterPredicate::DealtDamageToPlayerThisTurn(p)
+        | v2::FilterPredicate::OfChosenPlayer(p) => player_ref_is_that_player(*p),
+        _ => false,
+    })
+}
+
+fn subject_references_that_player(subject: &v2::SubjectRef) -> bool {
+    match subject {
+        v2::SubjectRef::Player(p) | v2::SubjectRef::HandOf(p) => player_ref_is_that_player(*p),
+        v2::SubjectRef::TargetObject { filter, .. }
+        | v2::SubjectRef::Each(filter)
+        | v2::SubjectRef::All(filter)
+        | v2::SubjectRef::Group(filter) => filter_references_that_player(filter),
+        v2::SubjectRef::Counted { filter, count } => {
+            filter_references_that_player(filter) || value_references_that_player(&count.count)
+        }
+        v2::SubjectRef::OneOfThem(val) => value_references_that_player(val),
+        v2::SubjectRef::Compound(parts) => parts.iter().any(subject_references_that_player),
+        v2::SubjectRef::PlayersDealtCombatDamageBy { player, source, .. } => {
+            player_ref_is_that_player(*player) || filter_references_that_player(source)
+        }
+        v2::SubjectRef::PlayerWhoControls { player, filter, .. } => {
+            player_ref_is_that_player(*player) || filter_references_that_player(filter)
+        }
+        _ => false,
+    }
+}
+
+fn value_references_that_player(expr: &v2::ValueExpr) -> bool {
+    match expr {
+        v2::ValueExpr::Count(f)
+        | v2::ValueExpr::AggregateStat { filter: f, .. }
+        | v2::ValueExpr::ManaSpentFromFilter(f)
+        | v2::ValueExpr::DistinctCounterKinds(f)
+        | v2::ValueExpr::DistinctCardTypesAmong(f) => filter_references_that_player(f),
+        v2::ValueExpr::CounterCount { subject, .. }
+        | v2::ValueExpr::ColorCount(subject)
+        | v2::ValueExpr::ObjectStat { subject, .. }
+        | v2::ValueExpr::StatDifference(subject) => subject_references_that_player(subject),
+        v2::ValueExpr::PlayerCounterCount { player, .. }
+        | v2::ValueExpr::DomainCount(player)
+        | v2::ValueExpr::PartySize(player)
+        | v2::ValueExpr::PlayerStat { player, .. }
+        | v2::ValueExpr::Speed(player)
+        | v2::ValueExpr::CommanderCastCount(player)
+        | v2::ValueExpr::DamageDealtToPlayerThisTurn(player) => player_ref_is_that_player(*player),
+        v2::ValueExpr::EventCountThisTurn {
+            player: Some(p), ..
+        } => player_ref_is_that_player(*p),
+        v2::ValueExpr::DistinctCardTypes(z) | v2::ValueExpr::DistinctManaValues(z) => {
+            zone_owner_is_that_player(z.owner)
+        }
+        v2::ValueExpr::CountPlayersWithCondition { condition, .. } => {
+            cond_references_that_player(condition)
+        }
+        v2::ValueExpr::Add(a, b)
+        | v2::ValueExpr::Sub(a, b)
+        | v2::ValueExpr::Mul(a, b)
+        | v2::ValueExpr::DifferenceBetween(a, b) => {
+            value_references_that_player(a) || value_references_that_player(b)
+        }
+        v2::ValueExpr::Div { expr: inner, .. } => value_references_that_player(inner),
+        _ => false,
+    }
+}
+
+fn cond_references_that_player(cond: &v2::ConditionExpr) -> bool {
+    match cond {
+        v2::ConditionExpr::Compare { lhs, rhs, .. } => {
+            value_references_that_player(lhs) || value_references_that_player(rhs)
+        }
+        v2::ConditionExpr::Controls { player, filter, .. }
+        | v2::ConditionExpr::SacrificedPermanentThisTurn { player, filter } => {
+            player_ref_is_that_player(*player) || filter_references_that_player(filter)
+        }
+        v2::ConditionExpr::ControlsSubject { player, subject } => {
+            player_ref_is_that_player(*player) || subject_references_that_player(subject)
+        }
+        v2::ConditionExpr::ControlsMoreThan {
+            player,
+            other,
+            filter,
+        } => {
+            player_ref_is_that_player(*player)
+                || player_ref_is_that_player(*other)
+                || filter_references_that_player(filter)
+        }
+        v2::ConditionExpr::HasKeyword { subject, .. }
+        | v2::ConditionExpr::SubjectState { subject, .. }
+        | v2::ConditionExpr::ManaCostContains { subject, .. }
+        | v2::ConditionExpr::SubjectCheck { subject, .. } => {
+            subject_references_that_player(subject)
+        }
+        v2::ConditionExpr::SubjectMatches { subject, filter }
+        | v2::ConditionExpr::SubjectCombatWith {
+            subject,
+            other: filter,
+        }
+        | v2::ConditionExpr::SubjectAttachedTo {
+            subject,
+            target: filter,
+        }
+        | v2::ConditionExpr::AttachedCount {
+            subject, filter, ..
+        }
+        | v2::ConditionExpr::TargetsFilter { subject, filter } => {
+            subject_references_that_player(subject) || filter_references_that_player(filter)
+        }
+        v2::ConditionExpr::SharesTypeWith { subject, other, .. }
+        | v2::ConditionExpr::HasGreaterStatThan { subject, other, .. } => {
+            subject_references_that_player(subject) || subject_references_that_player(other)
+        }
+        v2::ConditionExpr::InZone { subject, zone }
+        | v2::ConditionExpr::CastFromZone { subject, zone } => {
+            subject_references_that_player(subject) || zone_owner_is_that_player(zone.owner)
+        }
+        v2::ConditionExpr::ZoneHasCount { filter, zone, .. }
+        | v2::ConditionExpr::TopCardMatches { zone, filter } => {
+            zone_owner_is_that_player(zone.owner) || filter_references_that_player(filter)
+        }
+        v2::ConditionExpr::ZoneMetric { zone, .. } => zone_owner_is_that_player(zone.owner),
+        v2::ConditionExpr::PlayerTurnEvent { player, filter, .. } => {
+            player_ref_is_that_player(*player)
+                || filter.as_deref().is_some_and(filter_references_that_player)
+        }
+        v2::ConditionExpr::PlayerHasCounters { player, .. }
+        | v2::ConditionExpr::PlayerCheck { player, .. } => player_ref_is_that_player(*player),
+        v2::ConditionExpr::PermanentEnteredThisTurn {
+            filter, controller, ..
+        } => player_ref_is_that_player(*controller) || filter_references_that_player(filter),
+        v2::ConditionExpr::PriorActionMatched { filter, .. }
+        | v2::ConditionExpr::FilterCheck { filter, .. } => filter_references_that_player(filter),
+        v2::ConditionExpr::Flag(
+            v2::ConditionFlag::IsTheirTurn | v2::ConditionFlag::IsNotTheirTurn,
+        ) => true,
+        v2::ConditionExpr::Not(inner) => cond_references_that_player(inner),
+        v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
+            cond_references_that_player(a) || cond_references_that_player(b)
+        }
+        _ => false,
+    }
+}
+
+fn effects_reference_that_player(effects: &[v2::Effect]) -> bool {
+    effects.iter().any(|eff| match eff {
+        v2::Effect::ZoneOp {
+            actor,
+            subject,
+            from,
+            to,
+            except,
+            count,
+            ..
+        } => {
+            player_ref_is_that_player(*actor)
+                || subject_references_that_player(subject)
+                || from.iter().any(|z| zone_owner_is_that_player(z.owner))
+                || to.as_ref().is_some_and(|d| {
+                    zone_owner_is_that_player(d.owner)
+                        || d.under_control.is_some_and(zone_owner_is_that_player)
+                })
+                || except
+                    .as_deref()
+                    .is_some_and(subject_references_that_player)
+                || count
+                    .as_ref()
+                    .is_some_and(|c| value_references_that_player(&c.count))
+        }
+        v2::Effect::DealDamage {
+            source,
+            target,
+            amount,
+            divided_by,
+        } => {
+            subject_references_that_player(source)
+                || subject_references_that_player(target)
+                || value_references_that_player(amount)
+                || divided_by.is_some_and(player_ref_is_that_player)
+        }
+        v2::Effect::PreventDamage {
+            amount,
+            source,
+            target,
+            ..
+        } => {
+            amount.as_ref().is_some_and(value_references_that_player)
+                || source.as_ref().is_some_and(subject_references_that_player)
+                || target.as_ref().is_some_and(subject_references_that_player)
+        }
+        v2::Effect::AdjustLife { player, amount, .. } => {
+            player_ref_is_that_player(*player) || value_references_that_player(amount)
+        }
+        v2::Effect::MutateObject { subject, .. } | v2::Effect::ExchangeControl { subject } => {
+            subject_references_that_player(subject)
+        }
+        v2::Effect::MutatePlayer { player, .. } => player_ref_is_that_player(*player),
+        v2::Effect::CreateToken {
+            controller, count, ..
+        } => player_ref_is_that_player(*controller) || value_references_that_player(count),
+        v2::Effect::CopyObject {
+            actor,
+            subject,
+            count,
+            ..
+        } => {
+            player_ref_is_that_player(*actor)
+                || subject_references_that_player(subject)
+                || value_references_that_player(count)
+        }
+        v2::Effect::PromptChoice { chooser, kind } => {
+            player_ref_is_that_player(*chooser)
+                || match kind {
+                    v2::ChoiceKind::Modal { modes, .. } => {
+                        modes.iter().any(|m| effects_reference_that_player(&m.body))
+                    }
+                    v2::ChoiceKind::Spree { modes } => {
+                        modes.iter().any(|m| effects_reference_that_player(&m.body))
+                    }
+                    v2::ChoiceKind::VillainousChoice { options }
+                    | v2::ChoiceKind::ChooseBranch(options) => {
+                        options.iter().any(|o| effects_reference_that_player(o))
+                    }
+                    v2::ChoiceKind::ChooseObject(s)
+                    | v2::ChoiceKind::ChooseKeywordAndGrant { subject: s, .. } => {
+                        subject_references_that_player(s)
+                    }
+                    _ => false,
+                }
+        }
+        v2::Effect::Optional { actor, body }
+        | v2::Effect::StartingWith {
+            player: actor,
+            body,
+        } => player_ref_is_that_player(*actor) || effects_reference_that_player(body),
+        v2::Effect::BranchCondition {
+            condition,
+            then_body,
+            else_body,
+        } => {
+            cond_references_that_player(condition)
+                || effects_reference_that_player(then_body)
+                || effects_reference_that_player(else_body)
+        }
+        v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ReflexiveTrigger(body)
+        | v2::Effect::ReplacePrevious(body)
+        | v2::Effect::DelayedTrigger { body, .. }
+        | v2::Effect::ScopedDuration { body, .. } => effects_reference_that_player(body),
+        v2::Effect::Unless {
+            body,
+            payer,
+            condition,
+            ..
+        } => {
+            payer.is_some_and(player_ref_is_that_player)
+                || condition.as_ref().is_some_and(cond_references_that_player)
+                || effects_reference_that_player(body)
+        }
+        v2::Effect::UnlessEffect { body, unless } => {
+            effects_reference_that_player(body) || effects_reference_that_player(unless)
+        }
+        v2::Effect::ForEach { over, body } => {
+            effects_reference_that_player(body)
+                || match over {
+                    v2::ForEachDomain::Player(p)
+                    | v2::ForEachDomain::EachPlayerWhoCant(p)
+                    | v2::ForEachDomain::EachPlayerWhoDoes(p) => player_ref_is_that_player(*p),
+                    v2::ForEachDomain::PlayersMatching(s) => subject_references_that_player(s),
+                    v2::ForEachDomain::GraveyardWith(f)
+                    | v2::ForEachDomain::Object(f)
+                    | v2::ForEachDomain::ColorAmong(f) => filter_references_that_player(f),
+                    v2::ForEachDomain::Count(v) | v2::ForEachDomain::EachUnitOfValue(v) => {
+                        value_references_that_player(v)
+                    }
+                    v2::ForEachDomain::EachOpponentWithCondition(c) => {
+                        cond_references_that_player(c)
+                    }
+                    v2::ForEachDomain::CardType => false,
+                }
+        }
+        v2::Effect::BindVariable { expr, body, .. } => {
+            value_references_that_player(expr) || effects_reference_that_player(body)
+        }
+        _ => false,
+    })
 }
 
 fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
@@ -2924,6 +3334,13 @@ fn lower_player_action_trigger(
             TriggerGrouping::OneOrMoreByPlayer,
         ));
     }
+    if matches!(action, v2::PlayerTriggerKind::InvestigatesFirstTime) {
+        let scope = lower_trigger_player_scope(player, is_attachment)?;
+        return Ok((
+            vec![player_action_spec(scope, PlayerTriggerAction::Investigated)],
+            TriggerGrouping::OneOrMoreOnceEachTurn,
+        ));
+    }
     let scope = lower_trigger_player_scope(player, is_attachment)?;
     let spec = match action {
         v2::PlayerTriggerKind::CardDrawn => {
@@ -3019,14 +3436,8 @@ fn lower_player_action_trigger(
         v2::PlayerTriggerKind::FinishesVoting => {
             player_action_spec(scope, PlayerTriggerAction::FinishedVoting)
         }
-        v2::PlayerTriggerKind::Forages => {
-            return Err(LoweringError::Unsupported("v2:trigger-forages"));
-        }
-        v2::PlayerTriggerKind::InvestigatesFirstTime => {
-            return Err(LoweringError::Unsupported(
-                "v2:trigger-investigates-first-time",
-            ));
-        }
+        v2::PlayerTriggerKind::Forages => player_action_spec(scope, PlayerTriggerAction::Foraged),
+        v2::PlayerTriggerKind::InvestigatesFirstTime => unreachable!("handled above"),
     };
     Ok((vec![spec], TriggerGrouping::EachOccurrence))
 }
@@ -3613,7 +4024,10 @@ fn infer_cast_entry_kind(subject: &v2::SubjectRef) -> LowerResult<Option<CastEnt
 
 fn infer_subject_owner_relation(subject: &v2::SubjectRef) -> Option<PlayerRelation> {
     let filter = match subject {
-        v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => f.as_ref(),
+        v2::SubjectRef::All(f)
+        | v2::SubjectRef::Each(f)
+        | v2::SubjectRef::Group(f)
+        | v2::SubjectRef::Counted { filter: f, .. } => f.as_ref(),
         _ => return None,
     };
     if let Some(owner) = filter.owner.or(filter.controller) {
@@ -3621,7 +4035,8 @@ fn infer_subject_owner_relation(subject: &v2::SubjectRef) -> Option<PlayerRelati
             ControllerRelation::You | ControllerRelation::OwnerYou => {
                 Some(PlayerRelation::Controller)
             }
-            ControllerRelation::Opponent
+            ControllerRelation::NotYou
+            | ControllerRelation::Opponent
             | ControllerRelation::Opponents
             | ControllerRelation::OwnerOpponent => Some(PlayerRelation::Opponent),
             _ => None,

@@ -296,6 +296,71 @@ impl EffectWindow {
                 extra.plus_one =
                     self.take_commander_mana_entry_counters(movement.before.id(), card);
             }
+            if let Some(mana_plus_one) = self
+                .floating_mana
+                .spell_entry_plus_one
+                .remove(&movement.before.id())
+            {
+                extra.plus_one = extra.plus_one.plus(&mana_plus_one);
+            }
+            if let Some(grants) = self
+                .floating_mana
+                .spell_entry_keywords
+                .remove(&movement.before.id())
+            {
+                for (keyword, dur) in grants {
+                    let parts = crate::characteristics::ResolvedParts(vec![
+                        crate::characteristics::ResolvedPart::Abilities(
+                            crate::characteristics::AbilityChange::grant_keywords([keyword]),
+                        ),
+                    ]);
+                    let resolved_dur = match dur {
+                        mana_provenance::ManaEntryKeywordDuration::Permanent => {
+                            crate::characteristics::ResolvedDuration::NoStatedDuration
+                        }
+                        mana_provenance::ManaEntryKeywordDuration::UntilEndOfTurn => {
+                            crate::characteristics::ResolvedDuration::UntilEndOfTurn
+                        }
+                        mana_provenance::ManaEntryKeywordDuration::UntilControllerNextTurn => {
+                            crate::characteristics::ResolvedDuration::UntilControllerNextTurn
+                        }
+                    };
+                    self.characteristics.add_effect(
+                        entry.id(),
+                        movement.after.id(),
+                        parts,
+                        resolved_dur,
+                    )?;
+                }
+            }
+            if self
+                .floating_mana
+                .spell_entry_riot
+                .remove(&movement.before.id())
+                .is_some()
+            {
+                match self.entry_choices.get(&movement.after.id()).copied() {
+                    Some(crate::land::EntryChoice::OptionIndex(0)) => {
+                        extra.plus_one = extra.plus_one.plus(&1.into());
+                    }
+                    Some(crate::land::EntryChoice::OptionIndex(1)) => {
+                        let parts = crate::characteristics::ResolvedParts(vec![
+                            crate::characteristics::ResolvedPart::Abilities(
+                                crate::characteristics::AbilityChange::grant_keywords([
+                                    KeywordAbility::Haste,
+                                ]),
+                            ),
+                        ]);
+                        self.characteristics.add_effect(
+                            entry.id(),
+                            movement.after.id(),
+                            parts,
+                            crate::characteristics::ResolvedDuration::NoStatedDuration,
+                        )?;
+                    }
+                    _ => {}
+                }
+            }
             if let Some((controller, _)) = self
                 .characteristics
                 .suspend_haste
@@ -382,6 +447,19 @@ impl EffectWindow {
             ZoneReason::AllTargetsIllegalExit
         } else if matches!(self.payloads.get(&entry.id()), Some(StackPayload::Instructions(payload)) if payload.exile_on_resolve)
         {
+            if let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id())
+                && let Some(link_source) = payload.exile_on_resolve_link
+                && let Some(crate::stack_window::StackExit::Object(moved)) = &exit
+            {
+                let linked = self
+                    .characteristics
+                    .linked_exiles
+                    .entry(link_source)
+                    .or_default();
+                if !linked.contains(&moved.after.id()) {
+                    linked.push(moved.after.id());
+                }
+            }
             ZoneReason::ExiledByEffect
         } else {
             ZoneReason::ResolutionExit

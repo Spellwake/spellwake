@@ -1698,7 +1698,7 @@ fn lower_counter_spell(
             ..
         } => {
             let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
-            if matches!(target, BodyTarget::Spell { .. })
+            if matches!(target, BodyTarget::Spell { .. } | BodyTarget::StackEntry(_))
                 && matches!(t_count, v2::TargetCount::UpTo(1))
             {
                 return Err(LoweringError::Unsupported("v2:counter-spell-up-to-one"));
@@ -1720,7 +1720,11 @@ fn lower_counter_spell(
             )
         }
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::It)
-            if acc.target_set && matches!(acc.target, BodyTarget::Spell { .. }) =>
+            if acc.target_set
+                && matches!(
+                    acc.target,
+                    BodyTarget::Spell { .. } | BodyTarget::StackEntry(_)
+                ) =>
         {
             (
                 StackTargetSelector::Targeted,

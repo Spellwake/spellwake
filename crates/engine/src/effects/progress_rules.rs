@@ -2720,23 +2720,35 @@ impl EffectWindow {
             EffectManaYield::RetainedUntilCleanup(inner) => (inner.as_ref(), true),
             other => (other, false),
         };
+        let restriction_spend_rider = |restriction: &crate::mana::ManaRestriction| -> (bool, Option<crate::mana::ManaSpendEffect>) {
+            match restriction {
+                crate::mana::ManaRestriction::Predicate(pred) => (
+                    pred.is_unrestricted_rider_only(),
+                    pred.spend_rider
+                        .as_ref()
+                        .and_then(crate::mana::ManaSpendRider::to_spend_effect),
+                ),
+                _ => (false, None),
+            }
+        };
+        let resolve_entry_mana_source = |this: &Self| {
+            this.execution_bindings(entry.id())
+                .and_then(|bindings| bindings.trigger.as_ref())
+                .map(|t| t.source.clone())
+                .or_else(|| {
+                    let sid = match entry.kind() {
+                        StackKind::ActivatedAbility { source }
+                        | StackKind::TriggeredAbility { source } => Some(source.id()),
+                        StackKind::CardSpell(id) => Some(*id),
+                        _ => None,
+                    }?;
+                    this.rules_snapshot(None)
+                        .ok()
+                        .and_then(|snap| snap.view().appearance(sid))
+                })
+        };
         let mana_lot_source = retain_until_cleanup
-            .then(|| {
-                self.execution_bindings(entry.id())
-                    .and_then(|bindings| bindings.trigger.as_ref())
-                    .map(|t| t.source.clone())
-                    .or_else(|| {
-                        let sid = match entry.kind() {
-                            StackKind::ActivatedAbility { source }
-                            | StackKind::TriggeredAbility { source } => Some(source.id()),
-                            StackKind::CardSpell(id) => Some(*id),
-                            _ => None,
-                        }?;
-                        self.rules_snapshot(None)
-                            .ok()
-                            .and_then(|snap| snap.view().appearance(sid))
-                    })
-            })
+            .then(|| resolve_entry_mana_source(self))
             .flatten();
         let produced: BTreeMap<_, _> = match inner_yield {
             EffectManaYield::RetainedUntilCleanup(_) => {
@@ -2772,18 +2784,31 @@ impl EffectWindow {
                 self.resolution_cursor_mut()
                     .ok_or(EffectError::WrongResolutionFrame)?
                     .chosen_effect_color = None;
+                let (rider_only, rider_effect) = restriction_spend_rider(restriction);
+                let rider_source = rider_effect
+                    .is_some()
+                    .then(|| resolve_entry_mana_source(self))
+                    .flatten();
                 let before_snapshot = self.rules_snapshot(None)?;
                 let player = recipient;
                 let prior = self.mana(player, color);
                 let after = prior.plus(&qty);
                 self.mana.insert((player, color), after.clone());
-                let key = (player, color, restriction.clone());
-                let previous = self
-                    .restricted_mana
-                    .get(&key)
-                    .cloned()
-                    .unwrap_or_else(|| 0.into());
-                self.restricted_mana.insert(key, previous.plus(&qty));
+                if !rider_only {
+                    let key = (player, color, restriction.clone());
+                    let previous = self
+                        .restricted_mana
+                        .get(&key)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into());
+                    self.restricted_mana.insert(key, previous.plus(&qty));
+                }
+                if let Some(effect) = rider_effect
+                    && let Some(source) = rider_source
+                {
+                    let produced_map: BTreeMap<_, _> = [(color, qty.clone())].into();
+                    self.record_mana_lots(source, player, &produced_map, effect)?;
+                }
                 if let Some(source) = mana_lot_source {
                     let retained: BTreeMap<_, _> = [(color, qty.clone())].into();
                     self.record_mana_lots(
@@ -2820,6 +2845,11 @@ impl EffectWindow {
                 bundle,
                 restriction,
             } => {
+                let (rider_only, rider_effect) = restriction_spend_rider(restriction);
+                let rider_source = rider_effect
+                    .is_some()
+                    .then(|| resolve_entry_mana_source(self))
+                    .flatten();
                 let before_snapshot = self.rules_snapshot(None)?;
                 let player = recipient;
                 let mut before_map = BTreeMap::new();
@@ -2828,15 +2858,22 @@ impl EffectWindow {
                     let prior = self.mana(player, color);
                     let after = prior.plus(amount);
                     self.mana.insert((player, color), after.clone());
-                    let key = (player, color, restriction.clone());
-                    let previous = self
-                        .restricted_mana
-                        .get(&key)
-                        .cloned()
-                        .unwrap_or_else(|| 0.into());
-                    self.restricted_mana.insert(key, previous.plus(amount));
+                    if !rider_only {
+                        let key = (player, color, restriction.clone());
+                        let previous = self
+                            .restricted_mana
+                            .get(&key)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into());
+                        self.restricted_mana.insert(key, previous.plus(amount));
+                    }
                     before_map.insert(color, prior);
                     after_map.insert(color, after);
+                }
+                if let Some(effect) = rider_effect
+                    && let Some(source) = rider_source
+                {
+                    self.record_mana_lots(source, player, bundle, effect)?;
                 }
                 if let Some(source) = mana_lot_source {
                     self.record_mana_lots(
@@ -2879,18 +2916,31 @@ impl EffectWindow {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 }
+                let (rider_only, rider_effect) = restriction_spend_rider(restriction);
+                let rider_source = rider_effect
+                    .is_some()
+                    .then(|| resolve_entry_mana_source(self))
+                    .flatten();
                 let before_snapshot = self.rules_snapshot(None)?;
                 let player = recipient;
                 let prior = self.mana(player, *kind);
                 let after = prior.plus(&qty);
                 self.mana.insert((player, *kind), after.clone());
-                let key = (player, *kind, restriction.clone());
-                let previous = self
-                    .restricted_mana
-                    .get(&key)
-                    .cloned()
-                    .unwrap_or_else(|| 0.into());
-                self.restricted_mana.insert(key, previous.plus(&qty));
+                if !rider_only {
+                    let key = (player, *kind, restriction.clone());
+                    let previous = self
+                        .restricted_mana
+                        .get(&key)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into());
+                    self.restricted_mana.insert(key, previous.plus(&qty));
+                }
+                if let Some(effect) = rider_effect
+                    && let Some(source) = rider_source
+                {
+                    let produced_map: BTreeMap<_, _> = [(*kind, qty.clone())].into();
+                    self.record_mana_lots(source, player, &produced_map, effect)?;
+                }
                 if let Some(source) = mana_lot_source {
                     let retained: BTreeMap<_, _> = [(*kind, qty.clone())].into();
                     self.record_mana_lots(

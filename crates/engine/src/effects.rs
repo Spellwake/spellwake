@@ -1756,6 +1756,7 @@ struct InstructionPayload {
     pending_copy_targets: Vec<Option<TargetChoice>>,
     rebound_over_buyback: Option<bool>,
     exile_on_resolve: bool,
+    exile_on_resolve_link: Option<ObjectId>,
     return_to_hand_on_resolve: bool,
     library_on_resolve: Option<crate::program::LibraryPlacement>,
     cannot_be_countered_by_temp: bool,
@@ -1849,6 +1850,7 @@ impl StackPayload {
             modes: Vec::new(),
             rebound_over_buyback: None,
             exile_on_resolve: false,
+            exile_on_resolve_link: None,
             return_to_hand_on_resolve: false,
             library_on_resolve: None,
             cannot_be_countered_by_temp: false,
@@ -3528,6 +3530,7 @@ impl EffectWindow {
                     modes: chosen_modes,
                     rebound_over_buyback: None,
                     exile_on_resolve: false,
+                    exile_on_resolve_link: None,
                     return_to_hand_on_resolve: false,
                     library_on_resolve: None,
                     cannot_be_countered_by_temp: false,
@@ -5027,6 +5030,16 @@ impl EffectWindow {
                 spell.kind(),
                 StackKind::CardSpell(obj)
                     if self.stack_spell_mana_value(*obj).is_ok_and(|mv| mv >= i64::from(min_mv).into())
+            );
+            if !mv_ok {
+                return false;
+            }
+        }
+        if let Some(max_mv) = clause.max_mana_value {
+            let mv_ok = matches!(
+                spell.kind(),
+                StackKind::CardSpell(obj)
+                    if self.stack_spell_mana_value(*obj).is_ok_and(|mv| mv <= i64::from(max_mv).into())
             );
             if !mv_ok {
                 return false;
@@ -6900,6 +6913,12 @@ impl EffectWindow {
         let Some(rule) = definition
             .permanent()
             .and_then(|permanent| permanent.entry_tap)
+            .or_else(|| {
+                self.floating_mana
+                    .spell_entry_riot
+                    .contains_key(&object)
+                    .then_some(EntryTap::Riot)
+            })
         else {
             return Ok(None);
         };
@@ -11369,11 +11388,11 @@ impl EffectWindow {
                     }))
                 }
                 StackTargetKind::FilteredAbility {
-                    controller: ctrl_filter,
                     activated_only,
                     triggered_only,
-                    source_types,
-                    colorless_source,
+                    controller: ctrl_filter,
+                    source_filter,
+                    single_target_only,
                 } => {
                     matches!(target, TargetRef::Stack(id) if self.window.entries().iter().any(|ability| {
                         if ability.id() != id {
@@ -11388,6 +11407,9 @@ impl EffectWindow {
                             }
                             _ => return false,
                         };
+                        if single_target_only && ability.targets().targets().len() != 1 {
+                            return false;
+                        }
                         let ctrl_ok = match ctrl_filter {
                             crate::program::ControllerFilter::Any => true,
                             crate::program::ControllerFilter::You => {
@@ -11405,38 +11427,13 @@ impl EffectWindow {
                         if !ctrl_ok {
                             return false;
                         }
-                        if colorless_source
-                            && !self.targeting_entry_colors(ability, evaluated).is_empty()
-                        {
-                            return false;
-                        }
-                        if !source_types.is_empty() {
-                            let has_type = evaluated
-                                .get(source_id)
-                                .map(|obj| &obj.current_types)
-                                .or_else(|| {
-                                    self.departed_damage_sources
-                                        .get(&source_id)
-                                        .map(|obj| &obj.card_types)
-                                })
-                                .or_else(|| {
-                                    self.execution_bindings(ability.id())
-                                        .and_then(|binding| binding.trigger.as_ref())
-                                        .map(|trigger| &trigger.source.types)
-                                })
-                                .or_else(|| {
-                                    match ability.kind() {
-                                        StackKind::ActivatedAbility { source }
-                                        | StackKind::TriggeredAbility { source } => source
-                                            .base_program(&self.programs)
-                                            .map(|p| &p.card_types),
-                                        _ => None,
-                                    }
-                                })
-                                .is_some_and(|types| {
-                                    types.iter().any(|t| source_types.contains(*t))
-                                });
-                            if !has_type {
+                        if let Some(src_filter) = source_filter {
+                            let excluded = BTreeSet::new();
+                            if !evaluated.get(source_id).is_some_and(|obj| {
+                                self.matches_object_filter_with_source(
+                                    src_filter, obj, controller, source, &excluded, evaluated,
+                                )
+                            }) {
                                 return false;
                             }
                         }
@@ -11678,6 +11675,29 @@ impl EffectWindow {
                         }
                     }),
                 _ => false,
+            },
+            BodyTarget::SpellOrPermanent { spell, permanent } => match target {
+                TargetRef::Stack(_) => self.legal_target_kind_with_source(
+                    BodyTarget::Spell {
+                        filter: spell,
+                        include_abilities: false,
+                    },
+                    target,
+                    controller,
+                    source,
+                    evaluated,
+                ),
+                TargetRef::Object(_) => self.legal_target_kind_with_source(
+                    BodyTarget::Object {
+                        zone: TargetZone::Battlefield,
+                        filter: permanent,
+                    },
+                    target,
+                    controller,
+                    source,
+                    evaluated,
+                ),
+                TargetRef::Player(_) => false,
             },
         }
     }

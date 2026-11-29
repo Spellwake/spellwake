@@ -1068,6 +1068,19 @@ impl EffectWindow {
                             TargetRef::Object(id) if self.window.cards().get(id).is_some() => {
                                 Some(id)
                             }
+                            TargetRef::Stack(entry_id) => self
+                                .window
+                                .entries()
+                                .iter()
+                                .find(|e| e.id() == entry_id)
+                                .and_then(|e| match e.kind() {
+                                    StackKind::CardSpell(obj_id)
+                                        if self.window.cards().get(*obj_id).is_some() =>
+                                    {
+                                        Some(*obj_id)
+                                    }
+                                    _ => None,
+                                }),
                             _ => None,
                         })
                         .collect()
@@ -1084,6 +1097,19 @@ impl EffectWindow {
                                     {
                                         Some(id)
                                     }
+                                    TargetRef::Stack(entry_id) => self
+                                        .window
+                                        .entries()
+                                        .iter()
+                                        .find(|entry| entry.id() == entry_id)
+                                        .and_then(|entry| match entry.kind() {
+                                            StackKind::CardSpell(obj_id)
+                                                if self.window.cards().get(*obj_id).is_some() =>
+                                            {
+                                                Some(*obj_id)
+                                            }
+                                            _ => None,
+                                        }),
                                     _ => None,
                                 })
                                 .collect()
@@ -1109,6 +1135,19 @@ impl EffectWindow {
                             TargetRef::Object(id) if self.window.cards().get(id).is_some() => {
                                 Some(id)
                             }
+                            TargetRef::Stack(entry_id) => self
+                                .window
+                                .entries()
+                                .iter()
+                                .find(|e| e.id() == entry_id)
+                                .and_then(|e| match e.kind() {
+                                    StackKind::CardSpell(obj_id)
+                                        if self.window.cards().get(*obj_id).is_some() =>
+                                    {
+                                        Some(*obj_id)
+                                    }
+                                    _ => None,
+                                }),
                             _ => None,
                         })
                         .collect()
@@ -1125,6 +1164,19 @@ impl EffectWindow {
                                     {
                                         Some(id)
                                     }
+                                    TargetRef::Stack(entry_id) => self
+                                        .window
+                                        .entries()
+                                        .iter()
+                                        .find(|entry| entry.id() == entry_id)
+                                        .and_then(|entry| match entry.kind() {
+                                            StackKind::CardSpell(obj_id)
+                                                if self.window.cards().get(*obj_id).is_some() =>
+                                            {
+                                                Some(*obj_id)
+                                            }
+                                            _ => None,
+                                        }),
                                     _ => None,
                                 })
                                 .collect()

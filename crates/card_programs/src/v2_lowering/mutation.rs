@@ -9,9 +9,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU16;
 
-use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeId};
+use spellwake_contracts::{
+    RulesInteger,
+    creature_types::{CreatureTypeId, CreatureTypeVocabulary},
+    names::EnglishCardName,
+};
 use spellwake_engine::{
-    activated::ActivatedAbilityId,
+    activated::{ActivatedAbility, ActivatedAbilityId, SourceCost},
     characteristics::{
         AbilityChange, AbilityRemoval, ActivationSuppression, BlockingRestriction,
         CastPermissionRule, Color, ColorOperation, ControllerSelector, DefiningPart, DefiningParts,
@@ -25,27 +29,32 @@ use spellwake_engine::{
     effects::CounterKind as EngineCounterKind,
     emblem::EmblemDefinition,
     land::LandType,
-    mana::{ManaOutputRestriction, ManaRestriction},
+    mana::{
+        ManaCost, ManaOutputRestriction, ManaRestriction, ManaSpendPredicate, ManaSpendRider,
+        ManaSpendRiderKind, SpellColorRule, SpellManaClause,
+    },
     program::{
-        AffectedPlayers, ArtifactSubtype, BodyTarget, CoinFlipMode, ColorMask as EngineColorMask,
-        CombatUntapGroup, Comparison, CounterSubjectRef, CreatureTypeSlot, DieRollMode,
-        EffectManaYield, EnchantmentSubtype, ExecutableBody, Instruction,
-        ObjectFilter as EngineObjectFilter, PlayerStatExpr, Program, ProtectionRecipients,
-        ResolvingPlayer, TargetZone, TemporaryRuleKind, ValueExpr as EngineValueExpr,
+        AffectedPlayers, ArtifactSubtype, BodyTarget, CardType, CoinFlipMode,
+        ColorMask as EngineColorMask, CombatUntapGroup, Comparison, CounterSubjectRef,
+        CreatureTypeSlot, DieRollMode, EffectManaYield, EnchantmentSubtype, ExecutableBody,
+        Instruction, ObjectFilter as EngineObjectFilter, PermanentDefinition, PlaneswalkerSubtype,
+        PlayerStatExpr, Program, ProgramKind, ProtectionRecipients, ResolvingPlayer, TargetZone,
+        TemporaryRuleKind, ValueExpr as EngineValueExpr,
     },
     token::{TokenCreation, TokenDefinition, TokenName, TokenRecipients, TokenSize, TokenSubtype},
     toolbox::{
         AdjustLifeSpec, ApplyContinuousSpec, AttachOp, BindingId, ChoiceCategory,
-        ConditionExpr as EngineConditionExpr, ControlOp, CounterOp, DealDamageSpec, ExecValue,
-        GraveyardSemantics, LibraryTopAction, MutateObjectSpec, MutatePlayerSpec, ObjectCombatOp,
-        ObjectMutation as EngineObjectMutation, ObjectQuery, ObjectStateMarkerOp, OrientationOp,
-        PlayerDesignationOp, PlayerKeywordAction, PlayerMutation as EnginePlayerMutation,
-        PlayerSelector, PromptChoiceSpec, PromptDomain, QuerySlice, QueryZone, SelectionConstraint,
-        SideDeckKind, SideDeckOpKind, SideDeckOpSpec, StackOpSpec, SubtypeChoiceKind, TapStateOp,
-        ZoneDest as EngineZoneDest, ZoneOpSpec, ZoneSelection,
+        ConditionExpr as EngineConditionExpr, ControlOp, CounterOp, DealDamageSpec, DrawCardsSpec,
+        ExecValue, GraveyardSemantics, LibraryTopAction, MutateObjectSpec, MutatePlayerSpec,
+        ObjectCombatOp, ObjectMutation as EngineObjectMutation, ObjectQuery, ObjectStateMarkerOp,
+        OrientationOp, PlayerDesignationOp, PlayerKeywordAction,
+        PlayerMutation as EnginePlayerMutation, PlayerSelector, PromptChoiceSpec, PromptDomain,
+        QuerySlice, QueryZone, SelectionConstraint, SideDeckKind, SideDeckOpKind, SideDeckOpSpec,
+        StackOpSpec, SubtypeChoiceKind, TapStateOp, ZoneDest as EngineZoneDest, ZoneOpSpec,
+        ZoneSelection,
     },
 };
-use spellwake_oracle_compiler::v2::ir as v2;
+use spellwake_oracle_compiler::{ast, v2::ir as v2};
 
 use crate::v2_lowering::{
     atoms, card, cost,
@@ -1232,9 +1241,20 @@ fn lower_player_mutation_inner(
             }
             Err(LoweringError::Unsupported("v2:player-mutation-mana-rule"))
         }
-        v2::PlayerMutation::AddManaSpendRider { .. } => Err(LoweringError::Unsupported(
-            "v2:player-mutation-mana-spend-rider",
-        )),
+        v2::PlayerMutation::AddManaSpendRider {
+            spell_filter,
+            rider,
+        } => {
+            if player == v2::PlayerRef::You
+                && let Some(lowered_rider) = try_lower_mana_spend_rider(spell_filter, rider, ctx)
+                && try_apply_mana_spend_rider_to_acc(acc, lowered_rider)
+            {
+                return Ok(());
+            }
+            Err(LoweringError::Unsupported(
+                "v2:player-mutation-mana-spend-rider",
+            ))
+        }
         v2::PlayerMutation::GainCounters { kind, count } => {
             require_instant_duration(duration, "v2:player-gain-counters-unexpected-duration")?;
             effect::register_value_expr_player_targets(count, acc, ctx)?;
@@ -1467,9 +1487,10 @@ fn lower_player_mutation_inner(
             )));
             Ok(())
         }
-        v2::PlayerMutation::Empower { .. } => {
-            Err(LoweringError::Unsupported("v2:player-mutation-empower"))
-        }
+        v2::PlayerMutation::Empower {
+            planeswalker,
+            amount,
+        } => lower_empower(player, planeswalker, amount, duration, acc, ctx),
         v2::PlayerMutation::XMaxBound(_) => {
             Err(LoweringError::Unsupported("v2:player-mutation-x-max-bound"))
         }
@@ -5035,5 +5056,644 @@ fn extract_any_combination_mana_count(
             Ok(None)
         }
         _ => Ok(None),
+    }
+}
+
+/// Lower `Empower <planeswalker> <amount>` compositionally without dedicated engine instructions.
+///
+/// Per MTG rules for Empower Jace N:
+/// "Put N loyalty counters on a Jace token you control. If you don't control one, first create
+/// a blue Jace planeswalker token with '[-1]: Surveil 1' and '[-3]: Draw a card.'"
+fn lower_empower(
+    player: v2::PlayerRef,
+    planeswalker: &str,
+    amount: &v2::ValueExpr,
+    duration: &v2::Duration,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    require_instant_duration(duration, "v2:empower-unexpected-duration")?;
+    if !planeswalker.eq_ignore_ascii_case("jace") {
+        return Err(LoweringError::Unsupported(
+            "v2:empower-unknown-planeswalker",
+        ));
+    }
+
+    effect::register_value_expr_player_targets(amount, acc, ctx)?;
+    let rp = atoms::lower_resolving_player(player, acc, ctx)?;
+    let amt = value::lower_value_expr(amount, ctx)?;
+    let ps = PlayerSelector::Resolving(rp);
+    let recipients = if rp == ResolvingPlayer::Controller {
+        TokenRecipients::Controller
+    } else {
+        TokenRecipients::Player(rp)
+    };
+    let definition = build_empower_jace_token_def(ctx.vocab)?;
+
+    let jace_filter = EngineObjectFilter::planeswalker()
+        .token()
+        .with_planeswalker_subtype(PlaneswalkerSubtype::Jace);
+    let jace_query = ObjectQuery::zone(
+        QueryZone::BattlefieldControlledBy(Box::new(ps.clone())),
+        jace_filter,
+    );
+    let has_no_jace = EngineConditionExpr::Not(Box::new(EngineConditionExpr::NonEmpty(Box::new(
+        jace_query.clone(),
+    ))));
+
+    let branch_idx = acc.instructions.len();
+    acc.push(Instruction::BranchCondition {
+        condition: Box::new(has_no_jace),
+        destination: 0,
+    });
+    acc.push(Instruction::CreateTokens {
+        creations: vec![TokenCreation {
+            enters_tapped: false,
+            definition,
+            amount: EngineValueExpr::literal(1),
+            base_size: None,
+            recipients,
+            attacking_defender: None,
+        }],
+    });
+    let after_create = acc.instructions.len();
+    if let Some(Instruction::BranchCondition { destination, .. }) =
+        acc.instructions.get_mut(branch_idx)
+    {
+        *destination = after_create;
+    }
+
+    acc.push(Instruction::MutateObject(Box::new(
+        MutateObjectSpec::with_selection(
+            jace_query,
+            ZoneSelection::Prompt {
+                chooser: ps,
+                min: Box::new(EngineValueExpr::literal(1)),
+                max: Box::new(EngineValueExpr::literal(1)),
+                constraint: None,
+                category: ChoiceCategory::Generic,
+                hidden: false,
+            },
+            EngineObjectMutation::Counters(CounterOp::Add {
+                kind: EngineCounterKind::Loyalty,
+                amount: amt,
+            }),
+        ),
+    )));
+    Ok(())
+}
+
+fn build_empower_jace_token_def(vocab: &CreatureTypeVocabulary) -> LowerResult<TokenDefinition> {
+    let mut tok_prog = Program::new(
+        BTreeSet::from([CardType::Planeswalker]),
+        BTreeSet::new(),
+        BTreeSet::new(),
+        ProgramKind::Permanent(PermanentDefinition {
+            entry_tap: None,
+            attachment: None,
+            printed_pt: None,
+            casting_cost: None,
+        }),
+    );
+    tok_prog.planeswalker_subtypes = BTreeSet::from([PlaneswalkerSubtype::Jace]);
+    tok_prog.printed_loyalty = Some(RulesInteger::from(0));
+    tok_prog.effect_defined_colors = Some(BTreeSet::from([Color::Blue]));
+
+    // [-1]: Surveil 1.
+    let surveil_id = ActivatedAbilityId(1);
+    tok_prog.loyalty_costs.insert(surveil_id, -1);
+    tok_prog.activated.push(ActivatedAbility {
+        id: surveil_id,
+        mana_cost: ManaCost::free(),
+        source_cost: SourceCost::None,
+        body: ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                EnginePlayerMutation::LibraryTop(LibraryTopAction::Surveil(
+                    EngineValueExpr::literal(1),
+                )),
+            )))],
+        ),
+    });
+
+    // [-3]: Draw a card.
+    let draw_id = ActivatedAbilityId(2);
+    tok_prog.loyalty_costs.insert(draw_id, -3);
+    tok_prog.activated.push(ActivatedAbility {
+        id: draw_id,
+        mana_cost: ManaCost::free(),
+        source_cost: SourceCost::None,
+        body: ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::DrawCards(Box::new(DrawCardsSpec::simple(
+                PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                EngineValueExpr::literal(1),
+            )))],
+        ),
+    });
+
+    let name = EnglishCardName::new("Jace Token".to_string())
+        .map_err(|_| LoweringError::Unsupported("v2:empower-token-name"))?;
+    TokenDefinition::new(tok_prog, TokenName::Specified(name), vocab)
+        .map_err(|_| LoweringError::Unsupported("v2:empower-token-def"))
+}
+
+fn is_mana_rider_spell_subject(subj: &v2::SubjectRef) -> bool {
+    matches!(
+        subj,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+                | v2::AnaphoraRef::ThatSpell
+                | v2::AnaphoraRef::ThatCreature
+                | v2::AnaphoraRef::ThatPermanent
+                | v2::AnaphoraRef::ThatCard
+                | v2::AnaphoraRef::ThatObject
+        )
+    )
+}
+
+fn lower_positive_u8_const(expr: &v2::ValueExpr) -> Option<u8> {
+    let val = value::lower_value_const(expr)?;
+    u8::try_from(val).ok().filter(|&n| n > 0)
+}
+
+pub(crate) fn try_lower_mana_spend_rider(
+    spell_filter: &v2::ObjectFilter,
+    rider: &[v2::Effect],
+    ctx: &LowerCtx<'_>,
+) -> Option<ManaSpendRider> {
+    if spell_filter.flags.contains(v2::FilterFlags::IS_COMMANDER)
+        && let [
+            v2::Effect::ApplyReplacement {
+                replacement,
+                duration: _,
+            },
+        ] = rider
+        && matches!(
+            replacement.as_ref(),
+            v2::Replacement::EntersWithCounters {
+                subject,
+                kind: v2::CounterKind::PlusOnePlusOne,
+                count: v2::ValueExpr::CommanderCastCount(_),
+                ..
+            } if subject.as_ref().is_none_or(is_mana_rider_spell_subject)
+        )
+    {
+        return Some(ManaSpendRider {
+            spell_clauses: Vec::new(),
+            kind: ManaSpendRiderKind::CommanderEntryCounters,
+        });
+    }
+
+    let kind = try_lower_mana_spend_rider_kind(rider, ctx)?;
+    let mut spell_clauses = lower_mana_rider_spell_clauses(spell_filter, ctx)?;
+    spell_clauses.sort();
+    spell_clauses.dedup();
+    let candidate = ManaSpendRider {
+        spell_clauses,
+        kind,
+    };
+    candidate.to_spend_effect()?;
+    Some(candidate)
+}
+
+fn try_lower_mana_spend_rider_kind(
+    rider: &[v2::Effect],
+    ctx: &LowerCtx<'_>,
+) -> Option<ManaSpendRiderKind> {
+    match rider {
+        [
+            v2::Effect::MutateObject {
+                subject,
+                mutation: v2::ObjectMutation::ApplyRule(v2::RuleRestrictionKind::CantBeCountered),
+                ..
+            },
+        ] if is_mana_rider_spell_subject(subject) => Some(ManaSpendRiderKind::CantBeCountered),
+
+        [
+            v2::Effect::MutateObject {
+                subject,
+                mutation: v2::ObjectMutation::GrantKeywords(kws),
+                duration,
+            },
+        ] if is_mana_rider_spell_subject(subject)
+            && kws.len() == 1
+            && matches!(
+                duration,
+                v2::Duration::Instant | v2::Duration::Permanent | v2::Duration::UntilEndOfTurn
+            ) =>
+        {
+            if kws[0].kind == v2::KeywordKind::Riot && kws[0].param.is_none() {
+                return Some(ManaSpendRiderKind::GrantRiot);
+            }
+            let lowered = atoms::lower_keyword_abilities(&kws[0], ctx).ok()?;
+            let [keyword] = lowered.as_slice() else {
+                return None;
+            };
+            Some(ManaSpendRiderKind::GrantKeyword {
+                keyword: *keyword,
+                until_end_of_turn: *duration == v2::Duration::UntilEndOfTurn,
+            })
+        }
+
+        [
+            v2::Effect::ApplyReplacement { replacement, .. },
+            v2::Effect::MutateObject {
+                subject,
+                mutation: v2::ObjectMutation::GrantKeywords(kws),
+                duration: v2::Duration::UntilYourNextTurn,
+            },
+        ] if is_mana_rider_spell_subject(subject)
+            && kws.len() == 1
+            && kws[0].kind == v2::KeywordKind::Hexproof
+            && kws[0].param.is_none()
+            && matches!(
+                replacement.as_ref(),
+                v2::Replacement::EntersWithCounters {
+                    subject: rep_subj,
+                    kind: v2::CounterKind::PlusOnePlusOne,
+                    count,
+                    ..
+                } if rep_subj.as_ref().is_none_or(is_mana_rider_spell_subject)
+                    && lower_positive_u8_const(count) == Some(1)
+            ) =>
+        {
+            Some(ManaSpendRiderKind::EntryPlusOneAndHexproofUntilNextTurn)
+        }
+
+        [v2::Effect::ApplyReplacement { replacement, .. }] => {
+            let v2::Replacement::EntersWithCounters {
+                subject,
+                kind: v2::CounterKind::PlusOnePlusOne,
+                count,
+                ..
+            } = replacement.as_ref()
+            else {
+                return None;
+            };
+            if !subject.as_ref().is_none_or(is_mana_rider_spell_subject) {
+                return None;
+            }
+            let amount = lower_positive_u8_const(count)?;
+            Some(ManaSpendRiderKind::EntryPlusOneCounters { amount })
+        }
+
+        [
+            v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::You,
+                op: v2::ZoneOpKind::Draw,
+                subject: v2::SubjectRef::Player(v2::PlayerRef::You),
+                count,
+                ..
+            },
+        ] => {
+            let amount = match count {
+                None => 1,
+                Some(cs) if !cs.up_to && !cs.any_number => lower_positive_u8_const(&cs.count)?,
+                Some(_) => return None,
+            };
+            Some(ManaSpendRiderKind::CastDraw { amount })
+        }
+
+        [
+            v2::Effect::AdjustLife {
+                player: v2::PlayerRef::You,
+                amount,
+                op: v2::LifeOp::Gain,
+            },
+        ] => {
+            let amount = lower_positive_u8_const(amount)?;
+            Some(ManaSpendRiderKind::CastGainLife { amount })
+        }
+
+        [
+            v2::Effect::MutatePlayer {
+                player: v2::PlayerRef::You,
+                mutation:
+                    v2::PlayerMutation::ScaledAction {
+                        kind: v2::ScaledPlayerAction::Scry,
+                        amount,
+                    },
+                ..
+            },
+        ] => {
+            let amount = lower_positive_u8_const(amount)?;
+            Some(ManaSpendRiderKind::CastScry { amount })
+        }
+
+        [
+            v2::Effect::CopyObject {
+                actor: v2::PlayerRef::You,
+                subject,
+                count,
+                exceptions,
+                ..
+            },
+            rest @ ..,
+        ] if is_mana_rider_spell_subject(subject)
+            && lower_positive_u8_const(count) == Some(1)
+            && exceptions.is_empty()
+            && (rest.is_empty() || is_optional_copy_retarget(rest)) =>
+        {
+            Some(ManaSpendRiderKind::CastCopySpell)
+        }
+
+        [
+            v2::Effect::Optional {
+                actor: v2::PlayerRef::You,
+                body,
+            },
+        ] if is_exile_spell_on_resolve(body) => Some(ManaSpendRiderKind::ExileOnResolveLinked),
+
+        single if is_exile_spell_on_resolve(single) => {
+            Some(ManaSpendRiderKind::ExileOnResolveLinked)
+        }
+
+        _ => None,
+    }
+}
+
+fn is_optional_copy_retarget(effects: &[v2::Effect]) -> bool {
+    let inner = match effects {
+        [
+            v2::Effect::Optional {
+                actor: v2::PlayerRef::You,
+                body,
+            },
+        ] => body.as_slice(),
+        other => other,
+    };
+    matches!(
+        inner,
+        [v2::Effect::MutatePlayer {
+            player: v2::PlayerRef::You,
+            mutation: v2::PlayerMutation::Retarget {
+                subject,
+                new_target: None,
+            },
+            ..
+        }] if matches!(
+            subject.as_ref(),
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::TheCopy | v2::AnaphoraRef::It | v2::AnaphoraRef::ThatSpell
+            )
+        )
+    )
+}
+
+fn is_exile_spell_on_resolve(effects: &[v2::Effect]) -> bool {
+    matches!(
+        effects,
+        [v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::You,
+            op: v2::ZoneOpKind::Exile {
+                face_down: false,
+                counters: None,
+            },
+            subject,
+            ..
+        }] if is_mana_rider_spell_subject(subject)
+    )
+}
+
+fn lower_mana_rider_spell_clauses(
+    flt: &v2::ObjectFilter,
+    ctx: &LowerCtx<'_>,
+) -> Option<Vec<SpellManaClause>> {
+    if !flt.forbidden_supertypes.is_empty()
+        || !flt.forbidden_subtypes.is_empty()
+        || !flt.forbidden_colors.is_empty()
+        || !matches!(flt.controller, None | Some(ast::ControllerRelation::You))
+        || flt.owner.is_some()
+        || !flt.zones.is_empty()
+        || flt.combat.is_some()
+        || flt.tapped.is_some()
+        || flt.token.is_some()
+        || !flt.required_keywords.is_empty()
+        || !flt.forbidden_keywords.is_empty()
+        || !flt.flags.is_empty()
+        || !flt.predicates.is_empty()
+        || flt.any_permanent
+        || flt.is_ability
+    {
+        return None;
+    }
+
+    let mut base = SpellManaClause::default();
+
+    if !flt.required_supertypes.is_empty() {
+        let supers = atoms::lower_supertype_set(flt.required_supertypes);
+        if supers.len() != 1 {
+            return None;
+        }
+        base.supertype = supers.into_iter().next();
+    }
+
+    if !flt.forbidden_types.is_empty() {
+        let forb = atoms::lower_card_type_set(flt.forbidden_types);
+        if forb.len() != 1 {
+            return None;
+        }
+        base.exclude_card_type = forb.into_iter().next();
+    }
+
+    if !flt.any_colors.is_empty() && flt.color_arity.is_some() {
+        return None;
+    }
+    if !flt.any_colors.is_empty() {
+        let colors = atoms::lower_color_set(flt.any_colors);
+        if colors.len() != 1 {
+            return None;
+        }
+        base.color_rule = colors.into_iter().next().map(SpellColorRule::ExactColor);
+    } else if let Some(arity) = flt.color_arity {
+        base.color_rule = Some(match arity {
+            ast::ColorArity::Colorless => SpellColorRule::Colorless,
+            ast::ColorArity::Colored => SpellColorRule::Colored,
+            ast::ColorArity::Multicolored => SpellColorRule::Multicolored,
+            ast::ColorArity::Monocolored => return None,
+        });
+    }
+
+    if flt.stat_bounds.len() > 1 {
+        return None;
+    }
+    if let Some(sb) = flt.stat_bounds.first() {
+        if sb.stat != ast::StatKind::ManaValue {
+            return None;
+        }
+        let v2::ValueExpr::Const(n) = sb.value.as_ref() else {
+            return None;
+        };
+        match sb.op {
+            ast::CompareOp::Ge if *n >= 0 => {
+                base.min_mana_value = Some(u8::try_from(*n).ok()?);
+            }
+            ast::CompareOp::Gt if *n >= 0 => {
+                base.min_mana_value = Some(u8::try_from(n.checked_add(1)?).ok()?);
+            }
+            ast::CompareOp::Le if *n >= 0 => {
+                base.max_mana_value = Some(u8::try_from(*n).ok()?);
+            }
+            ast::CompareOp::Lt if *n > 0 => {
+                base.max_mana_value = Some(u8::try_from(*n - 1).ok()?);
+            }
+            ast::CompareOp::Eq if *n >= 0 => {
+                let exact = u8::try_from(*n).ok()?;
+                base.min_mana_value = Some(exact);
+                base.max_mana_value = Some(exact);
+            }
+            _ => return None,
+        }
+    }
+
+    let type_variants: Vec<Option<CardType>> = if !flt.all_types.is_empty() {
+        if !flt.any_types.is_empty() {
+            return None;
+        }
+        let all = atoms::lower_card_type_set(flt.all_types);
+        if all.len() != 1 {
+            return None;
+        }
+        vec![all.into_iter().next()]
+    } else if !flt.any_types.is_empty() {
+        atoms::lower_card_type_set(flt.any_types)
+            .into_iter()
+            .map(Some)
+            .collect()
+    } else {
+        vec![None]
+    };
+
+    let mut clauses = Vec::new();
+    for ct_opt in &type_variants {
+        let mut with_type = base;
+        with_type.card_type = *ct_opt;
+        if flt.subtypes.is_empty() {
+            clauses.push(with_type);
+        } else if flt.subtypes.len() == 1 || flt.subtypes_match_any {
+            for raw in &flt.subtypes {
+                let mut c = with_type;
+                if raw.eq_ignore_ascii_case("aura") {
+                    c.is_aura = true;
+                } else if let Some(ct) = ctx.lookup_creature_type(raw) {
+                    c.creature_type = Some(ct);
+                } else if let Some(at) = LowerCtx::lookup_artifact_subtype(raw) {
+                    c.artifact_subtype = Some(at);
+                } else if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
+                    c.enchantment_subtype = Some(et);
+                } else if let Some(st) = LowerCtx::lookup_spell_subtype(raw) {
+                    c.spell_subtype = Some(st);
+                } else {
+                    c.planeswalker_subtype = Some(LowerCtx::lookup_planeswalker_subtype(raw)?);
+                }
+                clauses.push(c);
+            }
+        } else {
+            return None;
+        }
+    }
+
+    if clauses.len() > 4 {
+        return None;
+    }
+    if clauses.len() == 1 && clauses[0] == SpellManaClause::default() {
+        return Some(Vec::new());
+    }
+    Some(clauses)
+}
+
+fn try_apply_mana_spend_rider_to_acc(acc: &mut BodyAcc, rider: ManaSpendRider) -> bool {
+    if let Some(Instruction::RepeatLoop { body, .. }) = acc.instructions.last_mut()
+        && let [Instruction::MutatePlayer(spec)] = body.instructions.as_mut_slice()
+        && spec.players == PlayerSelector::Resolving(ResolvingPlayer::Controller)
+        && let EnginePlayerMutation::AddMana(yield_kind) = &mut spec.op
+    {
+        return try_apply_mana_spend_rider_to_yield(yield_kind, rider);
+    }
+
+    let is_single_any_color_choice = matches!(
+        acc.instructions.last(),
+        Some(Instruction::MutatePlayer(spec))
+            if spec.players == PlayerSelector::Resolving(ResolvingPlayer::Controller)
+                && matches!(
+                    &spec.op,
+                    EnginePlayerMutation::AddMana(EffectManaYield::Choice { colors, amount })
+                        if *colors == all_five_mana_colors_set()
+                            && *amount == EngineValueExpr::literal(1)
+                )
+    );
+    if is_single_any_color_choice {
+        let mut applied_any = false;
+        for ins in acc.instructions.iter_mut().rev() {
+            let Instruction::MutatePlayer(spec) = ins else {
+                break;
+            };
+            if spec.players != PlayerSelector::Resolving(ResolvingPlayer::Controller) {
+                break;
+            }
+            let EnginePlayerMutation::AddMana(yield_kind) = &mut spec.op else {
+                break;
+            };
+            let matches_choice = matches!(
+                yield_kind,
+                EffectManaYield::Choice { colors, amount }
+                    if *colors == all_five_mana_colors_set()
+                        && *amount == EngineValueExpr::literal(1)
+            );
+            if !matches_choice {
+                break;
+            }
+            if !try_apply_mana_spend_rider_to_yield(yield_kind, rider.clone()) {
+                return false;
+            }
+            applied_any = true;
+        }
+        return applied_any;
+    }
+
+    if let Some(Instruction::MutatePlayer(spec)) = acc.instructions.last_mut()
+        && spec.players == PlayerSelector::Resolving(ResolvingPlayer::Controller)
+        && let EnginePlayerMutation::AddMana(yield_kind) = &mut spec.op
+    {
+        return try_apply_mana_spend_rider_to_yield(yield_kind, rider);
+    }
+    false
+}
+
+fn try_apply_mana_spend_rider_to_yield(
+    yield_kind: &mut EffectManaYield,
+    mut rider: ManaSpendRider,
+) -> bool {
+    rider.canonicalize();
+    if rider.to_spend_effect().is_none() {
+        return false;
+    }
+    match yield_kind {
+        EffectManaYield::RetainedUntilCleanup(inner) => {
+            try_apply_mana_spend_rider_to_yield(inner, rider)
+        }
+        EffectManaYield::RestrictedFixed {
+            restriction: ManaRestriction::Predicate(pred),
+            ..
+        }
+        | EffectManaYield::RestrictedChoice {
+            restriction: ManaRestriction::Predicate(pred),
+            ..
+        }
+        | EffectManaYield::RestrictedCounted {
+            restriction: ManaRestriction::Predicate(pred),
+            ..
+        } if pred.spend_rider.is_none() => {
+            pred.spend_rider = Some(rider);
+            pred.canonicalize();
+            true
+        }
+        _ => {
+            let restriction =
+                ManaRestriction::Predicate(ManaSpendPredicate::from_spend_rider(rider));
+            try_apply_mana_restriction_to_yield(yield_kind, restriction)
+        }
     }
 }

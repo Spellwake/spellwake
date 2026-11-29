@@ -778,6 +778,9 @@ fn gate3_headless_four_player_corpus_execution_smoke() {
                 BodyTarget::Object {
                     zone: spellwake_engine::program::TargetZone::Battlefield,
                     filter,
+                }
+                | BodyTarget::SpellOrPermanent {
+                    permanent: filter, ..
                 } if filter == spellwake_engine::program::ObjectFilter::creature()
                     || filter == spellwake_engine::program::ObjectFilter::any() =>
                 {
