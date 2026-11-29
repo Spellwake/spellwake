@@ -896,7 +896,7 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
     // Verify exact 7-slot drop committed (`quarterly-real-game-v5`) and `check_quarterly_drop_source` passed at COMMIT!
     let drops = c
         .query(
-            "SELECT set_id, quantity::text, policy_ref FROM app.supply_drop WHERE season_id=$1 ORDER BY quantity DESC",
+            "SELECT set_id, quantity::text AS quantity_text, policy_ref FROM app.supply_drop WHERE season_id=$1 ORDER BY quantity DESC, set_id ASC",
             &[&season],
         )
         .await?;
