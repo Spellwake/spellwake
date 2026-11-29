@@ -2915,11 +2915,6 @@ fn v2_wave8_compositional_grammar_deep_ir_assertions() {
             "Whenever Anje, Maid of Dishonor and/or one or more other Vampires you control enter, create a Blood token. This ability triggers only once each turn.\n{2}, Sacrifice another creature or a Blood token: Each opponent loses 2 life and you gain 2 life.",
         ),
         (
-            "Trespasser's Curse",
-            "Enchantment - Aura Curse",
-            "Enchant player\nWhenever a creature enchanted player controls enters, that player loses 1 life and you gain 1 life.",
-        ),
-        (
             "Diffusion Sliver",
             "Creature - Sliver",
             "Whenever a Sliver creature you control becomes the target of a spell or ability an opponent controls, counter that spell or ability unless its controller pays {2}.",
@@ -8320,4 +8315,36 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             && !ransack_json.contains("\"owner\":\"Default\""),
         "Ransack must use ZoneOwner::ItsOwner for `on top of the library`: {ransack_json}"
     );
+
+    // 14. `Curse of Conformity` and `Trespasser's Curse` must fail closed until Stage 4B adds true
+    // EnchantedPlayer controller semantics (must NOT mis-scope `enchanted player controls` to
+    // ControllerRelation::Opponent in multiplayer).
+    for (name, oracle_text) in [
+        (
+            "Curse of Conformity",
+            "Enchant player\nNonlegendary creatures enchanted player controls have base power and toughness 3/3 and lose all creature types.",
+        ),
+        (
+            "Trespasser's Curse",
+            "Enchant player\nWhenever a creature enchanted player controls enters, that player loses 1 life and you gain 1 life.",
+        ),
+    ] {
+        let curse = compile_card_v2(
+            &CardInput {
+                oracle_id: "v2-test-curse-fail-closed",
+                name,
+                layout: "normal",
+                faces: vec![FaceInput {
+                    name,
+                    type_line: "Enchantment - Aura Curse",
+                    oracle_text,
+                }],
+            },
+            &vocab,
+        );
+        assert!(
+            !curse.strictly_compiled,
+            "{name} must fail closed until EnchantedPlayer controller relation exists, got: {curse:#?}"
+        );
+    }
 }

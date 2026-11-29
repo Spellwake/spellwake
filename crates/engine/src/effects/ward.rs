@@ -149,7 +149,8 @@ impl EffectWindow {
             return Err(EffectError::InconsistentProgram);
         };
         let target = match &member.related {
-            TriggerRelated::TargetingEntry(target) | TriggerRelated::SpellCopied(target) => *target,
+            TriggerRelated::TargetingEntry(target)
+            | TriggerRelated::SpellCopied { entry: target, .. } => *target,
             TriggerRelated::SpellCast(cast) => cast.entry(),
             _ => return Err(EffectError::InconsistentProgram),
         };

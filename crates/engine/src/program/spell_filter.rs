@@ -404,7 +404,11 @@ impl SpellFilter {
     /// Match card types alone (used when only copiable card types are available, e.g. spell copies).
     #[must_use]
     pub(crate) fn matches_card_types(self, types: &BTreeSet<CardType>) -> bool {
-        self.object.matches_card_types_only(types)
+        self.cast_zone == SpellCastZoneFilter::Any
+            && self.target_shape == SpellTargetShape::Any
+            && self.ordinal_this_turn.is_none()
+            && self.special == SpellSpecialFilter::None
+            && self.object.matches_card_types_only(types)
     }
 
     /// Match the static appearance of a cast spell (types, supertypes, subtypes, colors, historic).

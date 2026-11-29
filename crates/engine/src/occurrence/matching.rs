@@ -2466,7 +2466,10 @@ pub(super) fn match_trigger_event(
                 members.push(TriggerCauseMember {
                     occurrence: occurrence.id,
                     related_player: Some(*copying_player),
-                    related: TriggerRelated::SpellCopied(*entry),
+                    related: TriggerRelated::SpellCopied {
+                        entry: *entry,
+                        card_types: copiable_card_types.clone(),
+                    },
                 });
             }
             RulesOccurrence::CastCompleted(cast) => {

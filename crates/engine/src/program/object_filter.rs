@@ -3259,6 +3259,14 @@ impl ObjectFilter {
                 || c.color != ObjectColorFilter::Any
                 || !c.required_supertypes.is_empty()
                 || !c.forbidden_supertypes.is_empty()
+                || c.power != PowerFilter::Any
+                || c.toughness != ToughnessFilter::Any
+                || c.mana_value != ManaValueFilter::Any
+                || c.combat != CombatFilter::Any
+                || c.tapped.is_some()
+                || c.token.is_some()
+                || c.keyword.is_some()
+                || c.forbidden_keyword.is_some()
                 || c.flags.contains(ObjectFilterFlags::HISTORIC)
                 || c.flags.contains(ObjectFilterFlags::NON_HISTORIC)
                 || c.flags.contains(ObjectFilterFlags::HAS_ADVENTURE)

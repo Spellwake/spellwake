@@ -7647,7 +7647,18 @@ fn lower_trigger_modifier_into_program(
                 v2::TriggerModifierKind::AdditionalOnCombatDamageToPlayer => {
                     let types = filter.all_types.union(filter.any_types);
                     let types_ok = types.is_empty() || types == AstCardTypeMask::CREATURE;
-                    let ctrl_ok = matches!(filter.controller, None | Some(ControllerRelation::You));
+                    let source_controller = match filter.controller {
+                        None => ControllerFilter::Any,
+                        Some(ControllerRelation::You) => ControllerFilter::You,
+                        Some(ControllerRelation::Opponent | ControllerRelation::Opponents) => {
+                            ControllerFilter::Opponent
+                        }
+                        _ => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:static-trigger-modifier-damage-source-filter",
+                            ));
+                        }
+                    };
                     let no_extra = filter.forbidden_types.is_empty()
                         && filter.required_supertypes.is_empty()
                         && filter.forbidden_supertypes.is_empty()
@@ -7669,7 +7680,7 @@ fn lower_trigger_modifier_into_program(
                         && !filter.any_card
                         && !filter.any_spell
                         && !filter.is_ability;
-                    if !(types_ok && ctrl_ok && no_extra) {
+                    if !(types_ok && no_extra) {
                         return Err(LoweringError::Unsupported(
                             "v2:static-trigger-modifier-damage-source-filter",
                         ));
@@ -7678,6 +7689,7 @@ fn lower_trigger_modifier_into_program(
                         TriggerMultiplierEvent::DealsDamage {
                             combat_only: true,
                             to_player_only: true,
+                            source_controller,
                         },
                         false,
                     )

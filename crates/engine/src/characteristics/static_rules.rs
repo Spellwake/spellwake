@@ -795,6 +795,7 @@ pub enum TriggerMultiplierEvent {
     DealsDamage {
         combat_only: bool,
         to_player_only: bool,
+        source_controller: crate::program::ControllerFilter,
     },
     /// Disjunction of multiplier cause events (Gandalf the White: enters OR leaves).
     AnyOf(Vec<TriggerMultiplierEvent>),

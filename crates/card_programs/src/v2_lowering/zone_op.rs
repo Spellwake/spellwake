@@ -1176,76 +1176,6 @@ fn lower_search_library(
     }
     let destination = lower_search_destination(to, modifiers, actor, source)?;
 
-    // Multi-clause library searches ("a white card, a blue card, ... and a green card") whose
-    // filter is a pure `AnyOf` with >2 branches lower to sequential `SearchLibrary` instructions
-    // when each branch finds up to one card into an order-independent non-library destination.
-    if let Some((branches, subj_count)) = extract_search_multi_any_of(subject) {
-        let eff_count = count.or(subj_count);
-        let single_per_branch = !exact
-            && eff_count
-                .is_none_or(|cs| !cs.any_number && value::lower_value_const(&cs.count) == Some(1));
-        let dest_order_independent = matches!(
-            destination,
-            SearchDestination::Hand
-                | SearchDestination::Graveyard
-                | SearchDestination::Exile { .. }
-                | SearchDestination::Battlefield { .. }
-        );
-        if single_per_branch && dest_order_independent {
-            let searcher_for_count = if is_multi_player_ref(actor) {
-                ResolvingPlayer::LoopPlayer
-            } else {
-                atoms::lower_resolving_player(actor, acc, ctx)?
-            };
-            let search_count =
-                lower_search_count(eff_count, exact, source, searcher_for_count, acc, ctx)?;
-            let mut branch_matchers = Vec::with_capacity(branches.len());
-            for branch in branches {
-                let branch_subj = v2::SubjectRef::Group(Box::new(branch.clone()));
-                let (matcher, b_count, b_pair) = lower_search_matcher(&branch_subj, acc, ctx)?;
-                if b_count.is_some() || b_pair.is_some() {
-                    return Err(LoweringError::Unsupported("v2:filter:pred:any-of-arity"));
-                }
-                branch_matchers.push(matcher);
-            }
-            let dest_zone = search_dest_zone_kind(destination);
-            let mut instructions = Vec::with_capacity(branch_matchers.len());
-            for matcher in branch_matchers {
-                instructions.push(Instruction::SearchLibrary {
-                    filter: Box::new(LibrarySearch {
-                        searcher: searcher_for_count,
-                        source,
-                        matcher,
-                        mana_value: None,
-                        count: search_count.clone(),
-                        pair_constraint: None,
-                        destination,
-                        reveal,
-                    }),
-                });
-            }
-            if is_multi_player_ref(actor) {
-                let group_sel = atoms::lower_player_ref(actor, acc, ctx)?;
-                acc.push(Instruction::ForEachPlayerQuery {
-                    selector: Box::new(group_sel),
-                    bind_player: BindingId::LOOP_PLAYER,
-                    body: Box::new(ExecutableBody::new(BodyTarget::None, instructions)),
-                });
-            } else {
-                for ins in instructions {
-                    acc.push(ins);
-                }
-            }
-            if let Some(zk) = dest_zone {
-                ctx.last_zone_put = Some((
-                    zk,
-                    crate::v2_lowering::ctx::ZonePutTracker::LastActionSucceeded,
-                ));
-            }
-            return Ok(());
-        }
-    }
-
     let (matcher, subj_count, pair_constraint) = lower_search_matcher(subject, acc, ctx)?;
     let eff_count = count.or(subj_count);
 
@@ -2593,7 +2523,7 @@ fn build_source_query(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ObjectQuery> {
     effect::register_subject_filter_player_targets(subject, acc, ctx)?;
-    let mut query = if let Some((branches, _)) = extract_search_multi_any_of(subject) {
+    let mut query = if let Some(branches) = extract_union_any_of_branches(subject) {
         let mut parts = Vec::with_capacity(branches.len());
         for branch in branches {
             if from.is_empty() {
@@ -3519,14 +3449,12 @@ fn try_named_search_matcher(
     Ok(None)
 }
 
-fn extract_search_multi_any_of(
-    subject: &v2::SubjectRef,
-) -> Option<(&[v2::ObjectFilter], Option<&v2::CountSpec>)> {
-    let (f, count_opt) = match subject {
-        v2::SubjectRef::Counted { filter: f, count } => (f.as_ref(), Some(count)),
-        v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Group(f) => {
-            (f.as_ref(), None)
-        }
+fn extract_union_any_of_branches(subject: &v2::SubjectRef) -> Option<&[v2::ObjectFilter]> {
+    let f = match subject {
+        v2::SubjectRef::Counted { filter: f, .. }
+        | v2::SubjectRef::Each(f)
+        | v2::SubjectRef::All(f)
+        | v2::SubjectRef::Group(f) => f.as_ref(),
         _ => return None,
     };
     if f.predicates.len() != 1 {
@@ -3546,7 +3474,7 @@ fn extract_search_multi_any_of(
         && !rest.any_spell
         && !rest.is_ability
     {
-        Some((branches.as_slice(), count_opt))
+        Some(branches.as_slice())
     } else {
         None
     }

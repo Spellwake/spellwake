@@ -9031,14 +9031,8 @@ fn stage4a_mega_wave_a4_10_free_cast_doubler_any_number_pay_life_and_counters_li
         Some(("3", "1")),
         "Flash\nFlying\nCycling {2}{U}\nWhen you cycle this card, counter target activated or triggered ability you don't control.",
     );
-    let _conflux = compile_card(
-        &vocab,
-        "Conflux",
-        "Sorcery",
-        Some("{3}{W}{U}{B}{R}{G}"),
-        None,
-        "Search your library for a white card, a blue card, a black card, a red card, and a green card. Reveal those cards, put them into your hand, then shuffle.",
-    );
+    // Note: Conflux intentionally fails closed (`v2:filter:pred:any-of-arity`) until Stage 4B
+    // separates conjunctive multi-clause searches from disjunctive AnyOf searches in IR.
     let _sanctifier = compile_card(
         &vocab,
         "Sanctifier en-Vec",
@@ -11012,4 +11006,668 @@ fn stage4a_adversarial_remediation_live_gameplay() {
     assert_eq!(object(&game_b, 5).tapped(), Some(true));
     assert_eq!(object(&game_b, 6).tapped(), Some(true));
     assert_eq!(object(&game_b, 7).tapped(), Some(false));
+}
+
+#[test]
+fn stage4a_gate4a_blocker_regression_live_gameplay() {
+    let vocab = test_vocab();
+
+    // Blocker 1: Search for Glory (disjunctive 3-way `or` tutor) must fail closed, never lower as a 3-card tutor.
+    assert!(
+        try_compile_card(
+            &vocab,
+            "Search for Glory",
+            "Sorcery",
+            Some("{2}{W}"),
+            None,
+            "Search your library for a snow permanent card, a legendary card, or a Saga card, reveal it, put it into your hand, then shuffle.",
+        )
+        .is_err(),
+        "Search for Glory must fail closed on 3-way AnyOf search instead of tutoring 3 cards"
+    );
+    assert!(
+        try_compile_card(
+            &vocab,
+            "Monument to Perfection",
+            "Artifact",
+            Some("{2}"),
+            None,
+            "{3}, {T}: Search your library for a basic land card, a Sphere card, or a Locus card, reveal it, put it into your hand, then shuffle.",
+        )
+        .is_err(),
+        "Monument to Perfection must fail closed on 3-way AnyOf search"
+    );
+
+    // Blocker 3: Curse of Conformity must fail closed (must NOT mis-scope `enchanted player controls` to Opponent).
+    assert!(
+        try_compile_card(
+            &vocab,
+            "Curse of Conformity",
+            "Enchantment \u{2014} Aura Curse",
+            Some("{4}{W}"),
+            None,
+            "Enchant player\nNonlegendary creatures enchanted player controls have base power and toughness 3/3 and lose all creature types.",
+        )
+        .is_err(),
+        "Curse of Conformity must fail closed until EnchantedPlayer controller semantics exist"
+    );
+
+    // Blocker 2: Trigger doublers must enforce event-source controller AND SpellCopied filter/copier!
+    let naban = compile_card(
+        &vocab,
+        "Wizard ETB Doubler Test",
+        "Legendary Creature \u{2014} Human Wizard",
+        Some("{1}{U}"),
+        Some(("2", "1")),
+        "If a Wizard you control entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+    );
+    let wizard_watcher = compile_card(
+        &vocab,
+        "Wizard Watcher",
+        "Enchantment",
+        Some("{W}"),
+        None,
+        "Whenever a Wizard enters, you gain 1 life.",
+    );
+    let simple_wizard = compile_card(
+        &vocab,
+        "Simple Wizard",
+        "Creature \u{2014} Human Wizard",
+        Some("{U}"),
+        Some(("1", "1")),
+        "",
+    );
+    let wulfgar = compile_card(
+        &vocab,
+        "Wulfgar Test",
+        "Legendary Creature \u{2014} Human Warrior",
+        Some("{3}{R}{G}"),
+        Some(("4", "4")),
+        "If a creature you control attacking causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+    );
+    let attack_watcher = compile_card(
+        &vocab,
+        "Attack Watcher",
+        "Enchantment",
+        Some("{W}"),
+        None,
+        "Whenever a creature attacks, you gain 1 life.",
+    );
+    let felix = compile_card(
+        &vocab,
+        "Felix Test",
+        "Legendary Creature \u{2014} Human Rogue",
+        Some("{2}{B}{G}{U}"),
+        Some(("5", "4")),
+        "If a creature you control dealing combat damage to a player causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+    );
+    let combat_dmg_watcher = compile_card(
+        &vocab,
+        "Combat Damage Watcher",
+        "Enchantment",
+        Some("{W}"),
+        None,
+        "Whenever a creature deals combat damage to a player, you gain 1 life.",
+    );
+    let veyran = compile_card(
+        &vocab,
+        "Veyran Test",
+        "Legendary Creature \u{2014} Human Wizard",
+        Some("{1}{U}{R}"),
+        Some(("2", "2")),
+        "If you casting or copying an instant or sorcery spell causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+    );
+    let spell_watcher = compile_card(
+        &vocab,
+        "Spell Watcher",
+        "Enchantment",
+        Some("{W}"),
+        None,
+        "Whenever a player casts or copies an instant or sorcery spell, you gain 1 life.",
+    );
+    let ping_instant = compile_card(
+        &vocab,
+        "Tiny Instant",
+        "Instant",
+        Some("{U}"),
+        None,
+        "You gain 1 life.",
+    );
+    let copy_instant = compile_card(
+        &vocab,
+        "Twincast Test",
+        "Instant",
+        Some("{U}{U}"),
+        None,
+        "Copy target instant or sorcery spell.",
+    );
+    let haste_bear = compile_card(
+        &vocab,
+        "Haste Bear",
+        "Creature \u{2014} Bear",
+        Some("{1}{R}"),
+        Some(("2", "2")),
+        "Haste",
+    );
+
+    // --- Part A: Naban (Enters) & Veyran (SpellCast + SpellCopied) ---
+    let mut game_a = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: naban,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wizard_watcher,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: simple_wizard.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: simple_wizard,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: veyran,
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: spell_watcher,
+            },
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: ping_instant.clone(),
+            },
+            SeedCard {
+                card: CardId(8),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: ping_instant,
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: copy_instant.clone(),
+            },
+            SeedCard {
+                card: CardId(10),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: copy_instant,
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 6), (BOB, ManaType::Blue, 6)],
+        8,
+    );
+
+    let flush_triggers = |mut g: GameState| -> GameState {
+        while let Some(RuleFrame::Triggers(order)) = g.pending_decision().map(|p| p.frame().clone())
+        {
+            g = reply(&g, DecisionReply::OrderTriggers(order.instances().to_vec()));
+        }
+        g
+    };
+
+    // 1. Naban positive: Alice casts Simple Wizard (#3) -> Wizard Watcher triggers TWICE (+2 life).
+    let alice_life_0 = life(&game_a, ALICE);
+    game_a = advance(
+        &game_a,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game_a, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_a = flush_triggers(resolve_top(&game_a)); // Wizard enters -> 2 triggers on stack
+    assert_eq!(
+        game_a.execution().window().entries().len(),
+        2,
+        "Naban must double Alice's Wizard Watcher when Alice's Wizard enters"
+    );
+    game_a = resolve_top(&game_a);
+    game_a = resolve_top(&game_a);
+    assert_eq!(life(&game_a, ALICE), alice_life_0.plus(&2.into()));
+
+    // 2. Veyran positive (Cast + Copy): Alice casts Tiny Instant (#7) -> Spell Watcher triggers TWICE (+2).
+    //    Before Tiny Instant resolves, Alice casts Twincast Test (#9) targeting Tiny Instant:
+    //    casting Twincast triggers Spell Watcher TWICE (+2), and Twincast copying Tiny Instant triggers TWICE (+2)!
+    let alice_life_1 = life(&game_a, ALICE);
+    game_a = flush_triggers(
+        advance(
+            &game_a,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: object(&game_a, 7).id(),
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Blue, 1)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state(),
+    );
+    // Stack: [Tiny Instant, Trigger, Trigger]
+    assert_eq!(
+        game_a.execution().window().entries().len(),
+        3,
+        "Veyran must double Spell Watcher when Alice casts Tiny Instant"
+    );
+    let tiny_instant_entry = game_a.execution().window().entries()[0].id();
+    game_a = resolve_top(&game_a);
+    game_a = resolve_top(&game_a);
+    assert_eq!(life(&game_a, ALICE), alice_life_1.plus(&2.into()));
+
+    // Alice casts Twincast (#9) targeting Tiny Instant on stack -> 2 cast triggers, then resolving Twincast
+    // creates a spell copy -> 2 copy triggers!
+    let alice_life_2 = life(&game_a, ALICE);
+    game_a = flush_triggers(
+        advance(
+            &game_a,
+            ALICE,
+            GameCommand::CastWithResources {
+                spell: object(&game_a, 9).id(),
+                target: Some(TargetRef::Stack(tiny_instant_entry)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Blue, 2)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state(),
+    );
+    // Stack: [Tiny Instant, Twincast, Trigger, Trigger]
+    assert_eq!(game_a.execution().window().entries().len(), 4);
+    game_a = resolve_top(&game_a); // cast trigger 1
+    game_a = resolve_top(&game_a); // cast trigger 2
+    assert_eq!(life(&game_a, ALICE), alice_life_2.plus(&2.into()));
+    game_a = flush_triggers(resolve_top(&game_a)); // Twincast resolves -> copies Tiny Instant -> 2 copy triggers!
+    // Stack: [Tiny Instant, Tiny Instant Copy, Copy Trigger 1, Copy Trigger 2]
+    assert_eq!(
+        game_a.execution().window().entries().len(),
+        4,
+        "Veyran must double Spell Watcher when Alice copies an instant spell"
+    );
+    while !game_a.execution().window().entries().is_empty() {
+        game_a = resolve_top(&game_a);
+    }
+    // +2 (cast triggers) + 2 (copy triggers) + 1 (copy resolves) + 1 (original resolves) = +6
+    assert_eq!(life(&game_a, ALICE), alice_life_2.plus(&6.into()));
+
+    // 3. Veyran NEGATIVE (Bob casts & Bob copies): Bob casts Tiny Instant (#8) and Bob copies it (#10).
+    //    Alice's Veyran MUST NOT double either Bob's cast or Bob's copy!
+    let alice_life_3 = life(&game_a, ALICE);
+    game_a = pass(&game_a); // Priority to Bob
+    game_a = flush_triggers(
+        advance(
+            &game_a,
+            BOB,
+            GameCommand::CastWithResources {
+                spell: object(&game_a, 8).id(),
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Blue, 1)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state(),
+    );
+    // Stack: [Bob Tiny Instant, 1 Trigger (NOT 2!)]
+    assert_eq!(
+        game_a.execution().window().entries().len(),
+        2,
+        "Veyran MUST NOT double Spell Watcher when opponent Bob casts an instant"
+    );
+    let bob_tiny_entry = game_a.execution().window().entries()[0].id();
+    game_a = resolve_top(&game_a); // 1 trigger resolves (+1)
+    assert_eq!(life(&game_a, ALICE), alice_life_3.plus(&1.into()));
+
+    // Bob casts Twincast (#10) targeting Bob's Tiny Instant -> 1 cast trigger, then 1 copy trigger!
+    game_a = pass(&game_a); // Priority to Bob
+    game_a = flush_triggers(
+        advance(
+            &game_a,
+            BOB,
+            GameCommand::CastWithResources {
+                spell: object(&game_a, 10).id(),
+                target: Some(TargetRef::Stack(bob_tiny_entry)),
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Blue, 2)]),
+                    ..Default::default()
+                },
+            },
+        )
+        .into_state(),
+    );
+    assert_eq!(
+        game_a.execution().window().entries().len(),
+        3,
+        "Veyran MUST NOT double Spell Watcher when opponent Bob casts Twincast"
+    );
+    game_a = resolve_top(&game_a); // 1 cast trigger (+1)
+    game_a = flush_triggers(resolve_top(&game_a)); // Bob's Twincast resolves -> copies Tiny Instant -> ONLY 1 copy trigger!
+    assert_eq!(
+        game_a.execution().window().entries().len(),
+        3,
+        "Veyran MUST NOT double Spell Watcher when opponent Bob copies an instant"
+    );
+    while !game_a.execution().window().entries().is_empty() {
+        game_a = resolve_top(&game_a);
+    }
+    assert_eq!(
+        life(&game_a, ALICE),
+        alice_life_3.plus(&3.into()),
+        "Alice must gain exactly 3 life total (1 + 1 + 1, zero doublings) from Bob's casts and copy"
+    );
+
+    // 4. Naban NEGATIVE: advance to Bob's PrecombatMain, give Bob a blue mana via Island? Wait:
+    //    instead check Bob's Wizard entering on Bob's turn by seeding Bob an Island!
+    let island = compile_card(
+        &vocab,
+        "Island",
+        "Basic Land \u{2014} Island",
+        None,
+        None,
+        "{T}: Add {U}.",
+    );
+    let mut game_naban_neg = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compile_card(
+                    &vocab,
+                    "Wizard ETB Doubler Test",
+                    "Legendary Creature \u{2014} Human Wizard",
+                    Some("{1}{U}"),
+                    Some(("2", "1")),
+                    "If a Wizard you control entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.",
+                ),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: compile_card(
+                    &vocab,
+                    "Wizard Watcher",
+                    "Enchantment",
+                    Some("{W}"),
+                    None,
+                    "Whenever a Wizard enters, you gain 1 life.",
+                ),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Hand,
+                program: compile_card(
+                    &vocab,
+                    "Simple Wizard",
+                    "Creature \u{2014} Human Wizard",
+                    Some("{U}"),
+                    Some(("1", "1")),
+                    "",
+                ),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: island,
+            },
+        ],
+        &[],
+        8,
+    );
+    while !(game_naban_neg.execution().window().active_player() == BOB
+        && game_naban_neg.turn().expect("turn").position().step == Step::PrecombatMain
+        && matches!(
+            game_naban_neg.execution().window().phase(),
+            WindowPhase::Priority(PriorityPhase::Ready { holder }) if holder == BOB
+        ))
+    {
+        if matches!(
+            game_naban_neg.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(_))
+        ) {
+            game_naban_neg = reply(&game_naban_neg, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            game_naban_neg = pass(&game_naban_neg);
+        }
+    }
+    let island_id = object(&game_naban_neg, 4).id();
+    let island_mana = game_naban_neg
+        .execution()
+        .current_characteristics(island_id)
+        .unwrap()
+        .unwrap()
+        .printed_text
+        .mana
+        .first()
+        .expect("Island mana")
+        .id;
+    game_naban_neg = advance(
+        &game_naban_neg,
+        BOB,
+        GameCommand::ActivateMana {
+            source: island_id,
+            ability: spellwake_engine::mana::ManaAbilityRef::Printed(island_mana),
+        },
+    )
+    .into_state();
+    let alice_life_naban = life(&game_naban_neg, ALICE);
+    game_naban_neg = advance(
+        &game_naban_neg,
+        BOB,
+        GameCommand::CastWithResources {
+            spell: object(&game_naban_neg, 3).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game_naban_neg = resolve_top(&game_naban_neg); // Bob's Wizard enters -> ONLY 1 trigger!
+    assert_eq!(
+        game_naban_neg.execution().window().entries().len(),
+        1,
+        "Naban MUST NOT double Alice's Wizard Watcher when opponent Bob's Wizard enters"
+    );
+    game_naban_neg = resolve_top(&game_naban_neg);
+    assert_eq!(
+        life(&game_naban_neg, ALICE),
+        alice_life_naban.plus(&1.into())
+    );
+
+    // --- Part B: Wulfgar (Attacks) & Felix Five-Boots (CombatDamageToPlayer) positive + negative ---
+    let mut game_b = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: wulfgar,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: attack_watcher,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: felix,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: combat_dmg_watcher,
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: haste_bear.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: haste_bear,
+            },
+        ],
+        &[],
+        8,
+    );
+
+    // 5. Wulfgar + Felix POSITIVE: Alice attacks Bob with Haste Bear (#5) (unblocked).
+    //    Attack Watcher triggers TWICE (+2) and Combat Damage Watcher triggers TWICE (+2)!
+    let alice_bear_id = object(&game_b, 5).id();
+    let alice_life_b0 = life(&game_b, ALICE);
+    while !matches!(
+        game_b.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        game_b = pass(&game_b);
+    }
+    game_b = flush_triggers(reply(
+        &game_b,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: alice_bear_id,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    ));
+    assert_eq!(
+        game_b.execution().window().entries().len(),
+        2,
+        "Wulfgar must double Attack Watcher when Alice's creature attacks"
+    );
+    game_b = resolve_top(&game_b);
+    game_b = resolve_top(&game_b);
+    assert_eq!(life(&game_b, ALICE), alice_life_b0.plus(&2.into()));
+
+    // Advance through blockers (Bob declines) to combat damage -> Felix doubles Combat Damage Watcher (+2)!
+    let alice_life_b1 = life(&game_b, ALICE);
+    while !matches!(
+        game_b.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Blockers(_)
+        ))
+    ) {
+        game_b = pass(&game_b);
+    }
+    game_b = flush_triggers(reply(&game_b, DecisionReply::DeclareBlockers(vec![])));
+    while game_b.execution().window().entries().is_empty() {
+        game_b = flush_triggers(pass(&game_b));
+    }
+    assert_eq!(
+        game_b.execution().window().entries().len(),
+        2,
+        "Felix Five-Boots must double Combat Damage Watcher when Alice's creature deals combat damage"
+    );
+    game_b = resolve_top(&game_b);
+    game_b = resolve_top(&game_b);
+    assert_eq!(life(&game_b, ALICE), alice_life_b1.plus(&2.into()));
+
+    // 6. Wulfgar + Felix NEGATIVE: advance to Bob's Declare Attackers. Bob attacks Alice with Bob's Bear (#6).
+    //    Attack Watcher triggers ONLY ONCE (+1) and Combat Damage Watcher triggers ONLY ONCE (+1)!
+    let bob_bear_id = object(&game_b, 6).id();
+    while !(game_b.execution().window().active_player() == BOB
+        && matches!(
+            game_b.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ))
+    {
+        if matches!(
+            game_b.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            game_b = reply(&game_b, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            game_b = pass(&game_b);
+        }
+    }
+    let alice_life_b2 = life(&game_b, ALICE);
+    game_b = flush_triggers(reply(
+        &game_b,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: bob_bear_id,
+            defender: ALICE,
+            defending_planeswalker: None,
+        }]),
+    ));
+    assert_eq!(
+        game_b.execution().window().entries().len(),
+        1,
+        "Wulfgar MUST NOT double Attack Watcher when opponent Bob's creature attacks"
+    );
+    game_b = resolve_top(&game_b);
+    assert_eq!(life(&game_b, ALICE), alice_life_b2.plus(&1.into()));
+
+    // Alice declares no blockers -> Bob's 2/2 deals 2 combat damage to Alice (-2) -> Combat Damage Watcher triggers ONCE (+1)!
+    let alice_life_b3 = life(&game_b, ALICE);
+    while !matches!(
+        game_b.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Blockers(_)
+        ))
+    ) {
+        game_b = pass(&game_b);
+    }
+    game_b = flush_triggers(reply(&game_b, DecisionReply::DeclareBlockers(vec![])));
+    while game_b.execution().window().entries().is_empty() {
+        game_b = flush_triggers(pass(&game_b));
+    }
+    assert_eq!(
+        game_b.execution().window().entries().len(),
+        1,
+        "Felix Five-Boots MUST NOT double Combat Damage Watcher when opponent Bob's creature deals combat damage"
+    );
+    game_b = resolve_top(&game_b);
+    assert_eq!(
+        life(&game_b, ALICE),
+        alice_life_b3.minus(&2.into()).plus(&1.into()),
+        "Alice must lose 2 from combat damage and gain exactly 1 (NOT 2) from Combat Damage Watcher"
+    );
 }

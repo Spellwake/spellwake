@@ -69,10 +69,6 @@ const CTRL_EARLY: &[(&[&str], ControllerRelation)] = &[
         &["defending", "player", "controls"],
         ControllerRelation::DefendingPlayer,
     ),
-    (
-        &["enchanted", "player", "controls"],
-        ControllerRelation::Opponent,
-    ),
 ];
 
 const COMBAT_PHRASES: &[(&[&str], CombatState)] = &[

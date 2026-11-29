@@ -966,7 +966,7 @@ impl Bindings {
                                         ),
                                         TriggerRelated::GraveyardReturnPaid { .. }
                                         | TriggerRelated::AbilityForCopy(_)
-                                        | TriggerRelated::SpellCopied(_)
+                                        | TriggerRelated::SpellCopied { .. }
                                         | TriggerRelated::TargetingEntry(_)
                                         | TriggerRelated::TargetedPermanent(_)
                                         | TriggerRelated::DamageSource(_)

@@ -391,7 +391,7 @@ impl Joins {
                         | TriggerRelated::Discard { before, .. } => Some(before.object.id()),
                         TriggerRelated::StatusChange(change) => Some(change.after.id()),
                         TriggerRelated::AbilityForCopy(_)
-                        | TriggerRelated::SpellCopied(_)
+                        | TriggerRelated::SpellCopied { .. }
                         | TriggerRelated::TargetingEntry(_)
                         | TriggerRelated::TargetedPermanent(_)
                         | TriggerRelated::DamageSource(_)
