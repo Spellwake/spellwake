@@ -285,9 +285,7 @@ pub fn select_hidden_system_pool_deck(
         .copied()
         .filter(|d| d.tier == AiDeckTier::Competitive)
         .collect();
-    let chosen_pool = if req.mode == AiSelectionMode::Collection {
-        &competitive
-    } else if !competitive.is_empty() {
+    let chosen_pool = if req.mode == AiSelectionMode::Collection || !competitive.is_empty() {
         &competitive
     } else {
         &base
