@@ -7902,6 +7902,21 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Artifact",
             "{X}, {T}: Change the target of target spell with a single target if that target is you. The new target must be a player. X is twice the mana value of that spell.",
         ),
+        (
+            "Null Chamber",
+            "World Enchantment",
+            "As this enchantment enters, you and an opponent each choose a card name other than a basic land card name.\nSpells with the chosen names can't be cast and lands with the chosen names can't be played.",
+        ),
+        (
+            "Wheel of Sun and Moon",
+            "Enchantment — Aura",
+            "Enchant player\nIf a card would be put into enchanted player's graveyard from anywhere, instead that card is revealed and put on the bottom of that player's library.",
+        ),
+        (
+            "Fearless Swashbuckler",
+            "Creature — Goblin Pirate",
+            "Haste\nWhenever you attack, if a Pirate and a Vehicle attacked this combat, draw three cards, then discard two cards.",
+        ),
     ];
 
     for &(name, type_line, oracle_text) in must_fail_closed {
@@ -7923,4 +7938,91 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "IR-blocked card `{name}` MUST fail closed (no lossy proxy/discard), got: {card:#?}"
         );
     }
+
+    // Round 11 positive deep-IR guards:
+    // 1. `Thornbow Archer` binds inner actor to `PlayerRef::ThatPlayer` inside `ForEach(Player(EachOpponent))`
+    let thornbow = compile_card_v2(
+        &CardInput {
+            oracle_id: "Thornbow Archer",
+            name: "Thornbow Archer",
+            layout: "normal",
+            faces: vec![FaceInput {
+                name: "Thornbow Archer",
+                type_line: "Creature — Elf Archer",
+                oracle_text: "Whenever this creature attacks, each opponent who doesn't control an Elf loses 1 life.",
+            }],
+        },
+        &vocab,
+    );
+    assert!(
+        thornbow.strictly_compiled,
+        "Thornbow Archer must compile strictly"
+    );
+    assert!(
+        matches!(
+            thornbow.faces[0].abilities.as_slice(),
+            [Ability::Triggered { body, .. }]
+                if matches!(
+                    body.as_slice(),
+                    [Effect::ForEach {
+                        over: ForEachDomain::Player(PlayerRef::EachOpponent),
+                        body: loop_body,
+                    }] if matches!(
+                        loop_body.as_slice(),
+                        [Effect::BranchCondition {
+                            then_body,
+                            ..
+                        }] if matches!(
+                            then_body.as_slice(),
+                            [Effect::AdjustLife {
+                                player: PlayerRef::ThatPlayer,
+                                amount: ValueExpr::Const(1),
+                                op: LifeOp::Lose,
+                            }]
+                        )
+                    )
+                )
+        ),
+        "Thornbow Archer inner life-loss actor must be ThatPlayer, got: {:#?}",
+        thornbow.faces[0].abilities
+    );
+
+    // 2. `Louisoix's Sacrifice` emits a single disjunctive `TargetObject` with `FilterPredicate::AnyOf`
+    //    (NOT a 2-target conjunctive `SubjectRef::Compound`).
+    let louisoix = compile_card_v2(
+        &CardInput {
+            oracle_id: "Louisoix's Sacrifice",
+            name: "Louisoix's Sacrifice",
+            layout: "normal",
+            faces: vec![FaceInput {
+                name: "Louisoix's Sacrifice",
+                type_line: "Instant",
+                oracle_text: "As an additional cost to cast this spell, sacrifice a legendary creature or pay {2}.\nCounter target activated ability, triggered ability, or noncreature spell.",
+            }],
+        },
+        &vocab,
+    );
+    assert!(
+        louisoix.strictly_compiled,
+        "Louisoix's Sacrifice must compile strictly"
+    );
+    assert!(
+        matches!(
+            louisoix.faces[0].spell_effects.as_slice(),
+            [Effect::ZoneOp {
+                op: ZoneOpKind::CounterSpell { unless_pay: None },
+                subject: SubjectRef::TargetObject {
+                    filter,
+                    count: spellwake_oracle_compiler::v2::ir::TargetCount::Exact(1),
+                    another: false,
+                },
+                ..
+            }] if matches!(
+                filter.predicates.as_slice(),
+                [FilterPredicate::AnyOf(branches)] if branches.len() == 2
+            )
+        ),
+        "Louisoix's Sacrifice must emit single TargetObject with FilterPredicate::AnyOf, got: {:#?}",
+        louisoix.faces[0].spell_effects
+    );
 }

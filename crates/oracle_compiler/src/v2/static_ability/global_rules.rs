@@ -67,20 +67,6 @@ pub(super) fn parse_global_static_ability(
         });
     }
     ts.restore(cp);
-    if ts.eat_phrase(&[
-        "lands", "with", "the", "chosen", "names", "can't", "be", "played",
-    ]) {
-        return Ok(StaticAbility::CantCastSpellsMatching {
-            player: PlayerRef::EachPlayer,
-            filter: ObjectFilter {
-                any_types: CardTypeMask::LAND,
-                predicates: vec![FilterPredicate::OfChosenName],
-                ..Default::default()
-            },
-            condition,
-        });
-    }
-    ts.restore(cp);
 
     // 2b. `For each <flt>, <player assign-damage-as-unblocked clause>` (`Invasion of Ikoria`, `Ruxa`, `Siege Behemoth`)
     if ts.eat_phrase(&["for", "each"])

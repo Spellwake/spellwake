@@ -2567,58 +2567,6 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                 None
             };
             if ts.eat_comma() {
-                // Passive `instead <subj> is revealed and put on the bottom of <library>` (`Wheel of Sun and Moon`)
-                let pcp = ts.checkpoint();
-                if ts.eat_word("instead")
-                    && let Ok(card_ref) = try_parse(ts, parse_subject_ref)
-                    && ts.eat_phrase(&["is", "revealed", "and", "put", "on"])
-                    && ts.eat_phrase(&["the", "bottom", "of"])
-                    && let Ok(lib) = try_parse(ts, crate::v2::filter::parse_zone_ref)
-                    && eat_period_eof(ts)
-                {
-                    return Ok(wrap_while_cond(
-                        not_cycled_cond,
-                        Replacement::EventInstead {
-                            event: TriggerEvent::ZoneChange {
-                                from,
-                                exclude_from: None,
-                                to: Some(ZoneKind::Graveyard),
-                                subject: subj,
-                            },
-                            instead: vec![
-                                crate::v2::ir::Effect::ZoneOp {
-                                    actor: PlayerRef::ThatPlayer,
-                                    op: crate::v2::ir::ZoneOpKind::Reveal,
-                                    subject: card_ref.clone(),
-                                    from: Vec::new(),
-                                    to: None,
-                                    modifiers: crate::v2::ir::EntryModifiers::default(),
-                                    except: None,
-                                    count: None,
-                                },
-                                crate::v2::ir::Effect::ZoneOp {
-                                    actor: PlayerRef::ThatPlayer,
-                                    op: crate::v2::ir::ZoneOpKind::Move,
-                                    subject: card_ref,
-                                    from: Vec::new(),
-                                    to: Some(crate::v2::ir::ZoneDest {
-                                        zone: lib.zone,
-                                        owner: lib.owner,
-                                        library_position: Some(
-                                            crate::v2::ir::LibraryPosition::Bottom,
-                                        ),
-                                        library_order: None,
-                                        under_control: None,
-                                    }),
-                                    modifiers: crate::v2::ir::EntryModifiers::default(),
-                                    except: None,
-                                    count: None,
-                                },
-                            ],
-                        },
-                    ));
-                }
-                ts.restore(pcp);
                 let instead = parse_instead_clause(ts)?;
                 let _ = ts.eat_period();
                 ts.expect_eof()?;

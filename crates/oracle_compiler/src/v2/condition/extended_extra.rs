@@ -1425,14 +1425,11 @@ fn parse_combat_and_source_damage_condition(ts: &mut TokenStream<'_>) -> Option<
     }
     ts.restore(cp);
 
-    // `<flt1> and <flt2> attacked (this turn | this combat)`
+    // `<flt1> and <flt2> attacked this turn`
     if let Ok(mut f1) = try_parse(ts, parse_object_filter)
         && ts.eat_word("and")
         && let Ok(mut f2) = try_parse(ts, parse_object_filter)
-        && ts.eat_any_phrase(&[
-            &["attacked", "this", "turn"],
-            &["attacked", "this", "combat"],
-        ])
+        && ts.eat_phrase(&["attacked", "this", "turn"])
     {
         f1.flags = f1.flags.union(FilterFlags::ATTACKED_THIS_TURN);
         f2.flags = f2.flags.union(FilterFlags::ATTACKED_THIS_TURN);
@@ -1480,31 +1477,6 @@ fn parse_combat_and_source_damage_condition(ts: &mut TokenStream<'_>) -> Option<
                 )),
             ));
         }
-    }
-    ts.restore(cp);
-
-    // `<subj> and [at least <N> | <N> or more] <flt> attacked (this turn | this combat)`
-    if let Ok(subj) = try_parse(ts, parse_subject_ref)
-        && ts.eat_word("and")
-        && let Some((op, n)) = parse_counted_prefix(ts)
-        && let Ok(mut flt) = try_parse(ts, parse_object_filter)
-        && ts.eat_any_phrase(&[
-            &["attacked", "this", "turn"],
-            &["attacked", "this", "combat"],
-        ])
-    {
-        flt.flags = flt.flags.union(FilterFlags::ATTACKED_THIS_TURN);
-        return Some(ConditionExpr::And(
-            Box::new(ConditionExpr::SubjectCheck {
-                subject: Box::new(subj),
-                kind: SubjectConditionKind::AttackedThisCombat { or_blocked: false },
-            }),
-            Box::new(cmp_cond(
-                ValueExpr::Count(Box::new(flt)),
-                op,
-                ValueExpr::Const(n),
-            )),
-        ));
     }
     ts.restore(cp);
 

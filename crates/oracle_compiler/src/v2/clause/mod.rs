@@ -3757,7 +3757,8 @@ fn parse_single_clause(
                         .unwrap_or(1);
                     let _ = ts.eat_phrase(&["or", "more"]);
                     if let Ok(flt) = try_parse(ts, parse_object_filter)
-                        && let Ok((body, _)) = try_parse(ts, |s| parse_player_verb_frame(s, player))
+                        && let Ok((body, _)) =
+                            try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
                     {
                         let base_cond = crate::v2::ir::ConditionExpr::Controls {
                             player: PlayerRef::ThatPlayer,

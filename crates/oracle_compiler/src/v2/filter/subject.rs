@@ -647,21 +647,44 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                         });
                         continue;
                     }
-                    // `target activated ability, triggered ability, or noncreature spell` (`Louisoix's Sacrifice`, `Tale's End`)
+                    // Disjunctive single target `target activated ability, triggered ability, or noncreature spell`
+                    // (`Louisoix's Sacrifice`, `Tale's End`): fold into `FilterPredicate::AnyOf` on the single
+                    // `TargetObject` rather than pushing a second conjunctive target into `SubjectRef::Compound`.
                     {
                         let com_or_cp = ts.checkpoint();
-                        if had_comma
+                        if targets.len() == 1
+                            && had_comma
                             && !had_conj
                             && ts.eat_word("or")
                             && !ts.peek_word().is_some_and(is_clause_verb_word)
                             && let Ok(flt2) = try_parse(ts, parse_object_filter)
                             && is_safe_compound_follow(ts)
+                            && let Some(SubjectRef::TargetObject { filter, .. }) =
+                                targets.first_mut()
                         {
-                            targets.push(SubjectRef::TargetObject {
-                                filter: Box::new(flt2),
-                                count,
-                                another,
-                            });
+                            let prev = std::mem::take(filter.as_mut());
+                            let branches = if prev
+                                == (ObjectFilter {
+                                    predicates: prev.predicates.clone(),
+                                    ..Default::default()
+                                })
+                                && prev.predicates.len() == 1
+                                && matches!(prev.predicates[0], FilterPredicate::AnyOf(_))
+                            {
+                                match prev.predicates.into_iter().next() {
+                                    Some(FilterPredicate::AnyOf(mut bs)) => {
+                                        bs.push(flt2);
+                                        bs
+                                    }
+                                    _ => vec![flt2],
+                                }
+                            } else {
+                                vec![prev, flt2]
+                            };
+                            **filter = ObjectFilter {
+                                predicates: vec![FilterPredicate::AnyOf(branches)],
+                                ..Default::default()
+                            };
                             continue;
                         }
                         ts.restore(com_or_cp);
