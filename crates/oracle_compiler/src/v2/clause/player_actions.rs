@@ -341,21 +341,7 @@ pub(super) fn parse_prevent_damage(ts: &mut TokenStream<'_>) -> PResult<Effect> 
         }
         (Some(amt), combat)
     } else {
-        let pcp = ts.checkpoint();
-        if let Ok(amt) = try_parse(ts, parse_value_expr)
-            && ts.eat_phrase(&["of", "that"])
-        {
-            let combat = ts.eat_word("combat");
-            if ts.eat_word("damage") {
-                (Some(amt), combat)
-            } else {
-                ts.restore(pcp);
-                return Err(ts.err("expected `damage` after `prevent <N> of that`"));
-            }
-        } else {
-            ts.restore(pcp);
-            return Err(ts.err("expected `all [combat] damage` or `the next <N> damage`"));
-        }
+        return Err(ts.err("expected `all [combat] damage` or `the next <N> damage`"));
     };
 
     let _ = ts.eat_phrase(&["that", "would", "be", "dealt"]);

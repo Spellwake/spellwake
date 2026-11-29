@@ -1056,16 +1056,6 @@ pub(super) fn parse_player_or_subject_condition(
                 }
                 ts.restore(dcp);
             }
-            // `<subj> enters as <flt>`
-            if ts.eat_phrase(&["enters", "as"])
-                && let Ok(flt) = try_parse(ts, parse_object_filter)
-                && at_cond_boundary(ts)
-            {
-                return Ok(ConditionExpr::SubjectMatches {
-                    subject: Box::new(subj),
-                    filter: Box::new(flt),
-                });
-            }
         }
         ts.restore(scp);
     }

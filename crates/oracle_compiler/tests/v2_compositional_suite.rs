@@ -7932,6 +7932,21 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Legendary Creature — Nightmare Beast Elemental",
             "Mutate {2}{U/B}{G}{G}\nTrample\nYou may cast this card from your graveyard using its mutate ability.",
         ),
+        (
+            "Celestial Reunion",
+            "Sorcery",
+            "As an additional cost to cast this spell, you may choose a creature type and behold two creatures of that type.\nSearch your library for a creature card, reveal it, put it into your hand, then shuffle. If this spell's additional cost was paid, you may put that card onto the battlefield instead of putting it into your hand.",
+        ),
+        (
+            "Power Leak",
+            "Enchantment — Aura",
+            "Enchant enchantment\nAt the beginning of the upkeep of enchanted enchantment's controller, that player may pay any amount of mana. This Aura deals 2 damage to that player. Prevent X of that damage, where X is the amount of mana that player paid this way.",
+        ),
+        (
+            "Teferi's Time Twist",
+            "Instant",
+            "Exile target permanent you control. Return that card to the battlefield under its owner's control at the beginning of the next end step. If it enters as a creature, it enters with an additional +1/+1 counter on it.",
+        ),
     ];
 
     for &(name, type_line, oracle_text) in must_fail_closed {
@@ -8118,5 +8133,65 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         amplifire_json.contains("\"SetDynamicBasePT\"")
             && !amplifire_json.contains("\"duration\":\"Permanent\""),
         "Amplifire must propagate UntilYourNextTurn onto inner SetDynamicBasePT, got: {amplifire_json}"
+    );
+
+    // Round 13 positive deep-IR guards:
+    // 1. `Blade of Shared Souls` preserves host identity via `FilterPredicate::AttachedTo(Anaphora(It))`
+    let blade = compile_card_v2(
+        &CardInput {
+            oracle_id: "Blade of Shared Souls",
+            name: "Blade of Shared Souls",
+            layout: "normal",
+            faces: vec![FaceInput {
+                name: "Blade of Shared Souls",
+                type_line: "Artifact — Equipment",
+                oracle_text: "For Mirrodin!\nWhenever this Equipment becomes attached to a creature, for as long as this Equipment remains attached to it, you may have that creature become a copy of another target creature you control.\nEquip {2}",
+            }],
+        },
+        &vocab,
+    );
+    assert!(
+        blade.strictly_compiled,
+        "Blade of Shared Souls must compile strictly"
+    );
+    let blade_json = serde_json::to_string(&blade.faces[0].abilities).unwrap();
+    assert!(
+        blade_json.contains("\"AttachedTo\":{\"Anaphora\":\"It\"}")
+            && !blade_json.contains("\"SubjectAttachedTo\""),
+        "Blade of Shared Souls must preserve host identity via AttachedTo(It), got: {blade_json}"
+    );
+
+    // 2. `Semester's End` folds BOTH independent ConditionalEnters replacements into DelayedTrigger before Move
+    let semester = compile_card_v2(
+        &CardInput {
+            oracle_id: "Semester's End",
+            name: "Semester's End",
+            layout: "normal",
+            faces: vec![FaceInput {
+                name: "Semester's End",
+                type_line: "Instant",
+                oracle_text: "Exile any number of target creatures and/or planeswalkers you control. At the beginning of the next end step, return each of them to the battlefield under its owner's control. Each of them enters with an additional +1/+1 counter on it if it's a creature and an additional loyalty counter on it if it's a planeswalker.",
+            }],
+        },
+        &vocab,
+    );
+    assert!(
+        semester.strictly_compiled,
+        "Semester's End must compile strictly"
+    );
+    assert_eq!(
+        semester.faces[0].spell_effects.len(),
+        2,
+        "Semester's End must have exactly 2 top-level effects (Exile + DelayedTrigger), got: {:#?}",
+        semester.faces[0].spell_effects
+    );
+    let semester_json = serde_json::to_string(&semester.faces[0].spell_effects[1]).unwrap();
+    assert!(
+        semester_json.contains("\"DelayedTrigger\"")
+            && semester_json.contains("\"PlusOnePlusOne\"")
+            && semester_json.contains("\"Loyalty\"")
+            && semester_json.matches("\"ConditionalEnters\"").count() == 2
+            && !semester_json.contains("\"BranchCondition\""),
+        "Semester's End must fold 2 independent ConditionalEnters into DelayedTrigger without outer BranchCondition, got: {semester_json}"
     );
 }

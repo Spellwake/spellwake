@@ -888,6 +888,57 @@ fn try_fold_delayed_otherwise(prev: &mut [Effect], effs: Vec<Effect>) -> Result<
     }
 }
 
+/// Fold trailing standalone `ApplyReplacement(EntersWithCounters | ConditionalEnters)` riders
+/// (e.g. `Semester's End`) into the front of an immediately preceding `DelayedTrigger` that
+/// returns cards to the battlefield, so the entry replacements activate when the delayed trigger
+/// resolves rather than expiring early at the end of the current turn.
+fn try_fold_delayed_enters_replacement(
+    prev: &mut [Effect],
+    effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    let all_enters_repl = !effs.is_empty()
+        && effs.iter().all(|e| {
+            matches!(
+                e,
+                Effect::ApplyReplacement { replacement, .. }
+                    if matches!(
+                        replacement.as_ref(),
+                        crate::v2::ir::Replacement::EntersWithCounters { .. }
+                            | crate::v2::ir::Replacement::ConditionalEnters { .. }
+                    )
+            )
+        });
+    if !all_enters_repl {
+        return Err(effs);
+    }
+    let Some(Effect::DelayedTrigger {
+        body: trig_body, ..
+    }) = prev.last_mut()
+    else {
+        return Err(effs);
+    };
+    let returns_to_bf = trig_body.iter().any(|e| {
+        matches!(
+            e,
+            Effect::ZoneOp {
+                op: ZoneOpKind::Move,
+                to: Some(crate::v2::ir::ZoneDest {
+                    zone: crate::v2::ir::ZoneKind::Battlefield,
+                    ..
+                }),
+                ..
+            }
+        )
+    });
+    if !returns_to_bf {
+        return Err(effs);
+    }
+    let mut combined = effs;
+    combined.append(trig_body);
+    *trig_body = combined;
+    Ok(())
+}
+
 /// Refine `OneOfThem(cnt)` subjects in follow-up cast/move sentences after `ExileUntilReveal`
 /// so they inherit the exact stopped-card filter and prior-action predicate (`Invasion of Alara`).
 fn refine_exile_until_one_of_them(
@@ -1190,6 +1241,13 @@ pub fn parse_effect_body_str(
                             Err(e) => e,
                         };
                     effs = match try_fold_delayed_otherwise(&mut out[prev_sentence_start..], effs) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
+                    effs = match try_fold_delayed_enters_replacement(
+                        &mut out[prev_sentence_start..],
+                        effs,
+                    ) {
                         Ok(()) => return,
                         Err(e) => e,
                     };
@@ -1928,13 +1986,23 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                 )))
             } else if (ts.eat_tilde() || ts.eat_word("it"))
                 && ts.eat_phrase(&["remains", "attached", "to"])
-                && ts.eat_any_phrase(&[&["it"], &["that", "creature"], &["that", "permanent"]])
+                && let Some(host_ref) = if ts.eat_word("it") {
+                    Some(crate::v2::ir::AnaphoraRef::It)
+                } else if ts.eat_phrase(&["that", "creature"]) {
+                    Some(crate::v2::ir::AnaphoraRef::ThatCreature)
+                } else if ts.eat_phrase(&["that", "permanent"]) {
+                    Some(crate::v2::ir::AnaphoraRef::ThatPermanent)
+                } else {
+                    None
+                }
             {
                 Some(Duration::ForAsLongAs(Box::new(
-                    crate::v2::ir::ConditionExpr::SubjectAttachedTo {
+                    crate::v2::ir::ConditionExpr::SubjectMatches {
                         subject: Box::new(SubjectRef::SelfObject),
-                        target: Box::new(ObjectFilter {
-                            any_permanent: true,
+                        filter: Box::new(ObjectFilter {
+                            predicates: vec![crate::v2::ir::FilterPredicate::AttachedTo(Box::new(
+                                SubjectRef::Anaphora(host_ref),
+                            ))],
                             ..Default::default()
                         }),
                     },
@@ -2767,9 +2835,17 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             if let Ok(body) = parse_sentence_top(&mut body_ts)
                 && body_ts.is_eof()
                 && !(body.len() > 1
-                    && body
-                        .iter()
-                        .any(|e| matches!(e, Effect::BranchCondition { .. })))
+                    && body.iter().any(|e| {
+                        matches!(e, Effect::BranchCondition { .. })
+                            || matches!(
+                                e,
+                                Effect::ApplyReplacement { replacement, .. }
+                                    if matches!(
+                                        replacement.as_ref(),
+                                        crate::v2::ir::Replacement::ConditionalEnters { .. }
+                                    )
+                            )
+                    }))
             {
                 ts.commit_substream_eof(ts.tokens.len(), &body_ts);
                 return Ok(vec![Effect::BranchCondition {
