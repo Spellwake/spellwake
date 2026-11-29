@@ -4378,6 +4378,54 @@ pub(super) fn match_trigger_event(
                     }
                 }
             }
+            StatusTriggerKind::LostControl(loser_relation) => {
+                for before_obj in before.evaluated.objects.values() {
+                    if before_obj.zone != ObjectZone::Battlefield {
+                        continue;
+                    }
+                    let Some(prev_ctrl) = before_obj.controller else {
+                        continue;
+                    };
+                    if !player_matches(loser_relation, controller, prev_ctrl, before) {
+                        continue;
+                    }
+                    // CR 702.26d: phasing out does not cause a player to lose control.
+                    if after.cards.phased_out_under(before_obj.object).is_some() {
+                        continue;
+                    }
+                    let lost_control = match after.evaluated.get(before_obj.object) {
+                        None => true,
+                        Some(after_obj) => {
+                            after_obj.zone != ObjectZone::Battlefield
+                                || after_obj.controller != Some(prev_ctrl)
+                        }
+                    };
+                    if !lost_control {
+                        continue;
+                    }
+                    if members
+                        .iter()
+                        .any(|m| m.subject_object_id() == Some(before_obj.object))
+                    {
+                        continue;
+                    }
+                    let Some(before_app) = before.appearance(before_obj.object) else {
+                        continue;
+                    };
+                    if subject.matches_appearance_with_names(
+                        source,
+                        controller,
+                        &before_app,
+                        before,
+                    ) {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(prev_ctrl),
+                            related: TriggerRelated::StateTriggerSource(before_obj.object),
+                        });
+                    }
+                }
+            }
         },
         TriggerEvent::PlayerAction { .. } | TriggerEvent::ScopedPlayerAction { .. } => {
             let (scope, action) = match event {

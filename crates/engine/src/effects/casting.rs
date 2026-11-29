@@ -1,6 +1,42 @@
 //! Spell casting validation, cost payment, and stack placement.
 use super::*;
 
+/// Extract a hybrid or Phyrexian mana symbol encoded inside `ConditionalCastCost::EvokeExtra`.
+pub(super) fn evoke_hybrid_symbol(
+    cost: &crate::activated::ExtraActivationCost,
+) -> Option<crate::mana::HybridSymbol> {
+    use crate::activated::{ExtraActivationCost, LifeCostAmount};
+    use crate::mana::{HybridAlternative, HybridSymbol};
+    let ExtraActivationCost::Either(left, right) = cost else {
+        return None;
+    };
+    let single_mana = |mc: &ManaCost| -> Option<ManaType> {
+        if mc.generic != 0.into() || mc.required.len() != 1 {
+            return None;
+        }
+        let (&mt, amt) = mc.required.iter().next()?;
+        (*amt == 1.into()).then_some(mt)
+    };
+    let ExtraActivationCost::PayMana(left_mc) = left.as_ref() else {
+        return None;
+    };
+    let first = single_mana(left_mc)?;
+    let alternative = match right.as_ref() {
+        ExtraActivationCost::PayMana(right_mc) => {
+            if let Some(second) = single_mana(right_mc) {
+                HybridAlternative::Mana(second)
+            } else if right_mc.required.is_empty() && right_mc.generic == 2.into() {
+                HybridAlternative::TwoGeneric
+            } else {
+                return None;
+            }
+        }
+        ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2)) => HybridAlternative::TwoLife,
+        _ => return None,
+    };
+    Some(HybridSymbol { first, alternative })
+}
+
 impl EffectWindow {
     #[allow(clippy::too_many_arguments)] // One complete cast announcement plus an optional resolving parent.
     #[inline(never)]
@@ -110,8 +146,38 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidCastResource);
         }
+        let cast_transformed = if payment.use_alternative
+            && source.face_down().is_none()
+            && !siege
+            && disturb.is_none()
+            && !payment.modal_back
+            && !payment.prototype
+            && !payment.prepare
+            && !payment.adventure
+            && !payment.fused
+            && payment.split_half.is_none()
+            && !payment
+                .objects
+                .iter()
+                .any(|r| matches!(r, crate::mana::CastResource::Escape(_)))
+            && let Some(front) = printed
+            && let Some(crate::program::ConditionalCastCost::CastTransformed(price)) =
+                &front.conditional_cost
+        {
+            Some((
+                front
+                    .transform_back
+                    .as_deref()
+                    .ok_or(EffectError::InvalidCastResource)?,
+                price,
+            ))
+        } else {
+            None
+        };
         let definition = if let Some(disturb) = disturb {
             Some(&disturb.back)
+        } else if let Some((back, _)) = cast_transformed {
+            Some(back)
         } else if siege {
             Some(
                 printed
@@ -149,40 +215,41 @@ impl EffectWindow {
         } else {
             printed
         };
-        let proposed_cards = if siege || disturb.is_some() || payment.modal_back {
-            let mut cards = self.window.cards().clone();
-            cards
-                .select_reverse_spell(spell)
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else if payment.prototype {
-            let mut cards = self.window.cards().clone();
-            cards
-                .select_prototype(spell)
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else if payment.prepare {
-            let spell_def = definition.ok_or(EffectError::InvalidCastResource)?;
-            let mut cards = self.window.cards().clone();
-            cards
-                .preview_spell_copy(spell, spell_def.clone())
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else if let Some((_, half)) = selected {
-            let mut cards = self.window.cards().clone();
-            cards
-                .select_split_half(spell, half)
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else if payment.adventure {
-            let mut cards = self.window.cards().clone();
-            cards
-                .select_adventure(spell)
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else {
-            None
-        };
+        let proposed_cards =
+            if siege || disturb.is_some() || payment.modal_back || cast_transformed.is_some() {
+                let mut cards = self.window.cards().clone();
+                cards
+                    .select_reverse_spell(spell)
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else if payment.prototype {
+                let mut cards = self.window.cards().clone();
+                cards
+                    .select_prototype(spell)
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else if payment.prepare {
+                let spell_def = definition.ok_or(EffectError::InvalidCastResource)?;
+                let mut cards = self.window.cards().clone();
+                cards
+                    .preview_spell_copy(spell, spell_def.clone())
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else if let Some((_, half)) = selected {
+                let mut cards = self.window.cards().clone();
+                cards
+                    .select_split_half(spell, half)
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else if payment.adventure {
+                let mut cards = self.window.cards().clone();
+                cards
+                    .select_adventure(spell)
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else {
+                None
+            };
         use crate::mana::CastResource;
         let foretold_turn = self.foretold_on(spell).filter(|_| source.owner() == actor);
         let from_foretell = foretold_turn.is_some();
@@ -258,7 +325,9 @@ impl EffectWindow {
         let graveyard_view = pre_eval.as_ref().and_then(|ev| ev.get(spell));
         let gy_abilities_removed =
             graveyard_view.is_some_and(|v| v.abilities.cast_abilities_removed);
-        if (own_aftermath || disturb.is_some()) && gy_abilities_removed {
+        if (own_aftermath || disturb.is_some() || (from_graveyard && cast_transformed.is_some()))
+            && gy_abilities_removed
+        {
             return Err(EffectError::InvalidCastResource);
         }
         let mayhem = from_graveyard
@@ -447,6 +516,7 @@ impl EffectWindow {
             || payment.prepare
             || siege
             || disturb.is_some()
+            || cast_transformed.is_some()
             || selected.is_some()
         {
             let mut face_up = self.characteristics.clone();
@@ -1389,6 +1459,7 @@ impl EffectWindow {
                             || from_foretell
                             || from_plot
                             || cast_for_miracle
+                            || cast_transformed.is_some()
                             || (payment.use_alternative
                                 && current_spell.printed_text.conditional_cost.is_some())
                         {
@@ -1508,6 +1579,8 @@ impl EffectWindow {
                 }
                 let cost = if let Some(disturb) = disturb {
                     &disturb.cost
+                } else if let Some((_, transformed_price)) = cast_transformed {
+                    transformed_price
                 } else if source.face_down().is_some() {
                     &face_down_price
                 } else if (from_free_exile
@@ -1695,6 +1768,9 @@ impl EffectWindow {
         } else if let Some((minimum, maximum)) = target_bounds {
             if target.is_some() || !(minimum..=maximum).contains(&payment.permanent_targets.len()) {
                 return Err(EffectError::InvalidCastResource);
+            }
+            if let Some(body) = payload.body() {
+                self.validate_multi_target_constraints(body, &payment.permanent_targets, &current)?;
             }
             for (ordinal, &chosen) in payment.permanent_targets.iter().enumerate() {
                 if Self::protected_target(
@@ -1936,6 +2012,7 @@ impl EffectWindow {
         if web.next().is_some() {
             return Err(EffectError::InvalidCastResource);
         }
+        let mut evoke_hybrid_symbols: Vec<crate::mana::HybridSymbol> = Vec::new();
         let mut cost = if let Some((_, _, _, alt_mana)) = &external_alternative {
             alt_mana.clone()
         } else if from_foretell {
@@ -1995,6 +2072,11 @@ impl EffectWindow {
                 return Err(EffectError::NotCastableSpell);
             }
             cost.clone()
+        } else if let Some((_, transformed_price)) = cast_transformed {
+            if via_flashback {
+                return Err(EffectError::InvalidCastResource);
+            }
+            transformed_price.clone()
         } else if payment.use_alternative {
             use crate::program::ConditionalCastCost;
             let alternative = current_spell
@@ -2010,7 +2092,9 @@ impl EffectWindow {
                 ConditionalCastCost::Emerge { .. } => emerge_discount.is_some(),
                 ConditionalCastCost::Overload { .. }
                 | ConditionalCastCost::Cleave { .. }
-                | ConditionalCastCost::Evoke(_) => true,
+                | ConditionalCastCost::Evoke(_)
+                | ConditionalCastCost::EvokeExtra { .. } => true,
+                ConditionalCastCost::CastTransformed(_) => cast_transformed.is_some(),
                 ConditionalCastCost::Sneak(_) => sneak_defender.is_some(),
                 ConditionalCastCost::Mutate(_) => cast_mutating,
                 ConditionalCastCost::Bestow(_) => cast_bestowed,
@@ -2110,9 +2194,28 @@ impl EffectWindow {
             if via_flashback || !eligible {
                 return Err(EffectError::InvalidCastResource);
             }
-            alternative.mana().clone()
+            if let ConditionalCastCost::EvokeExtra { mana, extra_costs } = alternative {
+                let mut evoke_cost = mana.clone();
+                for extra in extra_costs {
+                    if let Some(sym) = evoke_hybrid_symbol(extra) {
+                        let slot = evoke_cost
+                            .required
+                            .entry(sym.first)
+                            .or_insert_with(|| 0.into());
+                        *slot = slot.plus(&1.into());
+                        evoke_hybrid_symbols.push(sym);
+                    }
+                }
+                evoke_cost
+            } else {
+                alternative.mana().clone()
+            }
         } else if let Some(gy_mana) = via_gy_alt_cost {
             gy_mana.clone()
+        } else if via_granted_flashback
+            && let Some(override_cost) = self.granted_flashback_costs.get(&spell)
+        {
+            override_cost.clone()
         } else {
             cost.clone()
         };
@@ -2155,11 +2258,14 @@ impl EffectWindow {
             && via_gy_alt_cost.is_none()
             && source.face_down().is_none()
             && !via_printed_flashback
+            && !(via_granted_flashback && self.granted_flashback_costs.contains_key(&spell))
             && !from_foretell
             && !from_plot
             && (!payment.use_alternative || via_granted_escape)
             && resolving_cast.is_none_or(|cast| cast.kind == ExileCastAbility::Impulse);
-        let symbols = if pays_printed_cost {
+        let symbols = if !evoke_hybrid_symbols.is_empty() {
+            evoke_hybrid_symbols.as_slice()
+        } else if pays_printed_cost {
             program.hybrid_symbols.as_slice()
         } else {
             &[]
@@ -2189,6 +2295,8 @@ impl EffectWindow {
                 .x_symbols
         } else if via_printed_flashback {
             program.flashback_x_mana_symbols
+        } else if via_granted_flashback && self.granted_flashback_costs.contains_key(&spell) {
+            0
         } else {
             program.x_mana_symbols
         };
@@ -2211,10 +2319,15 @@ impl EffectWindow {
             && !via_granted_escape
             && matches!(
                 &current_spell.printed_text.conditional_cost,
-                Some(crate::program::ConditionalCastCost::Alternative { extra, .. })
-                    if extra
-                        .iter()
-                        .any(crate::activated::ExtraActivationCost::uses_chosen_x)
+                Some(
+                    crate::program::ConditionalCastCost::Alternative { extra, .. }
+                        | crate::program::ConditionalCastCost::EvokeExtra {
+                            extra_costs: extra,
+                            ..
+                        }
+                ) if extra
+                    .iter()
+                    .any(crate::activated::ExtraActivationCost::uses_chosen_x)
             );
         let active_gy_self_extra_uses_x = from_graveyard
             && matches!(
@@ -2435,7 +2548,10 @@ impl EffectWindow {
                         && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
-                            Some(ConditionalCastCost::Evoke(_))
+                            Some(
+                                ConditionalCastCost::Evoke(_)
+                                    | ConditionalCastCost::EvokeExtra { .. }
+                            )
                         )
                 }
                 K::Mutate => cast_mutating,
@@ -3428,7 +3544,7 @@ impl EffectWindow {
             };
             window.select_split_half(*stacked, half)?;
         }
-        if siege || disturb.is_some() || payment.modal_back {
+        if siege || disturb.is_some() || payment.modal_back || cast_transformed.is_some() {
             let Some(StackKind::CardSpell(stacked)) =
                 window.entries().last().map(|entry| entry.kind())
             else {

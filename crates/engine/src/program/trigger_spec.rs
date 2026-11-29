@@ -326,6 +326,8 @@ pub enum StatusTriggerKind {
     BecomesRenowned,
     /// Permanent fights another creature (CR 701.12).
     Fought,
+    /// Player matching `PlayerRelation` loses control of `subject` (controller changes or leaves battlefield).
+    LostControl(PlayerRelation),
 }
 
 /// Keyword-owned trigger event with specialized rules semantics.
@@ -701,7 +703,7 @@ impl TriggerEvent {
             | Self::PlayerLosesGame(_)
             | Self::ScopedPlayerLosesGame(_) => true,
             Self::StatusChanged {
-                kind: StatusTriggerKind::Phased { out: true },
+                kind: StatusTriggerKind::Phased { out: true } | StatusTriggerKind::LostControl(_),
                 ..
             } => true,
             Self::CountersChanged {

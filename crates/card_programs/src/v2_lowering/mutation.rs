@@ -16,6 +16,7 @@ use spellwake_contracts::{
 };
 use spellwake_engine::{
     activated::{ActivatedAbility, ActivatedAbilityId, SourceCost},
+    attachment::{AttachmentKind, EnchantRestriction},
     characteristics::{
         AbilityChange, AbilityRemoval, ActivationSuppression, BlockingRestriction,
         CastPermissionRule, Color, ColorOperation, ControllerSelector, DefiningPart, DefiningParts,
@@ -39,7 +40,7 @@ use spellwake_engine::{
         CreatureTypeSlot, DieRollMode, EffectManaYield, EnchantmentSubtype, ExecutableBody,
         Instruction, ObjectFilter as EngineObjectFilter, PermanentDefinition, PlaneswalkerSubtype,
         PlayerStatExpr, Program, ProgramKind, ProtectionRecipients, ResolvingPlayer, TargetZone,
-        TemporaryRuleKind, ValueExpr as EngineValueExpr,
+        TemporaryRuleKind, TriggeredAbility, ValueExpr as EngineValueExpr,
     },
     token::{TokenCreation, TokenDefinition, TokenName, TokenRecipients, TokenSize, TokenSubtype},
     toolbox::{
@@ -50,8 +51,8 @@ use spellwake_engine::{
         OrientationOp, PlayerDesignationOp, PlayerKeywordAction,
         PlayerMutation as EnginePlayerMutation, PlayerSelector, PromptChoiceSpec, PromptDomain,
         QuerySlice, QueryZone, SelectionConstraint, SideDeckKind, SideDeckOpKind, SideDeckOpSpec,
-        StackOpSpec, SubtypeChoiceKind, TapStateOp, ZoneDest as EngineZoneDest, ZoneOpSpec,
-        ZoneSelection,
+        StackOpSpec, SubtypeChoiceKind, TapStateOp, TokenAttachOp, ZoneDest as EngineZoneDest,
+        ZoneOpSpec, ZoneSelection,
     },
 };
 use spellwake_oracle_compiler::{ast, v2::ir as v2};
@@ -207,20 +208,79 @@ pub(crate) fn lower_object_mutation(
         v2::ObjectMutation::GrantKeywords(kws) => {
             if kws.len() == 1
                 && kws[0].kind == v2::KeywordKind::Flashback
-                && kws[0].param.is_none()
                 && matches!(
                     duration,
                     v2::Duration::Instant | v2::Duration::UntilEndOfTurn
                 )
             {
-                let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
-                return emit_object_mutation_selected(
-                    source,
-                    selection,
-                    EngineObjectMutation::StateMarker(ObjectStateMarkerOp::GrantFlashback),
-                    acc,
-                    ctx,
-                );
+                if kws[0].param.is_none() {
+                    let (source, selection) =
+                        lower_mutation_source_and_selection(subject, acc, ctx)?;
+                    return emit_object_mutation_selected(
+                        source,
+                        selection,
+                        EngineObjectMutation::StateMarker(ObjectStateMarkerOp::GrantFlashback),
+                        acc,
+                        ctx,
+                    );
+                }
+                if let Some(v2::KeywordParam::Cost(costs)) = &kws[0].param
+                    && let Some(mana_cost) = extract_fixed_mana_cost_from_keyword_costs(costs)
+                {
+                    let (source, selection) =
+                        lower_mutation_source_and_selection(subject, acc, ctx)?;
+                    return emit_object_mutation_selected(
+                        source,
+                        selection,
+                        EngineObjectMutation::StateMarker(ObjectStateMarkerOp::GrantFlashbackCost(
+                            mana_cost,
+                        )),
+                        acc,
+                        ctx,
+                    );
+                }
+            }
+            if kws.len() == 1
+                && kws[0].param.is_none()
+                && matches!(duration, v2::Duration::Permanent | v2::Duration::Instant)
+            {
+                match kws[0].kind {
+                    v2::KeywordKind::Suspend => {
+                        let adjusted = strip_forbidden_suspend_from_subject(subject);
+                        let (source, selection) =
+                            lower_mutation_source_and_selection(&adjusted, acc, ctx)?;
+                        return emit_object_mutation_selected(
+                            source,
+                            selection,
+                            EngineObjectMutation::StateMarker(ObjectStateMarkerOp::GrantSuspend),
+                            acc,
+                            ctx,
+                        );
+                    }
+                    v2::KeywordKind::Foretell => {
+                        let (source, selection) =
+                            lower_mutation_source_and_selection(subject, acc, ctx)?;
+                        return emit_object_mutation_selected(
+                            source,
+                            selection,
+                            EngineObjectMutation::StateMarker(ObjectStateMarkerOp::MarkForetold),
+                            acc,
+                            ctx,
+                        );
+                    }
+                    v2::KeywordKind::Plot => {
+                        let (source, selection) =
+                            lower_mutation_source_and_selection(subject, acc, ctx)?;
+                        return emit_object_mutation_selected(
+                            source,
+                            selection,
+                            EngineObjectMutation::StateMarker(ObjectStateMarkerOp::MarkPlotted),
+                            acc,
+                            ctx,
+                        );
+                    }
+                    _ => {}
+                }
             }
             if kws.len() == 1
                 && kws[0].kind == v2::KeywordKind::Protection
@@ -233,10 +293,16 @@ pub(crate) fn lower_object_mutation(
                 )));
                 return Ok(());
             }
-            let dur = atoms::lower_duration(duration)?;
             if kws.is_empty() {
                 return Err(LoweringError::Unsupported("v2:grant-keywords-empty"));
             }
+            if matches!(duration, v2::Duration::Permanent | v2::Duration::Instant)
+                && is_created_token_anaphora_subject(subject)
+                && try_fold_aura_token_keywords(kws, acc, ctx)?
+            {
+                return Ok(());
+            }
+            let dur = atoms::lower_duration(duration)?;
             if try_lower_player_keyword_grant(subject, kws, dur, acc, ctx)? {
                 return Ok(());
             }
@@ -307,6 +373,12 @@ pub(crate) fn lower_object_mutation(
                     acc,
                     ctx,
                 );
+            }
+            if matches!(duration, v2::Duration::Permanent | v2::Duration::Instant)
+                && is_created_token_anaphora_subject(subject)
+                && try_fold_aura_token_ability(face, acc, ctx)?
+            {
+                return Ok(());
             }
             let dur = atoms::lower_duration(duration)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
@@ -1670,7 +1742,10 @@ fn try_lower_player_keyword_grant(
             }
             let mut kw_set = BTreeSet::new();
             for kw in kws {
-                for engine_kw in atoms::lower_keyword_abilities(kw, ctx)? {
+                let Ok(lowered) = atoms::lower_keyword_abilities(kw, ctx) else {
+                    return Ok(false);
+                };
+                for engine_kw in lowered {
                     if !is_player_applicable_keyword(&engine_kw) {
                         return Ok(false);
                     }
@@ -1737,9 +1812,11 @@ fn try_lower_player_keyword_grant(
             }
             let mut player_kws = BTreeSet::new();
             for kw in kws {
-                for engine_kw in atoms::lower_keyword_abilities(kw, ctx)? {
-                    if is_player_applicable_keyword(&engine_kw) {
-                        player_kws.insert(engine_kw);
+                if let Ok(lowered) = atoms::lower_keyword_abilities(kw, ctx) {
+                    for engine_kw in lowered {
+                        if is_player_applicable_keyword(&engine_kw) {
+                            player_kws.insert(engine_kw);
+                        }
                     }
                 }
             }
@@ -4180,10 +4257,18 @@ fn selector_is_source_independent(sel: &PermanentSelector) -> bool {
         && sel.devotion_below.is_none()
         && sel.controlled_creatures_and_typed_tokens.is_none()
         && sel.power_anchor.is_none()
+        && !sel.enchanted_by_controller_aura
+        && !matches!(
+            sel.combat_role,
+            Some(spellwake_engine::characteristics::CombatSelector::AttackingChosenPlayer)
+        )
         && !matches!(
             sel.name,
-            NameFilter::SharesWithSource | NameFilter::DifferentFromSource
+            NameFilter::SharesWithSource
+                | NameFilter::DifferentFromSource
+                | NameFilter::MatchesSourceChosenName
         )
+        && sel.any_of.iter().all(selector_is_source_independent)
 }
 
 fn numeric_expr_is_source_independent(expr: &NumericExpression) -> bool {
@@ -4490,10 +4575,18 @@ fn emblem_selector_is_source_free(sel: &PermanentSelector) -> bool {
                 | ControllerSelector::SelfAtMaxSpeed
                 | ControllerSelector::EnchantedPlayer
         )
+        && !sel.enchanted_by_controller_aura
+        && !matches!(
+            sel.combat_role,
+            Some(spellwake_engine::characteristics::CombatSelector::AttackingChosenPlayer)
+        )
         && !matches!(
             sel.name,
-            NameFilter::SharesWithSource | NameFilter::DifferentFromSource
+            NameFilter::SharesWithSource
+                | NameFilter::DifferentFromSource
+                | NameFilter::MatchesSourceChosenName
         )
+        && sel.any_of.iter().all(selector_is_source_independent)
 }
 
 fn emblem_static_condition_is_safe(cond: &StaticSourceCondition) -> bool {
@@ -5696,4 +5789,307 @@ fn try_apply_mana_spend_rider_to_yield(
             try_apply_mana_restriction_to_yield(yield_kind, restriction)
         }
     }
+}
+
+fn extract_fixed_mana_cost_from_keyword_costs(costs: &[v2::Cost]) -> Option<ManaCost> {
+    if costs.is_empty() {
+        return None;
+    }
+    let mut total: Option<ManaCost> = None;
+    for c in costs {
+        let v2::Cost::Mana(mc) = c else {
+            return None;
+        };
+        let fixed = cost::lower_v2_fixed_mana_cost(mc).ok()?;
+        match &mut total {
+            Some(existing) => cost::merge_mana_cost(existing, &fixed),
+            None => total = Some(fixed),
+        }
+    }
+    total
+}
+
+fn strip_forbidden_suspend_from_subject(subject: &v2::SubjectRef) -> v2::SubjectRef {
+    let strip = |flt: &v2::ObjectFilter| {
+        let mut cleaned = flt.clone();
+        cleaned
+            .forbidden_keywords
+            .retain(|kw| *kw != v2::KeywordKind::Suspend);
+        cleaned
+    };
+    match subject {
+        v2::SubjectRef::Group(flt) => v2::SubjectRef::Group(Box::new(strip(flt))),
+        v2::SubjectRef::Each(flt) => v2::SubjectRef::Each(Box::new(strip(flt))),
+        v2::SubjectRef::All(flt) => v2::SubjectRef::All(Box::new(strip(flt))),
+        v2::SubjectRef::Counted { filter, count } => v2::SubjectRef::Counted {
+            filter: Box::new(strip(filter)),
+            count: count.clone(),
+        },
+        other => other.clone(),
+    }
+}
+
+fn is_created_token_anaphora_subject(subject: &v2::SubjectRef) -> bool {
+    matches!(
+        subject,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+                | v2::AnaphoraRef::Them
+                | v2::AnaphoraRef::ThatToken
+                | v2::AnaphoraRef::ThatPermanent
+                | v2::AnaphoraRef::ThatObject
+                | v2::AnaphoraRef::ThatCreature
+        )
+    )
+}
+
+fn has_last_aura_token_definition(acc: &BodyAcc) -> bool {
+    match acc.instructions.last() {
+        Some(Instruction::MutateObject(spec)) => matches!(
+            &spec.op,
+            EngineObjectMutation::TokenAttach(TokenAttachOp::CreateAuraAttached {
+                definition,
+                ..
+            }) if definition
+                .program()
+                .permanent()
+                .and_then(|perm| perm.attachment)
+                .is_some_and(|att| matches!(att, AttachmentKind::Aura(_)))
+        ),
+        Some(Instruction::CreateTokens { creations }) if creations.len() == 1 => creations[0]
+            .definition
+            .program()
+            .permanent()
+            .and_then(|perm| perm.attachment)
+            .is_some_and(|att| matches!(att, AttachmentKind::Aura(_))),
+        _ => false,
+    }
+}
+
+fn last_aura_token_definition_mut(
+    acc: &mut BodyAcc,
+) -> Option<(&mut TokenDefinition, Option<(&mut bool, bool)>)> {
+    let up_to_one_flag = acc.up_to_one;
+    match acc.instructions.last_mut()? {
+        Instruction::MutateObject(spec) => {
+            let is_target_host = matches!(spec.source, ObjectQuery::Targets);
+            match &mut spec.op {
+                EngineObjectMutation::TokenAttach(TokenAttachOp::CreateAuraAttached {
+                    definition,
+                    up_to_one,
+                }) if definition
+                    .program()
+                    .permanent()
+                    .and_then(|perm| perm.attachment)
+                    .is_some_and(|att| matches!(att, AttachmentKind::Aura(_))) =>
+                {
+                    Some((
+                        definition.as_mut(),
+                        Some((up_to_one, up_to_one_flag && is_target_host)),
+                    ))
+                }
+                _ => None,
+            }
+        }
+        Instruction::CreateTokens { creations } if creations.len() == 1 => {
+            let creation = &mut creations[0];
+            if creation
+                .definition
+                .program()
+                .permanent()
+                .and_then(|perm| perm.attachment)
+                .is_some_and(|att| matches!(att, AttachmentKind::Aura(_)))
+            {
+                Some((&mut creation.definition, None))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn lower_enchant_spec(
+    spec: &v2::KeywordSpec,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EnchantRestriction> {
+    match &spec.param {
+        None => Ok(EnchantRestriction::Player),
+        Some(v2::KeywordParam::Filter(flt)) => {
+            if !flt.zones.is_empty() || flt.any_spell || flt.any_card || flt.is_ability {
+                return Err(LoweringError::Unsupported("v2:kw:enchant-non-permanent"));
+            }
+            let obj = filter::lower_object_filter(flt, ctx)?;
+            if obj == EngineObjectFilter::any() {
+                return Ok(EnchantRestriction::Permanent);
+            }
+            if obj == EngineObjectFilter::creature() {
+                return Ok(EnchantRestriction::Creature);
+            }
+            if obj == EngineObjectFilter::creature().controlled() {
+                return Ok(EnchantRestriction::CreatureYouControl);
+            }
+            if obj == EngineObjectFilter::creature().opposing() {
+                return Ok(EnchantRestriction::CreatureAnOpponentControls);
+            }
+            if obj == EngineObjectFilter::artifact() {
+                return Ok(EnchantRestriction::Artifact);
+            }
+            if obj == EngineObjectFilter::enchantment() {
+                return Ok(EnchantRestriction::Enchantment);
+            }
+            if obj == EngineObjectFilter::land() {
+                return Ok(EnchantRestriction::Land);
+            }
+            Ok(EnchantRestriction::Matching(obj))
+        }
+        Some(_) => Err(LoweringError::Unsupported("v2:kw:enchant-param")),
+    }
+}
+
+fn try_fold_aura_token_keywords(
+    kws: &[v2::KeywordSpec],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    if !has_last_aura_token_definition(acc) {
+        return Ok(false);
+    }
+    let mut enchant_restriction: Option<EnchantRestriction> = None;
+    let mut other_specs: Vec<v2::KeywordSpec> = Vec::new();
+    for kw in kws {
+        if kw.kind == v2::KeywordKind::Enchant {
+            if enchant_restriction.is_some() {
+                return Err(LoweringError::Unsupported("v2:kw:duplicate-attachment"));
+            }
+            enchant_restriction = Some(lower_enchant_spec(kw, ctx)?);
+        } else {
+            other_specs.push(kw.clone());
+        }
+    }
+    let granted = if other_specs.is_empty() {
+        None
+    } else {
+        let parts = lower_granted_keywords_preserving_ctx(&other_specs, ctx)?;
+        let ac = &parts.ability_change;
+        if ac.removal.is_some()
+            || !ac.removed_keywords.is_empty()
+            || !ac.suppressed_keywords.is_empty()
+            || ac.suppressed_activations.is_some()
+            || ac.doesnt_untap
+            || ac.granted_exalted > 0
+            || ac.grants_unblockable
+            || ac.granted_toxic.is_some()
+        {
+            return Err(LoweringError::Unsupported("v2:aura-token-keyword-grant"));
+        }
+        Some(parts)
+    };
+
+    let Some((definition, up_to_one_slot)) = last_aura_token_definition_mut(acc) else {
+        return Ok(false);
+    };
+    let mut program = definition.program().clone();
+    if let Some(restriction) = enchant_restriction {
+        let ProgramKind::Permanent(def) = &mut program.kind else {
+            return Err(LoweringError::Unsupported("v2:kw:enchant-on-spell"));
+        };
+        def.attachment = Some(AttachmentKind::Aura(restriction));
+    }
+    if let Some(parts) = granted {
+        program
+            .printed_keywords
+            .extend(parts.ability_change.granted_keywords);
+        program
+            .triggered
+            .extend(parts.ability_change.granted_triggers);
+        for ckw in parts.ability_change.granted_combat_keywords {
+            program.triggered.push(TriggeredAbility::combat_keyword(
+                ctx.alloc_triggered_id(),
+                ckw,
+            ));
+        }
+        program.triggered.extend(parts.extra_triggers);
+        for (mut act, restriction) in parts.extra_activated {
+            let id = ctx.alloc_activated_id();
+            act.id = id;
+            program.activated.push(act);
+            if let Some(res) = restriction {
+                program.activation_restrictions.insert(id, res);
+            }
+        }
+    }
+    let updated = TokenDefinition::new(program, definition.name().clone(), ctx.vocab)
+        .map_err(|_| LoweringError::Unsupported("v2:custom-token-validation-failed"))?;
+    *definition = updated;
+    if let Some((flag, should_enable)) = up_to_one_slot
+        && should_enable
+    {
+        *flag = true;
+    }
+    Ok(true)
+}
+
+fn try_fold_aura_token_ability(
+    face: &v2::CompiledFaceV2,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<bool> {
+    if !has_last_aura_token_definition(acc) {
+        return Ok(false);
+    }
+    let mut enchant_restriction: Option<EnchantRestriction> = None;
+    let mut clean_face = face.clone();
+    let mut remaining_kws = Vec::with_capacity(clean_face.keywords.len());
+    for kw in clean_face.keywords {
+        if kw.kind == v2::KeywordKind::Enchant {
+            if enchant_restriction.is_some() {
+                return Err(LoweringError::Unsupported("v2:kw:duplicate-attachment"));
+            }
+            enchant_restriction = Some(lower_enchant_spec(&kw, ctx)?);
+        } else {
+            remaining_kws.push(kw);
+        }
+    }
+    clean_face.keywords = remaining_kws;
+
+    let (granted, restricted) = ctx.with_granted_ability_ctx(false, |inner_ctx| {
+        card::lower_granted_face_with_restrictions(&clean_face, inner_ctx)
+    })?;
+
+    let Some((definition, up_to_one_slot)) = last_aura_token_definition_mut(acc) else {
+        return Ok(false);
+    };
+    let mut program = definition.program().clone();
+    if let Some(restriction) = enchant_restriction {
+        let ProgramKind::Permanent(def) = &mut program.kind else {
+            return Err(LoweringError::Unsupported("v2:kw:enchant-on-spell"));
+        };
+        def.attachment = Some(AttachmentKind::Aura(restriction));
+    }
+    program.printed_keywords.extend(granted.keywords);
+    program.activated.extend(granted.activated);
+    for (ab, restriction) in restricted {
+        let id = ab.id;
+        program.activated.push(ab);
+        program.activation_restrictions.insert(id, restriction);
+    }
+    program.triggered.extend(granted.triggered);
+    program.mana.extend(granted.mana);
+    for stat in granted.statics {
+        if program.continuous.is_none() {
+            program.continuous = Some(stat);
+        } else {
+            program.additional_battlefield_abilities.push(stat);
+        }
+    }
+    let updated = TokenDefinition::new(program, definition.name().clone(), ctx.vocab)
+        .map_err(|_| LoweringError::Unsupported("v2:custom-token-validation-failed"))?;
+    *definition = updated;
+    if let Some((flag, should_enable)) = up_to_one_slot
+        && should_enable
+    {
+        *flag = true;
+    }
+    Ok(true)
 }

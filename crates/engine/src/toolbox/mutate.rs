@@ -189,6 +189,14 @@ pub enum ObjectCombatOp {
 pub enum ObjectStateMarkerOp {
     /// Grant flashback (equal to mana cost) until end of turn to each selected graveyard instant/sorcery.
     GrantFlashback,
+    /// Grant flashback with an explicit mana cost until end of turn to each selected graveyard instant/sorcery.
+    GrantFlashbackCost(crate::mana::ManaCost),
+    /// Grant suspend to each selected exiled card that does not already have suspend (CR 702.62a).
+    GrantSuspend,
+    /// Mark each selected exiled card as foretold by its owner on the current turn (CR 702.143).
+    MarkForetold,
+    /// Mark each selected exiled card as plotted by its owner on the current turn (CR 702.170).
+    MarkPlotted,
     /// Mark the resolving Case permanent solved (CR 719.3).
     SolveCase,
     /// Mark the resolving permanent prepared.
@@ -335,6 +343,10 @@ impl ObjectMutation {
             | Self::Combat(_)
             | Self::StateMarker(
                 ObjectStateMarkerOp::GrantFlashback
+                | ObjectStateMarkerOp::GrantFlashbackCost(_)
+                | ObjectStateMarkerOp::GrantSuspend
+                | ObjectStateMarkerOp::MarkForetold
+                | ObjectStateMarkerOp::MarkPlotted
                 | ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared
                 | ObjectStateMarkerOp::UnlockDoor { .. }
@@ -433,6 +445,12 @@ impl ObjectMutation {
                 }
                 Ok(())
             }
+            Self::StateMarker(ObjectStateMarkerOp::GrantFlashbackCost(cost)) => {
+                if !cost.valid() {
+                    return Err(DefinitionError::InvalidInstruction);
+                }
+                Ok(())
+            }
             Self::TapState(_)
             | Self::Orientation(_)
             | Self::Regenerate
@@ -446,6 +464,9 @@ impl ObjectMutation {
             | Self::Combat(_)
             | Self::StateMarker(
                 ObjectStateMarkerOp::GrantFlashback
+                | ObjectStateMarkerOp::GrantSuspend
+                | ObjectStateMarkerOp::MarkForetold
+                | ObjectStateMarkerOp::MarkPlotted
                 | ObjectStateMarkerOp::SolveCase
                 | ObjectStateMarkerOp::SetPrepared
                 | ObjectStateMarkerOp::UnlockDoor { .. }

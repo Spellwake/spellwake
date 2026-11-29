@@ -1070,6 +1070,7 @@ impl EffectWindow {
                     {
                         return Err(EffectError::IllegalTarget);
                     }
+                    self.validate_multi_target_constraints(&selected.body, targets, &evaluated)?;
                 }
                 (_, _) if selected.body.permanent_target_bounds().is_some() => {
                     return Err(EffectError::TargetRequired);

@@ -1770,6 +1770,7 @@ impl EffectWindow {
                                 append,
                             )?;
                             cursor.results.last_amassed_army = Some(*object);
+                            cursor.last_created_tokens = vec![*object];
                         }
                         self.pending_work = Some(PendingWork::Resolution(cursor));
                         self.advance_instruction()?;

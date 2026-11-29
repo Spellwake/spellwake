@@ -264,6 +264,7 @@ native!(StaticContinuousAbility, self, {
                     | StaticPart::GrantFixedColorMana(_)
                     | StaticPart::BlockingRestriction(_)
                     | StaticPart::GrantRestriction(_)
+                    | StaticPart::GrantStatic(_)
             ) {
                 return Err(ApplicabilityError);
             }
@@ -969,6 +970,7 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::TypeWithSubtypes { .. }
         | ResolvedPart::BlockingRestriction(_)
         | ResolvedPart::GrantRestriction(_)
+        | ResolvedPart::GrantStatic(_)
         | ResolvedPart::RetainSourceAttachmentOnProtection(_)
         | ResolvedPart::CompoundAbilities(_) => Err(ApplicabilityError),
         ResolvedPart::Abilities(change) => change.check_current10(),

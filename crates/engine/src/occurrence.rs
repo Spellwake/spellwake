@@ -2174,6 +2174,11 @@ enum DelayedStepAction {
     ExecuteBody {
         step: crate::turn::Step,
         own_step_only: bool,
+        /// Explicit seat whose step triggers this delayed ability (overrides `own_step_only` when set).
+        step_owner: Option<SeatId>,
+        /// Minimum turn number on which this trigger may fire (e.g. `current_turn + 1` for
+        /// extra-turn triggers like "At the beginning of that turn's end step").
+        min_turn: Option<u64>,
         body: Box<ExecutableBody>,
     },
 }
@@ -2575,12 +2580,27 @@ impl TriggerState {
         own_step_only: bool,
         body: Box<ExecutableBody>,
     ) {
+        self.delay_step_body_with_owner(source, controller, step, own_step_only, None, None, body);
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn delay_step_body_with_owner(
+        &mut self,
+        source: SupportedAppearance,
+        controller: SeatId,
+        step: crate::turn::Step,
+        own_step_only: bool,
+        step_owner: Option<SeatId>,
+        min_turn: Option<u64>,
+        body: Box<ExecutableBody>,
+    ) {
         self.delayed_steps.push(DelayedStepTrigger {
             source,
             controller,
             action: DelayedStepAction::ExecuteBody {
                 step,
                 own_step_only,
+                step_owner,
+                min_turn,
                 body,
             },
         });
@@ -2823,10 +2843,10 @@ impl TriggerState {
                 let suspend = !lookback
                     && object.zone() == ObjectZone::Exile
                     && check_suspended
-                    && matches!(
+                    && (matches!(
                         current.printed_text.exile_action,
                         Some(crate::program::ExileAction::Suspend { .. })
-                    );
+                    ) || view.characteristics.granted_suspend.contains(&object.id()));
                 let has_triggers = !current.abilities.triggered.is_empty()
                     || !current.granted_triggers.is_empty()
                     || !current.granted_exalted.is_empty()
@@ -3677,10 +3697,16 @@ impl TriggerState {
                         DelayedStepAction::ExecuteBody {
                             step,
                             own_step_only,
+                            step_owner,
+                            min_turn,
                             ..
                         } => {
-                            position.step == *step
-                                && (!*own_step_only || *active == delay.controller)
+                            let turn_ok = min_turn.is_none_or(|min| position.number >= min);
+                            let owner_ok = match step_owner {
+                                Some(seat) => *active == *seat,
+                                None => !*own_step_only || *active == delay.controller,
+                            };
+                            position.step == *step && turn_ok && owner_ok
                         }
                     })
                     .collect::<Vec<_>>();

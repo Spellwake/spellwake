@@ -178,6 +178,13 @@ pub enum ConditionalCastCost {
         mana: ManaCost,
         extra: Vec<crate::activated::ExtraActivationCost>,
     },
+    /// CR 702.74 Evoke with extra non-mana costs (e.g. MH2 Pitch Elementals) or extra costs.
+    EvokeExtra {
+        mana: ManaCost,
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
+    },
+    /// CR 702.162 More Than Meets the Eye: cast this transforming DFC converted (back face up) for an alternative mana cost.
+    CastTransformed(ManaCost),
 }
 impl ConditionalCastCost {
     pub(crate) fn mana(&self) -> &ManaCost {
@@ -189,6 +196,8 @@ impl ConditionalCastCost {
             | Self::Overload { mana: price, .. }
             | Self::Cleave { mana: price, .. }
             | Self::Evoke(price)
+            | Self::EvokeExtra { mana: price, .. }
+            | Self::CastTransformed(price)
             | Self::Sneak(price)
             | Self::Mutate(price)
             | Self::Bestow(price)
@@ -2554,6 +2563,8 @@ pub enum Instruction {
     ScheduleDelayedStepTrigger {
         step: Step,
         own_step_only: bool,
+        step_owner: Option<ResolvingPlayer>,
+        skip_current_turn: bool,
         body: Box<ExecutableBody>,
     },
     /// CR 603.12. Emit a reflexive triggered ability executing `body` (separately targeted on stack).
@@ -2799,8 +2810,11 @@ impl Instruction {
                 .as_ref()
                 .is_some_and(crate::toolbox::PlayerSelector::uses_target),
             Self::StackOp(spec) => spec.uses_target(),
-            Self::ScheduleDelayedStepTrigger { body, .. } => {
-                body.instructions.iter().any(Self::uses_mode_target)
+            Self::ScheduleDelayedStepTrigger {
+                step_owner, body, ..
+            } => {
+                step_owner.is_some_and(is_target_player)
+                    || body.instructions.iter().any(Self::uses_mode_target)
             }
             Self::EmitReflexiveTrigger { .. } | Self::FixedTargetClause(..) | Self::Jump { .. } => {
                 false
@@ -3530,6 +3544,8 @@ pub struct ExecutableBody {
     x_target_count: bool,
     up_to_x_target_count: bool,
     up_to_one_target: bool,
+    pub targets_must_differ_in_controller: bool,
+    pub targets_must_share_card_type: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -4176,7 +4192,23 @@ impl ExecutableBody {
             x_target_count: false,
             up_to_x_target_count: false,
             up_to_one_target: false,
+            targets_must_differ_in_controller: false,
+            targets_must_share_card_type: false,
         }
+    }
+
+    /// Require distinct permanent targets in this clause to be controlled by different players.
+    #[must_use]
+    pub fn with_targets_must_differ_in_controller(mut self) -> Self {
+        self.targets_must_differ_in_controller = true;
+        self
+    }
+
+    /// Require permanent targets in this clause to share at least one card type.
+    #[must_use]
+    pub fn with_targets_must_share_card_type(mut self) -> Self {
+        self.targets_must_share_card_type = true;
+        self
     }
 
     /// Set explicit `(minimum, maximum)` bounds for multi-permanent target clauses.
@@ -4320,6 +4352,21 @@ impl ExecutableBody {
                 return Err(DefinitionError::InvalidInstruction);
             }
         }
+        if self.targets_must_differ_in_controller || self.targets_must_share_card_type {
+            let valid_target = matches!(
+                self.target,
+                BodyTarget::Object {
+                    zone: TargetZone::Battlefield,
+                    ..
+                }
+            );
+            let has_multi = self
+                .permanent_target_bounds
+                .is_some_and(|(_, maximum)| maximum >= 2);
+            if !valid_target || !has_multi {
+                return Err(DefinitionError::InvalidInstruction);
+            }
+        }
         if self.x_target_count || self.up_to_x_target_count {
             let valid_bounds = self
                 .permanent_target_bounds()
@@ -4331,6 +4378,7 @@ impl ExecutableBody {
                         | BodyContext::Activated { .. }
                         | BodyContext::SacrificedCreature
                         | BodyContext::SacrificedPermanent
+                        | BodyContext::TriggerBound { .. }
                 )
             {
                 return Err(DefinitionError::InvalidInstruction);
@@ -5601,13 +5649,25 @@ impl ExecutableBody {
                                 if band.min > band.max {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
-                                if band.body.validate_in(vocabulary, context).is_err() {
+                                if band
+                                    .body
+                                    .validate_in_with_facts(vocabulary, context, facts.clone())
+                                    .is_err()
+                                {
                                     if self.target == BodyTarget::None {
-                                        band.body.validate_in(vocabulary, context)?;
+                                        band.body.validate_in_with_facts(
+                                            vocabulary,
+                                            context,
+                                            facts.clone(),
+                                        )?;
                                     } else {
                                         let mut inherited = band.body.clone();
                                         inherited.target = self.target;
-                                        inherited.validate_in(vocabulary, context)?;
+                                        inherited.validate_in_with_facts(
+                                            vocabulary,
+                                            context,
+                                            facts.clone(),
+                                        )?;
                                         rf =
                                             merge_family(rf, inherited_target_family(self.target))?;
                                     }
@@ -5630,10 +5690,10 @@ impl ExecutableBody {
                                 v.validate_amount(&defined_slots, context, &facts, vocabulary)?;
                             }
                             if let Some(b) = win_body {
-                                b.validate_in(vocabulary, context)?;
+                                b.validate_in_with_facts(vocabulary, context, facts.clone())?;
                             }
                             if let Some(b) = lose_body {
-                                b.validate_in(vocabulary, context)?;
+                                b.validate_in_with_facts(vocabulary, context, facts.clone())?;
                             }
                             None
                         }
@@ -5655,13 +5715,24 @@ impl ExecutableBody {
                                 if sub.target != BodyTarget::None {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
-                                if sub.validate_in(vocabulary, context).is_err() {
+                                if sub
+                                    .validate_in_with_facts(vocabulary, context, facts.clone())
+                                    .is_err()
+                                {
                                     if self.target == BodyTarget::None {
-                                        sub.validate_in(vocabulary, context)?;
+                                        sub.validate_in_with_facts(
+                                            vocabulary,
+                                            context,
+                                            facts.clone(),
+                                        )?;
                                     } else {
                                         let mut inherited = sub.clone();
                                         inherited.target = self.target;
-                                        inherited.validate_in(vocabulary, context)?;
+                                        inherited.validate_in_with_facts(
+                                            vocabulary,
+                                            context,
+                                            facts.clone(),
+                                        )?;
                                         ofam = merge_family(
                                             ofam,
                                             inherited_target_family(self.target),
@@ -7054,13 +7125,24 @@ impl ExecutableBody {
                         if branch.target != BodyTarget::None {
                             return Err(DefinitionError::InvalidInstruction);
                         }
-                        if branch.validate_in(vocabulary, context).is_err() {
+                        if branch
+                            .validate_in_with_facts(vocabulary, context, facts.clone())
+                            .is_err()
+                        {
                             if self.target == BodyTarget::None {
-                                branch.validate_in(vocabulary, context)?;
+                                branch.validate_in_with_facts(
+                                    vocabulary,
+                                    context,
+                                    facts.clone(),
+                                )?;
                             } else {
                                 let mut inherited = branch.clone();
                                 inherited.target = self.target;
-                                inherited.validate_in(vocabulary, context)?;
+                                inherited.validate_in_with_facts(
+                                    vocabulary,
+                                    context,
+                                    facts.clone(),
+                                )?;
                                 family =
                                     merge_family(family, inherited_target_family(self.target))?;
                             }
@@ -7779,35 +7861,20 @@ impl ExecutableBody {
                     token_family
                 }
                 Instruction::FixedTargetClause(body) => {
-                    let only_second_target_bounds = body.permanent_target_bounds() == Some((2, 2))
-                        && body.instructions.iter().any(|op| {
-                            matches!(
-                                op,
-                                Instruction::ApplyContinuous(spec)
-                                    if matches!(
-                                        &spec.payload,
-                                        crate::toolbox::ContinuousPayload::TemporaryRule(rule)
-                                            if matches!(
-                                                rule.as_ref(),
-                                                TemporaryRuleKind::RedirectNextDamage {
-                                                    to: crate::characteristics::DamageRedirectTarget::SecondTargetObject,
-                                                    ..
-                                                }
-                                            )
-                                    )
-                            )
-                        });
+                    let disallowed_bounds = body.has_x_target_count()
+                        || body.has_up_to_x_target_count()
+                        || body
+                            .permanent_target_bounds()
+                            .is_some_and(|(_, max)| max >= usize::from(u16::MAX));
                     if self.target != BodyTarget::None
                         || body.target == BodyTarget::None
                         || body.instructions.is_empty()
-                        || (body.permanent_target_bounds().is_some()
-                            && !only_second_target_bounds
-                            && !body.is_up_to_one_target())
+                        || disallowed_bounds
                         || !body.instructions.iter().any(Instruction::uses_mode_target)
                     {
                         return Err(DefinitionError::InvalidInstruction);
                     }
-                    body.validate_in(vocabulary, context)?;
+                    body.validate_in_with_facts(vocabulary, context, facts.clone())?;
                     None
                 }
                 Instruction::SearchLibrary { filter } => {
@@ -8000,8 +8067,19 @@ impl ExecutableBody {
                 Instruction::ScheduleDelayedStepTrigger {
                     step,
                     own_step_only,
+                    step_owner,
+                    skip_current_turn: _,
                     body,
                 } => {
+                    let owner_family = if let Some(owner_player) = step_owner {
+                        owner_player.validate(
+                            context,
+                            self.target,
+                            facts.definitely_exiled_target,
+                        )?
+                    } else {
+                        None
+                    };
                     let player = if *own_step_only {
                         TriggerPlayerScope::Relation(PlayerRelation::Controller)
                     } else {
@@ -8039,7 +8117,7 @@ impl ExecutableBody {
                             grouping: TriggerGrouping::EachOccurrence,
                         },
                     )?;
-                    None
+                    owner_family
                 }
                 Instruction::EmitReflexiveTrigger { body } => {
                     let inherited_facts = FlowFacts {
@@ -11216,6 +11294,19 @@ impl Program {
                 }
                 for cost in extra {
                     cost.validate(vocabulary)?;
+                }
+            }
+            Some(ConditionalCastCost::EvokeExtra { extra_costs, .. }) => {
+                if !permanent {
+                    return Err(DefinitionError::CastingCost);
+                }
+                for cost in extra_costs {
+                    cost.validate(vocabulary)?;
+                }
+            }
+            Some(ConditionalCastCost::CastTransformed(_)) => {
+                if self.transform_back.is_none() {
+                    return Err(DefinitionError::CastingCost);
                 }
             }
             Some(ConditionalCastCost::Evoke(_))

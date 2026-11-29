@@ -1781,6 +1781,7 @@ fn apply_predicates_to_clause(
 ) -> LowerResult<Vec<ObjectClause>> {
     let mut deferred_any_of: Vec<&[v2::ObjectFilter]> = Vec::new();
     let mut deferred_exclude_basic_land = false;
+    let mut deferred_attached_to_creature_or_land = false;
 
     for pred in predicates {
         match pred {
@@ -1839,10 +1840,19 @@ fn apply_predicates_to_clause(
                 v2::SubjectRef::Group(flt)
                 | v2::SubjectRef::All(flt)
                 | v2::SubjectRef::Each(flt) => {
+                    let is_plain_creature_or_land_host = flt.all_types.is_empty()
+                        && flt.any_types.0
+                            == (ast::CardTypeMask::CREATURE.0 | ast::CardTypeMask::LAND.0)
+                        && flt.controller.is_none()
+                        && flt.zones.is_empty()
+                        && flt.subtypes.is_empty()
+                        && is_plain_anchor_count_filter(flt);
                     if is_plain_single_type_host(flt, ast::CardTypeMask::CREATURE) {
                         clause.flags = clause.flags.union(ObjectFilterFlags::ATTACHED_TO_CREATURE);
                     } else if is_plain_single_type_host(flt, ast::CardTypeMask::LAND) {
                         clause.flags = clause.flags.union(ObjectFilterFlags::ATTACHED_TO_LAND);
+                    } else if is_plain_creature_or_land_host {
+                        deferred_attached_to_creature_or_land = true;
                     } else {
                         return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
                     }
@@ -2217,6 +2227,27 @@ fn apply_predicates_to_clause(
         clauses_out = coalesce_disjunctive_clauses(expanded);
         if clauses_out.len() > 4 {
             return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
+    }
+
+    if deferred_attached_to_creature_or_land {
+        if clauses_out.len() * 2 > 4 {
+            return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
+        }
+        let mut expanded = Vec::with_capacity(clauses_out.len() * 2);
+        for base in clauses_out {
+            let mut on_creature = base;
+            on_creature.flags = on_creature
+                .flags
+                .union(ObjectFilterFlags::ATTACHED_TO_CREATURE);
+            let mut on_land = base;
+            on_land.flags = on_land.flags.union(ObjectFilterFlags::ATTACHED_TO_LAND);
+            expanded.push(on_creature);
+            expanded.push(on_land);
+        }
+        clauses_out = coalesce_disjunctive_clauses(expanded);
+        if clauses_out.len() > 4 {
+            return Err(LoweringError::Unsupported("v2:filter:pred:attached-to"));
         }
     }
 

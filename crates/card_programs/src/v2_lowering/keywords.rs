@@ -10,8 +10,9 @@ use std::num::NonZeroU8;
 use spellwake_contracts::names::EnglishCardName;
 use spellwake_engine::{
     activated::{
-        ActivatedAbility, ActivatedAbilityId, ActivationRestriction, CounterCostDelta,
-        ExtraActivationCost, HandDiscardKeyword, LifeCostAmount, PowerAbility, SourceCost,
+        ActivatedAbility, ActivatedAbilityId, ActivationRestriction, CostExileZone,
+        CounterCostDelta, ExtraActivationCost, HandDiscardKeyword, LifeCostAmount, PowerAbility,
+        SourceCost,
     },
     attachment::{AttachAbility, AttachmentKind, EnchantRestriction},
     characteristics::{
@@ -26,7 +27,7 @@ use spellwake_engine::{
     effects::CounterKind as EngineCounterKind,
     face_down::FaceUpAbility,
     land::EntryTap,
-    mana::{ManaCost, ManaType},
+    mana::{HybridAlternative, ManaCost, ManaType},
     program::{
         AdditionalCastCost, AffectedPlayers, AttackTriggerMode, BlockTriggerKind, BodyTarget,
         CardType, CastCopyKeyword, CastEntryKind, CastReduction, CombatTriggerKeyword, Comparison,
@@ -576,6 +577,8 @@ pub(crate) fn lower_granted_keywords(
                             Instruction::ScheduleDelayedStepTrigger {
                                 step: Step::End,
                                 own_step_only: false,
+                                step_owner: None,
+                                skip_current_turn: false,
                                 body: Box::new(ExecutableBody::new(
                                     BodyTarget::None,
                                     vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
@@ -708,6 +711,8 @@ pub(crate) fn lower_granted_keywords(
                             Instruction::ScheduleDelayedStepTrigger {
                                 step: Step::EndCombat,
                                 own_step_only: false,
+                                step_owner: None,
+                                skip_current_turn: false,
                                 body: Box::new(ExecutableBody::new(
                                     BodyTarget::None,
                                     vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
@@ -1540,15 +1545,61 @@ pub(crate) fn apply_face_keyword(
 
         // Evoke <cost>
         v2::KeywordKind::Evoke => {
-            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:evoke-cost")?;
             if program.conditional_cost.is_some() {
                 return Err(LoweringError::Unsupported(
                     "v2:kw:duplicate-conditional-cost",
                 ));
             }
+            if let Ok(mana) = extract_single_fixed_mana(&spec.param, "v2:kw:evoke-cost") {
+                let tid = ctx.alloc_triggered_id();
+                let owned = std::mem::replace(program, Program::enchantment(None));
+                *program = owned.with_evoke(mana, tid);
+                return Ok(());
+            }
+            let (mut mana, hybrids, mut extra_costs) =
+                extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:evoke-cost")?;
+            for sym in hybrids {
+                let Some(slot) = mana.required.get_mut(&sym.first) else {
+                    return Err(LoweringError::Unsupported("v2:kw:evoke-cost"));
+                };
+                if !slot.is_positive() {
+                    return Err(LoweringError::Unsupported("v2:kw:evoke-cost"));
+                }
+                *slot = slot.minus(&1.into());
+                if !slot.is_positive() {
+                    mana.required.remove(&sym.first);
+                }
+                let alt = match sym.alternative {
+                    HybridAlternative::Mana(c) => ExtraActivationCost::PayMana(ManaCost::one(c)),
+                    HybridAlternative::TwoGeneric => {
+                        ExtraActivationCost::PayMana(ManaCost::generic(2.into()))
+                    }
+                    HybridAlternative::TwoLife => {
+                        ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2))
+                    }
+                };
+                extra_costs.push(ExtraActivationCost::Either(
+                    Box::new(ExtraActivationCost::PayMana(ManaCost::one(sym.first))),
+                    Box::new(alt),
+                ));
+            }
+            for extra in &mut extra_costs {
+                if let ExtraActivationCost::ExileObjects {
+                    zone: CostExileZone::Hand,
+                    exclude_source,
+                    ..
+                } = extra
+                {
+                    *exclude_source = true;
+                }
+            }
+            if extra_costs.is_empty() {
+                return Err(LoweringError::Unsupported("v2:kw:evoke-cost"));
+            }
             let tid = ctx.alloc_triggered_id();
             let owned = std::mem::replace(program, Program::enchantment(None));
-            *program = owned.with_evoke(mana, tid);
+            *program = owned.with_evoke(ManaCost::free(), tid);
+            program.conditional_cost = Some(ConditionalCastCost::EvokeExtra { mana, extra_costs });
             Ok(())
         }
 
@@ -1772,10 +1823,31 @@ pub(crate) fn apply_face_keyword(
 
         // Morph / Megamorph / Disguise
         v2::KeywordKind::Morph => {
-            for mana in extract_single_fixed_or_hybrid_mana(&spec.param, "v2:kw:morph-cost")? {
-                program.face_up_abilities.push(FaceUpAbility::Morph(mana));
+            if let Ok(manas) = extract_single_fixed_or_hybrid_mana(&spec.param, "v2:kw:morph-cost")
+            {
+                for mana in manas {
+                    program.face_up_abilities.push(FaceUpAbility::Morph(mana));
+                }
+                return Ok(());
             }
-            Ok(())
+            let (mana, hybrids, extra_costs) =
+                extract_keyword_activation_cost_param(&spec.param, ctx, "v2:kw:morph-cost")?;
+            if !hybrids.is_empty() || extra_costs.is_empty() {
+                return Err(LoweringError::Unsupported("v2:kw:morph-cost"));
+            }
+            if extra_costs.iter().all(is_face_down_non_object_cost) {
+                program
+                    .face_up_abilities
+                    .push(FaceUpAbility::MorphWithExtra { mana, extra_costs });
+                return Ok(());
+            }
+            if extra_costs
+                .iter()
+                .all(|c| is_face_down_non_object_cost(c) || is_face_down_object_cost(c))
+            {
+                return Err(LoweringError::Unsupported("v2:kw:morph-cost-needs-objects"));
+            }
+            Err(LoweringError::Unsupported("v2:kw:morph-cost"))
         }
         v2::KeywordKind::Megamorph => {
             for mana in extract_single_fixed_or_hybrid_mana(&spec.param, "v2:kw:megamorph-cost")? {
@@ -2275,6 +2347,8 @@ pub(crate) fn apply_face_keyword(
                         Instruction::ScheduleDelayedStepTrigger {
                             step: Step::EndCombat,
                             own_step_only: false,
+                            step_owner: None,
+                            skip_current_turn: false,
                             body: Box::new(ExecutableBody::new(
                                 BodyTarget::None,
                                 vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
@@ -3218,7 +3292,8 @@ pub(crate) fn apply_face_keyword(
         v2::KeywordKind::HiddenAgenda => Err(LoweringError::Unsupported("v2:kw:hidden-agenda")),
         v2::KeywordKind::Meld => Err(LoweringError::Unsupported("v2:kw:meld")),
         v2::KeywordKind::MoreThanMeetsTheEye => {
-            Err(LoweringError::Unsupported("v2:kw:more-than-meets-the-eye"))
+            let mana = extract_single_fixed_mana(&spec.param, "v2:kw:more-than-meets-the-eye")?;
+            set_conditional_cost(program, ConditionalCastCost::CastTransformed(mana))
         }
         v2::KeywordKind::Teamwork => Err(LoweringError::Unsupported("v2:kw:teamwork")),
         v2::KeywordKind::Paradigm => Err(LoweringError::Unsupported("v2:kw:paradigm")),
@@ -3440,6 +3515,42 @@ fn extract_single_fixed_or_hybrid_mana(
         return Err(LoweringError::Unsupported(err));
     }
     Ok(out)
+}
+
+fn is_face_down_non_object_cost(cost: &ExtraActivationCost) -> bool {
+    matches!(
+        cost,
+        ExtraActivationCost::PayLife(LifeCostAmount::Fixed(_))
+            | ExtraActivationCost::PayHalfLife
+            | ExtraActivationCost::PayEnergy(_)
+            | ExtraActivationCost::Mill(_)
+            | ExtraActivationCost::ExileTopLibrary { count: Some(_), .. }
+            | ExtraActivationCost::DiscardCards {
+                whole_hand: true,
+                ..
+            }
+            | ExtraActivationCost::DiscardCards {
+                random: true,
+                count: Some(_),
+                ..
+            }
+    )
+}
+
+fn is_face_down_object_cost(cost: &ExtraActivationCost) -> bool {
+    matches!(
+        cost,
+        ExtraActivationCost::SacrificePermanent { count: Some(_), .. }
+            | ExtraActivationCost::DiscardCards {
+                whole_hand: false,
+                random: false,
+                count: Some(_),
+                ..
+            }
+            | ExtraActivationCost::BouncePermanent { .. }
+            | ExtraActivationCost::RevealHand { .. }
+            | ExtraActivationCost::ExileObjects { count: Some(_), .. }
+    )
 }
 
 fn extra_cost_uses_x(cost: &ExtraActivationCost) -> bool {

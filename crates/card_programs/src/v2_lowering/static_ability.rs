@@ -13,20 +13,20 @@ use spellwake_contracts::RulesInteger;
 use spellwake_engine::{
     activated::{ActivatedAbility, ActivatedAbilityId, ActivationRestriction, ExtraActivationCost},
     characteristics::{
-        AbilityChange, AbilityRemoval, ActivatedCostScope, BlockingRestriction,
-        CastKeywordCostKind, CastPermissionRule, Color, ColorOperation, CombatSelector,
-        ControllerSelector, DefiningPart, DefiningParts, HexproofQuality,
-        InstructionSubtypeOperand, KeywordAbility, NameFilter, NameOperation, NumericExpression,
-        NumericPair, PermanentSelector, PowerToughness, ResolvedDuration, ResolvedPartSpec,
-        ResolvedPartsSpec, SelectorZoneScope, SpellCostModifier, SpellDiscount, StaticAbilityId,
-        StaticColorOperand, StaticContinuousAbility, StaticDamageKind, StaticDamageOp,
-        StaticDamageRecipient, StaticDamageRule, StaticDrawRule, StaticLandSubtypeOperand,
-        StaticModifierRule, StaticNameOperand, StaticPart, StaticParts, StaticRestriction,
-        StaticSourceCondition, StaticSubtypeOperand, StaticTypeChange, StaticUntapRule, StaticZone,
-        SubtypeOperation, TriggerMultiplierEvent, TriggerMultiplierRule, TypeChangeSpec,
-        TypeOperation,
+        AbilityChange, AbilityRemoval, ActivatedCostScope, BlockingKeywordIgnore,
+        BlockingRestriction, CastKeywordCostKind, CastPermissionRule, CharacteristicBucket, Color,
+        ColorOperation, CombatSelector, ControllerSelector, DefiningPart, DefiningParts,
+        HexproofQuality, InstructionSubtypeOperand, KeywordAbility, NameFilter, NameOperation,
+        NumericExpression, NumericPair, PermanentSelector, PowerToughness, ResolvedDuration,
+        ResolvedPartSpec, ResolvedPartsSpec, SelectorZoneScope, SpellCostModifier, SpellDiscount,
+        StaticAbilityId, StaticColorOperand, StaticContinuousAbility, StaticDamageKind,
+        StaticDamageOp, StaticDamageRecipient, StaticDamageRule, StaticDrawRule,
+        StaticLandSubtypeOperand, StaticModifierRule, StaticNameOperand, StaticPart, StaticParts,
+        StaticRestriction, StaticSourceCondition, StaticSubtypeOperand, StaticTypeChange,
+        StaticUntapRule, StaticZone, SubtypeOperation, TriggerMultiplierEvent,
+        TriggerMultiplierRule, TypeChangeSpec, TypeOperation,
     },
-    land::EntryTap,
+    land::{BasicLandType, EntryTap},
     mana::ManaCost,
     program::{
         AdditionalCastCost, AffectedPlayers, AttackCostSymbol, AttackRequirement,
@@ -2476,6 +2476,172 @@ fn lower_subject_to_zoned_permanent_selector(
     lower_subject_to_permanent_selector_with_zone(subject, true, ctx)
 }
 
+fn is_controller_aura_filter(subj: &v2::SubjectRef) -> bool {
+    let (v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)) = subj else {
+        return false;
+    };
+    let types_ok = (f.all_types.is_empty() || f.all_types == AstCardTypeMask::ENCHANTMENT)
+        && (f.any_types.is_empty() || f.any_types == AstCardTypeMask::ENCHANTMENT);
+    let aura_subtype = f.subtypes.len() == 1 && f.subtypes[0].eq_ignore_ascii_case("Aura");
+    types_ok
+        && aura_subtype
+        && f.controller == Some(ControllerRelation::You)
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.owner.is_none()
+        && f.zones.is_empty()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+        && !f.any_spell
+        && !f.is_ability
+}
+
+fn apply_ext_selector_predicates(
+    sel: &mut PermanentSelector,
+    chosen_name: bool,
+    enchanted_by_controller_aura: bool,
+    attacking_chosen_player: bool,
+) -> LowerResult<()> {
+    if chosen_name {
+        if sel.name != NameFilter::Any && sel.name != NameFilter::MatchesSourceChosenName {
+            return Err(LoweringError::Unsupported(
+                "v2:selector:unsupported-predicate",
+            ));
+        }
+        sel.name = NameFilter::MatchesSourceChosenName;
+    }
+    if enchanted_by_controller_aura {
+        if sel.forbids_enchanted {
+            return Err(LoweringError::Unsupported(
+                "v2:selector:unsupported-predicate",
+            ));
+        }
+        sel.enchanted_by_controller_aura = true;
+    }
+    if attacking_chosen_player {
+        sel.combat_role = Some(CombatSelector::AttackingChosenPlayer);
+    }
+    Ok(())
+}
+
+fn lower_filter_subject_to_permanent_selector_ext(
+    subject: &v2::SubjectRef,
+    allow_non_battlefield: bool,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<PermanentSelector> {
+    let (v2::SubjectRef::All(flt) | v2::SubjectRef::Each(flt) | v2::SubjectRef::Group(flt)) =
+        subject
+    else {
+        return if allow_non_battlefield {
+            lower_zoned_permanent_selector(subject, ctx)
+        } else {
+            lower_permanent_selector(subject, ctx)
+        };
+    };
+
+    let mut cleaned = (**flt).clone();
+    let mut chosen_name = false;
+    let mut enchanted_by_controller_aura = false;
+    let mut attacking_chosen_player = false;
+    let mut remaining_preds = Vec::with_capacity(cleaned.predicates.len());
+    let has_enchanted_flag = cleaned.flags.contains(v2::FilterFlags::ENCHANTED);
+    let is_attacking = cleaned.combat == Some(CombatState::Attacking);
+
+    for pred in cleaned.predicates.drain(..) {
+        match pred {
+            v2::FilterPredicate::OfChosenName => {
+                chosen_name = true;
+            }
+            v2::FilterPredicate::AttachedTo(ref inner)
+                if has_enchanted_flag && is_controller_aura_filter(inner) =>
+            {
+                enchanted_by_controller_aura = true;
+            }
+            v2::FilterPredicate::TargetsSubject(ref subj)
+                if is_attacking
+                    && matches!(
+                        subj.as_ref(),
+                        v2::SubjectRef::Player(v2::PlayerRef::ChosenPlayer)
+                    ) =>
+            {
+                attacking_chosen_player = true;
+            }
+            v2::FilterPredicate::AttackedPlayerThisTurn(v2::PlayerRef::ChosenPlayer)
+                if is_attacking =>
+            {
+                attacking_chosen_player = true;
+            }
+            other => remaining_preds.push(other),
+        }
+    }
+    cleaned.predicates = remaining_preds;
+
+    let cleaned_subj = rebuild_group_subject(subject, cleaned.clone());
+    let direct = if allow_non_battlefield {
+        lower_zoned_permanent_selector(&cleaned_subj, ctx)
+    } else {
+        lower_permanent_selector(&cleaned_subj, ctx)
+    };
+    match direct {
+        Ok(mut sel) => {
+            apply_ext_selector_predicates(
+                &mut sel,
+                chosen_name,
+                enchanted_by_controller_aura,
+                attacking_chosen_player,
+            )?;
+            Ok(sel)
+        }
+        Err(LoweringError::Unsupported("v2:selector:unsupported-predicate")) => {
+            let Some((outer, branches)) = extract_single_any_of(&cleaned) else {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:unsupported-predicate",
+                ));
+            };
+            let outer_subj = rebuild_group_subject(subject, outer);
+            let mut sel = lower_filter_subject_to_permanent_selector_ext(
+                &outer_subj,
+                allow_non_battlefield,
+                ctx,
+            )?;
+            if !sel.any_of.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:selector:unsupported-predicate",
+                ));
+            }
+            let mut branch_sels = Vec::with_capacity(branches.len());
+            for branch in branches {
+                let branch_subj = rebuild_group_subject(subject, branch);
+                branch_sels.push(lower_filter_subject_to_permanent_selector_ext(
+                    &branch_subj,
+                    allow_non_battlefield,
+                    ctx,
+                )?);
+            }
+            apply_ext_selector_predicates(
+                &mut sel,
+                chosen_name,
+                enchanted_by_controller_aura,
+                attacking_chosen_player,
+            )?;
+            sel.any_of = branch_sels;
+            Ok(sel)
+        }
+        Err(err) => Err(err),
+    }
+}
+
 fn lower_subject_to_permanent_selector_with_zone(
     subject: &v2::SubjectRef,
     allow_non_battlefield: bool,
@@ -2505,11 +2671,7 @@ fn lower_subject_to_permanent_selector_with_zone(
             ..PermanentSelector::default()
         }),
         v2::SubjectRef::All(_) | v2::SubjectRef::Each(_) | v2::SubjectRef::Group(_) => {
-            if allow_non_battlefield {
-                lower_zoned_permanent_selector(subject, ctx)
-            } else {
-                lower_permanent_selector(subject, ctx)
-            }
+            lower_filter_subject_to_permanent_selector_ext(subject, allow_non_battlefield, ctx)
         }
         _ => Err(LoweringError::Unsupported("v2:static-subject-selector")),
     }
@@ -3834,6 +3996,74 @@ fn selector_allowed_in_spell_temp_static(selector: &PermanentSelector) -> bool {
                 | ControllerSelector::SelfAtMaxSpeed
                 | ControllerSelector::SourcePair
         )
+        && !matches!(selector.name, NameFilter::MatchesSourceChosenName)
+        && !matches!(
+            selector.combat_role,
+            Some(CombatSelector::AttackingChosenPlayer)
+        )
+        && selector
+            .any_of
+            .iter()
+            .all(selector_allowed_in_spell_temp_static)
+}
+
+fn lower_blocking_keyword_ignore(kw: v2::KeywordKind) -> Option<BlockingKeywordIgnore> {
+    match kw {
+        v2::KeywordKind::Landwalk => Some(BlockingKeywordIgnore::Landwalk(None)),
+        v2::KeywordKind::Plainswalk => {
+            Some(BlockingKeywordIgnore::Landwalk(Some(BasicLandType::Plains)))
+        }
+        v2::KeywordKind::Islandwalk => {
+            Some(BlockingKeywordIgnore::Landwalk(Some(BasicLandType::Island)))
+        }
+        v2::KeywordKind::Swampwalk => {
+            Some(BlockingKeywordIgnore::Landwalk(Some(BasicLandType::Swamp)))
+        }
+        v2::KeywordKind::Mountainwalk => Some(BlockingKeywordIgnore::Landwalk(Some(
+            BasicLandType::Mountain,
+        ))),
+        v2::KeywordKind::Forestwalk => {
+            Some(BlockingKeywordIgnore::Landwalk(Some(BasicLandType::Forest)))
+        }
+        v2::KeywordKind::Shadow => Some(BlockingKeywordIgnore::Shadow),
+        v2::KeywordKind::Flying => Some(BlockingKeywordIgnore::Flying),
+        v2::KeywordKind::Horsemanship => Some(BlockingKeywordIgnore::Horsemanship),
+        v2::KeywordKind::Fear => Some(BlockingKeywordIgnore::Fear),
+        v2::KeywordKind::Intimidate => Some(BlockingKeywordIgnore::Intimidate),
+        _ => None,
+    }
+}
+
+fn prepare_ignore_keyword_for_blocking(
+    subject: &v2::SubjectRef,
+    kw: v2::KeywordKind,
+    ignore: BlockingKeywordIgnore,
+) -> (v2::SubjectRef, BlockingRestriction) {
+    if let v2::SubjectRef::Group(flt) | v2::SubjectRef::All(flt) | v2::SubjectRef::Each(flt) =
+        subject
+        && (flt.required_keywords.contains(&kw)
+            || flt
+                .predicates
+                .contains(&v2::FilterPredicate::HasNamedAbility(kw)))
+    {
+        let mut cleaned = (**flt).clone();
+        if kw == v2::KeywordKind::Landwalk {
+            cleaned
+                .required_keywords
+                .retain(|k| *k != v2::KeywordKind::Landwalk);
+            cleaned
+                .predicates
+                .retain(|p| *p != v2::FilterPredicate::HasNamedAbility(v2::KeywordKind::Landwalk));
+        }
+        return (
+            rebuild_group_subject(subject, cleaned),
+            BlockingRestriction::BeBlockedIgnoringKeyword(ignore),
+        );
+    }
+    (
+        subject.clone(),
+        BlockingRestriction::CanBlockIgnoringKeyword(ignore),
+    )
 }
 
 fn lower_temp_subject_rule(
@@ -3948,6 +4178,24 @@ fn lower_temp_subject_rule(
                     ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(
                         BlockingRestriction::AllDefendingCreaturesMustBlock,
                     )]),
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
+        v2::SubjectStaticRule::IgnoreKeywordForBlocking(kw) if *kw != v2::KeywordKind::Hexproof => {
+            let Some(ignore) = lower_blocking_keyword_ignore(*kw) else {
+                return Err(LoweringError::Unsupported(
+                    "v2:static-ignore-keyword-for-blocking",
+                ));
+            };
+            let (effective_subject, restriction) =
+                prepare_ignore_keyword_for_blocking(subject, *kw, ignore);
+            let query = lower_subject_to_query(&effective_subject, acc, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    query,
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(restriction)]),
                     duration,
                 ),
             )));
@@ -4315,7 +4563,9 @@ fn permanent_selector_is_transferable(
         && sel.power_anchor.is_none()
         && !matches!(
             sel.name,
-            NameFilter::SharesWithSource | NameFilter::DifferentFromSource
+            NameFilter::SharesWithSource
+                | NameFilter::DifferentFromSource
+                | NameFilter::MatchesSourceChosenName
         )
         && !matches!(
             sel.combat_role,
@@ -4324,8 +4574,13 @@ fn permanent_selector_is_transferable(
                     | CombatSelector::BlockedBySource
                     | CombatSelector::BlockingOrBlockedBySource
                     | CombatSelector::AttackingEnchantedPlayer
+                    | CombatSelector::AttackingChosenPlayer
             )
-        );
+        )
+        && sel
+            .any_of
+            .iter()
+            .all(|branch| permanent_selector_is_transferable(branch, controller_matches_source));
     if !source_object_independent {
         return false;
     }
@@ -4342,6 +4597,7 @@ fn permanent_selector_is_transferable(
         sel.controller == ControllerSelector::Any
             && sel.owner.is_none()
             && !sel.while_controlling_own_commander
+            && !sel.enchanted_by_controller_aura
             && sel.controlled_creatures_and_typed_tokens.is_none()
             && sel.controller_type_threshold.is_none()
             && sel.devotion_below.is_none()
@@ -4880,6 +5136,62 @@ fn lower_grant_ability_into_program(
     lower_granted_face_into_selector(selector, face, condition, program, ctx)
 }
 
+fn is_transferable_self_static_part(part: &StaticPart, ctrl_matches: bool) -> bool {
+    match part {
+        StaticPart::BlockingRestriction(br) => !is_source_relative_blocking_restriction(br),
+        StaticPart::GrantTrigger(_)
+        | StaticPart::GrantActivated(_)
+        | StaticPart::GrantActivatedRestricted { .. }
+        | StaticPart::GrantLoyalty { .. }
+        | StaticPart::GrantAnyColorMana
+        | StaticPart::GrantFixedColorMana(_)
+        | StaticPart::GrantMana(_)
+        | StaticPart::GrantSubtypeProtection {
+            types: StaticSubtypeOperand::Literal(_),
+            ..
+        }
+        | StaticPart::GrantRestriction(_)
+        | StaticPart::Names(NameOperation::Set(StaticNameOperand::Literal(_)))
+        | StaticPart::Abilities(_)
+        | StaticPart::SetPTToOwnManaValue
+        | StaticPart::SwitchPT
+        | StaticPart::ModifyPTPerOwnColor { .. } => true,
+        StaticPart::SetPT(pair) | StaticPart::ModifyPT(pair) => {
+            numeric_expr_is_transferable(&pair.power, ctrl_matches)
+                && numeric_expr_is_transferable(&pair.toughness, ctrl_matches)
+        }
+        StaticPart::SetPower(expr) | StaticPart::SetToughness(expr) => {
+            numeric_expr_is_transferable(expr, ctrl_matches)
+        }
+        StaticPart::Color(op) => is_literal_static_color_op(op),
+        StaticPart::Type(tc) => is_literal_static_type_change(tc),
+        StaticPart::TypeWithSubtypes { base, .. } => is_literal_static_type_change(base),
+        _ => false,
+    }
+}
+
+fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> bool {
+    match ability {
+        StaticContinuousAbility::Battlefield { parts, .. } => {
+            !parts.0.is_empty()
+                && parts.0.iter().all(|part| {
+                    part.bucket() >= CharacteristicBucket::Abilities
+                        && !matches!(part, StaticPart::GrantStatic(_))
+                })
+        }
+        StaticContinuousAbility::CostModifier { .. }
+        | StaticContinuousAbility::CastPermission { .. }
+        | StaticContinuousAbility::DrawRule { .. }
+        | StaticContinuousAbility::DamageRule { .. }
+        | StaticContinuousAbility::UntapRule { .. }
+        | StaticContinuousAbility::Restriction { .. }
+        | StaticContinuousAbility::Modifier { .. }
+        | StaticContinuousAbility::EventReplacement { .. } => true,
+        StaticContinuousAbility::CharacteristicDefining { .. }
+        | StaticContinuousAbility::CommandZoneActive { .. } => false,
+    }
+}
+
 fn lower_granted_face_into_selector(
     selector: PermanentSelector,
     face: &v2::CompiledFaceV2,
@@ -4939,11 +5251,26 @@ fn lower_granted_face_into_selector(
                 });
             }
             StaticContinuousAbility::Battlefield {
+                id,
                 selector: inner_sel,
                 parts: StaticParts(inner_parts),
-                ..
             } if is_plain_source_self_selector(&inner_sel) => {
                 let ctrl_matches = selector.controller == ControllerSelector::SourceController;
+                if !inner_parts
+                    .iter()
+                    .all(|p| is_transferable_self_static_part(p, ctrl_matches))
+                {
+                    let nested = StaticContinuousAbility::Battlefield {
+                        id,
+                        selector: inner_sel,
+                        parts: StaticParts(inner_parts),
+                    };
+                    if is_grantable_static_ability(&nested) {
+                        parts.push(StaticPart::GrantStatic(Box::new(nested)));
+                        continue;
+                    }
+                    return Err(LoweringError::Unsupported("v2:static-grant-nested-static"));
+                }
                 for inner_part in inner_parts {
                     let transferred = match inner_part {
                         StaticPart::BlockingRestriction(br)
@@ -5110,6 +5437,9 @@ fn lower_granted_face_into_selector(
                         op,
                     },
                 });
+            }
+            other if is_grantable_static_ability(&other) => {
+                parts.push(StaticPart::GrantStatic(Box::new(other)));
             }
             _ => {
                 return Err(LoweringError::Unsupported("v2:static-grant-nested-static"));
@@ -8095,7 +8425,7 @@ fn lower_trigger_modifier_into_program(
                 };
                 let prev_self = ctx.self_antecedent;
                 ctx.self_antecedent = true;
-                let other_res = lower_permanent_selector(
+                let other_res = lower_subject_to_permanent_selector(
                     &v2::SubjectRef::All(Box::new(branches[1].clone())),
                     ctx,
                 );
@@ -8151,7 +8481,7 @@ fn lower_trigger_modifier_into_program(
             let triggering_source = if filter.is_empty() {
                 None
             } else {
-                Some(lower_permanent_selector(
+                Some(lower_subject_to_permanent_selector(
                     &v2::SubjectRef::All(Box::new(filter.clone())),
                     ctx,
                 )?)
@@ -8245,7 +8575,10 @@ fn lower_trigger_modifier_into_program(
                             ..PermanentSelector::default()
                         }
                     } else {
-                        lower_permanent_selector(&v2::SubjectRef::All(Box::new(pf.clone())), ctx)?
+                        lower_subject_to_permanent_selector(
+                            &v2::SubjectRef::All(Box::new(pf.clone())),
+                            ctx,
+                        )?
                     };
                     (Some(sel), pf.flags.contains(v2::FilterFlags::EXCLUDE_SELF))
                 }
@@ -8656,6 +8989,19 @@ fn lower_subject_rule_into_program(
                     },
                     cond,
                 )
+            } else if let Some(ignore) = lower_blocking_keyword_ignore(*kw) {
+                let (effective_subject, restriction) =
+                    prepare_ignore_keyword_for_blocking(subject, *kw, ignore);
+                let sel = lower_subject_to_permanent_selector(&effective_subject, ctx)?;
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: sel,
+                        parts: StaticParts(vec![StaticPart::BlockingRestriction(restriction)]),
+                    },
+                    cond,
+                )
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:static-ignore-keyword-for-blocking",
@@ -8998,8 +9344,10 @@ fn lower_filter_rule_into_program(
             )
         }
         v2::FilterStaticKind::AlsoAttacksIfAble => {
-            let sel =
-                lower_permanent_selector(&v2::SubjectRef::All(Box::new(filter.clone())), ctx)?;
+            let sel = lower_subject_to_permanent_selector(
+                &v2::SubjectRef::All(Box::new(filter.clone())),
+                ctx,
+            )?;
             push_static_ability(
                 program,
                 StaticContinuousAbility::Battlefield {
@@ -9013,8 +9361,10 @@ fn lower_filter_rule_into_program(
             )
         }
         v2::FilterStaticKind::ActivateAbilitiesAsHaste => {
-            let sel =
-                lower_permanent_selector(&v2::SubjectRef::All(Box::new(filter.clone())), ctx)?;
+            let sel = lower_subject_to_permanent_selector(
+                &v2::SubjectRef::All(Box::new(filter.clone())),
+                ctx,
+            )?;
             push_static_ability(
                 program,
                 StaticContinuousAbility::Restriction {

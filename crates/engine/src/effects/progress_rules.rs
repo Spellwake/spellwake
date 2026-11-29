@@ -1652,6 +1652,8 @@ impl EffectWindow {
         if let Instruction::ScheduleDelayedStepTrigger {
             step,
             own_step_only,
+            step_owner,
+            skip_current_turn,
             body,
         } = instruction
         {
@@ -1673,6 +1675,19 @@ impl EffectWindow {
                         .map(|t| t.source.clone())
                 })
                 .ok_or(EffectError::InconsistentProgram)?;
+            let resolved_step_owner = match step_owner {
+                Some(player) => self
+                    .eval_player_selector_at(
+                        entry.controller(),
+                        Some(entry),
+                        &crate::toolbox::PlayerSelector::Resolving(player),
+                        self.resolution_cursor(),
+                    )?
+                    .into_iter()
+                    .next(),
+                None => None,
+            };
+            let min_turn = skip_current_turn.then(|| self.current_turn_number.saturating_add(1));
             let mut materialized_body = body;
             if let Some(created) = self
                 .resolution_cursor()
@@ -1681,11 +1696,13 @@ impl EffectWindow {
             {
                 materialize_created_tokens_in_body(&mut materialized_body, &created);
             }
-            self.triggers.delay_step_body(
+            self.triggers.delay_step_body_with_owner(
                 appearance,
                 entry.controller(),
                 step,
                 own_step_only,
+                resolved_step_owner,
+                min_turn,
                 materialized_body,
             );
             self.advance_instruction()?;

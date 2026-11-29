@@ -519,6 +519,14 @@ impl EffectWindow {
             }
             PromptChoiceReply::Players(seats) => {
                 chosen_count = seats.len();
+                if let Some(&first) = seats.first()
+                    && let crate::stack_window::StackKind::ActivatedAbility { source }
+                    | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                {
+                    self.characteristics
+                        .entry_player_choices
+                        .insert(source.id(), first);
+                }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     if let Some(&first) = seats.first() {
                         cur.chosen_opponent = Some(first);

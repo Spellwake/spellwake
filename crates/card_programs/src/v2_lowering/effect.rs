@@ -54,6 +54,40 @@ use crate::v2_lowering::{
 
 thread_local! {
     static REPEAT_CONTINUE_SLOT: Cell<Option<BindingId>> = const { Cell::new(None) };
+    static PENDING_MULTI_TARGET_CONSTRAINTS: Cell<(bool, bool)> = const { Cell::new((false, false)) };
+}
+
+struct MultiTargetConstraintsGuard {
+    prev: (bool, bool),
+}
+
+impl MultiTargetConstraintsGuard {
+    fn enter() -> Self {
+        let prev = PENDING_MULTI_TARGET_CONSTRAINTS.with(|cell| cell.replace((false, false)));
+        Self { prev }
+    }
+
+    fn take(&self) -> (bool, bool) {
+        PENDING_MULTI_TARGET_CONSTRAINTS.with(Cell::get)
+    }
+}
+
+impl Drop for MultiTargetConstraintsGuard {
+    fn drop(&mut self) {
+        PENDING_MULTI_TARGET_CONSTRAINTS.with(|cell| cell.set(self.prev));
+    }
+}
+
+fn record_multi_target_constraints(differ_in_controller: bool, share_card_type: bool) {
+    if differ_in_controller || share_card_type {
+        PENDING_MULTI_TARGET_CONSTRAINTS.with(|cell| {
+            let (cur_diff, cur_share) = cell.get();
+            cell.set((
+                cur_diff || differ_in_controller,
+                cur_share || share_card_type,
+            ));
+        });
+    }
 }
 
 struct RepeatContinueGuard {
@@ -662,7 +696,7 @@ pub(crate) fn lower_effects_into(
                 kind:
                     v2::ChoiceKind::ChooseObject(
                         v2::SubjectRef::TargetObject {
-                            count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                            count: v2::TargetCount::Exact(1..) | v2::TargetCount::UpTo(1..),
                             another: false,
                             ..
                         }
@@ -1160,7 +1194,10 @@ fn normalize_body_target_bounds(acc: &mut BodyAcc) {
             BodyTarget::Object {
                 zone: TargetZone::Battlefield
                     | TargetZone::OwnGraveyard
-                    | TargetZone::AnyGraveyard { .. },
+                    | TargetZone::AnyGraveyard { .. }
+                    | TargetZone::Exile {
+                        owned_flashback_only: false
+                    },
                 ..
             }
         );
@@ -1350,7 +1387,11 @@ fn register_controller_rel_target(
 }
 
 fn has_disallowed_fixed_clause_bounds(body: &ExecutableBody) -> bool {
-    body.permanent_target_bounds().is_some() && !body.is_up_to_one_target()
+    body.has_x_target_count()
+        || body.has_up_to_x_target_count()
+        || body
+            .permanent_target_bounds()
+            .is_some_and(|(_, max)| max >= usize::from(u16::MAX))
 }
 
 fn is_single_target_compound_part(subj: &v2::SubjectRef) -> bool {
@@ -1586,6 +1627,12 @@ fn lower_step_with_target_dispatch(
                     clause_acc.target = last_body.target;
                     clause_acc.target_set = true;
                     clause_acc.up_to_one = last_body.is_up_to_one_target();
+                    if !clause_acc.up_to_one
+                        && let Some((min, max)) = last_body.permanent_target_bounds()
+                        && let (Ok(min_u16), Ok(max_u16)) = (u16::try_from(min), u16::try_from(max))
+                    {
+                        clause_acc.target_bounds = Some((min_u16, max_u16));
+                    }
                     clause_acc.instructions = last_body.instructions.clone();
                     if lower_one_effect(eff, &mut clause_acc, ctx).is_ok()
                         && let Ok(updated) = clause_acc.into_body()
@@ -6828,9 +6875,18 @@ pub(crate) fn lower_effect_body(
     if effects.is_empty() {
         return Err(LoweringError::Unsupported("v2:empty-effect-body"));
     }
+    let constraints_guard = MultiTargetConstraintsGuard::enter();
     let mut acc = BodyAcc::new();
     lower_effects_into(effects, &mut acc, ctx)?;
-    acc.into_body()
+    let mut body = acc.into_body()?;
+    let (differ_ctrl, share_type) = constraints_guard.take();
+    if differ_ctrl {
+        body = body.with_targets_must_differ_in_controller();
+    }
+    if share_type {
+        body = body.with_targets_must_share_card_type();
+    }
+    Ok(body)
 }
 
 fn sync_ctx_target_flags(acc: &BodyAcc, ctx: &mut LowerCtx<'_>) {
@@ -7783,7 +7839,21 @@ fn lower_deal_damage(
         return Ok(());
     }
 
-    let amt = if ctx.in_loop_player {
+    let amass_source_anaphora = ctx.last_amassed_army
+        && matches!(
+            source,
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatObject
+                    | v2::AnaphoraRef::ThatToken
+            )
+        );
+    let amt = if amass_source_anaphora && let Some(amass_amt) = lower_amass_stat_value_expr(amount)
+    {
+        amass_amt
+    } else if ctx.in_loop_player {
         let normalized = zone_op::normalize_loop_player_value_expr(amount);
         register_value_expr_player_targets(&normalized, acc, ctx)?;
         value::lower_value_expr(&normalized, ctx)?
@@ -7852,6 +7922,7 @@ fn lower_deal_damage(
             ctx.self_antecedent = true;
             DamageSourceQuery::EntrySource
         }
+        _ if amass_source_anaphora => DamageSourceQuery::Objects(ObjectQuery::CreatedTokens),
         other => DamageSourceQuery::Objects(atoms::lower_subject_to_query(other, acc, ctx)?),
     };
 
@@ -7957,6 +8028,27 @@ fn lower_damage_recipients(
         v2::SubjectRef::Player(player_ref) => Ok(DamageTargetQuery::Players(
             lower_player_selector(*player_ref, acc, ctx)?,
         )),
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them)
+            if !ctx.has_object_target
+                && ctx.last_moved_binding.is_none()
+                && ctx.in_loop_object.is_none() =>
+        {
+            if ctx.in_loop_player {
+                Ok(DamageTargetQuery::Players(PlayerSelector::Resolving(
+                    ResolvingPlayer::LoopPlayer,
+                )))
+            } else if acc.target_set && matches!(acc.target, BodyTarget::Player { .. }) {
+                Ok(DamageTargetQuery::Players(PlayerSelector::Resolving(
+                    ResolvingPlayer::TargetPlayer,
+                )))
+            } else if let Some(rp) = ctx.last_player_target {
+                Ok(DamageTargetQuery::Players(PlayerSelector::Resolving(rp)))
+            } else {
+                Ok(DamageTargetQuery::Objects(atoms::lower_subject_to_query(
+                    target, acc, ctx,
+                )?))
+            }
+        }
         v2::SubjectRef::Compound(parts) => {
             if acc.target_set && is_anaphoric_permanent_or_player(parts) {
                 return Ok(DamageTargetQuery::Targets);
@@ -9356,11 +9448,22 @@ fn lower_optional_core(
             ));
         }
         let selector = lower_player_selector(actor, acc, ctx)?;
+        let inherit_outer_target = acc.target_set
+            && atoms::target_is_object_like(acc.target)
+            && body_uses_object_anaphora(body);
         let prev = ctx.in_loop_player;
         ctx.in_loop_player = true;
         let sub_res = (|| {
             let mut sub_acc = BodyAcc::new();
+            if inherit_outer_target {
+                sub_acc.target = acc.target;
+                sub_acc.target_set = true;
+            }
             lower_optional(v2::PlayerRef::ThatPlayer, body, &mut sub_acc, ctx)?;
+            if inherit_outer_target {
+                sub_acc.target = BodyTarget::None;
+                sub_acc.target_set = false;
+            }
             sub_acc.into_body()
         })();
         ctx.in_loop_player = prev;
@@ -11018,7 +11121,43 @@ fn lower_reflexive_trigger(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    let sub_body = lower_effect_body(body, ctx)?;
+    let tagged_antecedent = if ctx.last_moved_binding.is_none()
+        && ctx.delayed_tag_key.is_none()
+        && body_uses_object_anaphora(body)
+    {
+        outer_antecedent_query_for_delayed(acc, ctx)
+    } else {
+        None
+    };
+    let sub_body = if let Some((outer_query, outer_zone)) = tagged_antecedent {
+        let tag_slot = ctx.alloc_binding()?;
+        let tag_key = TagKey::Label(format!("v2:reflexive:{}", tag_slot.0));
+        acc.push(Instruction::SetObjectTag {
+            query: Box::new(outer_query),
+            key: tag_key.clone(),
+            value: Some(TagValue::Unit),
+        });
+        let prev_tag = ctx.delayed_tag_key.replace((tag_key.clone(), outer_zone));
+        let prev_has_obj = ctx.has_object_target;
+        ctx.has_object_target = false;
+        let res = lower_effect_body(body, ctx);
+        ctx.delayed_tag_key = prev_tag;
+        ctx.has_object_target = prev_has_obj;
+        let mut inner = res?;
+        inner.instructions.push(Instruction::SetObjectTag {
+            query: Box::new(ObjectQuery::Tagged {
+                key: tag_key.clone(),
+                value: Some(TagValue::Unit),
+                zone: None,
+                filter: None,
+            }),
+            key: tag_key,
+            value: None,
+        });
+        inner
+    } else {
+        lower_effect_body(body, ctx)?
+    };
     if let Some(ok_binding) = ctx.last_succeeded_binding {
         let after_emit = acc.instructions.len() + 2;
         acc.push(Instruction::BranchCondition {
@@ -12608,16 +12747,8 @@ fn lower_bind_variable(
                 && !body_uses_object_anaphora(delayed_body)
             {
                 let engine_step = atoms::lower_step(*step)?;
-                let own_step_only = match owner {
-                    v2::StepOwner::Your | v2::StepOwner::YourNext => true,
-                    v2::StepOwner::Next
-                    | v2::StepOwner::Each
-                    | v2::StepOwner::The
-                    | v2::StepOwner::NextTurn => false,
-                    _ => {
-                        return Err(LoweringError::Unsupported("v2:delayed-trigger-step-owner"));
-                    }
-                };
+                let (own_step_only, step_owner, skip_current_turn) =
+                    lower_delayed_step_owner(*owner, delayed_body, acc, ctx)?;
                 register_value_expr_player_targets(expr, acc, ctx)?;
                 let val = value::lower_value_expr(expr, ctx)?;
                 let slot = ctx.alloc_binding()?;
@@ -12634,9 +12765,13 @@ fn lower_bind_variable(
                 let prev_has_obj = ctx.has_object_target;
                 let prev_in_trig = ctx.in_trigger;
                 let prev_last_moved = ctx.last_moved_binding;
+                let prev_last_player = ctx.last_player_target;
                 ctx.has_object_target = false;
                 ctx.in_trigger = false;
                 ctx.last_moved_binding = None;
+                if step_owner.is_some() {
+                    ctx.last_player_target = Some(ResolvingPlayer::ActivePlayer);
+                }
                 let mut sub_acc = BodyAcc::new();
                 sub_acc.push(Instruction::MutatePlayer(Box::new(
                     MutatePlayerSpec::bind_resolution_x(EngineValueExpr::StateTrackInt(Box::new(
@@ -12647,6 +12782,7 @@ fn lower_bind_variable(
                 ctx.has_object_target = prev_has_obj;
                 ctx.in_trigger = prev_in_trig;
                 ctx.last_moved_binding = prev_last_moved;
+                ctx.last_player_target = prev_last_player;
                 inner_res?;
                 sub_acc.push(Instruction::UpdateStateTrack {
                     key: Box::new(track_key),
@@ -12656,6 +12792,8 @@ fn lower_bind_variable(
                 acc.push(Instruction::ScheduleDelayedStepTrigger {
                     step: engine_step,
                     own_step_only,
+                    step_owner,
+                    skip_current_turn,
                     body: Box::new(sub_body),
                 });
                 return Ok(());
@@ -12910,6 +13048,87 @@ fn outer_antecedent_query_for_delayed(
     None
 }
 
+fn delayed_body_moves_under_its_owner(body: &[v2::Effect]) -> bool {
+    body.iter().any(|eff| match eff {
+        v2::Effect::ZoneOp {
+            to:
+                Some(v2::ZoneDest {
+                    under_control: Some(v2::ZoneOwner::ItsOwner),
+                    ..
+                }),
+            ..
+        } => true,
+        v2::Effect::Optional { body: inner, .. }
+        | v2::Effect::ScopedDuration { body: inner, .. }
+        | v2::Effect::Unless { body: inner, .. }
+        | v2::Effect::IfPrevious { body: inner, .. }
+        | v2::Effect::BindVariable { body: inner, .. } => delayed_body_moves_under_its_owner(inner),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            delayed_body_moves_under_its_owner(then_body)
+                || delayed_body_moves_under_its_owner(else_body)
+        }
+        _ => false,
+    })
+}
+
+fn lower_delayed_step_owner(
+    owner: v2::StepOwner,
+    delayed_body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &LowerCtx<'_>,
+) -> LowerResult<(bool, Option<ResolvingPlayer>, bool)> {
+    match owner {
+        v2::StepOwner::Your | v2::StepOwner::YourNext => Ok((true, None, false)),
+        v2::StepOwner::Next | v2::StepOwner::Each | v2::StepOwner::The => Ok((false, None, false)),
+        v2::StepOwner::NextTurn => Ok((false, None, true)),
+        v2::StepOwner::ThatCombat => {
+            Err(LoweringError::Unsupported("v2:delayed-trigger-step-owner"))
+        }
+        v2::StepOwner::ThatTurn => {
+            if acc.target_set && matches!(acc.target, BodyTarget::Player { .. }) {
+                Ok((false, Some(ResolvingPlayer::TargetPlayer), true))
+            } else {
+                Ok((true, None, true))
+            }
+        }
+        v2::StepOwner::DefendingPlayer => {
+            Ok((false, Some(ResolvingPlayer::DefendingPlayer), false))
+        }
+        v2::StepOwner::EnchantedController => {
+            Ok((false, Some(ResolvingPlayer::AttachedHostController), false))
+        }
+        v2::StepOwner::ChosenPlayer => Ok((false, Some(ResolvingPlayer::ChosenPlayer), false)),
+        v2::StepOwner::ThatPlayer => {
+            let rp = if acc.target_set && matches!(acc.target, BodyTarget::Player { .. }) {
+                ResolvingPlayer::TargetPlayer
+            } else if ctx.in_trigger && ctx.trigger_has_participant {
+                ResolvingPlayer::UniqueRelatedPlayer
+            } else if delayed_body_moves_under_its_owner(delayed_body) {
+                if acc.target_set && atoms::target_is_object_like(acc.target) {
+                    ResolvingPlayer::TargetOwner
+                } else if ctx.in_trigger && !ctx.self_antecedent {
+                    ResolvingPlayer::TriggerSubjectOwner
+                } else {
+                    ResolvingPlayer::SourceOwner
+                }
+            } else {
+                atoms::lower_resolving_player(v2::PlayerRef::ThatPlayer, acc, ctx)
+                    .map_err(|_| LoweringError::Unsupported("v2:delayed-trigger-step-owner"))?
+            };
+            Ok((false, Some(rp), false))
+        }
+        v2::StepOwner::EachPlayer
+        | v2::StepOwner::EachOpponent
+        | v2::StepOwner::EachOtherPlayer => {
+            Err(LoweringError::Unsupported("v2:delayed-trigger-step-owner"))
+        }
+    }
+}
+
 fn lower_delayed_trigger(
     delayed: &v2::DelayedTriggerKind,
     body: &[v2::Effect],
@@ -12946,22 +13165,20 @@ fn lower_delayed_trigger(
                 return lower_bind_variable(v2::VarName::X, expr, &[rewritten], acc, ctx);
             }
             let engine_step = atoms::lower_step(*step)?;
-            let own_step_only = match owner {
-                v2::StepOwner::Your | v2::StepOwner::YourNext => true,
-                v2::StepOwner::Next
-                | v2::StepOwner::Each
-                | v2::StepOwner::The
-                | v2::StepOwner::NextTurn => false,
-                _ => {
-                    return Err(LoweringError::Unsupported("v2:delayed-trigger-step-owner"));
-                }
-            };
+            let (own_step_only, step_owner, skip_current_turn) =
+                lower_delayed_step_owner(*owner, body, acc, ctx)?;
             let tagged_antecedent = if body_uses_object_anaphora(body) {
                 outer_antecedent_query_for_delayed(acc, ctx)
             } else {
                 None
             };
-            let sub_body = if let Some((outer_query, outer_zone)) = tagged_antecedent {
+            let prev_last_player = ctx.last_player_target;
+            let prev_in_trig_outer = ctx.in_trigger;
+            if step_owner.is_some() {
+                ctx.last_player_target = Some(ResolvingPlayer::ActivePlayer);
+                ctx.in_trigger = false;
+            }
+            let sub_body_res = if let Some((outer_query, outer_zone)) = tagged_antecedent {
                 let tag_slot = ctx.alloc_binding()?;
                 let tag_key = TagKey::Label(format!("v2:delayed:{}", tag_slot.0));
                 acc.push(Instruction::SetObjectTag {
@@ -12981,24 +13198,30 @@ fn lower_delayed_trigger(
                 ctx.has_object_target = prev_has_obj;
                 ctx.in_trigger = prev_in_trig;
                 ctx.last_moved_binding = prev_last_moved;
-                let mut inner = res?;
-                inner.instructions.push(Instruction::SetObjectTag {
-                    query: Box::new(ObjectQuery::Tagged {
-                        key: tag_key,
-                        value: Some(TagValue::Unit),
-                        zone: None,
-                        filter: None,
-                    }),
-                    key: TagKey::Label(format!("v2:delayed:{}", tag_slot.0)),
-                    value: None,
-                });
-                inner
+                res.map(|mut inner| {
+                    inner.instructions.push(Instruction::SetObjectTag {
+                        query: Box::new(ObjectQuery::Tagged {
+                            key: tag_key,
+                            value: Some(TagValue::Unit),
+                            zone: None,
+                            filter: None,
+                        }),
+                        key: TagKey::Label(format!("v2:delayed:{}", tag_slot.0)),
+                        value: None,
+                    });
+                    inner
+                })
             } else {
-                lower_effect_body(body, ctx)?
+                lower_effect_body(body, ctx)
             };
+            ctx.last_player_target = prev_last_player;
+            ctx.in_trigger = prev_in_trig_outer;
+            let sub_body = sub_body_res?;
             acc.push(Instruction::ScheduleDelayedStepTrigger {
                 step: engine_step,
                 own_step_only,
+                step_owner,
+                skip_current_turn,
                 body: Box::new(sub_body),
             });
             Ok(())
@@ -13036,7 +13259,8 @@ fn lower_delayed_trigger(
                     | v2::TriggerEvent::BecomesBlocked { subject, .. }
                     | v2::TriggerEvent::DealtDamage { subject, .. }
                     | v2::TriggerEvent::BecomesAttached { subject, .. }
-                    | v2::TriggerEvent::SubjectState { subject, .. } => is_target_anaphora(subject),
+                    | v2::TriggerEvent::SubjectState { subject, .. }
+                    | v2::TriggerEvent::LoseControl { subject, .. } => is_target_anaphora(subject),
                     v2::TriggerEvent::Attacks {
                         subject: Some(subject),
                         ..
@@ -13106,13 +13330,22 @@ fn lower_delayed_trigger(
             if specs.is_empty() {
                 return Err(LoweringError::Unsupported("v2:delayed-event-trigger-empty"));
             }
-            let expires = explicit_expiry.unwrap_or(ResolvedDuration::UntilEndOfTurn);
+            let is_lose_control = !trig_spec.events.is_empty()
+                && trig_spec
+                    .events
+                    .iter()
+                    .all(|ev| matches!(ev, v2::TriggerEvent::LoseControl { .. }));
+            let expires = explicit_expiry.unwrap_or(if is_lose_control {
+                ResolvedDuration::NoStatedDuration
+            } else {
+                ResolvedDuration::UntilEndOfTurn
+            });
             for spec in specs {
                 acc.push(Instruction::ScheduleDelayedEventTrigger {
                     trigger: Box::new(spec),
                     body: Box::new(sub_body.clone()),
                     expires,
-                    once: false,
+                    once: is_lose_control,
                     bind_target,
                 });
             }
@@ -14307,6 +14540,8 @@ fn lower_delayed_end_of_combat_zone_op(
     acc.push(Instruction::ScheduleDelayedStepTrigger {
         step: Step::EndCombat,
         own_step_only: false,
+        step_owner: None,
+        skip_current_turn: false,
         body: Box::new(delayed_body),
     });
     Ok(())
@@ -14521,11 +14756,69 @@ fn lower_exchange_control(
             Ok(())
         }
         v2::SubjectRef::TargetObject {
+            filter,
             count: v2::TargetCount::Exact(2),
-            ..
-        } => Err(LoweringError::Unsupported(
-            "v2:exchange-control-two-same-targets",
-        )),
+            another,
+        } => {
+            let mut cleaned = (**filter).clone();
+            let mut must_differ_ctrl = false;
+            let mut must_share_type = false;
+            cleaned.predicates.retain(|pred| match pred {
+                v2::FilterPredicate::ControlledByDifferentPlayers => {
+                    must_differ_ctrl = true;
+                    false
+                }
+                v2::FilterPredicate::SharesPropertyWith {
+                    property: v2::SharedProperty::CardType | v2::SharedProperty::PermanentType,
+                    reference,
+                    negated: false,
+                } if matches!(reference.as_ref(), v2::SubjectRef::SelfObject) => {
+                    must_share_type = true;
+                    false
+                }
+                _ => true,
+            });
+            if (must_differ_ctrl || must_share_type)
+                && acc
+                    .instructions
+                    .iter()
+                    .any(|ins| matches!(ins, Instruction::FixedTargetClause(_)))
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:exchange-control-two-same-targets",
+                ));
+            }
+            let patched = v2::SubjectRef::TargetObject {
+                filter: Box::new(cleaned),
+                count: v2::TargetCount::Exact(2),
+                another: *another,
+            };
+            let (bt, tc) = atoms::lower_subject_to_target(&patched, ctx)?;
+            if !matches!(
+                bt,
+                BodyTarget::Object {
+                    zone: TargetZone::Battlefield,
+                    ..
+                }
+            ) {
+                return Err(LoweringError::Unsupported(
+                    "v2:exchange-control-two-same-targets",
+                ));
+            }
+            acc.register_target(bt, tc)?;
+            sync_ctx_target_flags(acc, ctx);
+            record_multi_target_constraints(must_differ_ctrl, must_share_type);
+            let ok = ctx.alloc_binding()?;
+            let mutated = ctx.alloc_binding()?;
+            let mut spec =
+                MutateObjectSpec::exchange_control(ObjectQuery::Targets, ObjectQuery::Targets);
+            spec.bind_mutated = Some(mutated);
+            spec.bind_succeeded = Some(ok);
+            ctx.last_moved_binding = Some(mutated);
+            ctx.last_succeeded_binding = Some(ok);
+            acc.push(Instruction::MutateObject(Box::new(spec)));
+            Ok(())
+        }
         _ => Err(LoweringError::Unsupported("v2:exchange-control-subject")),
     }
 }

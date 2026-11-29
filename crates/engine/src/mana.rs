@@ -339,6 +339,8 @@ pub struct CastManaSummary {
     pub squad_count: u8,
     /// Indices of printed kicker costs that were paid at least once when casting this spell.
     pub kicker_indices_paid: BTreeSet<usize>,
+    /// Value of X chosen when casting this spell, carried to ETB triggers (CR 107.3m).
+    pub chosen_x: Option<RulesInteger>,
 }
 impl Default for CastManaSummary {
     fn default() -> Self {
@@ -361,6 +363,7 @@ impl Default for CastManaSummary {
             additional_cost_paid: false,
             squad_count: 0,
             kicker_indices_paid: BTreeSet::new(),
+            chosen_x: None,
         }
     }
 }

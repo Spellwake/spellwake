@@ -42,6 +42,8 @@ fn test_vocab() -> Arc<CreatureTypeVocabulary> {
         "Berserker".to_string(),
         "Bird".to_string(),
         "Cat".to_string(),
+        "Angel".to_string(),
+        "Army".to_string(),
         "Centaur".to_string(),
         "Cleric".to_string(),
         "Construct".to_string(),
@@ -14791,5 +14793,672 @@ fn stage4b_mega_wave_b4_pillar4_live_gameplay() {
         Some("{4}{W}"),
         None,
         "Destroy all creatures with power greater than target creature's power.",
+    );
+}
+
+#[test]
+fn stage4b_mega_wave_b5_longtail_live_gameplay() {
+    let vocab = test_vocab();
+
+    // 1. IgnoreKeywordForBlocking: Quagmire lets Bob's Bear block a Swampwalk attacker (positive)
+    //    whereas without Quagmire, Swampwalk prevents the block while Bob controls a Swamp (negative).
+    let quagmire = compile_card(
+        &vocab,
+        "Quagmire",
+        "Enchantment",
+        Some("{2}{B}"),
+        None,
+        "Creatures with swampwalk can be blocked as though they didn't have swampwalk.",
+    );
+    let swampwalker = compile_card(
+        &vocab,
+        "Bog Wraith",
+        "Creature \u{2014} Spirit",
+        Some("{3}{B}"),
+        Some(("3", "3")),
+        "Haste\nSwampwalk",
+    );
+    let swamp = compile_card(&vocab, "Swamp", "Basic Land \u{2014} Swamp", None, None, "");
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    // Negative: without Quagmire, Bob's Bear cannot block Bog Wraith while Bob controls a Swamp.
+    let mut g_swamp_neg = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swampwalker.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: swamp.clone(),
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[],
+        4,
+    );
+    let wraith_neg = object(&g_swamp_neg, 1).id();
+    while !matches!(
+        g_swamp_neg.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        g_swamp_neg = pass(&g_swamp_neg);
+    }
+    g_swamp_neg = reply(
+        &g_swamp_neg,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: wraith_neg,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    // Without Quagmire, Bob controls a Swamp so Swampwalk makes Bog Wraith unblockable:
+    // the engine skips DeclareBlockers and Bog Wraith deals 3 unblocked combat damage to Bob!
+    for _ in 0..10 {
+        if life(&g_swamp_neg, BOB) == 17.into() {
+            break;
+        }
+        assert!(
+            !matches!(
+                g_swamp_neg.pending_decision().map(|p| p.frame()),
+                Some(RuleFrame::Combat(
+                    spellwake_engine::combat::CombatDecision::Blockers(_)
+                ))
+            ),
+            "Without Quagmire, Bob must not be offered a legal block against Swampwalk attacker"
+        );
+        g_swamp_neg = pass(&g_swamp_neg);
+    }
+    assert_eq!(
+        life(&g_swamp_neg, BOB),
+        17.into(),
+        "Without Quagmire, Swampwalk attacker must deal 3 unblocked combat damage to Bob"
+    );
+    // Positive: with Quagmire on the battlefield, Bob's Bear CAN block Bog Wraith!
+    let mut g_swamp_pos = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: swampwalker,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: swamp,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: quagmire,
+            },
+        ],
+        &[],
+        4,
+    );
+    let wraith_pos = object(&g_swamp_pos, 1).id();
+    let bob_bear_pos = object(&g_swamp_pos, 3).id();
+    while !matches!(
+        g_swamp_pos.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Attackers(_)
+        ))
+    ) {
+        g_swamp_pos = pass(&g_swamp_pos);
+    }
+    g_swamp_pos = reply(
+        &g_swamp_pos,
+        DecisionReply::DeclareAttackers(vec![spellwake_engine::combat::AttackDeclaration {
+            attacker: wraith_pos,
+            defender: BOB,
+            defending_planeswalker: None,
+        }]),
+    );
+    while !matches!(
+        g_swamp_pos.pending_decision().map(|p| p.frame()),
+        Some(RuleFrame::Combat(
+            spellwake_engine::combat::CombatDecision::Blockers(_)
+        ))
+    ) {
+        g_swamp_pos = pass(&g_swamp_pos);
+    }
+    g_swamp_pos = reply(
+        &g_swamp_pos,
+        DecisionReply::DeclareBlockers(vec![spellwake_engine::combat::BlockDeclaration {
+            blocker: bob_bear_pos,
+            attacker: wraith_pos,
+        }]),
+    );
+    assert!(
+        g_swamp_pos
+            .execution()
+            .combat()
+            .and_then(|c| c.blocker(bob_bear_pos))
+            .is_some(),
+        "With Quagmire, Bob's Bear must legally block Bog Wraith despite Swampwalk"
+    );
+
+    // 2. EvokeExtra (MH2 Pitch Elemental): Solitude cast via Pitch Evoke exiles a white card from hand,
+    //    enters, exiles Bob's creature, and is sacrificed by the CR 702.74 Evoke trigger.
+    //    Negative: trying to Pitch Evoke by exiling a non-white card (Grizzly Bears) is rejected!
+    let solitude = compile_card(
+        &vocab,
+        "Solitude",
+        "Creature \u{2014} Elemental",
+        Some("{3}{W}{W}"),
+        Some(("3", "2")),
+        "Flash\nLifelink\nWhen this creature enters, exile up to one other target creature. That creature's controller gains life equal to its power.\nEvoke\u{2014}Exile a white card from your hand.",
+    );
+    let white_card = compile_card(
+        &vocab,
+        "Savannah Lions",
+        "Creature \u{2014} Human",
+        Some("{W}"),
+        Some(("2", "1")),
+        "",
+    );
+    let mut g_sol = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: solitude.clone(),
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: white_card,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[],
+        4,
+    );
+    let sol_id = object(&g_sol, 1).id();
+    let lions_id = object(&g_sol, 2).id();
+    let green_pitch_id = object(&g_sol, 3).id();
+    // Negative: pitching a green card for Solitude's white Evoke cost must fail!
+    assert!(
+        g_sol
+            .advance(GameInput {
+                basis: g_sol.basis().clone(),
+                actor: ALICE,
+                command: GameCommand::CastWithResources {
+                    spell: sol_id,
+                    target: None,
+                    payment: CastingPayment {
+                        use_alternative: true,
+                        objects: vec![CastResource::ExtraCost(green_pitch_id)],
+                        ..Default::default()
+                    },
+                },
+            })
+            .is_err(),
+        "Solitude Evoke must reject exiling a non-white card from hand"
+    );
+    // Positive: pitching a white card succeeds, exiles it, and evokes Solitude!
+    g_sol = advance(
+        &g_sol,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: sol_id,
+            target: None,
+            payment: CastingPayment {
+                use_alternative: true,
+                objects: vec![CastResource::ExtraCost(lions_id)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&g_sol, 2).zone(),
+        ObjectZone::Exile,
+        "Pitched white card must be exiled as Solitude's Evoke cost"
+    );
+    g_sol = resolve_top(&g_sol);
+    // Order & resolve the 2 ETB triggers (Evoke sacrifice + exile target creature).
+    for _ in 0..8 {
+        if let Some(pending) = g_sol.pending_decision() {
+            match pending.frame() {
+                RuleFrame::Triggers(order) => {
+                    let ids = order.instances().to_vec();
+                    g_sol = reply(&g_sol, DecisionReply::OrderTriggers(ids));
+                }
+                RuleFrame::TriggerTarget(t) => {
+                    let target = object(&g_sol, 4).id();
+                    if t.permanent_target_bounds().is_some() {
+                        g_sol = reply(
+                            &g_sol,
+                            DecisionReply::TriggerPermanentTargets(vec![TargetRef::Object(target)]),
+                        );
+                    } else {
+                        g_sol = reply(
+                            &g_sol,
+                            DecisionReply::TriggerTarget(TargetRef::Object(target)),
+                        );
+                    }
+                }
+                _ => break,
+            }
+        } else if !g_sol.execution().window().entries().is_empty() {
+            g_sol = resolve_top(&g_sol);
+        } else {
+            break;
+        }
+    }
+    assert_eq!(
+        object(&g_sol, 4).zone(),
+        ObjectZone::Exile,
+        "Solitude ETB must exile Bob's Grizzly Bears"
+    );
+    assert_eq!(
+        life(&g_sol, BOB),
+        22.into(),
+        "Bob must gain 2 life equal to exiled Grizzly Bears' power"
+    );
+    assert_eq!(
+        object(&g_sol, 1).zone(),
+        ObjectZone::Graveyard(ALICE),
+        "Evoked Solitude must be sacrificed to its CR 702.74 Evoke trigger"
+    );
+
+    // 3. ExchangeControl two-same-targets (Switcheroo) + pairwise constraint (Modify Memory).
+    let switcheroo = compile_card(
+        &vocab,
+        "Switcheroo",
+        "Sorcery",
+        Some("{4}{U}"),
+        None,
+        "Exchange control of two target creatures.",
+    );
+    let modify_memory = compile_card(
+        &vocab,
+        "Modify Memory",
+        "Sorcery",
+        Some("{4}{U}"),
+        None,
+        "Exchange control of two target creatures controlled by different players. If you control neither creature, draw three cards.",
+    );
+    let mut g_sw = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: switcheroo,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: modify_memory,
+            },
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(5),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+        ],
+        &[(ALICE, ManaType::Blue, 10)],
+        4,
+    );
+    let a_bear1 = object(&g_sw, 3).id();
+    let a_bear2 = object(&g_sw, 4).id();
+    let b_bear = object(&g_sw, 5).id();
+    // Negative: Modify Memory must reject two creatures controlled by the same player (Alice).
+    assert!(
+        g_sw.advance(GameInput {
+            basis: g_sw.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&g_sw, 2).id(),
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Blue, 5)]),
+                    permanent_targets: vec![
+                        TargetRef::Object(a_bear1),
+                        TargetRef::Object(a_bear2),
+                    ],
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "Modify Memory must reject two targets controlled by the same player"
+    );
+    // Positive: Switcheroo exchanges control of Alice's Bear1 and Bob's Bear!
+    g_sw = advance(
+        &g_sw,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_sw, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 5)]),
+                permanent_targets: vec![TargetRef::Object(a_bear1), TargetRef::Object(b_bear)],
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_sw = resolve_top(&g_sw);
+    assert_eq!(
+        g_sw.execution()
+            .current_characteristics(a_bear1)
+            .unwrap()
+            .unwrap()
+            .controller,
+        Some(BOB),
+        "Switcheroo must transfer Alice's creature to Bob"
+    );
+    assert_eq!(
+        g_sw.execution()
+            .current_characteristics(b_bear)
+            .unwrap()
+            .unwrap()
+            .controller,
+        Some(ALICE),
+        "Switcheroo must transfer Bob's creature to Alice"
+    );
+
+    // 4. Delayed step trigger skip_current_turn: Final Fortune gives Alice an extra turn and
+    //    does NOT make Alice lose on Turn 1's end step; Alice loses on Turn 2's end step!
+    let final_fortune = compile_card(
+        &vocab,
+        "Final Fortune",
+        "Instant",
+        Some("{R}{R}"),
+        None,
+        "Take an extra turn after this one. At the beginning of that turn's end step, you lose the game.",
+    );
+    let mut g_ff = start_game_with_padding(
+        Arc::clone(&vocab),
+        vec![SeedCard {
+            card: CardId(1),
+            owner: ALICE,
+            destination: ObjectDestination::Hand,
+            program: final_fortune,
+        }],
+        &[(ALICE, ManaType::Red, 2)],
+        6,
+    );
+    g_ff = advance(
+        &g_ff,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&g_ff, 1).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Red, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    g_ff = resolve_top(&g_ff);
+    // Advance to Turn 1's End step -> Alice must STILL be alive (no lose trigger yet)!
+    let start_turn = g_ff.turn().unwrap().position().number;
+    for _ in 0..40 {
+        if g_ff
+            .turn()
+            .is_some_and(|t| t.position().number == start_turn && t.position().step == Step::End)
+        {
+            break;
+        }
+        if matches!(
+            g_ff.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            g_ff = reply(&g_ff, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g_ff = pass(&g_ff);
+        }
+    }
+    assert_eq!(g_ff.turn().unwrap().position().step, Step::End);
+    assert!(
+        g_ff.execution().window().entries().is_empty(),
+        "Final Fortune must NOT trigger at the end step of the turn it was cast"
+    );
+    assert!(
+        g_ff.execution().window().participants().contains(&ALICE),
+        "Alice must still be in the game on Turn 1's end step"
+    );
+    // Advance into Alice's extra turn (start_turn + 1) and reach its End step -> lose trigger fires!
+    for _ in 0..80 {
+        if g_ff
+            .turn()
+            .is_some_and(|t| t.position().number > start_turn && t.position().step == Step::End)
+            && !g_ff.execution().window().entries().is_empty()
+        {
+            break;
+        }
+        if matches!(
+            g_ff.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::Combat(
+                spellwake_engine::combat::CombatDecision::Attackers(_)
+            ))
+        ) {
+            g_ff = reply(&g_ff, DecisionReply::DeclareAttackers(vec![]));
+        } else {
+            g_ff = pass(&g_ff);
+        }
+    }
+    assert_eq!(
+        g_ff.execution().window().active_player(),
+        ALICE,
+        "Extra turn must belong to Alice"
+    );
+    assert_eq!(
+        g_ff.turn().unwrap().position().step,
+        Step::End,
+        "Must reach the extra turn's End step"
+    );
+    assert_eq!(
+        g_ff.execution().window().entries().len(),
+        1,
+        "Final Fortune delayed lose-game trigger must stack at the beginning of the extra turn's end step"
+    );
+    g_ff = resolve_top(&g_ff);
+    assert_eq!(
+        g_ff.outcome(),
+        Some(spellwake_engine::draw::GameOutcome::Winner(BOB)),
+        "Resolving Final Fortune's delayed trigger must make Alice lose the game (Bob wins)"
+    );
+
+    // 5. Compile-and-validate regressions across all Mega-Wave B5 unlocked staples.
+    let _fury = compile_card(
+        &vocab,
+        "Fury",
+        "Creature \u{2014} Elemental",
+        Some("{3}{R}{R}"),
+        Some(("3", "3")),
+        "Double strike\nWhen this creature enters, it deals 4 damage divided as you choose among any number of target creatures and/or planeswalkers.\nEvoke\u{2014}Exile a red card from your hand.",
+    );
+    let _endurance = compile_card(
+        &vocab,
+        "Endurance",
+        "Creature \u{2014} Elemental",
+        Some("{1}{G}{G}"),
+        Some(("3", "4")),
+        "Flash\nReach\nWhen this creature enters, up to one target player puts all the cards from their graveyard on the bottom of their library in a random order.\nEvoke\u{2014}Exile a green card from your hand.",
+    );
+    let _grief = compile_card(
+        &vocab,
+        "Grief",
+        "Creature \u{2014} Elemental",
+        Some("{2}{B}{B}"),
+        Some(("3", "2")),
+        "Menace\nWhen this creature enters, target opponent reveals their hand. You choose a nonland card from it. That player discards that card.\nEvoke\u{2014}Exile a black card from your hand.",
+    );
+    let _zombie_cutthroat = compile_card(
+        &vocab,
+        "Zombie Cutthroat",
+        "Creature \u{2014} Zombie",
+        Some("{3}{B}{B}"),
+        Some(("3", "4")),
+        "Morph\u{2014}Pay 5 life.",
+    );
+    let _revoker = compile_card(
+        &vocab,
+        "Phyrexian Revoker",
+        "Artifact Creature \u{2014} Construct",
+        Some("{2}"),
+        Some(("2", "1")),
+        "As this creature enters, choose a nonland card name.\nActivated abilities of sources with the chosen name can't be activated.",
+    );
+    let _archon_wild_rose = compile_card(
+        &vocab,
+        "Archon of the Wild Rose",
+        "Creature \u{2014} Angel",
+        Some("{2}{W}{W}"),
+        Some(("4", "4")),
+        "Flying\nOther creatures you control that are enchanted by Auras you control have base power and toughness 4/4 and have flying.",
+    );
+    let _nerd_rage = compile_card(
+        &vocab,
+        "Nerd Rage",
+        "Enchantment \u{2014} Aura",
+        Some("{2}{U}"),
+        None,
+        "Enchant creature\nWhen this Aura enters, draw two cards.\nEnchanted creature has \"You have no maximum hand size\" and \"Whenever this creature attacks, if you have ten or more cards in hand, it gets +10/+10 until end of turn.\"",
+    );
+    let _inspiring_leader = compile_card(
+        &vocab,
+        "Inspiring Leader",
+        "Legendary Enchantment \u{2014} Background",
+        Some("{2}{W}"),
+        None,
+        "Commander creatures you own have \"Creature tokens you control get +2/+2.\"",
+    );
+    let _role_reversal = compile_card(
+        &vocab,
+        "Role Reversal",
+        "Sorcery",
+        Some("{U}{U}{R}"),
+        None,
+        "Exchange control of two target permanents that share a permanent type.",
+    );
+    let _ray_of_command = compile_card(
+        &vocab,
+        "Ray of Command",
+        "Instant",
+        Some("{3}{U}"),
+        None,
+        "Untap target creature an opponent controls and gain control of it until end of turn. That creature gains haste until end of turn. When you lose control of the creature, tap it.",
+    );
+    let _bronze_bombshell = compile_card(
+        &vocab,
+        "Bronze Bombshell",
+        "Artifact Creature \u{2014} Construct",
+        Some("{4}"),
+        Some(("4", "1")),
+        "When a player other than this creature's owner controls it, that player sacrifices it. If the player does, this creature deals 7 damage to them.",
+    );
+    let _lost_in_the_maze = compile_card(
+        &vocab,
+        "Lost in the Maze",
+        "Enchantment",
+        Some("{X}{U}{U}"),
+        None,
+        "Flash\nWhen this enchantment enters, tap X target creatures. Put a stun counter on each of those creatures you don't control.\nTapped creatures you control have hexproof.",
+    );
+    let _widespread = compile_card(
+        &vocab,
+        "Widespread Brutality",
+        "Sorcery",
+        Some("{1}{B}{R}{R}"),
+        None,
+        "Amass Zombies 2, then the Army you amassed deals damage equal to its power to each non-Army creature.",
+    );
+    let _foretold_soldier = compile_card(
+        &vocab,
+        "The Foretold Soldier",
+        "Creature \u{2014} Zombie Soldier",
+        Some("{2}{G}"),
+        Some(("2", "2")),
+        "This creature must be blocked if able.\nThis creature can't be blocked by more than one creature.\nWhenever this creature deals damage, exile it face down. It becomes foretold.\nForetell {1}{G}",
+    );
+    let _lilah = compile_card(
+        &vocab,
+        "Lilah, Undefeated Slickshot",
+        "Legendary Creature \u{2014} Human Rogue",
+        Some("{1}{U}{R}"),
+        Some(("3", "3")),
+        "Prowess\nWhenever you cast a multicolored instant or sorcery spell from your hand, exile that spell instead of putting it into your graveyard as it resolves. If you do, it becomes plotted.",
+    );
+    let _preston = compile_card(
+        &vocab,
+        "Preston Garvey, Minuteman",
+        "Legendary Creature \u{2014} Human Soldier",
+        Some("{2}{R}{G}{W}"),
+        Some(("4", "4")),
+        "At the beginning of combat on your turn, create a green Aura enchantment token named Settlement attached to up to one target land you control. It has enchant land and \"Enchanted land has '{T}: Add one mana of any color.'\"\nWhenever Preston Garvey attacks, untap each enchanted permanent you control.",
+    );
+    let _phytotitan = compile_card(
+        &vocab,
+        "Phytotitan",
+        "Creature \u{2014} Elemental",
+        Some("{4}{G}{G}"),
+        Some(("7", "2")),
+        "When this creature dies, return it to the battlefield tapped under its owner's control at the beginning of their next upkeep.",
     );
 }

@@ -2257,6 +2257,8 @@ fn lower_face_v2_inner(
                         vec![Instruction::ScheduleDelayedStepTrigger {
                             step: engine_step,
                             own_step_only,
+                            step_owner: None,
+                            skip_current_turn: false,
                             body: Box::new(sub_body),
                         }],
                     )?;

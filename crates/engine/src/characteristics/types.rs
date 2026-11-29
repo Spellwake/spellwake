@@ -118,6 +118,9 @@ impl CharacteristicTimestamp {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct StaticAbilityId(pub u64);
+
+/// High-bit flag marking synthetic `StaticAbilityId` values allocated for Layer 6 granted statics.
+pub const GRANTED_STATIC_ID_FLAG: u64 = 1u64 << 63;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResolvedDuration {
     NoStatedDuration,
@@ -673,6 +676,19 @@ pub enum NameFilter {
     SharesWithSource,
     /// The candidate must be named and disjoint from the source (CR 201.2c).
     DifferentFromSource,
+    /// The candidate must have the card name chosen for the ability source.
+    MatchesSourceChosenName,
+}
+/// Evasion keyword family ignored during blocker legality checks (CR 509.1b).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BlockingKeywordIgnore {
+    /// `None` ignores all landwalk abilities; `Some(lt)` ignores landwalk for that basic land type.
+    Landwalk(Option<BasicLandType>),
+    Shadow,
+    Flying,
+    Horsemanship,
+    Fear,
+    Intimidate,
 }
 /// A restriction on which creatures may block an attacker; this is not an ability grant.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -771,6 +787,10 @@ pub enum BlockingRestriction {
     MustBeBlockedByTwoOrMore,
     /// Creature cannot be tapped to pay a Vehicle's crew cost.
     CannotCrewVehicles,
+    /// Blocker can block attackers with this keyword as though they did not have it (Street Savvy, Aetherflame Wall).
+    CanBlockIgnoringKeyword(BlockingKeywordIgnore),
+    /// Attacker can be blocked as though it did not have this keyword (Quagmire, Undertow, Great Wall, Staff of the Ages).
+    BeBlockedIgnoringKeyword(BlockingKeywordIgnore),
 }
 // Embeds `Copy` `BlockingRestriction` inline to avoid indirection in small resolved part lists.
 #[allow(clippy::large_enum_variant)]
@@ -822,6 +842,8 @@ pub enum ResolvedPart {
     CannotBeTargetedBySpellsOfColors(crate::program::ColorMask),
     /// Layer 6 effect granting a static restriction to this permanent.
     GrantRestriction(Box<StaticRestriction>),
+    /// Layer 6 effect granting a static continuous ability to this permanent (CR 613.1f).
+    GrantStatic(Box<StaticContinuousAbility>),
     /// CR 702.16n: Protection granted by the source Aura `ObjectId` does not detach that Aura.
     RetainSourceAttachmentOnProtection(ObjectId),
     /// Multiple Layer 6 ability parts bundled by characteristic evaluation for a single effect.
@@ -853,6 +875,7 @@ impl ResolvedPart {
             | Self::CannotBeTargetedByColors(_)
             | Self::CannotBeTargetedBySpellsOfColors(_)
             | Self::GrantRestriction(_)
+            | Self::GrantStatic(_)
             | Self::RetainSourceAttachmentOnProtection(_)
             | Self::CompoundAbilities(_) => CharacteristicBucket::Abilities,
             Self::SetPT(_) | Self::SetPower(_) | Self::SetToughness(_) => {
@@ -1018,6 +1041,8 @@ pub enum CombatSelector {
     AttackingController,
     /// Creature currently attacking the player enchanted by the ability source Aura.
     AttackingEnchantedPlayer,
+    /// Creature currently attacking the player last chosen for the ability source.
+    AttackingChosenPlayer,
 }
 /// Physical zone scope targeted by a [`PermanentSelector`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1112,6 +1137,8 @@ pub struct PermanentSelector {
     pub equipped_by_at_least: u16,
     /// Require at least one Aura currently attached to this recipient.
     pub requires_enchanted: bool,
+    /// Require at least one Aura controlled by the ability source's controller to be attached to this recipient.
+    pub enchanted_by_controller_aura: bool,
     /// Forbid any Aura from being attached to this recipient.
     pub forbids_enchanted: bool,
     /// Forbid any Equipment from being attached to this recipient.
@@ -1185,6 +1212,8 @@ pub struct PermanentSelector {
     pub blocked_this_turn: Option<bool>,
     /// Require the recipient to be currently paired with the ability source via soulbond.
     pub paired_with_source: bool,
+    /// Disjunctive sub-selectors: when nonempty, recipient must match at least one branch in addition to outer predicates.
+    pub any_of: Vec<PermanentSelector>,
 }
 impl Default for PermanentSelector {
     fn default() -> Self {
@@ -1230,6 +1259,7 @@ impl Default for PermanentSelector {
             controller_type_threshold: None,
             equipped_by_at_least: 0,
             requires_enchanted: false,
+            enchanted_by_controller_aura: false,
             forbids_enchanted: false,
             forbids_equipped: false,
             no_abilities: false,
@@ -1271,6 +1301,7 @@ impl Default for PermanentSelector {
             exerted: false,
             blocked_this_turn: None,
             paired_with_source: false,
+            any_of: Vec::new(),
         }
     }
 }
@@ -1573,6 +1604,8 @@ pub enum StaticPart {
     BlockingRestriction(BlockingRestriction),
     /// Layer 6 effect granting a static restriction to affected permanents (for example The Book of Exalted Deeds).
     GrantRestriction(Box<StaticRestriction>),
+    /// Layer 6 effect granting a static continuous ability to affected permanents (CR 613.1f).
+    GrantStatic(Box<StaticContinuousAbility>),
     /// Set each recipient’s base power and toughness to its own mana value.
     SetPTToOwnManaValue,
     SetPT(NumericPair),
@@ -1612,7 +1645,8 @@ impl StaticPart {
             | Self::GrantProtectionControlledColors
             | Self::Abilities(_)
             | Self::BlockingRestriction(_)
-            | Self::GrantRestriction(_) => CharacteristicBucket::Abilities,
+            | Self::GrantRestriction(_)
+            | Self::GrantStatic(_) => CharacteristicBucket::Abilities,
             Self::SetPT(_)
             | Self::SetPower(_)
             | Self::SetToughness(_)
@@ -1772,8 +1806,14 @@ impl PermanentSelector {
         {
             return Err(CharacteristicDefinitionError::ForeignCreatureType);
         }
+        if self.enchanted_by_controller_aura && self.forbids_enchanted {
+            return Err(CharacteristicDefinitionError::ContradictorySelector);
+        }
         if let Some(cond) = &self.source_condition {
             validate_static_source_condition(cond, vocabulary)?;
+        }
+        for branch in &self.any_of {
+            branch.validate(vocabulary)?;
         }
         if self.controlled_creatures_and_typed_tokens.is_some()
             && *self
@@ -2745,7 +2785,10 @@ impl PrintedText {
             return false;
         }
         if flags.contains(ObjectFilterFlags::HAS_EVOKE)
-            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Evoke(_)))
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Evoke(_) | ConditionalCastCost::EvokeExtra { .. })
+            )
         {
             return false;
         }
@@ -3115,7 +3158,7 @@ impl ObjectCharacteristics {
             && (self.abilities.cast_abilities_removed
                 || !matches!(
                     self.printed_text.conditional_cost,
-                    Some(ConditionalCastCost::Evoke(_))
+                    Some(ConditionalCastCost::Evoke(_) | ConditionalCastCost::EvokeExtra { .. })
                 ))
         {
             return false;

@@ -1356,6 +1356,7 @@ pub struct EffectWindow {
     untap_locks: BTreeSet<(ObjectId, ObjectId, crate::object_identity::ControlEpoch)>,
     /// Exact graveyard incarnations whose granted flashback expires at cleanup.
     granted_flashback: BTreeSet<ObjectId>,
+    granted_flashback_costs: BTreeMap<ObjectId, ManaCost>,
     must_block_this_turn: BTreeMap<ObjectId, usize>,
     must_be_blocked_this_turn: BTreeMap<ObjectId, usize>,
     creatures_required_to_attack: BTreeMap<ObjectId, usize>,
@@ -2490,6 +2491,7 @@ impl EffectWindow {
             skip_next_controller_untap: BTreeSet::new(),
             untap_locks: BTreeSet::new(),
             granted_flashback: BTreeSet::new(),
+            granted_flashback_costs: BTreeMap::new(),
             must_block_this_turn: BTreeMap::new(),
             must_be_blocked_this_turn: BTreeMap::new(),
             creatures_required_to_attack: BTreeMap::new(),
@@ -3770,7 +3772,8 @@ impl EffectWindow {
     /// Whether this exact card still has the temporary flashback permission.
     /// Timing, chosen cost and target legality are checked during announcement.
     pub fn has_granted_flashback(&self, object: ObjectId, player: SeatId) -> bool {
-        self.granted_flashback.contains(&object)
+        (self.granted_flashback.contains(&object)
+            || self.granted_flashback_costs.contains_key(&object))
             && self
                 .window
                 .cards()
@@ -11700,6 +11703,68 @@ impl EffectWindow {
                 TargetRef::Player(_) => false,
             },
         }
+    }
+    pub(super) fn validate_multi_target_constraints(
+        &self,
+        body: &ExecutableBody,
+        targets: &[TargetRef],
+        evaluated: &EvaluatedCharacteristics,
+    ) -> Result<(), EffectError> {
+        if !body.targets_must_differ_in_controller && !body.targets_must_share_card_type {
+            return Ok(());
+        }
+        if targets.len() < 2 {
+            return Ok(());
+        }
+        if body.targets_must_differ_in_controller {
+            let mut seen_controllers = BTreeSet::new();
+            for target in targets {
+                let TargetRef::Object(id) = target else {
+                    return Err(EffectError::IllegalTarget);
+                };
+                let Some(ctrl) = evaluated.get(*id).and_then(|o| o.controller) else {
+                    return Err(EffectError::IllegalTarget);
+                };
+                if !seen_controllers.insert(ctrl) {
+                    return Err(EffectError::IllegalTarget);
+                }
+            }
+        }
+        if body.targets_must_share_card_type {
+            let mut shared: Option<BTreeSet<CardType>> = None;
+            for target in targets {
+                let TargetRef::Object(id) = target else {
+                    return Err(EffectError::IllegalTarget);
+                };
+                let Some(obj) = evaluated.get(*id) else {
+                    return Err(EffectError::IllegalTarget);
+                };
+                let perm_types: BTreeSet<CardType> = obj
+                    .current_types
+                    .iter()
+                    .copied()
+                    .filter(|t| {
+                        matches!(
+                            t,
+                            CardType::Artifact
+                                | CardType::Battle
+                                | CardType::Creature
+                                | CardType::Enchantment
+                                | CardType::Land
+                                | CardType::Planeswalker
+                        )
+                    })
+                    .collect();
+                shared = Some(match shared {
+                    None => perm_types,
+                    Some(prev) => prev.intersection(&perm_types).copied().collect(),
+                });
+            }
+            if shared.is_none_or(|s| s.is_empty()) {
+                return Err(EffectError::IllegalTarget);
+            }
+        }
+        Ok(())
     }
     /// Enumerate once against the same current view and predicate as normal targets.
     fn trigger_target_domain(

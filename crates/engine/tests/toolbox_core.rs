@@ -2756,6 +2756,8 @@ fn schedule_delayed_step_trigger_with_created_tokens() {
                 Instruction::ScheduleDelayedStepTrigger {
                     step: Step::End,
                     own_step_only: false,
+                    step_owner: None,
+                    skip_current_turn: false,
                     body: Box::new(ExecutableBody::new(
                         BodyTarget::None,
                         vec![Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(

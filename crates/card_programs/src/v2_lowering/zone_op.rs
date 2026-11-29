@@ -234,6 +234,12 @@ pub(crate) fn lower_zone_op(
                     v2::SubjectRef::Each(_) | v2::SubjectRef::All(_) | v2::SubjectRef::Group(_) => {
                         Some(atoms::lower_subject_to_query(&effective_host, acc, ctx)?)
                     }
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::EnchantedCreature
+                        | v2::AnaphoraRef::EquippedCreature
+                        | v2::AnaphoraRef::EnchantedPermanent,
+                    ) => Some(ObjectQuery::AttachedHost),
+                    v2::SubjectRef::SelfObject => Some(ObjectQuery::Source),
                     _ => None,
                 };
                 if let Some(hq) = host_query {

@@ -2496,6 +2496,12 @@ fn blocking_restriction(value: &BlockingRestriction) -> Value {
             json!({"tag":"MustBeBlockedByTwoOrMore"})
         }
         BlockingRestriction::CannotCrewVehicles => json!({"tag":"CannotCrewVehicles"}),
+        BlockingRestriction::CanBlockIgnoringKeyword(kw) => {
+            json!({"tag":"CanBlockIgnoringKeyword","keyword":format!("{kw:?}")})
+        }
+        BlockingRestriction::BeBlockedIgnoringKeyword(kw) => {
+            json!({"tag":"BeBlockedIgnoringKeyword","keyword":format!("{kw:?}")})
+        }
     };
     json!({"tag":"BlockingRestriction", "restriction":restriction})
 }
@@ -4797,6 +4803,8 @@ impl Body {
                     Op::ScheduleCreatedTokenSacrifice {} => Instruction::ScheduleDelayedStepTrigger {
                         step: spellwake_engine::turn::Step::End,
                         own_step_only: false,
+                        step_owner: None,
+                        skip_current_turn: false,
                         body: Box::new(ExecutableBody::new(
                             BodyTarget::None,
                             vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
@@ -4810,6 +4818,8 @@ impl Body {
                     Op::ScheduleCreatedTokenExile { at } => Instruction::ScheduleDelayedStepTrigger {
                         step: step(&at)?,
                         own_step_only: false,
+                        step_owner: None,
+                        skip_current_turn: false,
                         body: Box::new(ExecutableBody::new(
                             BodyTarget::None,
                             vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
@@ -8922,6 +8932,9 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
                     json!({"tag":"RetainSourceAttachmentOnProtection","source_id":format!("{source_id:?}")})
                 }
+                ResolvedPart::GrantStatic(ability) => {
+                    json!({"tag":"GrantStatic","ability":static_ability(ability)})
+                }
             })
             .collect::<Vec<_>>()
     )
@@ -9017,6 +9030,7 @@ fn selector(value: &PermanentSelector) -> Value {
             NameFilter::Named(name) => json!({"tag":"Named","name":name}),
             NameFilter::SharesWithSource => json!({"tag":"SharesWithSource"}),
             NameFilter::DifferentFromSource => json!({"tag":"DifferentFromSource"}),
+            NameFilter::MatchesSourceChosenName => json!({"tag":"MatchesSourceChosenName"}),
         },
         "controller":match value.controller {
             ControllerSelector::Any => "Any",
@@ -10091,6 +10105,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 }
                 StaticPart::InheritZoneAbilities { zone, filter, loyalty_only } => {
                     json!({"tag":"InheritZoneAbilities","zone":format!("{zone:?}"),"filter":format!("{filter:?}"),"loyalty_only":loyalty_only})
+                }
+                StaticPart::GrantStatic(ability) => {
+                    json!({"tag":"GrantStatic","ability":static_ability(ability)})
                 }
     }).collect::<Vec<_>>();
     json!({"tag":"Battlefield","id":id.0,"selector":selector(target),"parts":parts})
@@ -11439,9 +11456,11 @@ pub fn body(value: &ExecutableBody) -> Value {
             Instruction::ScheduleDelayedStepTrigger {
                 step,
                 own_step_only,
+                step_owner,
+                skip_current_turn,
                 body: delayed,
             } => {
-                json!({"op":"ScheduleDelayedStepTrigger","step":format!("{step:?}"),"own_step_only":own_step_only,"body":body(delayed)})
+                json!({"op":"ScheduleDelayedStepTrigger","step":format!("{step:?}"),"own_step_only":own_step_only,"step_owner":step_owner.map(|p| format!("{p:?}")),"skip_current_turn":skip_current_turn,"body":body(delayed)})
             }
             Instruction::EmitReflexiveTrigger { body: reflexive } => {
                 json!({"op":"EmitReflexiveTrigger","body":body(reflexive)})
@@ -13370,6 +13389,7 @@ fn face_up_abilities(values: &[spellwake_engine::face_down::FaceUpAbility]) -> V
             .iter()
             .map(|ability| match ability {
                 FaceUpAbility::Morph(p) => json!({"Morph":cost(p)}),
+                FaceUpAbility::MorphWithExtra { mana, .. } => json!({"MorphWithExtra":cost(mana)}),
                 FaceUpAbility::Megamorph(p) => json!({"Megamorph":cost(p)}),
                 FaceUpAbility::Disguise(p) => json!({"Disguise":cost(p)}),
             })
@@ -13431,6 +13451,12 @@ pub fn printed_text(value: &PrintedText) -> Value {
             }
             ConditionalCastCost::Sneak(price) => json!({"tag":"Sneak","cost":cost(price)}),
             ConditionalCastCost::Evoke(price) => json!({"tag":"Evoke","cost":cost(price)}),
+            ConditionalCastCost::EvokeExtra { mana, .. } => {
+                json!({"tag":"EvokeExtra","cost":cost(mana)})
+            }
+            ConditionalCastCost::CastTransformed(price) => {
+                json!({"tag":"CastTransformed","cost":cost(price)})
+            }
             ConditionalCastCost::Mutate(price) => json!({"tag":"Mutate","cost":cost(price)}),
             ConditionalCastCost::Bestow(price) => json!({"tag":"Bestow","cost":cost(price)}),
             ConditionalCastCost::ControlsCommander(price) => {
@@ -13799,6 +13825,12 @@ pub fn view(value: &Program) -> Value {
             }
             ConditionalCastCost::Sneak(price) => json!({"tag":"Sneak","cost":cost(price)}),
             ConditionalCastCost::Evoke(price) => json!({"tag":"Evoke","cost":cost(price)}),
+            ConditionalCastCost::EvokeExtra { mana, .. } => {
+                json!({"tag":"EvokeExtra","cost":cost(mana)})
+            }
+            ConditionalCastCost::CastTransformed(price) => {
+                json!({"tag":"CastTransformed","cost":cost(price)})
+            }
             ConditionalCastCost::Mutate(price) => json!({"tag":"Mutate","cost":cost(price)}),
             ConditionalCastCost::Bestow(price) => json!({"tag":"Bestow","cost":cost(price)}),
             ConditionalCastCost::ControlsCommander(price) => {

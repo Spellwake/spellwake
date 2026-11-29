@@ -4413,3 +4413,113 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
         },
     }
 }
+
+// Wired by evaluation.rs during parent integration.
+#[allow(dead_code)]
+pub(crate) fn selector_matches_enchanted_by_controller_aura(
+    id: ObjectId,
+    controller: SeatId,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    battlefield: &BTreeSet<ObjectId>,
+) -> bool {
+    battlefield
+        .iter()
+        .filter_map(|aid| objects.get(aid))
+        .any(|aura| {
+            aura.attached_to == Some(TargetRef::Object(id))
+                && aura.controller == Some(controller)
+                && aura.has_type(CardType::Enchantment)
+                && matches!(
+                    aura.attachment_kind,
+                    Some(crate::attachment::AttachmentKind::Aura(_))
+                )
+        })
+}
+
+// Wired by evaluation.rs during parent integration.
+#[allow(dead_code)]
+pub(crate) fn selector_matches_chosen_card_name(
+    source: ObjectId,
+    object: &ObjectCharacteristics,
+    name_rules: &NameRules,
+    state: Option<&CharacteristicState>,
+) -> bool {
+    state
+        .and_then(|st| st.named_cards.get(&source))
+        .and_then(|name| spellwake_contracts::names::EnglishCardName::new(name.clone()).ok())
+        .is_some_and(|card_name| name_rules.has_name(&object.current_names, &card_name))
+}
+
+// Wired by evaluation.rs during parent integration.
+#[allow(dead_code)]
+pub(crate) fn selector_matches_attacking_chosen_player(
+    id: ObjectId,
+    source: ObjectId,
+    combat: Option<&CombatState>,
+    state: Option<&CharacteristicState>,
+) -> bool {
+    combat.is_some_and(|c| {
+        c.attacker(id).is_some_and(|a| {
+            a.defending_planeswalker().is_none()
+                && state
+                    .and_then(|st| st.entry_player_choices.get(&source).copied())
+                    .is_some_and(|chosen| a.defender() == chosen)
+        })
+    })
+}
+
+// Wired by evaluation.rs during parent integration.
+#[allow(dead_code)]
+pub(crate) fn apply_granted_static_to_object(
+    object: &mut ObjectCharacteristics,
+    ability: &super::StaticContinuousAbility,
+) {
+    let seq = u64::try_from(object.printed_text.additional_battlefield_abilities.len())
+        .unwrap_or(u64::MAX - 1)
+        .saturating_add(1);
+    let gid = super::StaticAbilityId(super::GRANTED_STATIC_ID_FLAG | seq);
+    object
+        .printed_text
+        .additional_battlefield_abilities
+        .push(ability.clone().with_component_id(gid));
+    object.abilities.additional_battlefield_abilities.push(gid);
+}
+
+// Wired by evaluation.rs during parent integration.
+#[allow(dead_code)]
+pub(crate) fn is_granted_static_id(id: super::StaticAbilityId) -> bool {
+    (id.0 & super::GRANTED_STATIC_ID_FLAG) != 0
+}
+
+// Wired by static_rules.rs during parent integration.
+#[allow(dead_code)]
+pub(crate) fn validate_granted_static_ability(
+    ability: &super::StaticContinuousAbility,
+    vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+) -> Result<(), super::CharacteristicDefinitionError> {
+    match ability {
+        super::StaticContinuousAbility::CharacteristicDefining { .. }
+        | super::StaticContinuousAbility::CommandZoneActive { .. } => {
+            return Err(super::CharacteristicDefinitionError::UnsupportedTypeOperation);
+        }
+        super::StaticContinuousAbility::Battlefield { parts, .. } => {
+            if parts.0.is_empty()
+                || parts.0.iter().any(|part| {
+                    part.bucket() < super::CharacteristicBucket::Abilities
+                        || matches!(part, super::StaticPart::GrantStatic(_))
+                })
+            {
+                return Err(super::CharacteristicDefinitionError::UnsupportedTypeOperation);
+            }
+        }
+        super::StaticContinuousAbility::CostModifier { .. }
+        | super::StaticContinuousAbility::CastPermission { .. }
+        | super::StaticContinuousAbility::DrawRule { .. }
+        | super::StaticContinuousAbility::DamageRule { .. }
+        | super::StaticContinuousAbility::UntapRule { .. }
+        | super::StaticContinuousAbility::Restriction { .. }
+        | super::StaticContinuousAbility::Modifier { .. }
+        | super::StaticContinuousAbility::EventReplacement { .. } => {}
+    }
+    ability.validate(vocabulary)
+}

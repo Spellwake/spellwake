@@ -11,10 +11,10 @@ use spellwake_engine::{
     life::LifeChangeKind,
     program::{
         AttackTriggerMode, BlockTriggerKind, BodyTarget, CastEntryKind, Comparison,
-        CounterSubjectRef, CounterTriggerKind as EngineCounterTriggerKind, DamageTriggerRecipient,
-        DiesTriggerMode, EventValueKind, ExecutableBody, Instruction, MatchObjectRef,
-        ModalUniqueness, ObjectClause, ObjectFilter, ObjectFilterFlags, PlayerRelation,
-        PlayerTriggerAction, ResolutionCondition, SpellFilter, SpellSpecialFilter,
+        ControllerFilter, CounterSubjectRef, CounterTriggerKind as EngineCounterTriggerKind,
+        DamageTriggerRecipient, DiesTriggerMode, EventValueKind, ExecutableBody, Instruction,
+        MatchObjectRef, ModalUniqueness, ObjectClause, ObjectFilter, ObjectFilterFlags,
+        PlayerRelation, PlayerTriggerAction, ResolutionCondition, SpellFilter, SpellSpecialFilter,
         StateThresholdKind, StatusTriggerKind, TriggerCondition,
         TriggerEvent as EngineTriggerEvent, TriggerGrouping, TriggerPlayerScope,
         TriggerSpec as EngineTriggerSpec, TriggerZone, TriggeredAbility, TriggeredModes,
@@ -682,7 +682,8 @@ fn trigger_event_establishes_self_antecedent(ev: &v2::TriggerEvent) -> bool {
         | v2::TriggerEvent::CounterEvent { subject, .. }
         | v2::TriggerEvent::LastCounterRemoved { subject, .. }
         | v2::TriggerEvent::BecomesTarget { subject, .. }
-        | v2::TriggerEvent::ForcedDiscard { subject, .. } => {
+        | v2::TriggerEvent::ForcedDiscard { subject, .. }
+        | v2::TriggerEvent::LoseControl { subject, .. } => {
             matches!(subject, v2::SubjectRef::SelfObject)
         }
         _ => false,
@@ -713,7 +714,8 @@ fn trigger_event_establishes_attached_host_antecedent(ev: &v2::TriggerEvent) -> 
         | v2::TriggerEvent::Blocks { subject, .. }
         | v2::TriggerEvent::BecomesBlocked { subject, .. }
         | v2::TriggerEvent::DealtDamage { subject, .. }
-        | v2::TriggerEvent::BecomesTarget { subject, .. } => is_host(subject),
+        | v2::TriggerEvent::BecomesTarget { subject, .. }
+        | v2::TriggerEvent::LoseControl { subject, .. } => is_host(subject),
         _ => false,
     }
 }
@@ -764,7 +766,12 @@ fn trigger_event_captures_subject_player(event: &EngineTriggerEvent) -> bool {
         | EngineTriggerEvent::Enters {
             from_zone: spellwake_engine::program::TriggerFromZone::Any,
             ..
-        } => true,
+        }
+        | EngineTriggerEvent::StatusChanged {
+            kind: StatusTriggerKind::LostControl(_),
+            ..
+        }
+        | EngineTriggerEvent::StateThreshold(StateThresholdKind::Eval(_)) => true,
         EngineTriggerEvent::BlocksOrBlocked { kind, .. } => matches!(
             kind,
             BlockTriggerKind::BlocksMatching(_)
@@ -1155,6 +1162,12 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
                 | AttackTriggerMode::OpponentsAtController { .. }
                 | AttackTriggerMode::GroupAtLeast(_)
         ),
+        EngineTriggerEvent::StatusChanged { kind, .. } => {
+            matches!(kind, StatusTriggerKind::LostControl(_))
+        }
+        EngineTriggerEvent::StateThreshold(kind) => {
+            matches!(kind, StateThresholdKind::Eval(_))
+        }
         EngineTriggerEvent::Enters { .. }
         | EngineTriggerEvent::LeavesBattlefield { .. }
         | EngineTriggerEvent::LeavesBattlefieldWithoutDying { .. }
@@ -1164,12 +1177,10 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
         | EngineTriggerEvent::PutIntoLibrary { .. }
         | EngineTriggerEvent::BlocksOrBlocked { .. }
         | EngineTriggerEvent::CountersChanged { .. }
-        | EngineTriggerEvent::StatusChanged { .. }
         | EngineTriggerEvent::DoorUnlocked { .. }
         | EngineTriggerEvent::EntersWithoutBeingPlayed { .. }
         | EngineTriggerEvent::BecomesAttached { .. }
         | EngineTriggerEvent::Exploits { .. }
-        | EngineTriggerEvent::StateThreshold(_)
         | EngineTriggerEvent::Keyword(_)
         | EngineTriggerEvent::Planar(_)
         | EngineTriggerEvent::DayNightChanged
@@ -2171,8 +2182,45 @@ fn lower_single_trigger_event(
             )],
             TriggerGrouping::EachOccurrence,
         )),
-        v2::TriggerEvent::LoseControl { .. } => {
-            Err(LoweringError::Unsupported("v2:trigger-lose-control"))
+        v2::TriggerEvent::LoseControl { player, subject } => {
+            if matches!(player, v2::PlayerRef::AnyPlayer)
+                && matches!(subject, v2::SubjectRef::SelfObject)
+            {
+                // State-triggered ability (CR 603.8), e.g. Bronze Bombshell:
+                // "When a player other than this creature's owner controls it, ..."
+                let filter = ObjectFilter::self_object().with_owner(ControllerFilter::NotYou);
+                let cond = ResolutionCondition {
+                    left: EngineValueExpr::object_matches(MatchObjectRef::AbilitySource, filter),
+                    comparison: Comparison::GreaterOrEqual,
+                    right: EngineValueExpr::literal(RulesInteger::from(1)),
+                };
+                return Ok((
+                    vec![EngineTriggerSpec::state_threshold(
+                        StateThresholdKind::Eval(Box::new(cond)),
+                    )],
+                    TriggerGrouping::EachOccurrence,
+                ));
+            }
+            let relation = match player {
+                v2::PlayerRef::You => PlayerRelation::Controller,
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                    PlayerRelation::Opponent
+                }
+                v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
+                    PlayerRelation::AnyParticipant
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported("v2:trigger-lose-control-player"));
+                }
+            };
+            let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
+            let specs = filters
+                .into_iter()
+                .map(|f| {
+                    EngineTriggerSpec::status_changed(f, StatusTriggerKind::LostControl(relation))
+                })
+                .collect();
+            Ok((specs, grouping))
         }
         v2::TriggerEvent::Expend { player, amount } => {
             let scope = lower_trigger_player_scope(*player, is_attachment)?;

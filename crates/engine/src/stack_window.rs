@@ -1959,7 +1959,10 @@ impl StackWindow {
                         object.zone() == ObjectZone::Hand(actor) && object.card_id().is_some()
                     }
                     crate::program::ZoneActionKind::ExileCost => {
-                        object.zone() == ObjectZone::Graveyard(actor) && object.card_id().is_some()
+                        (matches!(object.zone(), ObjectZone::Graveyard(s) | ObjectZone::Hand(s) if s == actor)
+                            && object.card_id().is_some())
+                            || (object.zone() == ObjectZone::Battlefield
+                                && object.controller() == Some(actor))
                     }
                     crate::program::ZoneActionKind::SacrificeCost => {
                         object.zone() == ObjectZone::Battlefield

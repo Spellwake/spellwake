@@ -754,26 +754,48 @@ impl EffectWindow {
                 }
             }
             ObjectMutation::Control(ControlOp::Exchange { other }) => {
-                let a_opt = if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
+                let (a_opt, b_opt) = if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
+                    && matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
                     && self.window.target_assessment().is_some()
                 {
-                    self.legal_permanent_targets()?.into_iter().next()
+                    let targets: Vec<ObjectId> =
+                        self.legal_permanent_targets()?.into_iter().collect();
+                    if targets.len() == 2 {
+                        (Some(targets[0]), Some(targets[1]))
+                    } else {
+                        // CR 701.10a: if the entire exchange cannot be completed because fewer
+                        // than two legal permanent targets remain, nothing happens.
+                        (None, None)
+                    }
+                } else if other.as_ref() == &spec.source {
+                    if selected.len() == 2 {
+                        (Some(selected[0]), Some(selected[1]))
+                    } else {
+                        (None, None)
+                    }
                 } else {
-                    selected.first().copied()
-                };
-                let b_opt = if matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
-                    && self.window.target_assessment().is_some()
-                {
-                    self.legal_permanent_targets()?.into_iter().next()
-                } else {
-                    self.eval_object_query_at(
-                        controller,
-                        Some(entry),
-                        other,
-                        self.resolution_cursor(),
-                    )?
-                    .into_iter()
-                    .next()
+                    let a_opt = if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
+                        && self.window.target_assessment().is_some()
+                    {
+                        self.legal_permanent_targets()?.into_iter().next()
+                    } else {
+                        selected.first().copied()
+                    };
+                    let b_opt = if matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
+                        && self.window.target_assessment().is_some()
+                    {
+                        self.legal_permanent_targets()?.into_iter().next()
+                    } else {
+                        self.eval_object_query_at(
+                            controller,
+                            Some(entry),
+                            other,
+                            self.resolution_cursor(),
+                        )?
+                        .into_iter()
+                        .next()
+                    };
+                    (a_opt, b_opt)
                 };
                 if let (Some(a), Some(b)) = (a_opt, b_opt)
                     && a != b
@@ -1088,6 +1110,65 @@ impl EffectWindow {
                                 || card.has_type(CardType::Sorcery))
                     }) {
                         self.granted_flashback.insert(id);
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::GrantFlashbackCost(cost)) => {
+                let evaluated = self.evaluated_characteristics()?;
+                for id in selected {
+                    if evaluated.get(id).is_some_and(|card| {
+                        card.zone == ObjectZone::Graveyard(controller)
+                            && (card.has_type(CardType::Instant)
+                                || card.has_type(CardType::Sorcery))
+                    }) {
+                        self.granted_flashback_costs.insert(id, cost.clone());
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::GrantSuspend) => {
+                let evaluated = self.evaluated_characteristics()?;
+                for id in selected {
+                    if evaluated.get(id).is_some_and(|card| {
+                        card.zone == ObjectZone::Exile
+                            && !matches!(
+                                card.printed_text.exile_action,
+                                Some(crate::program::ExileAction::Suspend { .. })
+                            )
+                    }) {
+                        self.characteristics.granted_suspend.insert(id);
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::MarkForetold) => {
+                for id in selected {
+                    if let Some(card) = self.window.cards().get(id)
+                        && card.zone() == ObjectZone::Exile
+                    {
+                        let owner = card.owner();
+                        self.characteristics
+                            .foretold
+                            .insert(id, self.current_turn_number);
+                        self.face_down_exile.insert(id, owner);
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::MarkPlotted) => {
+                for id in selected {
+                    if self
+                        .window
+                        .cards()
+                        .get(id)
+                        .is_some_and(|card| card.zone() == ObjectZone::Exile)
+                    {
+                        self.plotted.insert(id, self.current_turn_number);
                         mutated.push(id);
                         succeeded = true;
                     }

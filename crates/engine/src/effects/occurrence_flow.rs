@@ -262,14 +262,21 @@ impl EffectWindow {
                     .paid_alternative_objects
                     .insert(movement.after.id());
             }
+            let mut summary = entry.cast_summary().clone();
+            if summary.chosen_x.is_none() {
+                summary.chosen_x = entry.chosen_x().cloned();
+            }
             self.characteristics
                 .cast_summaries
-                .insert(movement.after.id(), entry.cast_summary().clone());
+                .insert(movement.after.id(), summary);
             if entry.paid_conditional_cost()
                 && self.copiable_program(movement.after.id()).is_some_and(|p| {
                     matches!(
                         p.conditional_cost,
-                        Some(crate::program::ConditionalCastCost::Evoke(_))
+                        Some(
+                            crate::program::ConditionalCastCost::Evoke(_)
+                                | crate::program::ConditionalCastCost::EvokeExtra { .. }
+                        )
                     )
                 })
             {
@@ -1964,7 +1971,19 @@ impl EffectWindow {
                 .get(*id)
                 .is_some_and(|card| matches!(card.zone(), ObjectZone::Graveyard(_)))
         });
+        self.granted_flashback_costs.retain(|id, _| {
+            self.window
+                .cards()
+                .get(*id)
+                .is_some_and(|card| matches!(card.zone(), ObjectZone::Graveyard(_)))
+        });
         self.characteristics.foretold.retain(|id, _| {
+            self.window
+                .cards()
+                .get(*id)
+                .is_some_and(|o| o.zone() == ObjectZone::Exile)
+        });
+        self.characteristics.granted_suspend.retain(|id| {
             self.window
                 .cards()
                 .get(*id)

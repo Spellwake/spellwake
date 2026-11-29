@@ -2026,6 +2026,9 @@ impl StaticContinuousAbility {
                 StaticPart::GrantRestriction(restriction) => {
                     validate_static_restriction(restriction, vocabulary)?;
                 }
+                StaticPart::GrantStatic(ability) => {
+                    super::world_eval::validate_granted_static_ability(ability, vocabulary)?;
+                }
                 StaticPart::Names(_)
                 | StaticPart::InheritCounteredCreatureAbilities
                 | StaticPart::InheritZoneAbilities { .. }

@@ -96,6 +96,9 @@ fn selector(change: CreatureTypeTextChange, value: &mut PermanentSelector) {
     if let Some(cond) = &mut value.source_condition {
         static_source_condition(change, cond);
     }
+    for branch in &mut value.any_of {
+        selector(change, branch);
+    }
 }
 fn numeric(change: CreatureTypeTextChange, value: &mut NumericExpression) {
     match value {
@@ -179,6 +182,9 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
             StaticPart::BlockingRestriction(_) => {}
             StaticPart::GrantRestriction(restriction) => {
                 rewrite_static_restriction(change, restriction);
+            }
+            StaticPart::GrantStatic(ability) => {
+                rewrite_static_ability(change, ability);
             }
             StaticPart::GrantActivated(ability)
             | StaticPart::GrantActivatedRestricted { ability, .. }
@@ -889,6 +895,20 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
         }
         for cost in extra {
             cost.rewrite_creature_type(change.from, change.to);
+        }
+    }
+    if let Some(crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }) =
+        &mut text.conditional_cost
+    {
+        for cost in extra_costs {
+            cost.rewrite_creature_type(change.from, change.to);
+        }
+    }
+    for ability in &mut text.face_up_abilities {
+        if let crate::face_down::FaceUpAbility::MorphWithExtra { extra_costs, .. } = ability {
+            for cost in extra_costs {
+                cost.rewrite_creature_type(change.from, change.to);
+            }
         }
     }
     for cost in &mut text.additional_cast_costs {
