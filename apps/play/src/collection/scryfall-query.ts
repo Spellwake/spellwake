@@ -1,4 +1,5 @@
 import type { CardColor, OwnedCard, OwnedPrinting, Rarity } from "./card-sources";
+import { isFoilFinish } from "../cosmetics/card-foils";
 
 type CmpOp = "=" | "!=" | "<" | "<=" | ">" | ">=" | ":";
 
@@ -20,6 +21,8 @@ const RARITY_RANK: Record<Rarity, number> = {
   uncommon: 1,
   rare: 2,
   mythic: 3,
+  special: 4,
+  bonus: 5,
 };
 
 const COLOR_MAP: Record<string, CardColor> = {
@@ -44,6 +47,12 @@ function parseRarity(raw: string): Rarity | null {
     case "m":
     case "mythic":
       return "mythic";
+    case "s":
+    case "special":
+      return "special";
+    case "b":
+    case "bonus":
+      return "bonus";
     default:
       return null;
   }
@@ -386,9 +395,7 @@ function evaluateTerm(
         return applyEqualityOp(isUb, op);
       }
       if (needle === "foil") {
-        const finish = printing.finish.trim().toLowerCase();
-        const isFoil = finish !== "nonfoil" && finish.includes("foil");
-        return applyEqualityOp(isFoil, op);
+        return applyEqualityOp(isFoilFinish(printing.finish), op);
       }
       return false;
     }

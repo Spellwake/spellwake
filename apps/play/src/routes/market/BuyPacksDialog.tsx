@@ -168,7 +168,12 @@ export function BuyPacksDialog({
     >
       <div className={s.buyItem}>
         <span className={s.buyArt} aria-hidden="true">
-          <PackWrapper setName={product.setName} product={product.fullName} />
+          <PackWrapper
+            setName={product.setName}
+            product={product.fullName}
+            setCode={product.setCode}
+            keyArtUrl={product.keyArtUrl ?? null}
+          />
         </span>
         <div className={s.buyCopy}>
           <p className={s.buyName}>{product.setName}</p>

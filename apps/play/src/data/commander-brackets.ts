@@ -101,8 +101,20 @@ const KNOWN_TWO_CARD_COMBOS: readonly TwoCardComboSpec[] = [
   { cardA: "niv-mizzet, parun", cardB: "curiosity", earlyGame: false },
 ];
 
+export interface SyncedCommanderBracketManifest {
+  readonly id?: string | null | undefined;
+  readonly sourceDigest: string;
+  readonly mldCardNames: readonly string[];
+  readonly extraTurnCardNames: readonly string[];
+  readonly nonlandTutorCardNames: readonly string[];
+  readonly twoCardCombos: readonly TwoCardComboSpec[];
+  readonly gameChangerCount?: number | null | undefined;
+  readonly publishedAt?: string | null | undefined;
+}
+
 export function evaluateClientBracketPreview(
   cards: readonly BracketCardPreviewInput[],
+  syncedManifest?: SyncedCommanderBracketManifest | null,
 ): OwnerBracketAssessment {
   let gameChangerCount = 0;
   let mldCount = 0;
@@ -110,21 +122,47 @@ export function evaluateClientBracketPreview(
   let nonlandTutorCount = 0;
   let includesUb = false;
 
+  const normalize = (raw: string) =>
+    raw.trim().replace(/\u2019/g, "'").toLowerCase();
+  const mldSet = syncedManifest
+    ? new Set(syncedManifest.mldCardNames.map(normalize))
+    : null;
+  const extraTurnSet = syncedManifest
+    ? new Set(syncedManifest.extraTurnCardNames.map(normalize))
+    : null;
+  const tutorSet = syncedManifest
+    ? new Set(syncedManifest.nonlandTutorCardNames.map(normalize))
+    : null;
+
   const presentNames = new Set<string>();
   for (const card of cards) {
     if (card.quantity <= 0) continue;
-    presentNames.add(card.name.trim().replace(/\u2019/g, "'").toLowerCase());
+    const normalized = normalize(card.name);
+    presentNames.add(normalized);
     if (card.isGameChanger) gameChangerCount += card.quantity;
-    if (card.isMassLandDenial) mldCount += card.quantity;
-    if (card.isExtraTurn) extraTurnCount += card.quantity;
-    if (card.isNonlandTutor) nonlandTutorCount += card.quantity;
+    if (card.isMassLandDenial || mldSet?.has(normalized)) {
+      mldCount += card.quantity;
+    }
+    if (card.isExtraTurn || extraTurnSet?.has(normalized)) {
+      extraTurnCount += card.quantity;
+    }
+    if (card.isNonlandTutor || tutorSet?.has(normalized)) {
+      nonlandTutorCount += card.quantity;
+    }
     if (card.isUniversesBeyond) includesUb = true;
   }
 
   let hasEarlyCombo = false;
   let hasLateCombo = false;
-  for (const combo of KNOWN_TWO_CARD_COMBOS) {
-    if (presentNames.has(combo.cardA) && presentNames.has(combo.cardB)) {
+  const activeCombos =
+    syncedManifest && syncedManifest.twoCardCombos.length > 0
+      ? syncedManifest.twoCardCombos
+      : KNOWN_TWO_CARD_COMBOS;
+  for (const combo of activeCombos) {
+    if (
+      presentNames.has(normalize(combo.cardA)) &&
+      presentNames.has(normalize(combo.cardB))
+    ) {
       if (combo.earlyGame) hasEarlyCombo = true;
       else hasLateCombo = true;
     }

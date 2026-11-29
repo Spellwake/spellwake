@@ -307,14 +307,22 @@
       "authenticated": [
         "id",
         "name",
-        "code"
+        "code",
+        "set_type",
+        "released_at",
+        "key_art_url",
+        "icon_svg_url"
       ],
       "service_role": [
         "id",
         "external_set_ref",
         "name",
         "code",
-        "catalogue_receipt_id"
+        "catalogue_receipt_id",
+        "set_type",
+        "released_at",
+        "key_art_url",
+        "icon_svg_url"
       ],
       "supabase_auth_admin": []
     }
@@ -329,7 +337,12 @@
         "oracle_ref",
         "name",
         "is_game_changer",
-        "ub_only_oracle"
+        "ub_only_oracle",
+        "type_line",
+        "mana_value",
+        "colors",
+        "color_identity",
+        "oracle_tags"
       ],
       "service_role": [
         "id",
@@ -337,7 +350,12 @@
         "name",
         "catalogue_receipt_id",
         "is_game_changer",
-        "ub_only_oracle"
+        "ub_only_oracle",
+        "type_line",
+        "mana_value",
+        "colors",
+        "color_identity",
+        "oracle_tags"
       ],
       "supabase_auth_admin": []
     }
@@ -389,7 +407,12 @@
         "finish",
         "collector_number",
         "language",
-        "is_universes_beyond"
+        "is_universes_beyond",
+        "promo_types",
+        "border_color",
+        "layout",
+        "square_corners",
+        "back_image_ref"
       ],
       "service_role": [
         "id",
@@ -402,7 +425,12 @@
         "collector_number",
         "language",
         "catalogue_receipt_id",
-        "is_universes_beyond"
+        "is_universes_beyond",
+        "promo_types",
+        "border_color",
+        "layout",
+        "square_corners",
+        "back_image_ref"
       ],
       "supabase_auth_admin": []
     }
@@ -2857,34 +2885,6 @@
     }
   },
   {
-    "relation": "salvage_forge_burn",
-    "kind": "table",
-    "reads": {
-      "anon": [],
-      "authenticated": [
-        "id",
-        "account_id",
-        "source_rarity",
-        "target_rarity",
-        "cards_burned",
-        "crafted_printing_id",
-        "operation_id",
-        "burned_at"
-      ],
-      "service_role": [
-        "id",
-        "account_id",
-        "source_rarity",
-        "target_rarity",
-        "cards_burned",
-        "crafted_printing_id",
-        "operation_id",
-        "burned_at"
-      ],
-      "supabase_auth_admin": []
-    }
-  },
-  {
     "relation": "commander_bracket_cache",
     "kind": "table",
     "reads": {
@@ -3297,6 +3297,353 @@
         "pick_number",
         "printing_id",
         "picked_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "canlander_points_sync_run",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "source_url",
+        "content_digest",
+        "entry_count",
+        "status",
+        "legality_revision_id",
+        "checked_at"
+      ],
+      "service_role": [
+        "id",
+        "source_url",
+        "content_digest",
+        "entry_count",
+        "status",
+        "legality_revision_id",
+        "checked_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "collection_event_schedule",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "slot_key",
+        "weekday",
+        "utc_hour",
+        "event_kind",
+        "title",
+        "format_key",
+        "entry_coins",
+        "burn_coins",
+        "required_product_kind",
+        "required_product_qty",
+        "min_players",
+        "max_players",
+        "trophy_title",
+        "enabled"
+      ],
+      "service_role": [
+        "id",
+        "slot_key",
+        "weekday",
+        "utc_hour",
+        "event_kind",
+        "title",
+        "format_key",
+        "entry_coins",
+        "burn_coins",
+        "required_product_kind",
+        "required_product_qty",
+        "min_players",
+        "max_players",
+        "trophy_title",
+        "enabled",
+        "created_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "collection_scheduled_occurrence",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "idempotency_key",
+        "schedule_id",
+        "event_kind",
+        "title",
+        "format_key",
+        "set_code",
+        "starts_at",
+        "limited_event_id",
+        "swiss_tournament_id",
+        "state"
+      ],
+      "service_role": [
+        "id",
+        "idempotency_key",
+        "schedule_id",
+        "event_kind",
+        "title",
+        "format_key",
+        "set_code",
+        "starts_at",
+        "limited_event_id",
+        "swiss_tournament_id",
+        "state",
+        "created_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "sealed_product",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "sku_key",
+        "set_id",
+        "set_code",
+        "title",
+        "product_line",
+        "physical_model_kind",
+        "msrp_usd_cents",
+        "base_price_coins",
+        "pack_equivalent_units",
+        "recipe_json",
+        "active",
+        "legality_scope",
+        "pack_count",
+        "card_count",
+        "is_container"
+      ],
+      "service_role": [
+        "id",
+        "sku_key",
+        "set_id",
+        "set_code",
+        "title",
+        "product_line",
+        "physical_model_kind",
+        "msrp_usd_cents",
+        "base_price_coins",
+        "pack_equivalent_units",
+        "recipe_json",
+        "active",
+        "created_at",
+        "legality_scope",
+        "pack_count",
+        "card_count",
+        "is_container"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "sealed_product_sheet",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "sealed_product_id",
+        "sheet_key",
+        "entries_json",
+        "total_weight",
+        "is_foil",
+        "finish_kind",
+        "is_fixed",
+        "balance_colors",
+        "allow_duplicates",
+        "reveal_chapter"
+      ],
+      "service_role": [
+        "id",
+        "sealed_product_id",
+        "sheet_key",
+        "entries_json",
+        "total_weight",
+        "created_at",
+        "is_foil",
+        "finish_kind",
+        "is_fixed",
+        "balance_colors",
+        "allow_duplicates",
+        "reveal_chapter"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "automated_release_schedule",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "set_code",
+        "set_name",
+        "set_type",
+        "global_release_date",
+        "pre_prerelease_at",
+        "supply_tier",
+        "relative_supply_ratio_bps",
+        "spoiled_card_count",
+        "expected_set_size",
+        "has_verified_collation_sheets",
+        "phase",
+        "updated_at"
+      ],
+      "service_role": [
+        "id",
+        "set_code",
+        "set_name",
+        "set_type",
+        "global_release_date",
+        "pre_prerelease_at",
+        "supply_tier",
+        "relative_supply_ratio_bps",
+        "spoiled_card_count",
+        "expected_set_size",
+        "has_verified_collation_sheets",
+        "phase",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "card_ruling",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "definition_id",
+        "source",
+        "published_at",
+        "comment",
+        "synced_at"
+      ],
+      "service_role": [
+        "id",
+        "definition_id",
+        "source",
+        "published_at",
+        "comment",
+        "comment_sha256",
+        "synced_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "commander_bracket_manifest",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "id",
+        "source_digest",
+        "mld_card_names",
+        "extra_turn_card_names",
+        "nonland_tutor_card_names",
+        "two_card_combos",
+        "game_changer_count",
+        "scryfall_tags_updated_at",
+        "spellbook_updated_at",
+        "published_at"
+      ],
+      "service_role": [
+        "id",
+        "source_digest",
+        "mld_card_names",
+        "extra_turn_card_names",
+        "nonland_tutor_card_names",
+        "two_card_combos",
+        "game_changer_count",
+        "scryfall_tags_updated_at",
+        "spellbook_updated_at",
+        "published_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "ai_system_pool_entry",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [
+        "deck_id",
+        "format_key",
+        "source_provider",
+        "source_deck_ref",
+        "tier",
+        "commander_bracket",
+        "commander_name",
+        "stage2_verified",
+        "active",
+        "legality_revision_id",
+        "deactivation_reason",
+        "synced_at",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "automation_sync_state",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [
+        "domain",
+        "remote_etag",
+        "remote_updated_at",
+        "lease_owner",
+        "lease_expires_at",
+        "consecutive_failures",
+        "last_error",
+        "last_attempt_at",
+        "last_success_at",
+        "last_alert_fingerprint",
+        "last_alerted_at",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "automation_alert_log",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [
+        "id",
+        "fingerprint",
+        "alert_kind",
+        "severity",
+        "title",
+        "details",
+        "github_issue_number",
+        "resend_email_id",
+        "created_at",
+        "resolved_at"
       ],
       "supabase_auth_admin": []
     }

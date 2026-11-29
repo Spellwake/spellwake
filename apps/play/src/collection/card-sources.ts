@@ -15,18 +15,22 @@ export const COLOR_NAMES: Record<CardColor, string> = {
   R: "Red",
   G: "Green",
 };
-export type Rarity = "common" | "uncommon" | "rare" | "mythic";
+export type Rarity = "common" | "uncommon" | "rare" | "mythic" | "special" | "bonus";
 export const RARITIES: readonly Rarity[] = [
   "common",
   "uncommon",
   "rare",
   "mythic",
+  "special",
+  "bonus",
 ];
 export const RARITY_NAMES: Record<Rarity, string> = {
   common: "Common",
   uncommon: "Uncommon",
   rare: "Rare",
   mythic: "Mythic",
+  special: "Special",
+  bonus: "Bonus",
 };
 /** The card types the filter offers, in the approved order. */
 export const CARD_TYPES = [
@@ -38,6 +42,7 @@ export const CARD_TYPES = [
   "Planeswalker",
   "Sorcery",
   "Battle",
+  "Kindred",
 ] as const;
 
 /** One owned printing of a card: where it is from, its finish and how many copies. */

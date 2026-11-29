@@ -183,7 +183,7 @@ export async function mountPackStage(
   };
 
   const foil = (side: "front" | "back"): THREE.MeshPhysicalMaterial =>
-    track(foilMaterial(printed[side]));
+    track(foilMaterial(printed[side], printed.tier, side === "front"));
   const frontFoil = foil("front");
   const backFoil = foil("back");
 

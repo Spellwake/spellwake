@@ -21,6 +21,13 @@
     ]
   },
   {
+    "name": "acquire_automation_sync_lease",
+    "arguments": "p_domain text, p_owner text, p_lease_seconds integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "active_supporter_tier",
     "arguments": "p_account uuid",
     "roles": [
@@ -518,6 +525,13 @@
     ]
   },
   {
+    "name": "finish_automation_sync_lease",
+    "arguments": "p_domain text, p_owner text, p_ok boolean, p_remote_etag text, p_remote_updated_at text, p_error text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "finish_catalogue_publication",
     "arguments": "p_publication uuid",
     "roles": [
@@ -792,6 +806,20 @@
     ]
   },
   {
+    "name": "prune_illegal_ai_system_pool_decks",
+    "arguments": "p_format_id uuid, p_legality_revision_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "publish_commander_bracket_manifest",
+    "arguments": "p_source_digest text, p_mld text[], p_extra_turns text[], p_tutors text[], p_two_card_combos jsonb, p_game_changer_count integer, p_scryfall_updated_at timestamp with time zone, p_spellbook_updated_at timestamp with time zone",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "publish_game_replay",
     "arguments": "p_game uuid, p_revision numeric, p_checkpoint uuid, p_through numeric, p_artifact text, p_visibility text, p_schema text, p_qualification text",
     "roles": [
@@ -883,6 +911,20 @@
     ]
   },
   {
+    "name": "read_active_canlander_points",
+    "arguments": "",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_active_commander_bracket_manifest",
+    "arguments": "",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_add_room_ai_slot_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_room uuid, p_expected numeric",
     "roles": [
@@ -913,6 +955,13 @@
   {
     "name": "read_card_metadata",
     "arguments": "p_printing_ids uuid[], p_definition_ids uuid[]",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_collection_event_calendar",
+    "arguments": "p_from timestamp with time zone, p_until timestamp with time zone",
     "roles": [
       "authenticated"
     ]
@@ -1898,6 +1947,13 @@
     ]
   },
   {
+    "name": "read_sealed_product_catalog",
+    "arguments": "p_set_code text, p_product_line text",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_set_ai_slot_deck_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_slot uuid, p_expected numeric, p_revision uuid",
     "roles": [
@@ -2012,6 +2068,20 @@
   {
     "name": "record_account_stripe_customer",
     "arguments": "p_account uuid, p_customer_id text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "record_automation_alert",
+    "arguments": "p_fingerprint text, p_alert_kind text, p_severity text, p_title text, p_details jsonb, p_github_issue_number integer, p_resend_email_id text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "record_canlander_sync_run",
+    "arguments": "p_source_url text, p_content_digest text, p_entry_count integer, p_status text, p_legality_revision_id uuid",
     "roles": [
       "service_role"
     ]
@@ -2352,6 +2422,20 @@
     "arguments": "p_session uuid, p_expected_revision bigint, p_coins numeric, p_items jsonb",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "upsert_automated_release_schedules",
+    "arguments": "p_schedules jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "upsert_card_sets_metadata",
+    "arguments": "p_sets jsonb",
+    "roles": [
+      "service_role"
     ]
   },
   {

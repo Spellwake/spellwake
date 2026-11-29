@@ -165,9 +165,98 @@ pub struct DeckBracketAssessment {
     pub canonical_cache_key: Option<String>,
 }
 
-/// Compute Layer 1 synchronous deterministic bracket floor in O(N) with zero LLM cost.
+/// One 2-card infinite or instant-win combo entry synced from Commander Spellbook.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncedTwoCardCombo {
+    pub card_a: String,
+    pub card_b: String,
+    pub early_game: bool,
+}
+
+/// Live synced Commander Bracket rules manifest hydrated from Scryfall `oracle_tags`
+/// (`otag:mass-land-denial`, `otag:extra-turn`, `otag:tutor`) and Commander Spellbook
+/// (`variants.json`), replacing static hardcoded card lists in production.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommanderBracketManifest {
+    pub source_digest: String,
+    pub mld_card_names: Vec<String>,
+    pub extra_turn_card_names: Vec<String>,
+    pub nonland_tutor_card_names: Vec<String>,
+    pub two_card_combos: Vec<SyncedTwoCardCombo>,
+}
+
+impl CommanderBracketManifest {
+    /// Boot-time fallback manifest built from the embedded canonical starter lists.
+    #[must_use]
+    pub fn embedded_fallback() -> Self {
+        Self {
+            source_digest:
+                "sha256:0000000000000000000000000000000000000000000000000000000000000000".to_owned(),
+            mld_card_names: MLD_CARDS.iter().map(|s| (*s).to_owned()).collect(),
+            extra_turn_card_names: EXTRA_TURN_CARDS.iter().map(|s| (*s).to_owned()).collect(),
+            nonland_tutor_card_names: NONLAND_TUTOR_CARDS
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
+            two_card_combos: TWO_CARD_COMBO_PAIRS
+                .iter()
+                .map(|&(a, b, early_game)| SyncedTwoCardCombo {
+                    card_a: a.to_owned(),
+                    card_b: b.to_owned(),
+                    early_game,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Compute Layer 1 synchronous deterministic bracket floor using the embedded fallback lists.
 #[must_use]
 pub fn evaluate_deterministic_floor(cards: &[BracketDeckCard]) -> DeterministicBracketFloor {
+    evaluate_deterministic_floor_with_manifest(cards, None)
+}
+
+/// Compute Layer 1 synchronous deterministic bracket floor in O(N) with zero LLM cost,
+/// preferring a live synced Scryfall `oracle_tags` + Commander Spellbook manifest when present.
+#[must_use]
+pub fn evaluate_deterministic_floor_with_manifest(
+    cards: &[BracketDeckCard],
+    manifest: Option<&CommanderBracketManifest>,
+) -> DeterministicBracketFloor {
+    let normalize = |raw: &str| {
+        raw.trim()
+            .replace(['\u{2018}', '\u{2019}'], "'")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_ascii_lowercase()
+    };
+    let mld_set: BTreeSet<String> = match manifest {
+        Some(m) => m.mld_card_names.iter().map(|s| normalize(s)).collect(),
+        None => MLD_CARDS.iter().map(|s| (*s).to_owned()).collect(),
+    };
+    let extra_turn_set: BTreeSet<String> = match manifest {
+        Some(m) => m
+            .extra_turn_card_names
+            .iter()
+            .map(|s| normalize(s))
+            .collect(),
+        None => EXTRA_TURN_CARDS.iter().map(|s| (*s).to_owned()).collect(),
+    };
+    let tutor_set: BTreeSet<String> = match manifest {
+        Some(m) => m
+            .nonland_tutor_card_names
+            .iter()
+            .map(|s| normalize(s))
+            .collect(),
+        None => NONLAND_TUTOR_CARDS
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect(),
+    };
+
     let mut game_changer_count = 0u32;
     let mut mld_count = 0u32;
     let mut extra_turn_count = 0u32;
@@ -179,24 +268,20 @@ pub fn evaluate_deterministic_floor(cards: &[BracketDeckCard]) -> DeterministicB
         if card.quantity == 0 || card.section == "considering" {
             continue;
         }
-        let name = card
-            .canonical_name
-            .trim()
-            .replace('’', "'")
-            .to_ascii_lowercase();
+        let name = normalize(&card.canonical_name);
         if card.is_game_changer {
             game_changer_count = game_changer_count.saturating_add(card.quantity);
         }
         if card.is_universes_beyond {
             includes_ub = true;
         }
-        if MLD_CARDS.contains(&name.as_str()) {
+        if mld_set.contains(&name) {
             mld_count = mld_count.saturating_add(card.quantity);
         }
-        if EXTRA_TURN_CARDS.contains(&name.as_str()) {
+        if extra_turn_set.contains(&name) {
             extra_turn_count = extra_turn_count.saturating_add(card.quantity);
         }
-        if NONLAND_TUTOR_CARDS.contains(&name.as_str()) {
+        if tutor_set.contains(&name) {
             tutor_count = tutor_count.saturating_add(card.quantity);
         }
         normalized_names.insert(name);
@@ -204,12 +289,29 @@ pub fn evaluate_deterministic_floor(cards: &[BracketDeckCard]) -> DeterministicB
 
     let mut early_two_card_combos_found = 0u32;
     let mut late_two_card_combos_found = 0u32;
-    for &(a, b, early_game) in TWO_CARD_COMBO_PAIRS {
-        if normalized_names.contains(a) && normalized_names.contains(b) {
-            if early_game {
-                early_two_card_combos_found += 1;
-            } else {
-                late_two_card_combos_found += 1;
+    match manifest {
+        Some(m) => {
+            for combo in &m.two_card_combos {
+                let a = normalize(&combo.card_a);
+                let b = normalize(&combo.card_b);
+                if normalized_names.contains(&a) && normalized_names.contains(&b) {
+                    if combo.early_game {
+                        early_two_card_combos_found += 1;
+                    } else {
+                        late_two_card_combos_found += 1;
+                    }
+                }
+            }
+        }
+        None => {
+            for &(a, b, early_game) in TWO_CARD_COMBO_PAIRS {
+                if normalized_names.contains(a) && normalized_names.contains(b) {
+                    if early_game {
+                        early_two_card_combos_found += 1;
+                    } else {
+                        late_two_card_combos_found += 1;
+                    }
+                }
             }
         }
     }
@@ -358,6 +460,25 @@ pub fn finalize_bracket_assessment(
     llm_estimate: Option<(u8, BracketConfidence, Vec<String>, String)>,
     manual_declared_bracket: Option<u8>,
 ) -> DeckBracketAssessment {
+    finalize_bracket_assessment_with_manifest(
+        cards,
+        has_custom_entries,
+        llm_estimate,
+        manual_declared_bracket,
+        None,
+    )
+}
+
+/// Same as `finalize_bracket_assessment`, evaluating Layer 1 against a live synced
+/// Scryfall `oracle_tags` + Commander Spellbook manifest when supplied.
+#[must_use]
+pub fn finalize_bracket_assessment_with_manifest(
+    cards: &[BracketDeckCard],
+    has_custom_entries: bool,
+    llm_estimate: Option<(u8, BracketConfidence, Vec<String>, String)>,
+    manual_declared_bracket: Option<u8>,
+    manifest: Option<&CommanderBracketManifest>,
+) -> DeckBracketAssessment {
     if has_custom_entries {
         return DeckBracketAssessment {
             public_badge: PublicBracketBadge {
@@ -375,7 +496,7 @@ pub fn finalize_bracket_assessment(
         };
     }
 
-    let floor = evaluate_deterministic_floor(cards);
+    let floor = evaluate_deterministic_floor_with_manifest(cards, manifest);
     let cache_key = compute_bracket_cache_key(cards, COMMANDER_BRACKET_PROMPT_VERSION);
     let (estimated, confidence, mut tags, explanation) = match llm_estimate {
         Some((raw_bracket, conf, llm_tags, owner_text)) => (
@@ -524,5 +645,34 @@ mod tests {
             card("o11", "Sanguine Bond", false, false),
         ];
         assert_eq!(evaluate_deterministic_floor(&late_combo).floor_bracket, 3);
+    }
+
+    #[test]
+    fn synced_manifest_overrides_hardcoded_lists_with_live_spellbook_and_oracle_tags() {
+        let manifest = CommanderBracketManifest {
+            source_digest:
+                "sha256:1111111111111111111111111111111111111111111111111111111111111111".to_owned(),
+            mld_card_names: vec!["new future mld spell".to_owned()],
+            extra_turn_card_names: vec![],
+            nonland_tutor_card_names: vec![],
+            two_card_combos: vec![SyncedTwoCardCombo {
+                card_a: "brand new combo a".to_owned(),
+                card_b: "brand new combo b".to_owned(),
+                early_game: true,
+            }],
+        };
+        let deck = vec![
+            card("o1", "Brand  New Combo A", false, false),
+            card("o2", "Brand New Combo B", false, false),
+        ];
+        assert_eq!(evaluate_deterministic_floor(&deck).floor_bracket, 1);
+        let floor = evaluate_deterministic_floor_with_manifest(&deck, Some(&manifest));
+        assert_eq!(floor.floor_bracket, 4);
+        assert_eq!(floor.two_card_combos_found, 1);
+
+        let finalized =
+            finalize_bracket_assessment_with_manifest(&deck, false, None, Some(2), Some(&manifest));
+        assert_eq!(finalized.public_badge.estimated_bracket, Some(4));
+        assert_eq!(finalized.public_badge.declared_bracket, Some(4));
     }
 }

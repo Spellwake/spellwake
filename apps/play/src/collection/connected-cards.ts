@@ -114,14 +114,37 @@ export function useConnectedCards(): CardsSource {
         if (item.asset.kind === "card")
           // Only copies usable now: those held by trades or listings are left out.
           owned.set(item.asset.printingId, Number(item.available));
-    const names = new Map<string, string>();
+    const cardMeta = new Map<
+      string,
+      NonNullable<CatalogueLabels["cards"][number]>
+    >();
     const printingsByCard = new Map<string, OwnedPrinting[]>();
     for (const page of labelData) {
-      for (const card of page?.cards ?? []) names.set(card.id, card.name);
+      for (const card of page?.cards ?? []) cardMeta.set(card.id, card);
       for (const printing of page?.printings ?? []) {
         const copies = owned.get(printing.id);
         if (!copies) continue;
         const list = printingsByCard.get(printing.definitionId) ?? [];
+        const normalizedLayout = printing.layout?.trim().toLowerCase() ?? "";
+        const hasBackFace =
+          Boolean(printing.backImageRef) ||
+          [
+            "transform",
+            "modal_dfc",
+            "reversible_card",
+            "double_faced_token",
+          ].includes(normalizedLayout);
+        const resolveBackUrl = (): string | null => {
+          if (!hasBackFace) return null;
+          if (printing.backImageRef?.startsWith("https://")) {
+            return printing.backImageRef;
+          }
+          return (
+            (printing.backImageRef
+              ? scryfallImage(printing.backImageRef, "normal", "back")
+              : null) ?? scryfallImage(printing.externalPrintingRef, "normal", "back")
+          );
+        };
         list.push({
           id: printing.id,
           setCode: printing.set.code?.toUpperCase() ?? null,
@@ -131,32 +154,62 @@ export function useConnectedCards(): CardsSource {
           rarity: rarityOf(printing.rarity),
           copies,
           faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
-          backUrl: null,
+          backUrl: resolveBackUrl(),
+          ...(printing.isUniversesBeyond != null
+            ? { isUniversesBeyond: printing.isUniversesBeyond }
+            : {}),
         });
         printingsByCard.set(printing.definitionId, list);
       }
     }
     // A card whose name is not yet known is left out until it is.
     return [...printingsByCard].flatMap(([id, printings]): OwnedCard[] => {
-      const name = names.get(id);
-      if (!name) return [];
+      const meta = cardMeta.get(id);
+      if (!meta) return [];
       const ordered = orderPrintings(printings);
+      const anyUb = ordered.some((p) => p.isUniversesBeyond === true);
       return [
         {
           id,
-          name,
+          name: meta.name,
           copies: ordered.reduce((sum, printing) => sum + printing.copies, 0),
           printings: ordered,
-          type: null,
+          type: meta.typeLine ?? null,
           rules: null,
-          manaValue: null,
-          colors: null,
-          identity: null,
-          legality: null,
+          manaValue: meta.manaValue ?? null,
+          colors: meta.colors ?? null,
+          identity: meta.colorIdentity ?? null,
+          legality: meta.legalities ?? null,
+          ...(meta.isGameChanger != null
+            ? { isGameChanger: meta.isGameChanger }
+            : {}),
+          ...(anyUb ? { isUniversesBeyond: true } : {}),
         },
       ];
     });
   }, [inventory.pages, labelData]);
+
+  const facets = useMemo(() => {
+    const formatSet = new Set<string>();
+    let hasColor = false;
+    let hasType = false;
+    let hasManaValue = false;
+    for (const card of cards) {
+      if (card.colors !== null || card.identity !== null) hasColor = true;
+      if (card.type !== null) hasType = true;
+      if (card.manaValue !== null) hasManaValue = true;
+      if (card.legality) {
+        for (const fmt of Object.keys(card.legality)) formatSet.add(fmt);
+      }
+    }
+    return {
+      formats: formatSet.size > 0 ? [...formatSet].sort() : null,
+      color: hasColor,
+      type: hasType,
+      rarity: true,
+      manaValue: hasManaValue,
+    };
+  }, [cards]);
 
   if (gap) return { status: gap };
   if (inventory.isPending || (cards.length === 0 && labelsPending))
@@ -165,13 +218,7 @@ export function useConnectedCards(): CardsSource {
   return {
     status: "ready",
     cards,
-    facets: {
-      formats: null,
-      color: false,
-      type: false,
-      rarity: true,
-      manaValue: false,
-    },
+    facets,
     isAppending: inventory.isAppending || labelsPending,
     failure:
       inventory.isExhausted || labelsFailed

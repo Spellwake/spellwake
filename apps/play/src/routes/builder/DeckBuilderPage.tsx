@@ -34,6 +34,7 @@ import {
   evaluateCanlanderDeck,
   isCanadianHighlanderFormat,
 } from "../../data/canlander-points";
+import { useSyncedCanlanderManifest } from "../../data/automation-manifests";
 import { faceCardOf } from "../../data/deck-face";
 import {
   succeeded,
@@ -86,6 +87,8 @@ const TYPES = [
   "Instant",
   "Sorcery",
   "Planeswalker",
+  "Battle",
+  "Kindred",
   "Land",
 ];
 
@@ -220,12 +223,13 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const format = source.formats.find(
     (choice) => choice.id === draft.formatId,
   ) ?? { id: draft.formatId, name: "Unknown format" };
+  const canlanderManifest = useSyncedCanlanderManifest();
   const canlander = useMemo(
     () =>
       isCanadianHighlanderFormat(format)
-        ? evaluateCanlanderDeck(draft.lines)
+        ? evaluateCanlanderDeck(draft.lines, canlanderManifest ?? undefined)
         : null,
-    [format, draft.lines],
+    [format, draft.lines, canlanderManifest],
   );
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>

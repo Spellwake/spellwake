@@ -12,10 +12,22 @@ function label(maximum: number) {
         !value.includes("\0"),
     );
 }
+const httpsUrlSchema = z
+  .string()
+  .url()
+  .refine((u) => u.startsWith("https://"), "HTTPS URL required.");
+
 export const cardSummarySchema = z.strictObject({
   id: identifierSchema,
   name: label(1024),
   oracleRef: z.string().regex(/^[\x21-\x7e]{1,128}$/),
+  typeLine: label(256).nullable().optional(),
+  manaValue: z.number().finite().nonnegative().nullable().optional(),
+  colors: z.array(z.enum(["W", "U", "B", "R", "G"])).nullable().optional(),
+  colorIdentity: z.array(z.enum(["W", "U", "B", "R", "G"])).nullable().optional(),
+  isGameChanger: z.boolean().nullable().optional(),
+  oracleTags: z.array(z.string().min(1).max(64)).nullable().optional(),
+  legalities: z.record(z.string(), z.string()).nullable().optional(),
 });
 export const setSummarySchema = z.strictObject({
   id: identifierSchema,
@@ -24,6 +36,10 @@ export const setSummarySchema = z.strictObject({
     .string()
     .regex(/^[A-Za-z0-9]{1,16}$/)
     .nullable(),
+  setType: z.string().min(1).max(64).nullable().optional(),
+  releasedAt: z.string().min(4).max(32).nullable().optional(),
+  keyArtUrl: httpsUrlSchema.nullable().optional(),
+  iconSvgUrl: httpsUrlSchema.nullable().optional(),
 });
 export const printingSummarySchema = z.strictObject({
   id: identifierSchema,
@@ -36,6 +52,12 @@ export const printingSummarySchema = z.strictObject({
     .string()
     .regex(/^[A-Za-z0-9_-]{1,16}$/)
     .nullable(),
+  promoTypes: z.array(z.string().min(1).max(64)).nullable().optional(),
+  borderColor: z.string().min(1).max(32).nullable().optional(),
+  layout: z.string().min(1).max(64).nullable().optional(),
+  squareCorners: z.boolean().nullable().optional(),
+  backImageRef: z.string().regex(/^[\x21-\x7e]{1,128}$/).nullable().optional(),
+  isUniversesBeyond: z.boolean().nullable().optional(),
   set: setSummarySchema,
 });
 function ordered(items: readonly { id: string }[]) {

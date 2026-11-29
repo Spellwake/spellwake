@@ -28,6 +28,7 @@ use tower_http::cors::CorsLayer;
 use uuid::Uuid;
 mod admission_receipt_routes;
 mod ante_routes;
+mod automation_routes;
 mod ballot_routes;
 mod catalogue_routes;
 mod chat_notification_routes;
@@ -791,6 +792,18 @@ fn router_with_state(state: ApiState) -> Router {
             post(deck_routes::disposition),
         )
         .route("/v1/formats", get(deck_routes::formats))
+        .route(
+            "/v1/formats/canadian-highlander/points",
+            get(automation_routes::canlander_points),
+        )
+        .route(
+            "/v1/formats/commander/brackets-manifest",
+            get(automation_routes::commander_brackets_manifest),
+        )
+        .route(
+            "/v1/events/calendar",
+            get(automation_routes::event_calendar),
+        )
         .route(
             "/v1/predictions/printings/{printing}/source",
             get(prediction_routes::publication_source).post(prediction_routes::prepare_source),
