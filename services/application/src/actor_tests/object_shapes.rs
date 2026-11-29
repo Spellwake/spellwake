@@ -524,9 +524,12 @@ fn exchange_participants_and_exact_settlement_records_require_objects() {
         "assetId",
         "asset",
         "quantity",
+        "remainingQuantity",
         "totalPrice",
+        "feeCoins",
         "state",
         "revision",
+        "isOwnListing",
         "participant",
     ];
     projection_matrix::<crate::exchange_reads::OwnedListing>(
@@ -534,14 +537,9 @@ fn exchange_participants_and_exact_settlement_records_require_objects() {
         &[
             ("", &["accountId", "listing"]),
             ("/listing", listing_fields),
-            ("/listing/seller", &["id", "username", "isDeleted"]),
             (
                 "/listing/participant",
-                &["buyer", "paidCoins", "completedAt", "settlement"],
-            ),
-            (
-                "/listing/participant/buyer",
-                &["id", "username", "isDeleted"],
+                &["paidCoins", "feeCoins", "completedAt", "settlement"],
             ),
             ("/listing/participant/settlement", settlement_fields),
         ],
@@ -742,8 +740,8 @@ fn nullable_object_fields_preserve_required_null_unknown_and_duplicate_contracts
     nullable_objects::<crate::exchange_reads::OwnedListing>(
         exchange["soldListing"].clone(),
         &[
+            "/listing/seller",
             "/listing/participant",
-            "/listing/participant/buyer",
             "/listing/participant/settlement",
         ],
     );

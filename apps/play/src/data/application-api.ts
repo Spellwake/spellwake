@@ -1286,7 +1286,9 @@ export class ApplicationApi {
         (page) =>
           page.accountId === expectedAccountId &&
           page.items.every((item) =>
-            owned ? item.participant !== null : item.state === "listed",
+            owned
+              ? item.isOwnListing || item.participant !== null
+              : item.state === "listed",
           ),
       ),
       (item) => item.id,

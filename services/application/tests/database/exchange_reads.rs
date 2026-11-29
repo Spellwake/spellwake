@@ -169,7 +169,8 @@ async fn market_reads_preserve_public_active_and_private_terminal_visibility() -
     serde_json::from_value::<spellwake_application::exchange_reads::ListingPage>(own.clone())?
         .validate(None, 8, true)?;
     assert_eq!(own["items"].as_array().unwrap().len(), 1);
-    assert!(own["items"][0]["participant"].is_object());
+    assert_eq!(own["items"][0]["isOwnListing"], true);
+    assert!(own["items"][0]["seller"].is_null());
     client.batch_execute("RESET ROLE").await?;
     resource(super::market::buy(&client, buyer, listing, "1500", Uuid::new_v4()).await?);
     set_auth_claims(&client, outsider).await?;
@@ -206,11 +207,9 @@ async fn market_reads_preserve_public_active_and_private_terminal_visibility() -
     );
     serde_json::from_value::<spellwake_application::exchange_reads::OwnedListing>(sold.clone())?
         .validate(listing)?;
-    assert_eq!(
-        sold["listing"]["participant"]["buyer"]["id"],
-        buyer.to_string()
-    );
+    assert!(sold["listing"]["seller"].is_null());
     assert_eq!(sold["listing"]["participant"]["paidCoins"], "1500");
+    assert_eq!(sold["listing"]["participant"]["feeCoins"], "45");
     assert!(sold["listing"]["participant"]["settlement"]["outgoing"]["policyId"].is_string());
     assert_eq!(
         sold["listing"]["participant"]["settlement"]["outgoing"]["catalogueRevision"],
@@ -237,7 +236,7 @@ async fn market_reads_preserve_public_active_and_private_terminal_visibility() -
         anonymous.clone(),
     )?
     .validate(listing)?;
-    assert_eq!(anonymous["listing"]["seller"]["username"], "Deleted player");
+    assert!(anonymous["listing"]["seller"].is_null());
     assert_eq!(
         anonymous["listing"]["participant"],
         sold["listing"]["participant"]
