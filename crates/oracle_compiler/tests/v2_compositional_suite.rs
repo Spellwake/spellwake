@@ -3957,7 +3957,7 @@ fn v2_wave10_compositional_grammar_deep_ir_assertions() {
         )
     ));
 
-    // 6. Ranger-Captain of Eos -> Activated ability applying CantCastSpellsMatching for opponents
+    // 6. Ranger-Captain of Eos -> Activated ability applying CantBeCast for opponents' noncreature spells
     let ranger = compile_v2_strict(
         "Ranger-Captain of Eos",
         "Creature - Human Soldier",
@@ -3972,10 +3972,12 @@ fn v2_wave10_compositional_grammar_deep_ir_assertions() {
                 [Effect::ApplyContinuous { effect, .. }]
                     if matches!(
                         effect.as_ref(),
-                        StaticAbility::CantCastSpellsMatching {
-                            player: PlayerRef::EachOpponent,
+                        StaticAbility::RuleRestriction {
+                            subject: Some(SubjectRef::Group(f)),
+                            rule: RuleRestrictionKind::CantBeCast,
                             ..
-                        }
+                        } if f.controller == Some(ControllerRelation::Opponent)
+                            && (f.forbidden_types.0 & CardTypeMask::CREATURE.0) != 0
                     )
             )
     ));
