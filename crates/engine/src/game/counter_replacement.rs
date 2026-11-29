@@ -8,7 +8,7 @@ use crate::effects::CounterReplacementChoice;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct SuspendedCounterPlacement {
     input: GameInput,
-    previous_decision: Option<DecisionState>,
+    previous_decision: Option<Box<DecisionState>>,
     choices: Vec<(CounterReplacementChoice, usize)>,
 }
 
@@ -68,11 +68,11 @@ impl GameState {
             original.basis = self.basis.clone();
             replay.advance_inner(original)
         } else {
-            work = SuspendedCounterPlacement {
+            work = Box::new(SuspendedCounterPlacement {
                 input: input.clone(),
                 previous_decision: self.pending.clone(),
                 choices: Vec::new(),
-            };
+            });
             self.advance_inner(input)
         };
         match result {

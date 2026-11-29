@@ -21,7 +21,7 @@ impl EffectWindow {
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         let reserved_unrestricted = BTreeMap::new();
-        self.pay_extra_costs_with_reserved_mana(
+        let paid_named_counters = self.pay_extra_costs_with_reserved_mana(
             actor,
             source,
             entry,
@@ -32,7 +32,16 @@ impl EffectWindow {
             turn,
             &reserved_unrestricted,
             append,
-        )
+        )?;
+        if let Some(extra_removed) = paid_named_counters
+            && let Some(StackPayload::Instructions(value)) = self.payloads.get_mut(&entry)
+        {
+            value.paid_named_counters = Some(match &value.paid_named_counters {
+                Some(prev) => prev.plus(&extra_removed),
+                None => extra_removed,
+            });
+        }
+        Ok(())
     }
 
     // Forwards activation context and base mana reservation without an extra wrapper allocation.
@@ -49,11 +58,12 @@ impl EffectWindow {
         turn: Option<&TurnScheduler>,
         reserved_unrestricted: &BTreeMap<ManaType, RulesInteger>,
         append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
+    ) -> Result<Option<RulesInteger>, EffectError> {
         if extra_costs.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let mut cursor = 0usize;
+        let mut paid_named_counters: Option<RulesInteger> = None;
         for cost in extra_costs {
             self.pay_one_extra_cost(
                 actor,
@@ -66,13 +76,14 @@ impl EffectWindow {
                 chosen_x,
                 turn,
                 reserved_unrestricted,
+                &mut paid_named_counters,
                 append,
             )?;
         }
         if cursor != selected_objects.len() {
             return Err(EffectError::InvalidCastResource);
         }
-        Ok(())
+        Ok(paid_named_counters)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -88,8 +99,15 @@ impl EffectWindow {
         chosen_x: Option<&RulesInteger>,
         turn: Option<&TurnScheduler>,
         reserved_unrestricted: &BTreeMap<ManaType, RulesInteger>,
+        paid_named_counters: &mut Option<RulesInteger>,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        let record_removed = |slot: &mut Option<RulesInteger>, amount: &RulesInteger| {
+            *slot = Some(match slot {
+                Some(prev) => prev.plus(amount),
+                None => amount.clone(),
+            });
+        };
         let take_n = |cursor: &mut usize, n: usize| -> Result<Vec<ObjectId>, EffectError> {
             let end = cursor
                 .checked_add(n)
@@ -310,7 +328,11 @@ impl EffectWindow {
             }
             ExtraActivationCost::PayEnergy(n) => {
                 let needed = RulesInteger::from(i64::from(*n));
-                self.pay_energy_at_cut(actor, needed, cause.clone(), turn, append)?;
+                self.pay_energy_at_cut(actor, needed.clone(), cause.clone(), turn, append)?;
+                if let Some(StackPayload::Instructions(value)) = self.payloads.get_mut(&entry) {
+                    let prev = value.paid_energy.clone().unwrap_or_else(|| 0.into());
+                    value.paid_energy = Some(prev.plus(&needed));
+                }
             }
             ExtraActivationCost::PayEnergyExpr(expr) => {
                 let needed = if expr.is_chosen_x() {
@@ -319,7 +341,11 @@ impl EffectWindow {
                     self.resolve_value_expr(actor, expr)?
                 }
                 .max(0.into());
-                self.pay_energy_at_cut(actor, needed, cause.clone(), turn, append)?;
+                self.pay_energy_at_cut(actor, needed.clone(), cause.clone(), turn, append)?;
+                if let Some(StackPayload::Instructions(value)) = self.payloads.get_mut(&entry) {
+                    let prev = value.paid_energy.clone().unwrap_or_else(|| 0.into());
+                    value.paid_energy = Some(prev.plus(&needed));
+                }
             }
             ExtraActivationCost::Mill(count) => {
                 let needed = usize::from(count.get());
@@ -356,7 +382,7 @@ impl EffectWindow {
             }
             ExtraActivationCost::SourceCounter { kind, delta } => {
                 let id = source.ok_or(EffectError::InvalidCastResource)?;
-                self.pay_counter_delta_at_cut(
+                let removed = self.pay_counter_delta_at_cut(
                     id,
                     *kind,
                     *delta,
@@ -365,6 +391,14 @@ impl EffectWindow {
                     turn,
                     append,
                 )?;
+                if matches!(
+                    delta,
+                    CounterCostDelta::Remove(_)
+                        | CounterCostDelta::RemoveAll
+                        | CounterCostDelta::RemoveX
+                ) {
+                    record_removed(paid_named_counters, &removed);
+                }
             }
             ExtraActivationCost::RemovePermanentCounters {
                 kind,
@@ -398,7 +432,7 @@ impl EffectWindow {
                             .ok_or(EffectError::InvalidCastResource)?;
                         CounterCostDelta::Remove(u)
                     };
-                    self.pay_counter_delta_at_cut(
+                    let removed = self.pay_counter_delta_at_cut(
                         id,
                         *chosen_kind,
                         delta,
@@ -407,6 +441,7 @@ impl EffectWindow {
                         turn,
                         append,
                     )?;
+                    record_removed(paid_named_counters, &removed);
                 } else {
                     let present_kinds: Vec<(CounterKind, RulesInteger)> = self
                         .characteristics
@@ -419,8 +454,9 @@ impl EffectWindow {
                         if present_kinds.is_empty() {
                             return Err(EffectError::InvalidCastResource);
                         }
+                        let mut total_removed = RulesInteger::from(0);
                         for (ck, _) in present_kinds {
-                            self.pay_counter_delta_at_cut(
+                            let removed = self.pay_counter_delta_at_cut(
                                 id,
                                 ck,
                                 CounterCostDelta::RemoveAll,
@@ -429,7 +465,9 @@ impl EffectWindow {
                                 turn,
                                 append,
                             )?;
+                            total_removed = total_removed.plus(&removed);
                         }
+                        record_removed(paid_named_counters, &total_removed);
                     } else {
                         let needed = resolve_count(*count)?;
                         let u = u8::try_from(needed)
@@ -442,7 +480,7 @@ impl EffectWindow {
                             .find(|(_, cnt)| *cnt >= req)
                             .map(|(ck, _)| *ck)
                             .ok_or(EffectError::InvalidCastResource)?;
-                        self.pay_counter_delta_at_cut(
+                        let removed = self.pay_counter_delta_at_cut(
                             id,
                             chosen_kind,
                             CounterCostDelta::Remove(u),
@@ -451,6 +489,7 @@ impl EffectWindow {
                             turn,
                             append,
                         )?;
+                        record_removed(paid_named_counters, &removed);
                     }
                 }
             }
@@ -474,7 +513,7 @@ impl EffectWindow {
                 if !valid {
                     return Err(EffectError::InvalidCastResource);
                 }
-                self.pay_counter_delta_at_cut(
+                let _ = self.pay_counter_delta_at_cut(
                     id,
                     *kind,
                     CounterCostDelta::Add(*count),
@@ -799,6 +838,10 @@ impl EffectWindow {
                         CostExileZone::Battlefield => {
                             view.zone == ObjectZone::Battlefield && view.controller == Some(actor)
                         }
+                        CostExileZone::BattlefieldOrGraveyard => {
+                            (view.zone == ObjectZone::Battlefield && view.controller == Some(actor))
+                                || view.zone == ObjectZone::Graveyard(actor)
+                        }
                     };
                     if !zone_ok
                         || !self.matches_object_filter(
@@ -1010,7 +1053,7 @@ impl EffectWindow {
                 }) {
                     return Err(EffectError::InvalidCastResource);
                 }
-                self.pay_counter_delta_at_cut(
+                let _ = self.pay_counter_delta_at_cut(
                     id,
                     CounterKind::MinusOne,
                     CounterCostDelta::Add(*count),
@@ -1126,6 +1169,7 @@ impl EffectWindow {
             } => {
                 let needed = resolve_count(*count)?;
                 if needed == 0 {
+                    record_removed(paid_named_counters, &0.into());
                     return Ok(());
                 }
                 let evaluated = self.evaluated_characteristics()?;
@@ -1216,6 +1260,7 @@ impl EffectWindow {
                 if remaining.is_positive() {
                     return Err(EffectError::InvalidCastResource);
                 }
+                let mut total_removed = RulesInteger::from(0);
                 for id in order {
                     let removals: Vec<(CounterKind, RulesInteger)> = planned
                         .iter()
@@ -1223,7 +1268,7 @@ impl EffectWindow {
                         .map(|((_, ck), amt)| (*ck, amt.clone()))
                         .collect();
                     for (ck, amt) in removals {
-                        self.pay_counter_delta_at_cut(
+                        let removed = self.pay_counter_delta_at_cut(
                             id,
                             ck,
                             CounterCostDelta::RemoveX,
@@ -1232,8 +1277,10 @@ impl EffectWindow {
                             turn,
                             append,
                         )?;
+                        total_removed = total_removed.plus(&removed);
                     }
                 }
+                record_removed(paid_named_counters, &total_removed);
             }
             ExtraActivationCost::ExileTopLibrary { count, face_down } => {
                 let needed = resolve_count(*count)?;
@@ -1359,6 +1406,10 @@ impl EffectWindow {
                         CostExileZone::Battlefield => {
                             view.zone == ObjectZone::Battlefield && view.controller == Some(actor)
                         }
+                        CostExileZone::BattlefieldOrGraveyard => {
+                            (view.zone == ObjectZone::Battlefield && view.controller == Some(actor))
+                                || view.zone == ObjectZone::Graveyard(actor)
+                        }
                     };
                     if !zone_ok
                         || !self.matches_object_filter(
@@ -1442,6 +1493,7 @@ impl EffectWindow {
                     };
                 let mut try_self = self.clone();
                 let mut try_cursor = *cursor;
+                let mut try_paid = paid_named_counters.clone();
                 let mut try_append = append.clone();
                 if try_self
                     .pay_one_extra_cost(
@@ -1455,12 +1507,14 @@ impl EffectWindow {
                         chosen_x,
                         turn,
                         reserved_unrestricted,
+                        &mut try_paid,
                         &mut try_append,
                     )
                     .is_ok()
                 {
                     *self = try_self;
                     *cursor = try_cursor;
+                    *paid_named_counters = try_paid;
                     *append = try_append;
                 } else {
                     self.pay_one_extra_cost(
@@ -1474,6 +1528,7 @@ impl EffectWindow {
                         chosen_x,
                         turn,
                         reserved_unrestricted,
+                        paid_named_counters,
                         append,
                     )?;
                 }
@@ -1530,16 +1585,16 @@ impl EffectWindow {
         cause: EventCause,
         turn: Option<&TurnScheduler>,
         append: &mut RulesJournal,
-    ) -> Result<(), EffectError> {
+    ) -> Result<RulesInteger, EffectError> {
         let current_count = self.counters_of_kind(target, kind);
-        let change = match delta {
-            CounterCostDelta::Add(n) => RulesInteger::from(i64::from(n.get())),
+        let (change, removed) = match delta {
+            CounterCostDelta::Add(n) => (RulesInteger::from(i64::from(n.get())), 0.into()),
             CounterCostDelta::Remove(n) => {
                 let amount = RulesInteger::from(i64::from(n.get()));
                 if amount > current_count {
                     return Err(EffectError::InvalidCastResource);
                 }
-                RulesInteger::from(0).minus(&amount)
+                (RulesInteger::from(0).minus(&amount), amount)
             }
             CounterCostDelta::RemoveX => {
                 let amount = chosen_x
@@ -1548,12 +1603,15 @@ impl EffectWindow {
                 if *amount > current_count {
                     return Err(EffectError::InvalidCastResource);
                 }
-                RulesInteger::from(0).minus(amount)
+                (RulesInteger::from(0).minus(amount), amount.clone())
             }
-            CounterCostDelta::RemoveAll => RulesInteger::from(0).minus(&current_count),
+            CounterCostDelta::RemoveAll => (
+                RulesInteger::from(0).minus(&current_count),
+                current_count.clone(),
+            ),
         };
         if change == 0.into() {
-            return Ok(());
+            return Ok(removed);
         }
         let snap = self.rules_snapshot(turn)?;
         match kind {
@@ -1634,6 +1692,6 @@ impl EffectWindow {
                 })?;
             }
         }
-        Ok(())
+        Ok(removed)
     }
 }

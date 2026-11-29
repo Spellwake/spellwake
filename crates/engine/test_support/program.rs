@@ -2496,6 +2496,12 @@ fn blocking_restriction(value: &BlockingRestriction) -> Value {
             json!({"tag":"MustBeBlockedByTwoOrMore"})
         }
         BlockingRestriction::CannotCrewVehicles => json!({"tag":"CannotCrewVehicles"}),
+        BlockingRestriction::CanBlockIgnoringKeyword(kw) => {
+            json!({"tag":"CanBlockIgnoringKeyword","keyword":format!("{kw:?}")})
+        }
+        BlockingRestriction::BeBlockedIgnoringKeyword(kw) => {
+            json!({"tag":"BeBlockedIgnoringKeyword","keyword":format!("{kw:?}")})
+        }
     };
     json!({"tag":"BlockingRestriction", "restriction":restriction})
 }
@@ -2973,6 +2979,7 @@ impl SearchWire {
                 };
                 SearchDestination::Exile { link }
             }
+            Some("BindOnly") => SearchDestination::BindOnly,
             _ => return Err("invalid search destination".into()),
         };
         Ok(LibrarySearch {
@@ -2984,6 +2991,8 @@ impl SearchWire {
             pair_constraint,
             destination,
             reveal: self.reveal,
+            shuffle: true,
+            conjunctive_slots: Vec::new(),
         })
     }
 }
@@ -4794,6 +4803,8 @@ impl Body {
                     Op::ScheduleCreatedTokenSacrifice {} => Instruction::ScheduleDelayedStepTrigger {
                         step: spellwake_engine::turn::Step::End,
                         own_step_only: false,
+                        step_owner: None,
+                        skip_current_turn: false,
                         body: Box::new(ExecutableBody::new(
                             BodyTarget::None,
                             vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
@@ -4807,6 +4818,8 @@ impl Body {
                     Op::ScheduleCreatedTokenExile { at } => Instruction::ScheduleDelayedStepTrigger {
                         step: step(&at)?,
                         own_step_only: false,
+                        step_owner: None,
+                        skip_current_turn: false,
                         body: Box::new(ExecutableBody::new(
                             BodyTarget::None,
                             vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(
@@ -5253,6 +5266,8 @@ enum EntryTapWire {
     UnlessTwoBasicLands {},
     AlwaysChooseColorExcept { excluded: String },
     ChooseCreatureType {},
+    ChooseCardName {},
+    ChooseNonlandCardName {},
     ChosenOpponentControls {},
     ChooseTwoPlayers {},
     SiegeProtector {},
@@ -5280,6 +5295,8 @@ impl EntryTapWire {
             }
             Self::ChosenOpponentControls {} => EntryTap::ChosenOpponentControls,
             Self::ChooseCreatureType {} => EntryTap::ChooseCreatureType,
+            Self::ChooseCardName {} => EntryTap::ChooseCardName,
+            Self::ChooseNonlandCardName {} => EntryTap::ChooseNonlandCardName,
             Self::UnlessTwoOtherLands {} => EntryTap::UnlessTwoOtherLands,
             Self::UnlessTwoOrFewerOtherLands {} => EntryTap::UnlessTwoOrFewerOtherLands,
             Self::UnlessTwoBasicLands {} => EntryTap::UnlessTwoBasicLands,
@@ -7776,6 +7793,12 @@ fn entry_counters(values: &[spellwake_engine::program::EntryCounterAbility]) -> 
                 BloodthirstX => json!({"tag":"BloodthirstX"}),
                 Bloodthirst(n) => json!({"tag":"Bloodthirst","amount":n}),
                 Amplify(n) => json!({"tag":"Amplify","amount":n}),
+                OptionChoiceEffect(effects) => {
+                    json!({"tag":"OptionChoiceEffect","count":effects.len()})
+                }
+                RevealOrControlCounter { kind, amount } => {
+                    json!({"tag":"RevealOrControlCounter","kind":format!("{kind:?}"),"amount":amount})
+                }
             })
             .collect::<Vec<_>>()
     )
@@ -8909,6 +8932,9 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
                     json!({"tag":"RetainSourceAttachmentOnProtection","source_id":format!("{source_id:?}")})
                 }
+                ResolvedPart::GrantStatic(ability) => {
+                    json!({"tag":"GrantStatic","ability":static_ability(ability)})
+                }
             })
             .collect::<Vec<_>>()
     )
@@ -8959,6 +8985,19 @@ pub fn duration(value: ResolvedDuration) -> Value {
             player,
             created_in_turn,
         } => json!({"tag":"ThroughNextTurn","player":player.0,"created_in_turn":created_in_turn}),
+        ResolvedDuration::UntilControllerNextEndStep => json!("UntilControllerNextEndStep"),
+        ResolvedDuration::UntilPlayerNextEndStep { player } => {
+            json!({"tag":"UntilPlayerNextEndStep","player":player.0})
+        }
+        ResolvedDuration::UntilControllerNextUpkeep => json!("UntilControllerNextUpkeep"),
+        ResolvedDuration::UntilPlayerNextUpkeep { player } => {
+            json!({"tag":"UntilPlayerNextUpkeep","player":player.0})
+        }
+        ResolvedDuration::WhileTargetHasCounter(kind) => {
+            json!({"tag":"WhileTargetHasCounter","kind":format!("{kind:?}")})
+        }
+        ResolvedDuration::WhileTargetEnchanted => json!("WhileTargetEnchanted"),
+        ResolvedDuration::WhileTargetTapped => json!("WhileTargetTapped"),
     }
 }
 fn name_part<T>(value: &NameOperation<T>, operand: impl Fn(&T) -> Value) -> Value {
@@ -8991,6 +9030,7 @@ fn selector(value: &PermanentSelector) -> Value {
             NameFilter::Named(name) => json!({"tag":"Named","name":name}),
             NameFilter::SharesWithSource => json!({"tag":"SharesWithSource"}),
             NameFilter::DifferentFromSource => json!({"tag":"DifferentFromSource"}),
+            NameFilter::MatchesSourceChosenName => json!({"tag":"MatchesSourceChosenName"}),
         },
         "controller":match value.controller {
             ControllerSelector::Any => "Any",
@@ -10066,6 +10106,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticPart::InheritZoneAbilities { zone, filter, loyalty_only } => {
                     json!({"tag":"InheritZoneAbilities","zone":format!("{zone:?}"),"filter":format!("{filter:?}"),"loyalty_only":loyalty_only})
                 }
+                StaticPart::GrantStatic(ability) => {
+                    json!({"tag":"GrantStatic","ability":static_ability(ability)})
+                }
     }).collect::<Vec<_>>();
     json!({"tag":"Battlefield","id":id.0,"selector":selector(target),"parts":parts})
 }
@@ -10807,20 +10850,25 @@ pub fn body(value: &ExecutableBody) -> Value {
                 json!({"tag":"ControlledAbility","colorless_source":colorless_source})
             }
             StackTargetKind::FilteredAbility {
-                controller,
                 activated_only,
                 triggered_only,
-                source_types,
-                colorless_source,
+                controller,
+                source_filter,
+                single_target_only,
             } => json!({
                 "tag": "FilteredAbility",
-                "controller": format!("{controller:?}"),
                 "activated_only": activated_only,
                 "triggered_only": triggered_only,
-                "source_types": format!("{source_types:?}"),
-                "colorless_source": colorless_source,
+                "controller": format!("{controller:?}"),
+                "source_filter": format!("{source_filter:?}"),
+                "single_target_only": single_target_only,
             }),
         },
+        BodyTarget::SpellOrPermanent { spell, permanent } => json!({
+            "tag": "SpellOrPermanent",
+            "spell": format!("{spell:?}"),
+            "permanent": format!("{permanent:?}"),
+        }),
     };
     let instructions = value
         .instructions
@@ -11372,6 +11420,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                         "link": format!("{link:?}")
                     }),
                     SearchDestination::Graveyard => json!({"tag":"Graveyard"}),
+                    SearchDestination::BindOnly => json!({"tag":"BindOnly"}),
                 };
                 let source = match filter.source {
                     SearchSource::OwnLibrary => "OwnLibrary".to_owned(),
@@ -11407,9 +11456,11 @@ pub fn body(value: &ExecutableBody) -> Value {
             Instruction::ScheduleDelayedStepTrigger {
                 step,
                 own_step_only,
+                step_owner,
+                skip_current_turn,
                 body: delayed,
             } => {
-                json!({"op":"ScheduleDelayedStepTrigger","step":format!("{step:?}"),"own_step_only":own_step_only,"body":body(delayed)})
+                json!({"op":"ScheduleDelayedStepTrigger","step":format!("{step:?}"),"own_step_only":own_step_only,"step_owner":step_owner.map(|p| format!("{p:?}")),"skip_current_turn":skip_current_turn,"body":body(delayed)})
             }
             Instruction::EmitReflexiveTrigger { body: reflexive } => {
                 json!({"op":"EmitReflexiveTrigger","body":body(reflexive)})
@@ -13338,6 +13389,7 @@ fn face_up_abilities(values: &[spellwake_engine::face_down::FaceUpAbility]) -> V
             .iter()
             .map(|ability| match ability {
                 FaceUpAbility::Morph(p) => json!({"Morph":cost(p)}),
+                FaceUpAbility::MorphWithExtra { mana, .. } => json!({"MorphWithExtra":cost(mana)}),
                 FaceUpAbility::Megamorph(p) => json!({"Megamorph":cost(p)}),
                 FaceUpAbility::Disguise(p) => json!({"Disguise":cost(p)}),
             })
@@ -13399,6 +13451,12 @@ pub fn printed_text(value: &PrintedText) -> Value {
             }
             ConditionalCastCost::Sneak(price) => json!({"tag":"Sneak","cost":cost(price)}),
             ConditionalCastCost::Evoke(price) => json!({"tag":"Evoke","cost":cost(price)}),
+            ConditionalCastCost::EvokeExtra { mana, .. } => {
+                json!({"tag":"EvokeExtra","cost":cost(mana)})
+            }
+            ConditionalCastCost::CastTransformed(price) => {
+                json!({"tag":"CastTransformed","cost":cost(price)})
+            }
             ConditionalCastCost::Mutate(price) => json!({"tag":"Mutate","cost":cost(price)}),
             ConditionalCastCost::Bestow(price) => json!({"tag":"Bestow","cost":cost(price)}),
             ConditionalCastCost::ControlsCommander(price) => {
@@ -13767,6 +13825,12 @@ pub fn view(value: &Program) -> Value {
             }
             ConditionalCastCost::Sneak(price) => json!({"tag":"Sneak","cost":cost(price)}),
             ConditionalCastCost::Evoke(price) => json!({"tag":"Evoke","cost":cost(price)}),
+            ConditionalCastCost::EvokeExtra { mana, .. } => {
+                json!({"tag":"EvokeExtra","cost":cost(mana)})
+            }
+            ConditionalCastCost::CastTransformed(price) => {
+                json!({"tag":"CastTransformed","cost":cost(price)})
+            }
             ConditionalCastCost::Mutate(price) => json!({"tag":"Mutate","cost":cost(price)}),
             ConditionalCastCost::Bestow(price) => json!({"tag":"Bestow","cost":cost(price)}),
             ConditionalCastCost::ControlsCommander(price) => {

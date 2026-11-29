@@ -210,7 +210,7 @@ function Controls({ source }: { source: Ready }): ReactElement {
             onClick={() => void runShuffleCheck()}
           >
             <ShieldCheck size={16} aria-hidden="true" />
-            Verify Fair Shuffle
+            Verify Fair Game
           </button>
           {verifyOpen && verifyReport && (
             <div className={s.verifyCard} role="status">
@@ -219,6 +219,9 @@ function Controls({ source }: { source: Ready }): ReactElement {
                   <p className={s.verifyOk}>
                     Verified: SHA-256 commitment and contiguous tape [0..
                     {verifyReport.finalEntropyPosition}] matched (
+                    {verifyReport.openingRollVerified
+                      ? "opening d20 roll verified, "
+                      : ""}
                     {verifyReport.shufflesVerified} shuffles,{" "}
                     {verifyReport.randomDrawsVerified} random draws, zero hand
                     smoothing).

@@ -70,7 +70,8 @@ impl EnchantRestriction {
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer
                             | ControllerFilter::DefendingPlayer
-                            | ControllerFilter::FirstTargetController => false,
+                            | ControllerFilter::FirstTargetController
+                            | ControllerFilter::EnchantedPlayer => false,
                         };
                         let owner_ok = match clause.owner {
                             ControllerFilter::Any => true,
@@ -86,17 +87,15 @@ impl EnchantRestriction {
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer
                             | ControllerFilter::DefendingPlayer
-                            | ControllerFilter::FirstTargetController => false,
+                            | ControllerFilter::FirstTargetController
+                            | ControllerFilter::EnchantedPlayer => false,
                         };
                         let mv = || Some(object.defined.mana_value.clone());
                         controller_ok
                             && owner_ok
                             && clause.matches_static_characteristics(object, &excluded, mv)
                     };
-                    match filter {
-                        ObjectFilter::Clause(a) => matches_clause(a),
-                        ObjectFilter::Either(a, b) => matches_clause(a) || matches_clause(b),
-                    }
+                    filter.any_clause(|&clause| matches_clause(clause))
                 }
             }
     }

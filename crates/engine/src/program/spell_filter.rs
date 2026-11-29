@@ -559,9 +559,6 @@ impl SpellFilter {
             }
             true
         };
-        match self.object {
-            ObjectFilter::Clause(c) => match_clause(c),
-            ObjectFilter::Either(a, b) => match_clause(a) || match_clause(b),
-        }
+        self.object.any_clause(|&c| match_clause(c))
     }
 }

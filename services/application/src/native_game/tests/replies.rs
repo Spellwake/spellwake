@@ -1781,6 +1781,323 @@ fn predicate_restricted_mana_projects_enforces_atomically_and_round_trips_wire()
 
 #[test]
 #[ignore = "requires explicitly supplied source-qualified creature vocabulary"]
+fn mana_predicate_max_mana_value_and_spend_rider_lossless_round_trip() {
+    use crate::player_wire::{
+        ManaColor, ManaSpend, PlayerManaPredicate, PlayerManaRestriction, PlayerPayment,
+        PlayerRestrictedManaSpend, RulesCount,
+    };
+    use spellwake_engine::{
+        characteristics::{
+            Color, HexproofQuality, KeywordAbility, ProtectionFromQuality, SubtypeProtection,
+        },
+        combat::BandQuality,
+        mana::{
+            ManaRestriction, ManaSpendPredicate, ManaSpendRider, ManaSpendRiderKind,
+            SpellManaClause,
+        },
+        object_identity::ObjectZone,
+        program::EffectManaYield,
+    };
+
+    let vocab = vocabulary();
+    let dragon = vocab
+        .resolve_label("Dragon")
+        .expect("Dragon creature type in vocabulary");
+    let to_wire_seat = |seat: SeatId| match seat {
+        A => Ok(viewer_a()),
+        B => Ok(viewer_b()),
+        _ => Err(NativeProjectionError::MissingNativeValue),
+    };
+    let to_native_seat = |seat_id: Uuid| {
+        if seat_id == viewer_a() {
+            Ok(A)
+        } else if seat_id == viewer_b() {
+            Ok(B)
+        } else {
+            Err(NativeBridgeError::InvalidReference)
+        }
+    };
+
+    let cases = [
+        ManaSpendPredicate {
+            spell_clauses: vec![SpellManaClause {
+                card_type: Some(CardType::Instant),
+                max_mana_value: Some(3),
+                ..Default::default()
+            }],
+            spend_rider: Some(ManaSpendRider {
+                spell_clauses: vec![
+                    SpellManaClause {
+                        card_type: Some(CardType::Instant),
+                        max_mana_value: Some(3),
+                        ..Default::default()
+                    },
+                    SpellManaClause {
+                        card_type: Some(CardType::Sorcery),
+                        max_mana_value: Some(3),
+                        ..Default::default()
+                    },
+                ],
+                kind: ManaSpendRiderKind::ExileOnResolveLinked,
+            }),
+            ..Default::default()
+        },
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![SpellManaClause {
+                min_mana_value: Some(6),
+                ..Default::default()
+            }],
+            kind: ManaSpendRiderKind::CastDraw { amount: 1 },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::CommanderEntryCounters,
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::SharedCommanderTypeScry,
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![SpellManaClause {
+                card_type: Some(CardType::Creature),
+                ..Default::default()
+            }],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::Haste,
+                until_end_of_turn: true,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::BandsWithOther(BandQuality::LegendaryCreatures),
+                until_end_of_turn: false,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::ProtectionFromSubtype(SubtypeProtection {
+                    subtype: dragon,
+                    creatures_only: true,
+                    exclude_subtype: false,
+                }),
+                until_end_of_turn: true,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::ProtectionFrom(ProtectionFromQuality::Player(B)),
+                until_end_of_turn: false,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::HexproofFrom(HexproofQuality::Color(Color::Red)),
+                until_end_of_turn: true,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::HexproofFrom(HexproofQuality::Subtype(dragon)),
+                until_end_of_turn: false,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::EscapeEqualToManaCost { exile: 3 },
+                until_end_of_turn: true,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::ForetellReduced {
+                    generic_discount: 2,
+                },
+                until_end_of_turn: false,
+            },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::EntryPlusOneCounters { amount: 2 },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::CastGainLife { amount: 3 },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::CastScry { amount: 2 },
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::GrantRiot,
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::EntryPlusOneAndHexproofUntilNextTurn,
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::CantBeCountered,
+        }),
+        ManaSpendPredicate::from_spend_rider(ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::CastCopySpell,
+        }),
+    ];
+
+    for mut expected in cases {
+        expected.canonicalize();
+        let projected =
+            crate::native_game::projection::project_mana_predicate(&expected, &vocab, to_wire_seat)
+                .expect("project mana predicate");
+        let json = serde_json::to_string(&projected).expect("serialize wire predicate");
+        let wire: PlayerManaPredicate =
+            serde_json::from_str(&json).expect("deserialize wire predicate");
+        assert!(wire == projected);
+        let translated =
+            crate::native_game::translate::translate_mana_predicate(&wire, &vocab, to_native_seat)
+                .expect("translate mana predicate");
+        assert_eq!(translated, expected);
+    }
+
+    // End-to-end check: max_mana_value survives projection and enforces atomically on cast.
+    let rc = |n: &str| RulesCount::try_from(n.to_owned()).unwrap();
+    let mut small_spell_pred = ManaSpendPredicate {
+        spell_clauses: vec![SpellManaClause {
+            card_type: Some(CardType::Creature),
+            max_mana_value: Some(1),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    small_spell_pred.canonicalize();
+    let producer = instant(
+        BodyTarget::None,
+        vec![Instruction::MutatePlayer(Box::new(
+            spellwake_engine::toolbox::MutatePlayerSpec::add_mana(
+                spellwake_engine::program::ResolvingPlayer::Controller,
+                EffectManaYield::RestrictedFixed {
+                    bundle: [(ManaType::Green, 2.into())].into(),
+                    restriction: ManaRestriction::Predicate(small_spell_pred),
+                },
+            ),
+        ))],
+    );
+    let mut one_drop_cost = ManaCost::free();
+    one_drop_cost.required.insert(ManaType::Green, 1.into());
+    let one_drop = Program::creature(Some(one_drop_cost), 1.into(), 1.into(), BTreeSet::new());
+
+    let mut two_drop_cost = ManaCost::free();
+    two_drop_cost.required.insert(ManaType::Green, 2.into());
+    let two_drop = Program::creature(Some(two_drop_cost), 2.into(), 2.into(), BTreeSet::new());
+
+    let source = main_state(vec![
+        card(1, A, ObjectDestination::Hand, producer),
+        card(2, A, ObjectDestination::Hand, one_drop),
+        card(3, A, ObjectDestination::Hand, two_drop),
+    ]);
+    let cast_prod = bridged(&source, viewer_a(), |v| PlayerAction::CastUntargeted {
+        source: v
+            .issue(NativeReference::Object(object(&source, 1)))
+            .unwrap(),
+        payment: None,
+    });
+    let funded = resolve(&cast_prod);
+    let mut view = scope(&funded, viewer_a());
+    let snap = super::projection::project_test(&mut view).unwrap();
+    let seat_a = snap
+        .players
+        .iter()
+        .find(|s| s.seat_id == viewer_a())
+        .unwrap();
+    let wire_entry = seat_a
+        .restricted_mana
+        .first()
+        .expect("projected restricted mana");
+    assert_eq!(
+        wire_entry.predicate.as_ref().unwrap().spell_clauses[0].max_mana_value,
+        Some(1)
+    );
+
+    // Casting the MV 2 creature must be rejected atomically.
+    let mut bad_view = scope(&funded, viewer_a());
+    let two_drop_handle = bad_view
+        .issue(NativeReference::Object(object(&funded, 3)))
+        .unwrap();
+    let bad_cmd = command(
+        &bad_view,
+        PlayerAction::CastUntargeted {
+            source: two_drop_handle,
+            payment: Some(PlayerPayment {
+                from_lots: BTreeMap::new(),
+                graveyard_permission: None,
+                use_granted_flashback: false,
+                exile_cast_type: None,
+                alternative_cost_source: None,
+                spend: vec![ManaSpend {
+                    color: ManaColor::Green,
+                    amount: rc("2"),
+                }],
+                restricted_mana: vec![PlayerRestrictedManaSpend {
+                    color: ManaColor::Green,
+                    restriction: PlayerManaRestriction::Predicate,
+                    creature_type: None,
+                    min_mana_value: None,
+                    predicate: wire_entry.predicate.clone(),
+                    amount: rc("2"),
+                }],
+            }),
+        },
+    );
+    let _ = rejected_proposal(&bad_view, &bad_cmd);
+
+    // Casting the MV 1 creature succeeds using the round-tripped wire predicate.
+    let cast_one = bridged(&funded, viewer_a(), |v| PlayerAction::CastUntargeted {
+        source: v
+            .issue(NativeReference::Object(object(&funded, 2)))
+            .unwrap(),
+        payment: Some(PlayerPayment {
+            from_lots: BTreeMap::new(),
+            graveyard_permission: None,
+            use_granted_flashback: false,
+            exile_cast_type: None,
+            alternative_cost_source: None,
+            spend: vec![ManaSpend {
+                color: ManaColor::Green,
+                amount: rc("1"),
+            }],
+            restricted_mana: vec![PlayerRestrictedManaSpend {
+                color: ManaColor::Green,
+                restriction: PlayerManaRestriction::Predicate,
+                creature_type: None,
+                min_mana_value: None,
+                predicate: wire_entry.predicate.clone(),
+                amount: rc("1"),
+            }],
+        }),
+    });
+    let resolved = resolve(&cast_one);
+    assert_eq!(
+        resolved
+            .execution()
+            .window()
+            .cards()
+            .get(object(&resolved, 2))
+            .unwrap()
+            .zone(),
+        ObjectZone::Battlefield
+    );
+}
+
+#[test]
+#[ignore = "requires explicitly supplied source-qualified creature vocabulary"]
 fn populate_auto_resolves_singleton_prompts_on_multiple_and_rejects_invalid_atomically() {
     use crate::player_wire::{DecisionKind, PlayerDomain};
     use spellwake_engine::{

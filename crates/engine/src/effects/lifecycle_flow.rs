@@ -363,6 +363,9 @@ impl EffectWindow {
                 next.card_play_permissions = updated_permissions;
             }
             if position.step == Step::End {
+                next.characteristics.expire_at_end_step_start(active);
+                next.temporary_rules
+                    .retain(|rule| !rule.duration.expires_at_end_step_start(active));
                 next.card_play_permissions.retain(|grant| {
                     !matches!(
                         grant.duration,
@@ -371,6 +374,9 @@ impl EffectWindow {
                 });
             }
             if position.step == Step::Upkeep {
+                next.characteristics.expire_at_upkeep_start(active);
+                next.temporary_rules
+                    .retain(|rule| !rule.duration.expires_at_upkeep_start(active));
                 next.card_play_permissions.retain(|grant| {
                     !matches!(
                         grant.duration,

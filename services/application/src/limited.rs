@@ -699,6 +699,151 @@ pub fn compute_8p_draft_pod_payouts(
     })
 }
 
+/// Lifecycle state of a Limited event (`app.limited_event.state`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitedEventState {
+    Registering,
+    Drafting,
+    Deckbuilding,
+    Playing,
+    Completed,
+    Canceled,
+}
+
+/// Authoritative server-side seat record prior to client roster projection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LimitedPodSeatRecord {
+    pub enrollment_id: String,
+    pub seat_index: u8,
+    pub account_id: Option<String>,
+    pub controller_kind: DraftSeatController,
+    pub team_index: Option<u8>,
+    pub wins: u8,
+    pub losses: u8,
+    pub draws: u8,
+    pub matches_completed: u8,
+    pub dropped: bool,
+    pub enrolled_at_iso: String,
+}
+
+/// Client-safe projected seat view matching `app.read_limited_pod_roster`.
+/// In blinded Collection Play pods, opponent identity fields are strictly `None`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LimitedPodSeatView {
+    pub seat_index: u8,
+    pub seat_label: String,
+    pub controller_kind: DraftSeatController,
+    pub team_index: Option<u8>,
+    pub is_self: bool,
+    pub enrollment_id: Option<String>,
+    pub account_id: Option<String>,
+    pub wins: u8,
+    pub losses: u8,
+    pub draws: u8,
+    pub matches_completed: u8,
+    pub dropped: bool,
+    pub enrolled_at: Option<String>,
+}
+
+/// Rolling lookback window (15 minutes) for Collection Play Limited pre-start withdrawal checks.
+pub const COLLECTION_DRAFT_DODGE_WINDOW_SECONDS: i64 = 15 * 60;
+/// Cooldown duration (5 minutes) enforced after repeated pre-start withdrawals.
+pub const COLLECTION_DRAFT_DODGE_COOLDOWN_SECONDS: i64 = 5 * 60;
+/// Number of voluntary pre-start Collection Play Limited withdrawals within the window that triggers cooldown.
+pub const COLLECTION_DRAFT_DODGE_THRESHOLD: usize = 2;
+
+/// Whether opponent seat identities must be blinded for this Limited pod state.
+///
+/// Collection Play pods blind opponent identities throughout registration, drafting,
+/// and cancellation so groups cannot verify pod overlap and collude. Open Play lobbies
+/// keep friend identities visible in all states.
+#[must_use]
+pub const fn is_limited_pod_blinded(is_collection_play: bool, state: LimitedEventState) -> bool {
+    is_collection_play
+        && matches!(
+            state,
+            LimitedEventState::Registering
+                | LimitedEventState::Drafting
+                | LimitedEventState::Canceled
+        )
+}
+
+/// Project active Limited pod seats for `viewer_account_id`, matching the SQL
+/// blinding contract in `app.read_limited_pod_roster`.
+#[must_use]
+pub fn project_limited_pod_roster(
+    is_collection_play: bool,
+    state: LimitedEventState,
+    viewer_account_id: &str,
+    seats: &[LimitedPodSeatRecord],
+) -> Vec<LimitedPodSeatView> {
+    let pod_blinded = is_limited_pod_blinded(is_collection_play, state);
+    let mut active: Vec<&LimitedPodSeatRecord> = seats.iter().filter(|s| !s.dropped).collect();
+    active.sort_by_key(|s| s.seat_index);
+
+    active
+        .into_iter()
+        .map(|seat| {
+            let is_self = seat
+                .account_id
+                .as_deref()
+                .is_some_and(|id| id == viewer_account_id);
+            let reveal_identity = !pod_blinded || is_self;
+            LimitedPodSeatView {
+                seat_index: seat.seat_index,
+                seat_label: format!("Seat {}", usize::from(seat.seat_index) + 1),
+                controller_kind: seat.controller_kind,
+                team_index: seat.team_index,
+                is_self,
+                enrollment_id: reveal_identity.then(|| seat.enrollment_id.clone()),
+                account_id: if reveal_identity {
+                    seat.account_id.clone()
+                } else {
+                    None
+                },
+                wins: seat.wins,
+                losses: seat.losses,
+                draws: seat.draws,
+                matches_completed: seat.matches_completed,
+                dropped: seat.dropped,
+                enrolled_at: reveal_identity.then(|| seat.enrolled_at_iso.clone()),
+            }
+        })
+        .collect()
+}
+
+/// Compute remaining cooldown seconds for Collection Play Limited enrollment given
+/// timestamps (UTC epoch seconds) of voluntary withdrawals from non-canceled Collection pods.
+#[must_use]
+pub fn collection_draft_dodge_cooldown_remaining_seconds(
+    now_epoch_secs: i64,
+    voluntary_drop_epochs: &[i64],
+) -> u64 {
+    let window_start = now_epoch_secs.saturating_sub(COLLECTION_DRAFT_DODGE_WINDOW_SECONDS);
+    let mut recent_count: usize = 0;
+    let mut latest_drop: Option<i64> = None;
+
+    for &drop_ts in voluntary_drop_epochs {
+        if drop_ts >= window_start && drop_ts <= now_epoch_secs {
+            recent_count = recent_count.saturating_add(1);
+            latest_drop = Some(latest_drop.map_or(drop_ts, |prev| prev.max(drop_ts)));
+        }
+    }
+
+    if recent_count < COLLECTION_DRAFT_DODGE_THRESHOLD {
+        return 0;
+    }
+
+    let Some(latest) = latest_drop else {
+        return 0;
+    };
+    let cooldown_end = latest.saturating_add(COLLECTION_DRAFT_DODGE_COOLDOWN_SECONDS);
+    let remaining = cooldown_end.saturating_sub(now_epoch_secs);
+    u64::try_from(remaining.max(0)).unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -885,5 +1030,111 @@ mod tests {
                 p.total_entries_coins
             );
         }
+    }
+
+    #[test]
+    fn collection_limited_pod_blinds_opponent_identities_until_draft_locks() {
+        let seats = vec![
+            LimitedPodSeatRecord {
+                enrollment_id: "enr-1".to_owned(),
+                seat_index: 1,
+                account_id: Some("acct-alice".to_owned()),
+                controller_kind: DraftSeatController::Human,
+                team_index: None,
+                wins: 0,
+                losses: 0,
+                draws: 0,
+                matches_completed: 0,
+                dropped: false,
+                enrolled_at_iso: "2026-11-29T15:00:00Z".to_owned(),
+            },
+            LimitedPodSeatRecord {
+                enrollment_id: "enr-0".to_owned(),
+                seat_index: 0,
+                account_id: Some("acct-bob".to_owned()),
+                controller_kind: DraftSeatController::Human,
+                team_index: None,
+                wins: 0,
+                losses: 0,
+                draws: 0,
+                matches_completed: 0,
+                dropped: false,
+                enrolled_at_iso: "2026-11-29T14:59:00Z".to_owned(),
+            },
+            LimitedPodSeatRecord {
+                enrollment_id: "enr-dropped".to_owned(),
+                seat_index: 2,
+                account_id: Some("acct-charlie".to_owned()),
+                controller_kind: DraftSeatController::Human,
+                team_index: None,
+                wins: 0,
+                losses: 0,
+                draws: 0,
+                matches_completed: 0,
+                dropped: true,
+                enrolled_at_iso: "2026-11-29T14:58:00Z".to_owned(),
+            },
+        ];
+
+        for blinded_state in [
+            LimitedEventState::Registering,
+            LimitedEventState::Drafting,
+            LimitedEventState::Canceled,
+        ] {
+            assert!(is_limited_pod_blinded(true, blinded_state));
+            let view = project_limited_pod_roster(true, blinded_state, "acct-alice", &seats);
+            assert_eq!(view.len(), 2);
+            assert_eq!(view[0].seat_index, 0);
+            assert_eq!(view[0].seat_label, "Seat 1");
+            assert!(!view[0].is_self);
+            assert_eq!(view[0].account_id, None);
+            assert_eq!(view[0].enrollment_id, None);
+            assert_eq!(view[0].enrolled_at, None);
+            assert_eq!(view[1].seat_index, 1);
+            assert_eq!(view[1].seat_label, "Seat 2");
+            assert!(view[1].is_self);
+            assert_eq!(view[1].account_id.as_deref(), Some("acct-alice"));
+            assert_eq!(view[1].enrollment_id.as_deref(), Some("enr-1"));
+        }
+
+        for revealed_state in [
+            LimitedEventState::Deckbuilding,
+            LimitedEventState::Playing,
+            LimitedEventState::Completed,
+        ] {
+            assert!(!is_limited_pod_blinded(true, revealed_state));
+            let view = project_limited_pod_roster(true, revealed_state, "acct-alice", &seats);
+            assert_eq!(view[0].account_id.as_deref(), Some("acct-bob"));
+            assert_eq!(view[0].enrollment_id.as_deref(), Some("enr-0"));
+        }
+
+        assert!(!is_limited_pod_blinded(
+            false,
+            LimitedEventState::Registering
+        ));
+        let open_view =
+            project_limited_pod_roster(false, LimitedEventState::Registering, "acct-alice", &seats);
+        assert_eq!(open_view[0].account_id.as_deref(), Some("acct-bob"));
+    }
+
+    #[test]
+    fn collection_draft_dodge_cooldown_enforces_two_drops_in_15m_with_5m_wait() {
+        let now = 10_000;
+        assert_eq!(
+            collection_draft_dodge_cooldown_remaining_seconds(now, &[now - 60]),
+            0
+        );
+        assert_eq!(
+            collection_draft_dodge_cooldown_remaining_seconds(now, &[now - 600, now - 120]),
+            180
+        );
+        assert_eq!(
+            collection_draft_dodge_cooldown_remaining_seconds(now, &[now - 600, now - 300]),
+            0
+        );
+        assert_eq!(
+            collection_draft_dodge_cooldown_remaining_seconds(now, &[now - 901, now - 30]),
+            0
+        );
     }
 }

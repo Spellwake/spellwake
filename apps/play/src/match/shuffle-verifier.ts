@@ -8,8 +8,16 @@
 export const SHUFFLE_ALGORITHM = "fisher-yates-u64-tail-v1";
 export const ENTROPY_COMMITMENT_DOMAIN = "spellwake-entropy-v1:";
 export const ENTROPY_TAPE_KDF_DOMAIN = "spellwake-entropy-v1:tape:";
+export const ENTROPY_OPENING_D20_DOMAIN = "spellwake-entropy-v1:opening-d20:";
+const OPENING_D20_REJECTION_LIMIT = 4_294_967_280;
 
 export type ShuffleDrawKind = "shuffle" | "uniform-index" | "coin-flip";
+
+export type OpeningRollProof = {
+  seatIds: readonly string[];
+  rollRounds: readonly (readonly number[])[];
+  chooserSeatId: string;
+};
 
 export type ShuffleDrawRecord = {
   kind: ShuffleDrawKind;
@@ -28,6 +36,7 @@ export type ShuffleProofBundle = {
   masterSeed: string | null;
   finalEntropyPosition: number;
   draws: readonly ShuffleDrawRecord[];
+  openingRoll?: OpeningRollProof | null;
 };
 
 export type ShuffleVerificationReport =
@@ -35,6 +44,7 @@ export type ShuffleVerificationReport =
       ok: true;
       commitmentVerified: true;
       contiguousTapeVerified: true;
+      openingRollVerified: boolean;
       shufflesVerified: number;
       randomDrawsVerified: number;
       finalEntropyPosition: number;
@@ -155,6 +165,61 @@ export function replayFisherYates(
 const CANONICAL_UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+export async function deriveOpeningD20Roll(
+  gameId: string,
+  masterSeedHex: string,
+  roundIndex: number,
+  seatPos: number,
+): Promise<number> {
+  let attempt = 0;
+  for (;;) {
+    const payload = encoder.encode(
+      `${ENTROPY_OPENING_D20_DOMAIN}${gameId}:${masterSeedHex}:${roundIndex}:${seatPos}:${attempt}`,
+    );
+    const digest = await sha256(payload);
+    const view = new DataView(
+      digest.buffer,
+      digest.byteOffset,
+      digest.byteLength,
+    );
+    const word = view.getUint32(0, false);
+    if (word < OPENING_D20_REJECTION_LIMIT) {
+      return (word % 20) + 1;
+    }
+    attempt += 1;
+  }
+}
+
+export async function replayOpeningD20Rolls(
+  gameId: string,
+  masterSeedHex: string,
+  seatIds: readonly string[],
+): Promise<{ rollRounds: number[][]; chooserSeatId: string } | null> {
+  if (seatIds.length < 2 || seatIds.length > 6) return null;
+  if (new Set(seatIds).size !== seatIds.length) return null;
+
+  let contenders = [...seatIds];
+  const rollRounds: number[][] = [];
+  let roundIndex = 0;
+
+  while (contenders.length > 1) {
+    const roundRolls: number[] = [];
+    for (let seatPos = 0; seatPos < contenders.length; seatPos++) {
+      roundRolls.push(
+        await deriveOpeningD20Roll(gameId, masterSeedHex, roundIndex, seatPos),
+      );
+    }
+    const highest = Math.max(...roundRolls);
+    contenders = contenders.filter((_, idx) => roundRolls[idx] === highest);
+    rollRounds.push(roundRolls);
+    roundIndex += 1;
+  }
+
+  const chooserSeatId = contenders[0];
+  if (!chooserSeatId) return null;
+  return { rollRounds, chooserSeatId };
+}
+
 export async function verifyShuffleProof(
   bundle: ShuffleProofBundle,
 ): Promise<ShuffleVerificationReport> {
@@ -201,6 +266,36 @@ export async function verifyShuffleProof(
       reason:
         "Pre-game SHA-256 commitment does not match the revealed master seed.",
     };
+  }
+
+  let openingRollVerified = false;
+  if (bundle.openingRoll) {
+    const replayedOpening = await replayOpeningD20Rolls(
+      bundle.gameId,
+      bundle.masterSeed,
+      bundle.openingRoll.seatIds,
+    );
+    const roundsMatch =
+      replayedOpening !== null &&
+      replayedOpening.chooserSeatId === bundle.openingRoll.chooserSeatId &&
+      replayedOpening.rollRounds.length ===
+        bundle.openingRoll.rollRounds.length &&
+      replayedOpening.rollRounds.every(
+        (round, roundIdx) =>
+          round.length === bundle.openingRoll!.rollRounds[roundIdx]!.length &&
+          round.every(
+            (face, seatIdx) =>
+              face === bundle.openingRoll!.rollRounds[roundIdx]![seatIdx],
+          ),
+      );
+    if (!roundsMatch) {
+      return {
+        ok: false,
+        reason:
+          "Committed Game 1 opening d20 play/draw roll does not match the revealed master seed.",
+      };
+    }
+    openingRollVerified = true;
   }
 
   let cursor = 0;
@@ -294,6 +389,7 @@ export async function verifyShuffleProof(
     ok: true,
     commitmentVerified: true,
     contiguousTapeVerified: true,
+    openingRollVerified,
     shufflesVerified,
     randomDrawsVerified,
     finalEntropyPosition: bundle.finalEntropyPosition,

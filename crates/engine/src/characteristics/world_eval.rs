@@ -309,10 +309,7 @@ fn matches_cast_spell_record(
             None,
         )
     };
-    match filter {
-        ObjectFilter::Clause(c) => check(c),
-        ObjectFilter::Either(a, b) => check(a) || check(b),
-    }
+    filter.any_clause(|&c| check(c))
 }
 
 fn matches_zone_move_record(
@@ -332,6 +329,7 @@ fn matches_zone_move_record(
             ControllerFilter::OwnerYou => rec.owner == controller,
             ControllerFilter::OwnerOpponent => opponents.contains(&rec.owner),
             ControllerFilter::Player(seat) => rec.previous_controller == Some(seat),
+            ControllerFilter::EnchantedPlayer => false,
             _ => true,
         };
         let owner_ok = match clause.owner {
@@ -341,6 +339,7 @@ fn matches_zone_move_record(
             | ControllerFilter::NotYou
             | ControllerFilter::OwnerOpponent => opponents.contains(&rec.owner),
             ControllerFilter::Player(seat) => rec.owner == seat,
+            ControllerFilter::EnchantedPlayer => false,
             _ => true,
         };
         ctrl_ok
@@ -354,10 +353,7 @@ fn matches_zone_move_record(
                 Some(&rec.artifact_subtypes),
             )
     };
-    match filter {
-        ObjectFilter::Clause(c) => check(c),
-        ObjectFilter::Either(a, b) => check(a) || check(b),
-    }
+    filter.any_clause(|&c| check(c))
 }
 
 fn resolve_world_affected_players(
@@ -385,7 +381,12 @@ fn object_mana_value(
         if physical.face_down().is_some() {
             return Some(0.into());
         }
-        if physical.transformed() && ctx.state.copied_definition(object.object).is_none() {
+        if physical.transformed()
+            && ctx
+                .state
+                .copied_definition_in_world(object.object, ctx.cards, ctx.programs)
+                .is_none()
+        {
             return physical
                 .card_id()
                 .and_then(|id| ctx.programs.get(&id))
@@ -393,7 +394,7 @@ fn object_mana_value(
         }
         return ctx
             .state
-            .copiable_definition(physical, ctx.programs)
+            .copiable_definition_in_world(physical, ctx.cards, ctx.programs)
             .map(|(p, _)| p.mana_value());
     }
     Some(object.defined.mana_value.clone())
@@ -453,6 +454,10 @@ fn matches_world_clause(
         ControllerFilter::DefendingPlayer => ctx
             .defending_player
             .is_some_and(|seat| p.controller == Some(seat)),
+        ControllerFilter::EnchantedPlayer => matches!(
+            ctx.state.attachments.get(&ctx.source),
+            Some(TargetRef::Player(seat)) if p.controller == Some(*seat)
+        ),
         ControllerFilter::FirstTargetController => false,
     };
     if !controller_ok {
@@ -470,6 +475,10 @@ fn matches_world_clause(
         ControllerFilter::Player(seat) => p.owner == seat,
         ControllerFilter::ActivePlayer => p.owner == ctx.active_player,
         ControllerFilter::DefendingPlayer => ctx.defending_player == Some(p.owner),
+        ControllerFilter::EnchantedPlayer => matches!(
+            ctx.state.attachments.get(&ctx.source),
+            Some(TargetRef::Player(seat)) if p.owner == *seat
+        ),
         ControllerFilter::FirstTargetController => false,
     };
     if !owner_ok {
@@ -542,6 +551,30 @@ fn matches_world_clause(
             .is_some_and(|host| {
                 ctx.combat
                     .is_some_and(|c| c.blocker(id).is_some_and(|b| b.attackers().contains(&host)))
+            }),
+        CombatFilter::BlockedByAttachedHost => ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| match src.attached_to {
+                Some(TargetRef::Object(host)) => Some(host),
+                _ => None,
+            })
+            .is_some_and(|host| {
+                ctx.combat
+                    .is_some_and(|c| c.blocker(host).is_some_and(|b| b.attackers().contains(&id)))
+            }),
+        CombatFilter::BlockingOrBlockedByAttachedHost => ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| match src.attached_to {
+                Some(TargetRef::Object(host)) => Some(host),
+                _ => None,
+            })
+            .is_some_and(|host| {
+                ctx.combat.is_some_and(|c| {
+                    c.blocker(id).is_some_and(|b| b.attackers().contains(&host))
+                        || c.blocker(host).is_some_and(|b| b.attackers().contains(&id))
+                })
             }),
         CombatFilter::BlockingTrigger => ctx.trigger_subject.is_some_and(|trig| {
             ctx.combat
@@ -819,10 +852,7 @@ fn matches_world_clause(
     if clause.flags.contains(ObjectFilterFlags::HAS_ADVENTURE) && !p.defined.has_adventure {
         return false;
     }
-    if !p
-        .printed_text
-        .matches_non_static_keyword_flags(clause.flags)
-    {
+    if !p.matches_non_static_keyword_flags(clause.flags) {
         return false;
     }
     if clause
@@ -1084,6 +1114,19 @@ fn matches_world_clause(
     {
         return false;
     }
+    let global_stat = clause
+        .flags
+        .contains(ObjectFilterFlags::GREATEST_STAT_GLOBAL);
+    let in_stat_scope = |o: &ObjectCharacteristics| -> bool {
+        if global_stat {
+            match p.zone {
+                ObjectZone::Graveyard(_) => matches!(o.zone, ObjectZone::Graveyard(_)),
+                _ => o.zone == p.zone,
+            }
+        } else {
+            o.zone == p.zone && o.controller == p.controller
+        }
+    };
     if clause.flags.contains(ObjectFilterFlags::GREATEST_POWER) {
         let Some(pt) = p.power_toughness.as_ref() else {
             return false;
@@ -1091,9 +1134,7 @@ fn matches_world_clause(
         let max_p = ctx
             .objects
             .values()
-            .filter(|o| {
-                o.zone == p.zone && o.controller == p.controller && o.has_type(CardType::Creature)
-            })
+            .filter(|o| in_stat_scope(o) && o.has_type(CardType::Creature))
             .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
             .max();
         if max_p != Some(&pt.derived.power) {
@@ -1107,9 +1148,7 @@ fn matches_world_clause(
         let min_p = ctx
             .objects
             .values()
-            .filter(|o| {
-                o.zone == p.zone && o.controller == p.controller && o.has_type(CardType::Creature)
-            })
+            .filter(|o| in_stat_scope(o) && o.has_type(CardType::Creature))
             .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
             .min();
         if min_p != Some(&pt.derived.power) {
@@ -1123,9 +1162,7 @@ fn matches_world_clause(
         let max_t = ctx
             .objects
             .values()
-            .filter(|o| {
-                o.zone == p.zone && o.controller == p.controller && o.has_type(CardType::Creature)
-            })
+            .filter(|o| in_stat_scope(o) && o.has_type(CardType::Creature))
             .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.toughness))
             .max();
         if max_t != Some(&pt.derived.toughness) {
@@ -1143,8 +1180,7 @@ fn matches_world_clause(
             .objects
             .values()
             .filter(|o| {
-                o.zone == p.zone
-                    && o.controller == p.controller
+                in_stat_scope(o)
                     && clause.any_types.matches_any(&o.current_types)
                     && clause.required_types.matches_all(&o.current_types)
                     && clause.forbidden_types.matches_none(&o.current_types)
@@ -1747,12 +1783,7 @@ pub(crate) fn matches_world_object_filter(
     filter: ObjectFilter,
     p: &ObjectCharacteristics,
 ) -> bool {
-    match filter {
-        ObjectFilter::Clause(a) => matches_world_clause(ctx, a, p),
-        ObjectFilter::Either(a, b) => {
-            matches_world_clause(ctx, a, p) || matches_world_clause(ctx, b, p)
-        }
-    }
+    filter.any_clause(|&clause| matches_world_clause(ctx, clause, p))
 }
 
 fn count_zone_for_seat(
@@ -1847,6 +1878,7 @@ fn count_zone_for_seat(
                     && matches_world_object_filter(ctx, filter, o)
             })
             .count(),
+        ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => 0,
     }
 }
 
@@ -1938,7 +1970,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 let Some(physical) = ctx.cards.get(p.object) else {
                     continue;
                 };
-                let Some((program, _)) = ctx.state.copiable_definition(physical, ctx.programs)
+                let Some((program, _)) =
+                    ctx.state
+                        .copiable_definition_in_world(physical, ctx.cards, ctx.programs)
                 else {
                     continue;
                 };
@@ -2070,6 +2104,7 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                             && matches_world_object_filter(ctx, bound_filter, o)
                     })
                     .count(),
+                ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => 0,
             };
             RulesInteger::from_usize(count)
         }
@@ -2403,6 +2438,104 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 if o.zone != ObjectZone::Battlefield
                     || !matches_world_object_filter(ctx, **filter, o)
                 {
+                    return None;
+                }
+                match stat {
+                    ObjectStatKind::Power => o
+                        .power_toughness
+                        .as_ref()
+                        .map(|pt| pt.derived.power.clone()),
+                    ObjectStatKind::Toughness => o
+                        .power_toughness
+                        .as_ref()
+                        .map(|pt| pt.derived.toughness.clone()),
+                    ObjectStatKind::ManaValue => object_mana_value(ctx, o),
+                    ObjectStatKind::Loyalty => Some(
+                        ctx.state
+                            .permanent_counter_count(o.object, CounterKind::Loyalty),
+                    ),
+                    ObjectStatKind::ColorCount => {
+                        Some(RulesInteger::from_usize(o.current_colors.len()))
+                    }
+                }
+            });
+            op.evaluate(values)
+        }
+        ValueExpr::ZoneAggregate {
+            zone,
+            filter,
+            stat,
+            op,
+        } => {
+            if matches!(
+                zone,
+                ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects
+            ) {
+                return 0.into();
+            }
+            let target_zones: Vec<ObjectZone> = match zone {
+                ValueZone::Battlefield => vec![ObjectZone::Battlefield],
+                ValueZone::Graveyard(rp) => resolve_world_player(ctx, *rp)
+                    .map(|s| vec![ObjectZone::Graveyard(s)])
+                    .unwrap_or_default(),
+                ValueZone::Hand(rp) => resolve_world_player(ctx, *rp)
+                    .map(|s| vec![ObjectZone::Hand(s)])
+                    .unwrap_or_default(),
+                ValueZone::Library(rp) => resolve_world_player(ctx, *rp)
+                    .map(|s| vec![ObjectZone::Library(s)])
+                    .unwrap_or_default(),
+                ValueZone::AllGraveyards => ctx
+                    .participants
+                    .iter()
+                    .copied()
+                    .map(ObjectZone::Graveyard)
+                    .collect(),
+                ValueZone::AllHands => ctx
+                    .participants
+                    .iter()
+                    .copied()
+                    .map(ObjectZone::Hand)
+                    .collect(),
+                ValueZone::OpponentsHands => opponents().map(ObjectZone::Hand).collect(),
+                ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                    Vec::new()
+                }
+            };
+            let owner_filter = match zone {
+                ValueZone::Exile(Some(rp)) => resolve_world_player(ctx, *rp),
+                _ => None,
+            };
+            let linked_only = matches!(zone, ValueZone::LinkedExile);
+            let values = ctx.objects.values().filter_map(|o| {
+                if !target_zones.contains(&o.zone) {
+                    return None;
+                }
+                if let Some(req_owner) = owner_filter
+                    && o.owner != req_owner
+                {
+                    return None;
+                }
+                if linked_only
+                    && !(ctx
+                        .state
+                        .linked_exiles
+                        .get(&ctx.source)
+                        .is_some_and(|ids| ids.contains(&o.object))
+                        || ctx
+                            .state
+                            .imprinted_cards
+                            .get(&ctx.source)
+                            .is_some_and(|ids| ids.contains(&o.object))
+                        || ctx
+                            .state
+                            .ability_donors_in_exile
+                            .get(&ctx.source)
+                            .is_some_and(|ids| ids.contains(&o.object)))
+                {
+                    return None;
+                }
+                if !matches_world_object_filter(ctx, **filter, o) {
                     return None;
                 }
                 match stat {
@@ -2849,6 +2982,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         .into()
                 }
             }
+            EventValueKind::PaidEnergy
+            | EventValueKind::TriggerEventCount
+            | EventValueKind::TriggerSpellManaSpent => 0.into(),
             // DamagePreventedThisWay, DealtDamageThisWay, and other resolution-local values are 0 outside resolution.
             _ => 0.into(),
         },
@@ -4032,6 +4168,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         .collect(),
                     ValueZone::OpponentsHands => opponents().map(ObjectZone::Hand).collect(),
                     ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                    ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                        Vec::new()
+                    }
                 };
                 let owner_filter = match zone {
                     ValueZone::Exile(Some(rp)) => resolve_world_player(ctx, *rp),
@@ -4092,6 +4231,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         .collect(),
                     ValueZone::OpponentsHands => opponents().map(ObjectZone::Hand).collect(),
                     ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                    ValueZone::Bound(_) | ValueZone::LastMoved | ValueZone::TriggerSubjects => {
+                        Vec::new()
+                    }
                 };
                 let owner_filter = match zone {
                     ValueZone::Exile(Some(rp)) => resolve_world_player(ctx, *rp),
@@ -4270,4 +4412,115 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             }
         },
     }
+}
+
+// Wired by evaluation.rs during parent integration.
+#[allow(dead_code)]
+pub(crate) fn selector_matches_enchanted_by_controller_aura(
+    id: ObjectId,
+    controller: SeatId,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    battlefield: &BTreeSet<ObjectId>,
+) -> bool {
+    battlefield
+        .iter()
+        .filter_map(|aid| objects.get(aid))
+        .any(|aura| {
+            aura.attached_to == Some(TargetRef::Object(id))
+                && aura.controller == Some(controller)
+                && aura.has_type(CardType::Enchantment)
+                && matches!(
+                    aura.attachment_kind,
+                    Some(crate::attachment::AttachmentKind::Aura(_))
+                )
+        })
+}
+
+// Wired by evaluation.rs during parent integration.
+#[allow(dead_code)]
+pub(crate) fn selector_matches_chosen_card_name(
+    source: ObjectId,
+    object: &ObjectCharacteristics,
+    name_rules: &NameRules,
+    state: Option<&CharacteristicState>,
+) -> bool {
+    state
+        .and_then(|st| st.named_cards.get(&source))
+        .and_then(|name| spellwake_contracts::names::EnglishCardName::new(name.clone()).ok())
+        .is_some_and(|card_name| name_rules.has_name(&object.current_names, &card_name))
+}
+
+// Wired by evaluation.rs during parent integration.
+#[allow(dead_code)]
+pub(crate) fn selector_matches_attacking_chosen_player(
+    id: ObjectId,
+    source: ObjectId,
+    combat: Option<&CombatState>,
+    state: Option<&CharacteristicState>,
+) -> bool {
+    combat.is_some_and(|c| {
+        c.attacker(id).is_some_and(|a| {
+            a.defending_planeswalker().is_none()
+                && state
+                    .and_then(|st| st.entry_player_choices.get(&source).copied())
+                    .is_some_and(|chosen| a.defender() == chosen)
+        })
+    })
+}
+
+// Wired by evaluation.rs during parent integration.
+#[allow(dead_code)]
+pub(crate) fn apply_granted_static_to_object(
+    object: &mut ObjectCharacteristics,
+    ability: &super::StaticContinuousAbility,
+) -> super::StaticAbilityId {
+    let seq = u64::try_from(object.printed_text.additional_battlefield_abilities.len())
+        .unwrap_or(u64::MAX - 1)
+        .saturating_add(1);
+    let gid = super::StaticAbilityId(super::GRANTED_STATIC_ID_FLAG | seq);
+    object
+        .printed_text
+        .additional_battlefield_abilities
+        .push(ability.clone().with_component_id(gid));
+    object.abilities.additional_battlefield_abilities.push(gid);
+    gid
+}
+
+// Wired by evaluation.rs during parent integration.
+#[allow(dead_code)]
+pub(crate) fn is_granted_static_id(id: super::StaticAbilityId) -> bool {
+    (id.0 & super::GRANTED_STATIC_ID_FLAG) != 0
+}
+
+// Wired by static_rules.rs during parent integration.
+#[allow(dead_code)]
+pub(crate) fn validate_granted_static_ability(
+    ability: &super::StaticContinuousAbility,
+    vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+) -> Result<(), super::CharacteristicDefinitionError> {
+    match ability {
+        super::StaticContinuousAbility::CharacteristicDefining { .. }
+        | super::StaticContinuousAbility::CommandZoneActive { .. } => {
+            return Err(super::CharacteristicDefinitionError::UnsupportedTypeOperation);
+        }
+        super::StaticContinuousAbility::Battlefield { parts, .. } => {
+            if parts.0.is_empty()
+                || parts.0.iter().any(|part| {
+                    part.bucket() < super::CharacteristicBucket::Abilities
+                        || matches!(part, super::StaticPart::GrantStatic(_))
+                })
+            {
+                return Err(super::CharacteristicDefinitionError::UnsupportedTypeOperation);
+            }
+        }
+        super::StaticContinuousAbility::CostModifier { .. }
+        | super::StaticContinuousAbility::CastPermission { .. }
+        | super::StaticContinuousAbility::DrawRule { .. }
+        | super::StaticContinuousAbility::DamageRule { .. }
+        | super::StaticContinuousAbility::UntapRule { .. }
+        | super::StaticContinuousAbility::Restriction { .. }
+        | super::StaticContinuousAbility::Modifier { .. }
+        | super::StaticContinuousAbility::EventReplacement { .. } => {}
+    }
+    ability.validate(vocabulary)
 }

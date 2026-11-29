@@ -80,6 +80,19 @@ impl EffectWindow {
         payment: Option<&ManaPayment>,
         turn: Option<&TurnScheduler>,
     ) -> Result<RulesTransition<Self, ()>, EffectError> {
+        self.turn_face_up_with_objects(expected, actor, object, ability, payment, &[], turn)
+    }
+    #[allow(clippy::too_many_arguments)] // Complete turn-face-up special action with optional object cost selections.
+    pub(crate) fn turn_face_up_with_objects(
+        &self,
+        expected: u64,
+        actor: SeatId,
+        object: ObjectId,
+        ability: usize,
+        payment: Option<&ManaPayment>,
+        selected_objects: &[ObjectId],
+        turn: Option<&TurnScheduler>,
+    ) -> Result<RulesTransition<Self, ()>, EffectError> {
         let revision = self.next_revision(expected)?;
         self.ensure_resolution_or_idle()?;
         self.window.validate_action_actor(actor)?;
@@ -103,6 +116,10 @@ impl EffectWindow {
             rule.map(FaceUpAbility::cost)
         }
         .ok_or(EffectError::UnknownActivatedAbility)?;
+        let extra_costs = rule.map_or(&[][..], FaceUpAbility::extra_costs);
+        if extra_costs.is_empty() && !selected_objects.is_empty() {
+            return Err(EffectError::InvalidCastResource);
+        }
         let face_up_action = if prospective.is_creature() {
             crate::mana::ManaSpecialAction::TurnCreatureFaceUp
         } else {
@@ -118,8 +135,37 @@ impl EffectWindow {
                     crate::mana::ManaSpecialAction::TurnFaceUp,
                 )
             })?;
-        let before = self.rules_snapshot(turn)?;
+        use crate::occurrence::{EventCause, RulesOccurrence};
+        let cause = EventCause::TurnFaceUp {
+            actor,
+            source: object,
+            payment: ManaPayment {
+                from_lots: payment.map_or_else(Default::default, |p| p.from_lots.clone()),
+                spend: spend.clone(),
+            },
+        };
         let mut next = self.clone();
+        let mut append = RulesJournal::default();
+        if !extra_costs.is_empty() {
+            next.pay_face_up_extra_costs(
+                actor,
+                object,
+                &cause,
+                extra_costs,
+                selected_objects,
+                turn,
+                &mut append,
+            )?;
+            if next
+                .window
+                .cards()
+                .get(object)
+                .is_none_or(|c| c.zone() != ObjectZone::Battlefield)
+            {
+                return Err(EffectError::InvalidCastResource);
+            }
+        }
+        let before = next.rules_snapshot(turn)?;
         next.window = next.window.record_turn_face_up(actor, object)?;
         next.spend_mana_lots(
             actor,
@@ -144,46 +190,467 @@ impl EffectWindow {
             next.characteristics.place_counters(object, &counters)?;
         }
         next.revision = revision;
-        use crate::occurrence::{EventCause, RulesOccurrence};
-        let mut append = RulesJournal::default();
-        next.emit_from(
-            EventCause::TurnFaceUp {
-                actor,
-                source: object,
-                payment: ManaPayment {
-                    from_lots: payment.map_or_else(Default::default, |p| p.from_lots.clone()),
-                    spend,
-                },
-            },
-            &before,
-            turn,
-            &mut append,
-            |old, new, _| {
-                let prior = old
-                    .appearance(object)
-                    .ok_or(EffectError::InconsistentProgram)?;
-                let after = new
-                    .appearance(object)
-                    .ok_or(EffectError::InconsistentProgram)?;
-                let mut records = Vec::new();
-                if mega {
-                    records.push(RulesOccurrence::CountersPlaced {
-                        object,
-                        before: old.characteristics.counters(object),
-                        after: new.characteristics.counters(object),
-                        added: counters,
-                        before_appearance: Box::new(prior.clone()),
-                        after_appearance: Box::new(after.clone()),
-                    });
-                }
-                records.push(RulesOccurrence::TurnedFaceUp {
-                    before: Box::new(prior),
-                    after: Box::new(after),
-                    ability,
+        next.emit_from(cause, &before, turn, &mut append, |old, new, _| {
+            let prior = old
+                .appearance(object)
+                .ok_or(EffectError::InconsistentProgram)?;
+            let after = new
+                .appearance(object)
+                .ok_or(EffectError::InconsistentProgram)?;
+            let mut records = Vec::new();
+            if mega {
+                records.push(RulesOccurrence::CountersPlaced {
+                    object,
+                    before: old.characteristics.counters(object),
+                    after: new.characteristics.counters(object),
+                    added: counters,
+                    before_appearance: Box::new(prior.clone()),
+                    after_appearance: Box::new(after.clone()),
                 });
-                Ok(records)
-            },
-        )?;
+            }
+            records.push(RulesOccurrence::TurnedFaceUp {
+                before: Box::new(prior),
+                after: Box::new(after),
+                ability,
+            });
+            Ok(records)
+        })?;
         Ok(RulesTransition::new(next, (), append))
+    }
+
+    #[allow(clippy::too_many_arguments)] // Atomic special-action extra-cost payment on a cloned EffectWindow.
+    fn pay_face_up_extra_costs(
+        &mut self,
+        actor: SeatId,
+        source: ObjectId,
+        cause: &crate::occurrence::EventCause,
+        extra_costs: &[crate::activated::ExtraActivationCost],
+        selected_objects: &[ObjectId],
+        turn: Option<&TurnScheduler>,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        use crate::activated::{CostExileZone, ExtraActivationCost, LifeCostAmount};
+        use crate::object_identity::ObjectDestination;
+        use crate::occurrence::{RulesOccurrence, ZoneReason};
+
+        let mut cursor = 0usize;
+        let take_unique = |cursor: &mut usize, n: usize| -> Result<Vec<ObjectId>, EffectError> {
+            let end = cursor
+                .checked_add(n)
+                .ok_or(EffectError::InvalidCastResource)?;
+            if end > selected_objects.len() {
+                return Err(EffectError::InvalidCastResource);
+            }
+            let slice = selected_objects[*cursor..end].to_vec();
+            let unique: BTreeSet<_> = slice.iter().copied().collect();
+            if unique.len() != slice.len() {
+                return Err(EffectError::InvalidCastResource);
+            }
+            *cursor = end;
+            Ok(slice)
+        };
+
+        for cost in extra_costs {
+            match cost {
+                ExtraActivationCost::PayLife(LifeCostAmount::Fixed(n)) => {
+                    let life = RulesInteger::from(i64::from(*n));
+                    if life.is_positive() {
+                        // CR 116.2b / CR 702.37e: turning a face-down creature face up is a
+                        // special action, not casting a spell or activating an ability.
+                        self.pay_life_at_cut(actor, life, cause.clone(), turn, append)?;
+                    }
+                }
+                ExtraActivationCost::PayHalfLife => {
+                    let total = self
+                        .life
+                        .get(actor)
+                        .cloned()
+                        .ok_or(EffectError::InvalidCastResource)?;
+                    let half = if total.is_positive() {
+                        total.nonnegative_half_rounded_up()
+                    } else {
+                        0.into()
+                    };
+                    if half.is_positive() {
+                        // CR 116.2b / CR 702.37e: turning a face-down creature face up is a
+                        // special action, not casting a spell or activating an ability.
+                        self.pay_life_at_cut(actor, half, cause.clone(), turn, append)?;
+                    }
+                }
+                ExtraActivationCost::PayEnergy(n) => {
+                    let needed = RulesInteger::from(i64::from(*n));
+                    if needed.is_positive() {
+                        let before_energy =
+                            self.player_counters_of_kind(actor, CounterKind::Energy);
+                        if before_energy < needed {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                        let after_energy = before_energy.minus(&needed);
+                        let snap = self.rules_snapshot(turn)?;
+                        let map = self
+                            .characteristics
+                            .player_counters
+                            .entry(CounterKind::Energy)
+                            .or_default();
+                        if after_energy.is_positive() {
+                            map.insert(actor, after_energy.clone());
+                        } else {
+                            map.remove(&actor);
+                        }
+                        self.emit_from(cause.clone(), &snap, turn, append, |_, _, _| {
+                            Ok(vec![RulesOccurrence::PlayerCounterChanged {
+                                player: actor,
+                                kind: CounterKind::Energy,
+                                before: before_energy.clone(),
+                                after: after_energy.clone(),
+                            }])
+                        })?;
+                    }
+                }
+                ExtraActivationCost::Mill(count) => {
+                    let needed = usize::from(count.get());
+                    let library = self.window.cards().library(actor);
+                    if library.len() < needed {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    let moves: Vec<_> = library[..needed]
+                        .iter()
+                        .map(|&id| (id, ObjectDestination::Graveyard))
+                        .collect();
+                    let snap = self.rules_snapshot(turn)?;
+                    let (window, movements) = self.window.record_linked_return_moves(&moves)?;
+                    self.window = window;
+                    self.emit_from(cause.clone(), &snap, turn, append, |old, cur, ctrls| {
+                        movements
+                            .iter()
+                            .map(|m| {
+                                zone_occurrence_at(
+                                    old,
+                                    cur,
+                                    m,
+                                    ZoneReason::Mill { player: actor },
+                                    ctrls,
+                                )
+                            })
+                            .collect()
+                    })?;
+                }
+                ExtraActivationCost::ExileTopLibrary {
+                    count: Some(nz),
+                    face_down,
+                } => {
+                    let needed = usize::from(nz.get());
+                    let library = self.window.cards().library(actor);
+                    if library.len() < needed {
+                        return Err(EffectError::InvalidCastResource);
+                    }
+                    let moves: Vec<_> = library[..needed]
+                        .iter()
+                        .map(|&id| (id, ObjectDestination::Exile))
+                        .collect();
+                    let snap = self.rules_snapshot(turn)?;
+                    let (window, movements) = self.window.record_linked_return_moves(&moves)?;
+                    self.window = window;
+                    if *face_down {
+                        for movement in &movements {
+                            if movement.after.zone() == ObjectZone::Exile {
+                                self.face_down_exile.insert(movement.after.id(), actor);
+                            }
+                        }
+                    }
+                    self.emit_from(cause.clone(), &snap, turn, append, |old, cur, ctrls| {
+                        movements
+                            .iter()
+                            .map(|m| zone_occurrence_at(old, cur, m, ZoneReason::ExileCost, ctrls))
+                            .collect()
+                    })?;
+                }
+                ExtraActivationCost::SacrificePermanent {
+                    filter,
+                    count: Some(nz),
+                } => {
+                    let ids = take_unique(&mut cursor, usize::from(nz.get()))?;
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    for &id in &ids {
+                        if id == source
+                            || evaluated.sacrifice_prohibited(id)
+                            || !evaluated.get(id).is_some_and(|view| {
+                                view.zone == ObjectZone::Battlefield
+                                    && view.controller == Some(actor)
+                                    && self.matches_object_filter(
+                                        *filter,
+                                        view,
+                                        actor,
+                                        Some(source),
+                                        &excluded,
+                                        &evaluated,
+                                    )
+                            })
+                        {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                    }
+                    let moves: Vec<_> = ids
+                        .iter()
+                        .map(|&id| (id, ObjectDestination::Graveyard))
+                        .collect();
+                    let snap = self.rules_snapshot(turn)?;
+                    let (window, movements) = self.window.record_linked_return_moves(&moves)?;
+                    self.window = window;
+                    self.emit_from(cause.clone(), &snap, turn, append, |old, cur, ctrls| {
+                        movements
+                            .iter()
+                            .map(|m| {
+                                zone_occurrence_at(old, cur, m, ZoneReason::SacrificeCost, ctrls)
+                            })
+                            .collect()
+                    })?;
+                }
+                ExtraActivationCost::BouncePermanent {
+                    filter,
+                    count,
+                    exclude_source: _,
+                } => {
+                    let ids = take_unique(&mut cursor, usize::from(count.get()))?;
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    for &id in &ids {
+                        if id == source
+                            || !evaluated.get(id).is_some_and(|view| {
+                                view.zone == ObjectZone::Battlefield
+                                    && view.controller == Some(actor)
+                                    && self.matches_object_filter(
+                                        *filter,
+                                        view,
+                                        actor,
+                                        Some(source),
+                                        &excluded,
+                                        &evaluated,
+                                    )
+                            })
+                        {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                    }
+                    let moves: Vec<_> = ids
+                        .iter()
+                        .map(|&id| (id, ObjectDestination::Hand))
+                        .collect();
+                    let snap = self.rules_snapshot(turn)?;
+                    let (window, movements) = self.window.record_linked_return_moves(&moves)?;
+                    self.window = window;
+                    self.emit_from(cause.clone(), &snap, turn, append, |old, cur, ctrls| {
+                        movements
+                            .iter()
+                            .map(|m| {
+                                zone_occurrence_at(
+                                    old,
+                                    cur,
+                                    m,
+                                    ZoneReason::ReturnToOwnersHand,
+                                    ctrls,
+                                )
+                            })
+                            .collect()
+                    })?;
+                }
+                ExtraActivationCost::DiscardCards {
+                    filter,
+                    count,
+                    whole_hand,
+                    random,
+                } => {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    let ids: Vec<ObjectId> = if *whole_hand {
+                        self.window
+                            .cards()
+                            .iter()
+                            .filter(|c| {
+                                c.zone() == ObjectZone::Hand(actor) && c.card_id().is_some()
+                            })
+                            .map(GameObject::id)
+                            .collect()
+                    } else if *random {
+                        let nz = count.ok_or(EffectError::InvalidCastResource)?;
+                        let needed = usize::from(nz.get());
+                        let matching: Vec<ObjectId> = self
+                            .window
+                            .cards()
+                            .iter()
+                            .filter(|c| {
+                                c.zone() == ObjectZone::Hand(actor)
+                                    && c.card_id().is_some()
+                                    && evaluated.get(c.id()).is_some_and(|view| {
+                                        self.matches_object_filter(
+                                            *filter,
+                                            view,
+                                            actor,
+                                            Some(source),
+                                            &excluded,
+                                            &evaluated,
+                                        )
+                                    })
+                            })
+                            .map(GameObject::id)
+                            .collect();
+                        if matching.len() < needed {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                        matching.into_iter().take(needed).collect()
+                    } else {
+                        let nz = count.ok_or(EffectError::InvalidCastResource)?;
+                        take_unique(&mut cursor, usize::from(nz.get()))?
+                    };
+                    for &id in &ids {
+                        if !evaluated.get(id).is_some_and(|view| {
+                            view.zone == ObjectZone::Hand(actor)
+                                && self.matches_object_filter(
+                                    *filter,
+                                    view,
+                                    actor,
+                                    Some(source),
+                                    &excluded,
+                                    &evaluated,
+                                )
+                        }) {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                    }
+                    if !ids.is_empty() {
+                        let moves: Vec<_> = ids
+                            .iter()
+                            .map(|&id| (id, ObjectDestination::Graveyard))
+                            .collect();
+                        let snap = self.rules_snapshot(turn)?;
+                        let (window, movements) = self.window.record_linked_return_moves(&moves)?;
+                        self.window = window;
+                        self.emit_from(cause.clone(), &snap, turn, append, |old, cur, ctrls| {
+                            movements
+                                .iter()
+                                .map(|m| {
+                                    zone_occurrence_at(
+                                        old,
+                                        cur,
+                                        m,
+                                        ZoneReason::Discard { player: actor },
+                                        ctrls,
+                                    )
+                                })
+                                .collect()
+                        })?;
+                    }
+                }
+                ExtraActivationCost::RevealHand {
+                    filter,
+                    count,
+                    allow_controlled,
+                } => {
+                    let ids = take_unique(&mut cursor, usize::from(count.get()))?;
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    let mut revealed = Vec::new();
+                    for &id in &ids {
+                        let view = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
+                        let in_hand = view.zone == ObjectZone::Hand(actor);
+                        let controlled_bf = *allow_controlled
+                            && view.zone == ObjectZone::Battlefield
+                            && view.controller == Some(actor);
+                        if (!in_hand && !controlled_bf)
+                            || !self.matches_object_filter(
+                                *filter,
+                                view,
+                                actor,
+                                Some(source),
+                                &excluded,
+                                &evaluated,
+                            )
+                        {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                        if in_hand {
+                            revealed.push(
+                                self.window
+                                    .cards()
+                                    .get(id)
+                                    .cloned()
+                                    .ok_or(EffectError::InvalidCastResource)?,
+                            );
+                        }
+                    }
+                    if !revealed.is_empty() {
+                        let snap = self.rules_snapshot(turn)?;
+                        self.emit_from(cause.clone(), &snap, turn, append, |_, _, _| {
+                            Ok(revealed
+                                .iter()
+                                .map(|card| RulesOccurrence::HandCardRevealed {
+                                    object: card.clone(),
+                                })
+                                .collect())
+                        })?;
+                    }
+                }
+                ExtraActivationCost::ExileObjects {
+                    zone,
+                    filter,
+                    count: Some(nz),
+                    exclude_source: _,
+                } => {
+                    let ids = take_unique(&mut cursor, usize::from(nz.get()))?;
+                    let evaluated = self.evaluated_characteristics()?;
+                    let excluded = BTreeSet::new();
+                    for &id in &ids {
+                        if id == source {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                        let view = evaluated.get(id).ok_or(EffectError::InvalidCastResource)?;
+                        let zone_ok = match zone {
+                            CostExileZone::Hand => view.zone == ObjectZone::Hand(actor),
+                            CostExileZone::Graveyard => view.zone == ObjectZone::Graveyard(actor),
+                            CostExileZone::Battlefield => {
+                                view.zone == ObjectZone::Battlefield
+                                    && view.controller == Some(actor)
+                            }
+                            CostExileZone::BattlefieldOrGraveyard => {
+                                (view.zone == ObjectZone::Battlefield
+                                    && view.controller == Some(actor))
+                                    || view.zone == ObjectZone::Graveyard(actor)
+                            }
+                        };
+                        if !zone_ok
+                            || !self.matches_object_filter(
+                                *filter,
+                                view,
+                                actor,
+                                Some(source),
+                                &excluded,
+                                &evaluated,
+                            )
+                        {
+                            return Err(EffectError::InvalidCastResource);
+                        }
+                    }
+                    let moves: Vec<_> = ids
+                        .iter()
+                        .map(|&id| (id, ObjectDestination::Exile))
+                        .collect();
+                    let snap = self.rules_snapshot(turn)?;
+                    let (window, movements) = self.window.record_linked_return_moves(&moves)?;
+                    self.window = window;
+                    self.emit_from(cause.clone(), &snap, turn, append, |old, cur, ctrls| {
+                        movements
+                            .iter()
+                            .map(|m| zone_occurrence_at(old, cur, m, ZoneReason::ExileCost, ctrls))
+                            .collect()
+                    })?;
+                }
+                _ => return Err(EffectError::InvalidCastResource),
+            }
+        }
+        if cursor != selected_objects.len() {
+            return Err(EffectError::InvalidCastResource);
+        }
+        Ok(())
     }
 }

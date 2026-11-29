@@ -1,4 +1,5 @@
 import { style } from "@vanilla-extract/css";
+import { controlTokens as t } from "@spellwake/ui/tokens";
 import { shellTokens } from "../../components/shell/shell.css";
 
 /**
@@ -115,6 +116,45 @@ export const format = style({
   },
 });
 export const ranked = style({ color: muted });
+export const ledgerBar = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  margin: "0 0 14px",
+  font: `14px/1.3 ${t.font.face}`,
+  color: muted,
+});
+export const ledgerMetrics = style({
+  display: "flex",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: "16px",
+  fontVariantNumeric: "tabular-nums",
+});
+export const ledgerActions = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "8px",
+});
+export const exportButton = style({
+  appearance: "none",
+  padding: "6px 12px",
+  borderRadius: "999px",
+  border: `1px solid ${rule}`,
+  background: "transparent",
+  color: shellTokens.ink,
+  font: `13px/1.2 ${t.font.face}`,
+  cursor: "pointer",
+  selectors: {
+    "&:hover": { background: "#ffffff0d", borderColor: gold },
+    "&:focus-visible": {
+      outline: `2px solid ${focusColor}`,
+      outlineOffset: "2px",
+    },
+  },
+});
 export const games = style({
   textAlign: "center",
   fontVariantNumeric: "tabular-nums",

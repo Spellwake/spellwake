@@ -398,6 +398,14 @@ impl ApplyContinuousSpec {
             ResolvedDuration::UntilEndOfTurn | ResolvedDuration::UntilEndOfCombat => {
                 ImpulsePlayDuration::ThisTurn
             }
+            ResolvedDuration::UntilControllerNextEndStep
+            | ResolvedDuration::UntilPlayerNextEndStep { .. } => {
+                ImpulsePlayDuration::UntilNextEndStep
+            }
+            ResolvedDuration::UntilControllerNextUpkeep
+            | ResolvedDuration::UntilPlayerNextUpkeep { .. } => {
+                ImpulsePlayDuration::UntilNextUpkeep
+            }
             ResolvedDuration::ThroughControllerNextTurn
             | ResolvedDuration::UntilControllerNextTurn
             | ResolvedDuration::ThroughNextTurn { .. }

@@ -96,6 +96,9 @@ fn selector(change: CreatureTypeTextChange, value: &mut PermanentSelector) {
     if let Some(cond) = &mut value.source_condition {
         static_source_condition(change, cond);
     }
+    for branch in &mut value.any_of {
+        selector(change, branch);
+    }
 }
 fn numeric(change: CreatureTypeTextChange, value: &mut NumericExpression) {
     match value {
@@ -179,6 +182,9 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
             StaticPart::BlockingRestriction(_) => {}
             StaticPart::GrantRestriction(restriction) => {
                 rewrite_static_restriction(change, restriction);
+            }
+            StaticPart::GrantStatic(ability) => {
+                rewrite_static_ability(change, ability);
             }
             StaticPart::GrantActivated(ability)
             | StaticPart::GrantActivatedRestricted { ability, .. }
@@ -380,6 +386,10 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
         }
         crate::program::BodyTarget::Spell { filter, .. } => {
             filter.rewrite_creature_type(change.from, change.to);
+        }
+        crate::program::BodyTarget::SpellOrPermanent { spell, permanent } => {
+            spell.rewrite_creature_type(change.from, change.to);
+            permanent.rewrite_creature_type(change.from, change.to);
         }
         _ => {}
     }
@@ -741,20 +751,25 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                 if let crate::program::SearchCount::UpToExpr(expr) = &mut filter.count {
                     rewrite_amount(expr);
                 }
-                match &mut filter.matcher {
-                    crate::program::SearchCardMatcher::CreatureSubtype(kind) => {
-                        word(change, kind);
-                    }
-                    crate::program::SearchCardMatcher::Filtered(obj_filter) => {
-                        obj_filter.rewrite_creature_type(change.from, change.to);
-                    }
-                    crate::program::SearchCardMatcher::SameNameAs {
-                        extra: Some(obj_filter),
-                        ..
-                    } => {
-                        obj_filter.rewrite_creature_type(change.from, change.to);
-                    }
-                    _ => {}
+                let rewrite_matcher =
+                    |matcher: &mut crate::program::SearchCardMatcher| match matcher {
+                        crate::program::SearchCardMatcher::CreatureSubtype(kind) => {
+                            word(change, kind);
+                        }
+                        crate::program::SearchCardMatcher::Filtered(obj_filter) => {
+                            obj_filter.rewrite_creature_type(change.from, change.to);
+                        }
+                        crate::program::SearchCardMatcher::SameNameAs {
+                            extra: Some(obj_filter),
+                            ..
+                        } => {
+                            obj_filter.rewrite_creature_type(change.from, change.to);
+                        }
+                        _ => {}
+                    };
+                rewrite_matcher(&mut filter.matcher);
+                for slot in &mut filter.conjunctive_slots {
+                    rewrite_matcher(slot);
                 }
             }
             // These admitted instructions contain no literal creature-type words.
@@ -880,6 +895,20 @@ fn printed(change: CreatureTypeTextChange, text: &mut PrintedText) {
         }
         for cost in extra {
             cost.rewrite_creature_type(change.from, change.to);
+        }
+    }
+    if let Some(crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }) =
+        &mut text.conditional_cost
+    {
+        for cost in extra_costs {
+            cost.rewrite_creature_type(change.from, change.to);
+        }
+    }
+    for ability in &mut text.face_up_abilities {
+        if let crate::face_down::FaceUpAbility::MorphWithExtra { extra_costs, .. } = ability {
+            for cost in extra_costs {
+                cost.rewrite_creature_type(change.from, change.to);
+            }
         }
     }
     for cost in &mut text.additional_cast_costs {

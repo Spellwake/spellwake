@@ -332,6 +332,8 @@ pub enum KeywordParam {
     VariableX,
     VariableXBound(Box<ValueExpr>),
     PartnerName(String),
+    // --- Stage 4B Pillar 5 ---
+    FilterAndNumber(Box<ObjectFilter>, ValueExpr),
 }
 
 /// Typed keyword ability specification.
@@ -393,6 +395,28 @@ pub enum PlayerRef {
     HighestLifePlayer,
     MostObjectsPlayer,
     SearchedLibraryPlayer,
+    // --- Stage 4B Pillar 5 ---
+    PlayerToYourRight,
+    PlayerToYourLeft,
+    PlayerToTheirRight,
+    PlayerToTheirLeft,
+    OpponentToYourRight,
+    OpponentToYourLeft,
+    HighBidder,
+    OpponentWithMostCardsInHand,
+    OpponentWithMostLife,
+    AttackingPlayer,
+    TheVoter,
+    FirstPlayer,
+    SecondPlayer,
+    StartingPlayer,
+    Monarch,
+    ItsControllersOpponents,
+    ThatPlayersOpponents,
+    EachTeammate,
+    EachPlayerOnYourTeam,
+    AnotherOpponent,
+    NextOpponentInTurnOrder,
 }
 
 /// Typed zone category.
@@ -555,6 +579,16 @@ pub enum PriorActionKind {
     ChosenThisWay,
     NotChosenThisWay,
     ThatMany,
+    // --- Stage 4B Pillar 5 ---
+    ShuffledThisWay,
+    GoadedThisWay,
+    ManaLostThisWay,
+    ManaPaidThisWayPrior,
+    CounteredThisWay,
+    GainedControlThisWay,
+    PhasedOutThisWay,
+    PutIntoHandThisWay,
+    PlayedOrCastThisWay,
 }
 
 /// Shared characteristic property for relational predicates.
@@ -631,6 +665,121 @@ pub enum FilterPredicate {
     LesserManaValue {
         or_equal: bool,
     },
+    // --- Stage 4B Pillar 5 ---
+    ManaValueParity {
+        odd: bool,
+    },
+    ManaValueOfChosenQuality,
+    MinCardTypes(u8),
+    MinCreatureTypes(u8),
+    DealtDamageBy {
+        source: Box<ObjectFilter>,
+        combat_only: bool,
+        this_turn: bool,
+    },
+    DealtDamageToPlayer {
+        player: PlayerRef,
+        combat_only: bool,
+    },
+    DoubleFaced,
+    Prepared,
+    Foretold,
+    Plotted,
+    WasTurnedFaceUpThisTurn,
+    PutCountersOnThisTurn {
+        by: Option<PlayerRef>,
+        kind: Option<CounterKind>,
+    },
+    ConvokedSelf,
+    SaddledSelfThisTurn,
+    CrewedBy(Box<SubjectRef>),
+    FoughtThisTurn,
+    NotPutThereThisCombat,
+    CanEnchant(Box<SubjectRef>),
+    CanBeEnchantedBy(Box<SubjectRef>),
+    CouldTarget(Box<SubjectRef>),
+    CouldBeTargetedBy(Box<SubjectRef>),
+    WithActivatedAbility {
+        non_mana_only: bool,
+    },
+    AttackingTarget(Box<SubjectRef>),
+    BlockingTarget(Box<SubjectRef>),
+    BlockedByTarget(Box<SubjectRef>),
+    AttackingAlone,
+    HasMostVotes,
+    ExiledBySourceYouControlled {
+        include_spells: bool,
+    },
+    UsedToCraft,
+    SharesAllCardTypes,
+    SharesAnyCardTypeWith(Box<SubjectRef>),
+    SharesChosenTypeWith(Box<SubjectRef>),
+    SharesColorWithManaSpent,
+    CouldProduceMana(ManaSymbol),
+    CastThisTurn,
+    NotControlledContinuously,
+    OfPlayerChoice(PlayerRef),
+    MinCounters {
+        kind: Option<CounterKind>,
+        count: u16,
+    },
+    CardsAboveInGraveyard {
+        filter: Box<ObjectFilter>,
+        min_count: u8,
+        directly: bool,
+    },
+    ControlledByPlayerMatching(Box<ConditionExpr>),
+    ControlledByPlayerRef(PlayerRef),
+    WithoutTapInActivationCost,
+    PreviouslyDealtDamageBy {
+        source: Box<SubjectRef>,
+        combat_only: bool,
+    },
+    ActivatedThisTurn,
+    AttackedOrBlockedThisTurn,
+    AttackedThisCombat,
+    DealtCombatDamageThisTurn,
+    PutOntoBattlefieldWithSelf,
+    ControlledContinuouslySinceTurnStart(PlayerRef),
+    AttackedLastTurn(Option<PlayerRef>),
+    BlockedByOnlySelf,
+    NotBlockedByOther {
+        blocker: Box<ObjectFilter>,
+        this_combat: bool,
+    },
+    SharesColorWithMostRecentSpell,
+    SharesColorWithManaProduced,
+    ColorNotInCommanderIdentity(PlayerRef),
+    ManaValueOtherThanChosen,
+    TargetOfSpell,
+    AlreadyChosen,
+    NotAlreadyChosen,
+    VotedSameChoiceAsYou,
+    VotedDifferentChoiceFromYou,
+    TappedLandForManaThisTurn,
+    DealtCombatDamageByCount {
+        filter: Box<ObjectFilter>,
+        min_count: u8,
+    },
+    CastByPlayerThisTurn(PlayerRef),
+    SurveilledThisTurn(PlayerRef),
+    ExactColorCount(u8),
+    NotExactColorCount(u8),
+    EnteredSinceLastTurnEnded(PlayerRef),
+    MilledThisTurn,
+    WithTapActivatedAbility,
+    AttackingSameTargetAs {
+        reference: Box<SubjectRef>,
+        opponents_only: bool,
+    },
+    BandedWithSelf,
+    SplicedOntoThatSpell,
+    PutIntoHandThisWay {
+        actor: Option<PlayerRef>,
+    },
+    ExactlyThoseColors,
+    IsTheCopy,
+    FromSource(Box<ObjectFilter>),
 }
 
 /// Strictly-typed orthogonal object filter with explicit AND (`all_types`) vs OR (`any_types`).
@@ -741,6 +890,10 @@ pub enum AnaphoraRef {
     BlightedCreature,
     ThatSource,
     ThatDamage,
+    // --- Stage 4B Pillar 5 ---
+    FirstCreature,
+    SecondCreature,
+    ChosenObject,
 }
 
 /// Strictly-typed subject/target reference.
@@ -784,6 +937,23 @@ pub enum SubjectRef {
         filter: Box<ObjectFilter>,
         min_count: u16,
     },
+    // --- Stage 4B Pillar 5 ---
+    PlayerWithCondition {
+        player: PlayerRef,
+        condition: Box<ConditionExpr>,
+    },
+    TargetPlayersWithCondition {
+        count: TargetCount,
+        opponent_only: bool,
+        condition: Box<ConditionExpr>,
+    },
+    PlayerOtherThanController {
+        player: PlayerRef,
+        of: Box<SubjectRef>,
+    },
+    TopCardOf(ZoneRef),
+    LastChosenCard,
+    ExiledCardsUsedToCraft,
 }
 
 /// Dynamic variable identifier (`X`, `Y`).
@@ -888,6 +1058,161 @@ pub enum ValueExpr {
         denom: i32,
         rounding: Rounding,
     },
+    // --- Stage 4B Pillar 5 ---
+    StartingLifeTotal(PlayerRef),
+    HalfStartingLifeTotal {
+        player: PlayerRef,
+        rounding: Rounding,
+    },
+    CoinsHeadsCount,
+    VotesCount {
+        option_name: Option<String>,
+        for_player: Option<PlayerRef>,
+    },
+    ModesChosenCount(Box<SubjectRef>),
+    ManaSymbolSpentOnX(ManaSymbol),
+    ChromaInManaCost {
+        color: ColorMask,
+        subject: Box<SubjectRef>,
+    },
+    ChromaInActivationCosts {
+        color: ColorMask,
+        subject: Box<SubjectRef>,
+    },
+    ChromaInZone {
+        color: ColorMask,
+        filter: Box<ObjectFilter>,
+    },
+    MaxPlayerCount {
+        filter: Box<ObjectFilter>,
+        opponents_only: bool,
+    },
+    MinPlayerCount {
+        filter: Box<ObjectFilter>,
+        opponents_only: bool,
+    },
+    MaxOpponentEventThisTurn {
+        event: TurnEventKind,
+    },
+    HighestOpponentLife,
+    CountersPutThisTurn {
+        player: Option<PlayerRef>,
+        kind: CounterKind,
+        filter: Box<ObjectFilter>,
+    },
+    EnergyTurnCount {
+        player: PlayerRef,
+        paid: bool,
+        lost: bool,
+    },
+    ExiledUnderOpponentsControlThisTurn(Box<ObjectFilter>),
+    RingTemptedCount(PlayerRef),
+    SpellsCastByPlayerThisTurn {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
+    DieRollDistinctResults,
+    PriorDifference,
+    HighBid,
+    PlayersBeingAttackedCount {
+        opponents_only: bool,
+    },
+    TargetCount,
+    TargetsMatchingCount {
+        spell: Box<SubjectRef>,
+        filter: Box<ObjectFilter>,
+    },
+    MaxSharedCreatureTypeCount(Box<ObjectFilter>),
+    TokensCreatedThisTurn {
+        player: PlayerRef,
+        filter: Option<Box<ObjectFilter>>,
+    },
+    PermanentsSacrificedThisTurn {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+    },
+    CardsPutIntoGraveyardThisTurn {
+        zone_owner: ZoneOwner,
+        from: Option<ZoneKind>,
+        exclude_from: Option<ZoneKind>,
+    },
+    PlayersAttackedThisCombat {
+        attacker: PlayerRef,
+        opponents_only: bool,
+    },
+    PlayersAttackedThisTurn {
+        attacker: PlayerRef,
+        opponents_only: bool,
+    },
+    AttackingPlayersTargetsCount {
+        attacker: PlayerRef,
+        opponents_only: bool,
+    },
+    TimesDescendedThisTurn(PlayerRef),
+    DistinctColorPairsAmong(Box<ObjectFilter>),
+    DistinctSubtypesAmong {
+        filter: Box<ObjectFilter>,
+        category: Option<CardTypeMask>,
+    },
+    DistinctSubtypesOfSubject(Box<SubjectRef>),
+    DistinctCounterKindsOfSubject(Box<SubjectRef>),
+    TotalTypesAndSubtypes(Box<SubjectRef>),
+    GenericManaInCost(Box<SubjectRef>),
+    MaxDamageDealtBySingleSourceThisTurn {
+        source: Box<ObjectFilter>,
+        target: Box<ObjectFilter>,
+        include_players: bool,
+    },
+    SpellsCastOutsideHandThisTurn(PlayerRef),
+    SharedCardTypesWithExiledBySelf,
+    DistinctCardTypesSacrificedThisTurn {
+        player: PlayerRef,
+        filter: Option<Box<ObjectFilter>>,
+    },
+    DistinctManaCostsAmong(Box<ObjectFilter>),
+    DungeonsCompleted {
+        player: PlayerRef,
+        distinct: bool,
+    },
+    KeywordsAmongListCount {
+        filter: Box<ObjectFilter>,
+        keywords: Vec<KeywordKind>,
+    },
+    GreatestNotedNumber,
+    ExtremeChosenNumber(AggregateOp),
+    ManaGroupSpentToCast(ManaCost),
+    ExcessOverYourCount {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+        your_filter: Box<ObjectFilter>,
+    },
+    DamageDealtToSubjectThisTurn {
+        target: Box<SubjectRef>,
+        source: Option<Box<ObjectFilter>>,
+    },
+    UnspentManaCount {
+        player: PlayerRef,
+        color: Option<ColorMask>,
+    },
+    TimesAttackedThisTurn(Box<SubjectRef>),
+    PlayersWhoLostGame,
+    MatchingChosenColorsCount(Box<SubjectRef>),
+    KeywordNumericValue {
+        subject: Box<SubjectRef>,
+        keyword: KeywordKind,
+    },
+    ManaColorsSpentThisWay(ColorMask),
+    OpponentsDealtDamageThisWay {
+        combat_only: bool,
+    },
+    CreaturesLeftBattlefieldThisTurn(PlayerRef),
+    DevotionToChosenColor,
+    RingBearerPower(PlayerRef),
+    MinimumDeckSize,
+    ManaByPlayerThisWay {
+        player: PlayerRef,
+        lost: bool,
+    },
 }
 
 /// Signed power/toughness delta atom (`+2`, `-1`, `+X`, `+0`).
@@ -916,6 +1241,11 @@ pub enum ObjectStateKind {
     AttackedOrBlockedThisTurn,
     Monstrous,
     AttackingAlone,
+    // --- Stage 4B Pillar 5 ---
+    Prepared,
+    RingBearer,
+    Legendary,
+    Token,
 }
 
 /// Zero-argument boolean game/spell condition flag.
@@ -957,6 +1287,36 @@ pub enum ConditionFlag {
     EvidenceWasCollected,
     ControlledTargetPermanent,
     CreatureCardPutIntoGraveyardThisTurn,
+    // --- Stage 4B Pillar 5 ---
+    LifePaidToActivate,
+    SnowManaOfSpellColorSpent,
+    WonAllCoinFlips,
+    CoinCameUpHeads,
+    HasAnotherUnattackedOpponent,
+    HaventAddedManaWithThisAbility,
+    HaventActivatedExhaustThisTurn,
+    ScriedOrSurveilledThisTurn,
+    PlayedOrCastOutsideHandThisTurn,
+    CastOrActivatedFromGraveyardThisTurn,
+    PermanentEnteredFaceDownThisTurn,
+    TurnedPermanentFaceUpThisTurn,
+    YouControlAllListed,
+    NoOnePutCardOntoBattlefield,
+    IsFirstSpellCastThisGame,
+    NotStartingPlayer,
+    CardsPutIntoExileThisTurn,
+    AllExiledCardsChosen,
+    CanMakeExchange,
+    OpponentSearchedLibraryThisTurn,
+    CastAnotherSpellWithSameNameThisGame,
+    AllDefendingCreaturesBlockSelf,
+    BentAllFourElementsThisTurn,
+    ActivatedLoyaltyAbilityThisTurn,
+    IsDefendingPlayer,
+    WasMonarchAtTurnStart,
+    NotDealtCombatDamageSinceLastTurn,
+    StartedTurnUntapped,
+    AttackedPlayerIsPoisoned,
 }
 
 /// Player-scoped boolean condition predicate.
@@ -981,12 +1341,57 @@ pub enum PlayerConditionKind {
     NoOpponentHasMoreLifeThan,
     NoOtherCreaturesAttacking,
     ControlsMostCreatures,
-    DealtDamageThisTurn { combat_only: bool },
-    LifeAboveStarting { margin: i32 },
-    AttackedWithCount { min_count: u16 },
-    AttackedWithTotalPower { min_power: i32 },
+    DealtDamageThisTurn {
+        combat_only: bool,
+    },
+    LifeAboveStarting {
+        margin: i32,
+    },
+    AttackedWithCount {
+        min_count: u16,
+    },
+    AttackedWithTotalPower {
+        min_power: i32,
+    },
     SurveilledThisTurn,
     LifeAtMostHalfStarting,
+    // --- Stage 4B Pillar 5 ---
+    RolledDiceThisTurn(u8),
+    RolledDieResult {
+        op: CompareOp,
+        value: u8,
+    },
+    RolledDoubles,
+    WonCoinFlip,
+    LostCoinFlip,
+    WonCoinFlips {
+        op: CompareOp,
+        count: u8,
+    },
+    GuessedCorrectly,
+    HadNoCardsInHandAtTurnStart,
+    CreatedTokenThisTurn,
+    DealtNoncombatDamageLastTurn,
+    AttackedYouLastTurn,
+    AttackedYouThisTurn {
+        combat_only: bool,
+        include_planeswalkers: bool,
+    },
+    AttackingPlayer(PlayerRef),
+    HasUnspentMana(u16),
+    HasInitiative,
+    HasInitiativeOrAttackingHasInitiative,
+    ReceivedNoVotes,
+    ChoseLowestNumber,
+    ControlsMorePermanentsThanEachOther,
+    LifeLessThanHalfStarting,
+    IsOpponentOfYou,
+    HasMoreLifeThanAnotherOpponent,
+    WithinFirstThreeTurns,
+    ExiledTwoCardsWithSameName,
+    PlayedOrCastThisWay {
+        land_allowed: bool,
+    },
 }
 
 /// Subject-scoped boolean condition predicate.
@@ -1000,11 +1405,66 @@ pub enum SubjectConditionKind {
     WasCast,
     InCommandZoneOrBattlefield,
     AttackedBattleThisTurn,
-    DealtDamageThisTurn { combat_only: bool },
-    AttackedThisCombat { or_blocked: bool },
-    HasntDealtDamageYet { combat_only: bool },
+    DealtDamageThisTurn {
+        combat_only: bool,
+    },
+    AttackedThisCombat {
+        or_blocked: bool,
+    },
+    HasntDealtDamageYet {
+        combat_only: bool,
+    },
     HasCounters(Option<CounterKind>),
-    DamageDealtThisTurn { min_damage: u16 },
+    DamageDealtThisTurn {
+        min_damage: u16,
+    },
+    // --- Stage 4B Pillar 5 ---
+    AttackedLastTurn,
+    AttackedOrBlockedSinceLastUpkeep,
+    WasBlockedThisTurn,
+    WasCrewedByCount {
+        op: CompareOp,
+        count: u8,
+    },
+    CrewedByFilter(Box<ObjectFilter>),
+    EnlistedThisCombat,
+    PutCountersOnThisTurn {
+        by: Option<PlayerRef>,
+        kind: Option<CounterKind>,
+    },
+    IsDeclaredAsAttacker,
+    WasCastSpellCountered {
+        by_controller: Option<PlayerRef>,
+        this_turn: bool,
+    },
+    DealtDamageBySelfThisTurn {
+        combat_only: bool,
+    },
+    DealtDamageToPlayerThisWay {
+        player: PlayerRef,
+        combat_only: bool,
+    },
+    WasAttackedByFilterThisTurn(Box<ObjectFilter>),
+    WouldDestroy(Box<ObjectFilter>),
+    HasCounterOfThatKind,
+    CameUnderYourControlThisTurn,
+    RegeneratesThisWay,
+    HadToAttack {
+        this_combat: bool,
+    },
+    AttackedYouOrPlaneswalker,
+    FirstTimeCountersPutThisTurn(Option<CounterKind>),
+    FirstTimeTappedThisTurn,
+    StatDifferentFromBase(StatKind),
+    HasAbilityText(Box<CompiledFaceV2>),
+    PairedWithFilter(Box<ObjectFilter>),
+    ProtectedByOpponent,
+    CardsAboveInGraveyard {
+        zone_owner: ZoneOwner,
+        filter: Box<ObjectFilter>,
+        min_count: u8,
+        directly: bool,
+    },
 }
 
 /// Zone-level diversity or emptiness metric kind.
@@ -1178,4 +1638,161 @@ pub enum ConditionExpr {
     Not(Box<ConditionExpr>),
     And(Box<ConditionExpr>, Box<ConditionExpr>),
     Or(Box<ConditionExpr>, Box<ConditionExpr>),
+    // --- Stage 4B Pillar 5 ---
+    ValueParity {
+        expr: Box<ValueExpr>,
+        odd: bool,
+    },
+    ValueIsPrime(Box<ValueExpr>),
+    RingTemptedAtLeast {
+        player: PlayerRef,
+        min_count: u8,
+    },
+    VoteOutcome {
+        option_name: String,
+        tied_wins: bool,
+    },
+    PlayerChoseOption {
+        player: PlayerRef,
+        option_name: String,
+    },
+    PlayerPaysCost {
+        player: PlayerRef,
+        cost: Box<Cost>,
+        scale: Option<Box<ValueExpr>>,
+    },
+    SourcesDealtDamageThisTurn {
+        controller: PlayerRef,
+        min_count: u16,
+    },
+    CardsPutIntoGraveyardsThisTurn {
+        filter: Box<ObjectFilter>,
+        min_count: u16,
+    },
+    TwoCardsSharedPropertyMilled {
+        property: SharedProperty,
+        nonland_only: bool,
+    },
+    AttackedWithFilterThisTurn {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+        min_count: u16,
+    },
+    CompletedNamedDungeon(DungeonName),
+    CardsLeftGraveyardThisTurn {
+        player: PlayerRef,
+        min_count: u16,
+    },
+    SacrificedCountThisTurn {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+        min_count: u16,
+    },
+    CardsWithDifferentManaValues {
+        action: PriorActionKind,
+        min_count: u8,
+    },
+    BothFiltersAttackedThisCombat(Box<ObjectFilter>, Box<ObjectFilter>),
+    DealtDamageByAnyOf {
+        target: Box<SubjectRef>,
+        source: Box<ObjectFilter>,
+        combat_only: bool,
+    },
+    EitherColorOtherIsnt,
+    CardsPutIntoGraveyardExcludingBattlefield {
+        filter: Box<ObjectFilter>,
+        zone: ZoneRef,
+        min_count: u16,
+    },
+    DidntDiscardCountThisWay {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+        op: CompareOp,
+        count: u16,
+    },
+    SubjectEntersThisWay(Box<ObjectFilter>),
+    CastSpellOrPutPermanentLastTurn {
+        player: PlayerRef,
+        spell_filter: Box<ObjectFilter>,
+        permanent_filter: Box<ObjectFilter>,
+    },
+    HasNegativePower(Box<SubjectRef>),
+    MostCommonColorMatches {
+        filter: Box<ObjectFilter>,
+        tied_ok: bool,
+    },
+    CounterPutOnPermanentThisTurn {
+        kind: CounterKind,
+        subject: Box<SubjectRef>,
+    },
+    CounterRemovedThisTurn {
+        kind: Option<CounterKind>,
+        subject: Box<SubjectRef>,
+    },
+    DealtNoncombatDamageThisTurn(Box<SubjectRef>),
+    DeckNoCardExceedsDuplicateManaSymbol(u8),
+    DieRollExtremeResult {
+        player: PlayerRef,
+        highest: bool,
+        tied_ok: bool,
+    },
+    UnlockedDoorsAtLeast {
+        player: PlayerRef,
+        min_count: u8,
+        different_names: bool,
+    },
+    PermanentDestroyedByControllerThisTurn {
+        filter: Box<ObjectFilter>,
+        by: PlayerRef,
+    },
+    ReturnedToHandFromBattlefieldThisTurn {
+        filter: Box<ObjectFilter>,
+        hand_owner: ZoneOwner,
+    },
+    DealtDamageByFilterCountThisTurn {
+        filter: Box<ObjectFilter>,
+        min_count: u16,
+    },
+    AttackedWithExactlyOneOther {
+        filter: Box<ObjectFilter>,
+        this_combat: bool,
+    },
+    EnteredUnderYourControlLastTurn(Box<ObjectFilter>),
+    PutCountersOnObjectsThisWay {
+        player: PlayerRef,
+        kind: Option<CounterKind>,
+        filter: Box<ObjectFilter>,
+        op: CompareOp,
+        count: u16,
+    },
+    PutObjectsIntoZoneThisWay {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+        dest: ZoneKind,
+        tapped: bool,
+        op: CompareOp,
+        count: u16,
+    },
+    OwnsSubject(Box<SubjectRef>),
+    FirstLandPlayedFilterThisTurn(Box<ObjectFilter>),
+    SacrificedFilterToActivate(Box<ObjectFilter>),
+    OpponentsOfPlayerDealtDamageThisTurn {
+        player: PlayerRef,
+        none: bool,
+    },
+    PlayerPutCardIntoZoneThisWay {
+        player: PlayerRef,
+        subject: Box<SubjectRef>,
+        dest: ZoneDest,
+    },
+    CastAnotherSpellNamedThisGame(String),
+}
+
+/// Typed dungeon name for `ConditionExpr::CompletedNamedDungeon`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DungeonName {
+    DungeonOfTheMadMage,
+    LostMineOfPhandelver,
+    TombOfAnnihilation,
+    Undercity,
 }

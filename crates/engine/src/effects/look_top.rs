@@ -71,17 +71,15 @@ impl EffectWindow {
                 else {
                     return;
                 };
-                let matches_ctrl = match filter {
-                    crate::program::ObjectFilter::Clause(c) => match c.controller {
-                        crate::program::ControllerFilter::Any => true,
-                        crate::program::ControllerFilter::You => src_view.controller == Some(ctrl),
-                        crate::program::ControllerFilter::Opponent => {
-                            src_view.controller.is_some_and(|s| s != ctrl)
-                        }
-                        _ => true,
-                    },
-                    crate::program::ObjectFilter::Either(_, _) => true,
-                };
+                let matches_ctrl = filter.any_clause(|c| match c.controller {
+                    crate::program::ControllerFilter::Any => true,
+                    crate::program::ControllerFilter::You => src_view.controller == Some(ctrl),
+                    crate::program::ControllerFilter::Opponent => {
+                        src_view.controller.is_some_and(|s| s != ctrl)
+                    }
+                    crate::program::ControllerFilter::EnchantedPlayer => false,
+                    _ => true,
+                });
                 if matches_ctrl
                     && filter.matches_static_characteristics(src_view, &excluded, || {
                         self.permanent_mana_value(source.id())

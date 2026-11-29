@@ -19,19 +19,37 @@ pub enum FaceUpAbility {
     Morph(ManaCost),
     Megamorph(ManaCost),
     Disguise(ManaCost),
+    /// CR 702.37 Morph with optional mana and composable non-mana costs.
+    MorphWithExtra {
+        mana: ManaCost,
+        extra_costs: Vec<crate::activated::ExtraActivationCost>,
+    },
 }
 impl FaceUpAbility {
     /// Public face-down characteristics granted by this ability.
     pub fn kind(&self) -> FaceDownKind {
         match self {
-            Self::Morph(_) | Self::Megamorph(_) => FaceDownKind::Morph,
+            Self::Morph(_) | Self::Megamorph(_) | Self::MorphWithExtra { .. } => {
+                FaceDownKind::Morph
+            }
             Self::Disguise(_) => FaceDownKind::Disguise,
         }
     }
     /// Printed mana payment for the turn-face-up special action.
     pub fn cost(&self) -> &ManaCost {
         match self {
-            Self::Morph(cost) | Self::Megamorph(cost) | Self::Disguise(cost) => cost,
+            Self::Morph(cost)
+            | Self::Megamorph(cost)
+            | Self::Disguise(cost)
+            | Self::MorphWithExtra { mana: cost, .. } => cost,
+        }
+    }
+    /// Composable non-mana costs paid alongside mana when turning face up.
+    #[must_use]
+    pub fn extra_costs(&self) -> &[crate::activated::ExtraActivationCost] {
+        match self {
+            Self::MorphWithExtra { extra_costs, .. } => extra_costs,
+            Self::Morph(_) | Self::Megamorph(_) | Self::Disguise(_) => &[],
         }
     }
 }

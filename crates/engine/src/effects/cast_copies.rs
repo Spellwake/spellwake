@@ -752,6 +752,21 @@ impl EffectWindow {
         };
         Ok(&mut payload.copy_run)
     }
+    pub(in crate::effects) fn start_copy_run(
+        &mut self,
+        entry: StackEntryId,
+        source: CastCopySource,
+        total: usize,
+    ) -> Result<(), EffectError> {
+        *self.run_slot(entry)? = Some(CopyRun {
+            source,
+            total,
+            choices: Vec::new(),
+            creature_targets: None,
+            other_players: None,
+        });
+        Ok(())
+    }
     pub(super) fn copy_chooser(&self, entry: StackEntryId) -> Option<SeatId> {
         self.copy_run(entry)?
             .other_players

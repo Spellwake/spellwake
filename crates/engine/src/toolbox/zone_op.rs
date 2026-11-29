@@ -146,7 +146,7 @@ impl LibraryOrderPos {
             LibraryPlacement::Bottom => Self::Bottom,
             LibraryPlacement::BottomRandom => Self::BottomRandom,
             LibraryPlacement::FromTop(offset) => Self::NthFromTop(Box::new(ValueExpr::literal(
-                spellwake_contracts::RulesInteger::from_usize(usize::from(offset)),
+                RulesInteger::from(i64::from(offset) + 1),
             ))),
             LibraryPlacement::ChoiceTopOrBottom { chooser } => Self::ChoiceTopOrBottom {
                 chooser: Box::new(PlayerSelector::Resolving(chooser)),
@@ -1128,6 +1128,7 @@ pub fn look_top_choose_instructions(
                 constraint: None,
                 max_total_power: None,
                 hidden: false,
+                append_bindings: false,
             },
             category: ChoiceCategory::Generic,
             bind_to: PRIMARY_CHOSEN_BIND,
@@ -1178,6 +1179,7 @@ pub fn look_top_choose_instructions(
                 constraint: None,
                 max_total_power: None,
                 hidden: false,
+                append_bindings: false,
             },
             category: ChoiceCategory::Generic,
             bind_to: SECONDARY_CHOSEN_BIND,
@@ -1282,6 +1284,7 @@ pub fn reveal_until_match_instructions(
                 constraint: None,
                 max_total_power: None,
                 hidden: false,
+                append_bindings: false,
             },
             category: ChoiceCategory::Generic,
             bind_to: PRIMARY_CHOSEN_BIND,

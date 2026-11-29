@@ -271,7 +271,8 @@ impl Projection<'_, '_> {
                     },
                 )
             }
-            spellwake_engine::land::EntryTap::ChooseNonlandCardName => {
+            spellwake_engine::land::EntryTap::ChooseCardName
+            | spellwake_engine::land::EntryTap::ChooseNonlandCardName => {
                 let options = names
                     .iter()
                     .enumerate()

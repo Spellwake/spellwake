@@ -333,6 +333,8 @@ pub(super) fn body(text: &str) -> Option<ExecutableBody> {
         pair_constraint,
         destination,
         reveal,
+        shuffle: true,
+        conjunctive_slots: Vec::new(),
     };
     if players_more_lands && destination != SearchDestination::Hand {
         return None;

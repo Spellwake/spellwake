@@ -369,6 +369,7 @@ impl Joins {
                         | TriggerRelated::PlayerLost(_)
                         | TriggerRelated::SagaChapter { .. }
                         | TriggerRelated::CounterSource(_)
+                        | TriggerRelated::CounterDelta { .. }
                         | TriggerRelated::Combatant(_)
                         | TriggerRelated::DeclaredSubtypeAttackers(_)
                         | TriggerRelated::AttackedWithTotalPower(_)

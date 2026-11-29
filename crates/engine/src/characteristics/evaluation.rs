@@ -115,10 +115,10 @@ pub(crate) fn evaluate(
     for physical in world.cards.iter() {
         let (program, copy_timestamp) = world
             .state
-            .copiable_definition(physical, world.programs)
+            .copiable_definition_in_world(physical, world.cards, world.programs)
             .ok_or(CharacteristicInvariantError::MissingDefinition(
-            physical.id(),
-        ))?;
+                physical.id(),
+            ))?;
         let mut defined = defined(program);
         if physical.transformed()
             && physical.face_down().is_none()
@@ -300,6 +300,7 @@ pub(crate) fn evaluate(
                     .iter()
                     .map(|ability| ability.id)
                     .collect(),
+                cast_abilities_removed: false,
                 source: physical.id(),
                 card: physical.card_id(),
                 mana: program.mana.iter().map(|ability| ability.id).collect(),
@@ -549,6 +550,11 @@ pub(crate) fn evaluate(
             .affected
             .intersection(&battlefield)
             .copied()
+            .filter(|&id| {
+                world
+                    .state
+                    .is_copy_effect_live_in_world(effect, id, world.cards, world.programs)
+            })
             .collect();
         if !affected.is_empty() {
             trace.applied.push(AppliedComponent {
@@ -585,6 +591,15 @@ pub(crate) fn evaluate(
             );
         }
     }
+    let mut granted_static_storage: Vec<(
+        ObjectId,
+        CharacteristicTimestamp,
+        StaticContinuousAbility,
+    )> = Vec::new();
+    let mut granted_static_timestamps: BTreeMap<
+        (ObjectId, StaticAbilityId),
+        CharacteristicTimestamp,
+    > = BTreeMap::new();
     for bucket in CharacteristicBucket::ALL {
         if matches!(
             bucket,
@@ -599,6 +614,23 @@ pub(crate) fn evaluate(
             .filter(|(_, instance)| instance.contains_bucket(bucket))
             .map(|(key, instance)| (*key, *instance))
             .collect();
+        for (source, timestamp, ability) in &granted_static_storage {
+            let key = EffectInstanceKey::Static {
+                source: *source,
+                ability: ability.id(),
+            };
+            let inst = Instance {
+                key,
+                timestamp: *timestamp,
+                origin: InstanceOrigin::Static {
+                    source: *source,
+                    ability,
+                },
+            };
+            if inst.contains_bucket(bucket) {
+                remaining.insert(key, inst);
+            }
+        }
         while !remaining.is_empty() {
             let generated: BTreeMap<_, _> = remaining
                 .iter()
@@ -627,7 +659,13 @@ pub(crate) fn evaluate(
                         .keys()
                         .filter_map(|id| objects.get(id).cloned().map(|prev| (*id, prev)))
                         .collect();
-                    apply(b_comp, &mut objects, &world.state.speed);
+                    apply(
+                        b_comp,
+                        &mut objects,
+                        &world.state.speed,
+                        CharacteristicTimestamp(0),
+                        None,
+                    );
                     let mut err = None;
                     for (a_key, a) in &remaining {
                         if a_key == b_key {
@@ -688,7 +726,13 @@ pub(crate) fn evaluate(
                 {
                     *binding = PassBinding::Processed(component.affected.clone());
                 }
-                apply(component, &mut objects, &world.state.speed);
+                apply(
+                    component,
+                    &mut objects,
+                    &world.state.speed,
+                    timestamps[&selection.chosen],
+                    Some(&mut granted_static_timestamps),
+                );
                 trace.applied.push(AppliedComponent {
                     key: component.key,
                     bucket,
@@ -697,6 +741,94 @@ pub(crate) fn evaluate(
                 });
             }
             remaining.remove(&selection.chosen);
+        }
+        if bucket == CharacteristicBucket::Abilities {
+            for &id in &battlefield {
+                let Some(obj) = objects.get(&id) else {
+                    continue;
+                };
+                let host_ts = world
+                    .state
+                    .object_timestamp(id)
+                    .unwrap_or(CharacteristicTimestamp(0));
+                for ability in &obj.printed_text.additional_battlefield_abilities {
+                    if super::world_eval::is_granted_static_id(ability.id())
+                        && obj
+                            .abilities
+                            .additional_battlefield_abilities
+                            .contains(&ability.id())
+                        && matches!(ability, StaticContinuousAbility::Battlefield { .. })
+                    {
+                        // CR 613.7b: a granted static ability's timestamp is the later of the
+                        // host permanent's timestamp and the granting effect's timestamp.
+                        let granter_ts = granted_static_timestamps
+                            .get(&(id, ability.id()))
+                            .copied()
+                            .unwrap_or(CharacteristicTimestamp(0));
+                        let effective_ts = host_ts.max(granter_ts);
+                        let key = EffectInstanceKey::Static {
+                            source: id,
+                            ability: ability.id(),
+                        };
+                        trace
+                            .bindings
+                            .entry(key)
+                            .or_insert(PassBinding::NotProcessed);
+                        granted_static_storage.push((id, effective_ts, ability.clone()));
+                    }
+                }
+            }
+            let mut granted_abilities: Vec<_> = granted_static_storage
+                .iter()
+                .filter_map(|(source, timestamp, ability)| {
+                    let key = EffectInstanceKey::Static {
+                        source: *source,
+                        ability: ability.id(),
+                    };
+                    let inst = Instance {
+                        key,
+                        timestamp: *timestamp,
+                        origin: InstanceOrigin::Static {
+                            source: *source,
+                            ability,
+                        },
+                    };
+                    inst.contains_bucket(CharacteristicBucket::Abilities)
+                        .then_some(inst)
+                })
+                .collect();
+            granted_abilities.sort_by_key(|inst| (inst.timestamp, inst.key));
+            for inst in granted_abilities {
+                let component = generate(
+                    world,
+                    inst,
+                    CharacteristicBucket::Abilities,
+                    &objects,
+                    &battlefield,
+                    &trace.bindings,
+                    world.name_rules,
+                )?;
+                if component.present {
+                    if let Some(binding) = trace.bindings.get_mut(&component.key)
+                        && matches!(binding, PassBinding::NotProcessed)
+                    {
+                        *binding = PassBinding::Processed(component.affected.clone());
+                    }
+                    apply(
+                        &component,
+                        &mut objects,
+                        &world.state.speed,
+                        inst.timestamp,
+                        None,
+                    );
+                    trace.applied.push(AppliedComponent {
+                        key: component.key,
+                        bucket: CharacteristicBucket::Abilities,
+                        affected: component.affected.clone(),
+                        generated: component.generated.clone(),
+                    });
+                }
+            }
         }
         if bucket == CharacteristicBucket::ModifyPT {
             for object in &battlefield {
@@ -1229,7 +1361,13 @@ fn apply_definitions(
             component.key,
             PassBinding::Processed(component.affected.clone()),
         );
-        apply(&component, objects, &world.state.speed);
+        apply(
+            &component,
+            objects,
+            &world.state.speed,
+            CharacteristicTimestamp(0),
+            None,
+        );
         trace.applied.push(AppliedComponent {
             key: component.key,
             bucket,
@@ -1324,16 +1462,85 @@ fn select_affected(
         }
         counts
     });
-    battlefield
-        .iter()
-        .copied()
+    let zone_seat_matches =
+        |sel: ControllerSelector, seat: SeatId, object: &ObjectCharacteristics| -> bool {
+            match sel {
+                ControllerSelector::Any => true,
+                ControllerSelector::SourceController
+                | ControllerSelector::OwnerIsSourceController => seat == controller,
+                ControllerSelector::Opponents | ControllerSelector::OwnerIsOpponent => {
+                    seat != controller
+                }
+                ControllerSelector::EnchantedPlayer => objects.get(&source).is_some_and(|aura| {
+                    aura.attached_to == Some(crate::targets::TargetRef::Player(seat))
+                }),
+                ControllerSelector::SourceItself => object.object == source,
+                ControllerSelector::SelfAtMaxSpeed => {
+                    object.object == source && object.controller_speed == 4
+                }
+                ControllerSelector::SourcePair => false,
+            }
+        };
+    let candidates: Vec<ObjectId> = match selector.zone_scope {
+        SelectorZoneScope::Battlefield => battlefield.iter().copied().collect(),
+        SelectorZoneScope::Hand(owner_sel) => objects
+            .values()
+            .filter(|o| {
+                matches!(o.zone, ObjectZone::Hand(seat) if zone_seat_matches(owner_sel, seat, o))
+            })
+            .map(|o| o.object)
+            .collect(),
+        SelectorZoneScope::Graveyard(owner_sel) => objects
+            .values()
+            .filter(|o| {
+                matches!(
+                    o.zone,
+                    ObjectZone::Graveyard(seat) if zone_seat_matches(owner_sel, seat, o)
+                )
+            })
+            .map(|o| o.object)
+            .collect(),
+        SelectorZoneScope::Library(owner_sel) => objects
+            .values()
+            .filter(|o| {
+                matches!(o.zone, ObjectZone::Library(seat) if zone_seat_matches(owner_sel, seat, o))
+            })
+            .map(|o| o.object)
+            .collect(),
+        SelectorZoneScope::Exile(owner_sel) => objects
+            .values()
+            .filter(|o| o.zone == ObjectZone::Exile && zone_seat_matches(owner_sel, o.owner, o))
+            .map(|o| o.object)
+            .collect(),
+    };
+    let any_of_union: Option<BTreeSet<ObjectId>> = (!selector.any_of.is_empty()).then(|| {
+        selector
+            .any_of
+            .iter()
+            .flat_map(|branch| {
+                select_affected(
+                    branch,
+                    source,
+                    controller,
+                    objects,
+                    battlefield,
+                    name_rules,
+                    combat,
+                    state,
+                )
+            })
+            .collect()
+    });
+    candidates
+        .into_iter()
         .filter(|id| {
             let object = &objects[id];
-            (!selector.matches_source_entry_type
-                || objects
-                    .get(&source)
-                    .and_then(|object| object.entry_creature_type)
-                    .is_some_and(|kind| object.current_creature_subtypes.contains(&kind)))
+            any_of_union.as_ref().is_none_or(|set| set.contains(id))
+                && (!selector.matches_source_entry_type
+                    || objects
+                        .get(&source)
+                        .and_then(|object| object.entry_creature_type)
+                        .is_some_and(|kind| object.current_creature_subtypes.contains(&kind)))
                 && (!selector.exclude_auras
                     || !matches!(
                         object.attachment_kind,
@@ -1389,6 +1596,11 @@ fn select_affected(
                                 })
                         })
                     }),
+                    CombatSelector::AttackingChosenPlayer => {
+                        super::world_eval::selector_matches_attacking_chosen_player(
+                            *id, source, combat, state,
+                        )
+                    }
                 })
                 && (!selector.requires_untapped || object.tapped == Some(false))
                 && (!selector.requires_tapped || object.tapped == Some(true))
@@ -1549,6 +1761,13 @@ fn select_affected(
                             aura.attached_to == Some(crate::targets::TargetRef::Object(*id))
                                 && aura.has_type(CardType::Enchantment)
                         }))
+                && (!selector.enchanted_by_controller_aura
+                    || super::world_eval::selector_matches_enchanted_by_controller_aura(
+                        *id,
+                        controller,
+                        objects,
+                        battlefield,
+                    ))
                 && (!selector.forbids_enchanted
                     || !battlefield
                         .iter()
@@ -1715,35 +1934,49 @@ fn select_affected(
                     NameFilter::DifferentFromSource => objects.get(&source).is_some_and(|source| {
                         name_rules.different_from(&object.current_names, &[&source.current_names])
                     }),
+                    NameFilter::MatchesSourceChosenName => {
+                        super::world_eval::selector_matches_chosen_card_name(
+                            source, object, name_rules, state,
+                        )
+                    }
                 }
-                && match selector.controller {
-                    ControllerSelector::Any => true,
-                    ControllerSelector::SourceController => object.controller == Some(controller),
-                    ControllerSelector::Opponents => {
-                        object.controller.is_some_and(|owner| owner != controller)
-                    }
-                    ControllerSelector::EnchantedPlayer => object.controller.is_some_and(|owner| {
-                        objects.get(&source).is_some_and(|aura| {
-                            aura.attached_to == Some(crate::targets::TargetRef::Player(owner))
-                        })
-                    }),
-
-                    ControllerSelector::SourceItself => *id == source,
-                    ControllerSelector::SourcePair => {
-                        objects[&source].paired_with.is_some_and(|partner| {
-                            (*id == source || *id == partner)
-                                && objects[&source].is_creature()
-                                && battlefield.contains(&partner)
-                                && objects.get(&partner).is_some_and(|other| {
-                                    other.is_creature() && other.controller == Some(controller)
+                && if selector.zone_scope != SelectorZoneScope::Battlefield {
+                    zone_seat_matches(selector.controller, object.owner, object)
+                } else {
+                    match selector.controller {
+                        ControllerSelector::Any => true,
+                        ControllerSelector::SourceController => {
+                            object.controller == Some(controller)
+                        }
+                        ControllerSelector::Opponents => {
+                            object.controller.is_some_and(|owner| owner != controller)
+                        }
+                        ControllerSelector::EnchantedPlayer => {
+                            object.controller.is_some_and(|owner| {
+                                objects.get(&source).is_some_and(|aura| {
+                                    aura.attached_to
+                                        == Some(crate::targets::TargetRef::Player(owner))
                                 })
-                        })
+                            })
+                        }
+
+                        ControllerSelector::SourceItself => *id == source,
+                        ControllerSelector::SourcePair => {
+                            objects[&source].paired_with.is_some_and(|partner| {
+                                (*id == source || *id == partner)
+                                    && objects[&source].is_creature()
+                                    && battlefield.contains(&partner)
+                                    && objects.get(&partner).is_some_and(|other| {
+                                        other.is_creature() && other.controller == Some(controller)
+                                    })
+                            })
+                        }
+                        ControllerSelector::SelfAtMaxSpeed => {
+                            *id == source && object.controller_speed == 4
+                        }
+                        ControllerSelector::OwnerIsSourceController => object.owner == controller,
+                        ControllerSelector::OwnerIsOpponent => object.owner != controller,
                     }
-                    ControllerSelector::SelfAtMaxSpeed => {
-                        *id == source && object.controller_speed == 4
-                    }
-                    ControllerSelector::OwnerIsSourceController => object.owner == controller,
-                    ControllerSelector::OwnerIsOpponent => object.owner != controller,
                 }
                 && selector.owner.is_none_or(|owner| match owner {
                     OwnerSelector::SourceController => object.owner == controller,
@@ -2327,14 +2560,22 @@ fn numeric(
                     .values()
                     .filter(|card| {
                         card.zone == ObjectZone::Graveyard(controller)
-                            && card.printed_text.activated.iter().any(|ab| {
+                            && (card.printed_text.activated.iter().any(|ab| {
+                                card.abilities.activated.contains(&ab.id)
+                                    && matches!(
+                                        ab.source_cost,
+                                        crate::activated::SourceCost::HandDiscardSelf(
+                                            crate::activated::HandDiscardKeyword::Cycling
+                                        )
+                                    )
+                            }) || card.granted_activated.values().any(|ab| {
                                 matches!(
                                     ab.source_cost,
                                     crate::activated::SourceCost::HandDiscardSelf(
                                         crate::activated::HandDiscardKeyword::Cycling
                                     )
                                 )
-                            })
+                            }))
                     })
                     .count(),
             ),
@@ -2646,6 +2887,50 @@ fn static_land_subtype(
         }
     }
 }
+/// Evaluate live per-object `WhileTarget*` duration predicates against the current
+/// world snapshot (CR 611.2b). `watch` is `effect.condition_object.unwrap_or(obj_id)`.
+fn is_target_duration_active(
+    duration: ResolvedDuration,
+    watch: ObjectId,
+    world: CharacteristicWorld<'_>,
+    objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
+    battlefield: &BTreeSet<ObjectId>,
+) -> bool {
+    let on_battlefield = || {
+        world.cards.get(watch).is_some_and(|card| {
+            card.zone() == ObjectZone::Battlefield && world.cards.phased_out_under(watch).is_none()
+        })
+    };
+    match duration {
+        ResolvedDuration::WhileTargetHasCounter(kind) => {
+            on_battlefield()
+                && world
+                    .state
+                    .permanent_counter_count(watch, kind)
+                    .is_positive()
+        }
+        ResolvedDuration::WhileTargetEnchanted => {
+            on_battlefield()
+                && battlefield.iter().any(|aid| {
+                    objects.get(aid).is_some_and(|att| {
+                        att.attached_to == Some(crate::targets::TargetRef::Object(watch))
+                            && att.has_type(CardType::Enchantment)
+                            && matches!(
+                                att.attachment_kind,
+                                Some(crate::attachment::AttachmentKind::Aura(_))
+                            )
+                    })
+                })
+        }
+        ResolvedDuration::WhileTargetTapped => world.cards.get(watch).is_some_and(|card| {
+            card.zone() == ObjectZone::Battlefield
+                && world.cards.phased_out_under(watch).is_none()
+                && card.tapped() == Some(true)
+        }),
+        _ => true,
+    }
+}
+
 fn generate(
     world: CharacteristicWorld<'_>,
     instance: Instance<'_>,
@@ -2695,14 +2980,18 @@ fn generate(
             else {
                 return Err(CharacteristicInvariantError::NoEligibleComponent);
             };
-            let (controller, sentinel, locked_objects) = match instance.origin {
-                InstanceOrigin::EmblemStatic { emblem, .. } => {
-                    (emblem.controller, ObjectId::SENTINEL, None)
-                }
+            let (controller, sentinel, locked_objects, temp_duration) = match instance.origin {
+                InstanceOrigin::EmblemStatic { emblem, .. } => (
+                    emblem.controller,
+                    ObjectId::SENTINEL,
+                    None,
+                    ResolvedDuration::NoStatedDuration,
+                ),
                 InstanceOrigin::TemporaryStatic(temp) => (
                     temp.controller,
                     temp.source_object.unwrap_or(ObjectId::SENTINEL),
                     temp.locked_objects.as_ref(),
+                    temp.duration,
                 ),
                 _ => unreachable!(),
             };
@@ -2734,6 +3023,17 @@ fn generate(
                     );
                     if let Some(locked) = locked_objects {
                         selected.retain(|id| locked.contains(id));
+                    }
+                    if temp_duration.is_target_bound() {
+                        selected.retain(|&id| {
+                            is_target_duration_active(
+                                temp_duration,
+                                id,
+                                world,
+                                objects,
+                                battlefield,
+                            )
+                        });
                     }
                     selected
                 }
@@ -3057,6 +3357,9 @@ fn generate(
                         StaticPart::GrantRestriction(restriction) => {
                             ResolvedPart::GrantRestriction(restriction.clone())
                         }
+                        StaticPart::GrantStatic(ability) => {
+                            ResolvedPart::GrantStatic(ability.clone())
+                        }
                         StaticPart::InheritExiledCreatureAbilities
                         | StaticPart::InheritCounteredCreatureAbilities
                         | StaticPart::InheritZoneAbilities { .. } => {
@@ -3073,8 +3376,15 @@ fn generate(
             (affected, operation)
         }
         InstanceOrigin::Resolved(effect) => {
-            let affected: BTreeSet<_> =
-                effect.affected.intersection(battlefield).copied().collect();
+            let affected: BTreeSet<_> = effect
+                .affected
+                .intersection(battlefield)
+                .copied()
+                .filter(|&id| {
+                    let watch = effect.condition_object.unwrap_or(id);
+                    is_target_duration_active(effect.duration, watch, world, objects, battlefield)
+                })
+                .collect();
             let mut matching: Vec<ResolvedPart> = effect
                 .parts
                 .0
@@ -3621,6 +3931,9 @@ fn generate(
                         StaticPart::GrantRestriction(restriction) => {
                             ResolvedPart::GrantRestriction(restriction.clone())
                         }
+                        StaticPart::GrantStatic(ability) => {
+                            ResolvedPart::GrantStatic(ability.clone())
+                        }
                     });
                 }
                 match resolved_parts.len() {
@@ -3681,12 +3994,21 @@ fn apply(
     component: &GeneratedComponent,
     objects: &mut BTreeMap<ObjectId, ObjectCharacteristics>,
     speeds: &BTreeMap<SeatId, u8>,
+    granter_ts: CharacteristicTimestamp,
+    mut granted_ts: Option<&mut BTreeMap<(ObjectId, StaticAbilityId), CharacteristicTimestamp>>,
 ) {
     for (object, operation) in &component.generated {
         let Some(object) = objects.get_mut(object) else {
             continue;
         };
-        apply_part(component.key, operation, object, speeds);
+        apply_part(
+            component.key,
+            operation,
+            object,
+            speeds,
+            granter_ts,
+            granted_ts.as_deref_mut(),
+        );
     }
 }
 
@@ -3695,6 +4017,8 @@ fn apply_part(
     operation: &ResolvedPart,
     object: &mut ObjectCharacteristics,
     speeds: &BTreeMap<SeatId, u8>,
+    granter_ts: CharacteristicTimestamp,
+    mut granted_ts: Option<&mut BTreeMap<(ObjectId, StaticAbilityId), CharacteristicTimestamp>>,
 ) {
     match operation {
         // Fixed copy snapshots initialize the entire definition before
@@ -3702,7 +4026,14 @@ fn apply_part(
         ResolvedPart::Copy(_) => unreachable!("copy part reached a later characteristic layer"),
         ResolvedPart::CompoundAbilities(parts) => {
             for part in parts {
-                apply_part(key, part, object, speeds);
+                apply_part(
+                    key,
+                    part,
+                    object,
+                    speeds,
+                    granter_ts,
+                    granted_ts.as_deref_mut(),
+                );
             }
         }
         ResolvedPart::Control(controller) => {
@@ -3791,6 +4122,12 @@ fn apply_part(
         }
         ResolvedPart::GrantRestriction(restriction) => {
             object.granted_restrictions.push((**restriction).clone());
+        }
+        ResolvedPart::GrantStatic(ability) => {
+            let gid = super::world_eval::apply_granted_static_to_object(object, ability);
+            if let Some(map) = granted_ts {
+                map.insert((object.object, gid), granter_ts);
+            }
         }
         ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
             object.protection_exempt_attachments.insert(*source_id);

@@ -24,6 +24,7 @@ impl TriggerCauseMember {
             | TriggerRelated::AttackedAlone(id)
             | TriggerRelated::TargetedPermanent(id)
             | TriggerRelated::CounterSource(id)
+            | TriggerRelated::CounterDelta { object: id, .. }
             | TriggerRelated::StateTriggerSource(id)
             | TriggerRelated::Phased(id)
             | TriggerRelated::Mutated(id)
@@ -41,6 +42,30 @@ impl TriggerCauseMember {
             TriggerRelated::DeclaredSubtypeAttackers(ids) => ids.first().copied(),
             TriggerRelated::AttackGroup { creatures, .. } => creatures.first().copied(),
             _ => None,
+        }
+    }
+
+    /// Numeric event count carried by this trigger cause member (counters changed,
+    /// attackers declared in a batch, life/damage amount, or 1 for single-object events).
+    pub(crate) fn event_count(&self) -> spellwake_contracts::RulesInteger {
+        match &self.related {
+            TriggerRelated::CounterDelta { delta, .. } => delta.clone(),
+            TriggerRelated::DeclaredSubtypeAttackers(ids) => {
+                spellwake_contracts::RulesInteger::from_usize(ids.len())
+            }
+            TriggerRelated::AttackGroup { creatures, .. } => {
+                spellwake_contracts::RulesInteger::from_usize(creatures.len())
+            }
+            TriggerRelated::LifeChanged(change) => change.amount.clone(),
+            TriggerRelated::DamageDealtToPermanent { amount, .. }
+            | TriggerRelated::CombatDamageToPlayer { amount, .. }
+            | TriggerRelated::CombatDamageToPlaneswalker { amount, .. }
+            | TriggerRelated::SubtypeCombatDamage { amount, .. }
+            | TriggerRelated::AttachedCreatureDamaged { amount, .. }
+            | TriggerRelated::DamageToOpponent { amount, .. }
+            | TriggerRelated::DamageReceived { amount, .. }
+            | TriggerRelated::ReflexiveDiscardDamage { amount } => amount.clone(),
+            _ => 1.into(),
         }
     }
 }

@@ -56,6 +56,7 @@ import {
 } from "./casting";
 import { DamagePills, DamageSources, useDamage } from "./damage";
 import { MatchStack, useStackReading } from "./stack";
+import { evaluateConnectionHeartbeat } from "../../match/connection-heartbeat";
 import {
   applyPriorityShortcut,
   createInitialPriorityState,
@@ -1074,6 +1075,31 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
         : priorityShortcuts.yieldMode === "smart_eot"
           ? "Yield EOT (Esc to cancel)"
           : null;
+  // Live server-clock heartbeat so a silent socket freeze never looks like opponent slow-play.
+  const [lastServerSyncAtMs, setLastServerSyncAtMs] = useState<number>(() =>
+    Date.now(),
+  );
+  const [heartbeatNowMs, setHeartbeatNowMs] = useState<number>(() =>
+    Date.now(),
+  );
+  useEffect(() => {
+    const now = Date.now();
+    setLastServerSyncAtMs(now);
+    setHeartbeatNowMs(now);
+  }, [source.snapshot, source.connectionState]);
+  useEffect(() => {
+    if (result || source.connectionState === "ended") return;
+    const timer = window.setInterval(() => {
+      setHeartbeatNowMs(Date.now());
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [result, source.connectionState]);
+  const heartbeat = evaluateConnectionHeartbeat(
+    source.connectionState,
+    lastServerSyncAtMs,
+    heartbeatNowMs,
+  );
+
   // The chat and the band want the same part of a small screen. The chat is
   // the one being used, so the result waits in the turn panel beside it.
   const bandShown = result !== null && resultRaised && !chatOpen;
@@ -1227,13 +1253,25 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                 phaseLabel={phaseInfo.label}
               />
             )}
-            {source.connectionState !== "live" && !result && (
-              <span className={s.statusBadge} role="status">
-                {source.connectionState === "reconnecting"
-                  ? "Reconnecting…"
-                  : source.connectionState === "ended"
-                    ? "Ended"
-                    : "Connecting…"}
+            {!result && (
+              <span
+                className={s.statusBadge}
+                role="status"
+                data-heartbeat={
+                  heartbeat.isWarning
+                    ? "warning"
+                    : heartbeat.status === "live"
+                      ? "live"
+                      : "neutral"
+                }
+                title={
+                  heartbeat.isWarning
+                    ? "Server clock sync is delayed or reconnecting."
+                    : "Connected to authoritative server match clock."
+                }
+              >
+                <span className={s.heartbeatDot} aria-hidden="true" />
+                {heartbeat.label}
               </span>
             )}
             {!result && viewerPlayer && viewerPlayer.manaPool.length > 0 && (

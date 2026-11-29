@@ -522,8 +522,13 @@ impl EffectWindow {
                         })
                         || matches!(
                             &spell.printed_text.conditional_cost,
-                            Some(crate::program::ConditionalCastCost::Alternative { extra, .. })
-                                if !extra.is_empty()
+                            Some(
+                                crate::program::ConditionalCastCost::Alternative { extra, .. }
+                                    | crate::program::ConditionalCastCost::EvokeExtra {
+                                        extra_costs: extra,
+                                        ..
+                                    }
+                            ) if !extra.is_empty()
                         ) =>
                 {
                     continue;
@@ -1211,11 +1216,21 @@ impl EffectWindow {
             return Ok(());
         };
         let mut supplementary = Vec::new();
-        if stack_entry.paid_conditional_cost()
-            && let Some(crate::program::ConditionalCastCost::Alternative { extra, .. }) =
-                &program.conditional_cost
-        {
-            supplementary.extend(extra.iter().cloned());
+        if stack_entry.paid_conditional_cost() {
+            match &program.conditional_cost {
+                Some(crate::program::ConditionalCastCost::Alternative { extra, .. }) => {
+                    supplementary.extend(extra.iter().cloned());
+                }
+                Some(crate::program::ConditionalCastCost::EvokeExtra { extra_costs, .. }) => {
+                    supplementary.extend(
+                        extra_costs
+                            .iter()
+                            .filter(|c| casting::evoke_hybrid_symbol(c).is_none())
+                            .cloned(),
+                    );
+                }
+                _ => {}
+            }
         }
         for &index in stack_entry.kicker_choices().keys() {
             if let Some(crate::program::AdditionalCastCost::KickerExtra { extra, .. }) =

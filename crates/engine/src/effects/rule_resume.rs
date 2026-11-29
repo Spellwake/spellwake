@@ -1291,8 +1291,17 @@ impl EffectWindow {
                 if matches!(
                     next.current_instruction()?,
                     Instruction::StackOp(spec)
-                        if matches!(spec.op, crate::toolbox::StackOpKind::CopyOnCast(_))
-                ) {
+                        if matches!(
+                            spec.op,
+                            crate::toolbox::StackOpKind::CopyOnCast(_)
+                                | crate::toolbox::StackOpKind::Copy {
+                                    interactive_retarget: true,
+                                    ability_mode: false,
+                                    ..
+                                }
+                        )
+                ) && next.copying_original(entry.id()).is_some()
+                {
                     next.add_copy_choice(entry.id(), actor, choice)?;
                     return next.progress_rules(
                         journal,

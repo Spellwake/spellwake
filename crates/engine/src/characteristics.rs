@@ -128,6 +128,9 @@ pub(crate) struct CharacteristicState {
     pub(crate) suspend_haste:
         BTreeMap<ObjectId, (crate::priority::SeatId, Option<ContinuousEffectId>)>,
     pub(crate) foretold: BTreeMap<ObjectId, u64>,
+    /// Generic mana discount locked when a card was foretold via a granted foretell ability
+    /// (CR 702.143a, e.g. Dream Devourer).
+    pub(crate) foretold_granted_discount: BTreeMap<ObjectId, u8>,
     pub(crate) saddled: BTreeSet<ObjectId>,
     pub(crate) upkeep_cuts:
         Option<BTreeMap<crate::priority::SeatId, crate::object_identity::ControlEpoch>>,
@@ -248,6 +251,7 @@ pub(crate) struct CharacteristicState {
     pub(crate) imprinted_cards: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) ability_donors_in_exile: BTreeMap<ObjectId, Vec<ObjectId>>,
     pub(crate) linked_exiles: BTreeMap<ObjectId, Vec<ObjectId>>,
+    pub(crate) granted_suspend: BTreeSet<ObjectId>,
     pub(crate) chosen_entry_players: BTreeMap<ObjectId, [crate::priority::SeatId; 2]>,
     pub(crate) entry_color_choices: BTreeMap<ObjectId, Color>,
     pub(crate) entry_option_choices: BTreeMap<ObjectId, u8>,
@@ -330,6 +334,7 @@ impl Default for CharacteristicState {
             paired_creatures: BTreeMap::new(),
             saddled: BTreeSet::new(),
             foretold: BTreeMap::new(),
+            foretold_granted_discount: BTreeMap::new(),
             suspend_haste: BTreeMap::new(),
             upkeep_cuts: None,
             speed: BTreeMap::new(),
@@ -415,6 +420,7 @@ impl Default for CharacteristicState {
             imprinted_cards: BTreeMap::new(),
             ability_donors_in_exile: BTreeMap::new(),
             linked_exiles: BTreeMap::new(),
+            granted_suspend: BTreeSet::new(),
             chosen_entry_players: BTreeMap::new(),
             entry_color_choices: BTreeMap::new(),
             entry_option_choices: BTreeMap::new(),
@@ -523,6 +529,146 @@ impl CharacteristicState {
         }
         Some((original, None))
     }
+    /// World-aware copiable definition check that also enforces live `ResolvedDuration`
+    /// predicates (such as `WhileTargetTapped` on Zygon Infiltrator) on Layer 1 copy effects.
+    pub(crate) fn copiable_definition_in_world<'a>(
+        &'a self,
+        physical: &'a crate::object_identity::GameObject,
+        cards: &GameObjects,
+        programs: &'a BTreeMap<CardId, crate::program::Program>,
+    ) -> Option<(&'a crate::program::Program, Option<CharacteristicTimestamp>)> {
+        let original = physical.base_program(programs)?;
+        if physical.zone() == ObjectZone::Exile && self.foretold.contains_key(&physical.id()) {
+            return self.copiable_definition(physical, programs);
+        }
+
+        if let Some(kind) = physical.face_down() {
+            return Some((kind.definition(), None));
+        }
+
+        if physical.zone() == ObjectZone::Battlefield
+            && let Some((program, timestamp)) =
+                self.copied_definition_in_world(physical.id(), cards, programs)
+        {
+            return Some((program, Some(timestamp)));
+        }
+        if physical.zone() == ObjectZone::Battlefield
+            && let Some(program) = self.entry_copies.get(&physical.id())
+        {
+            return Some((
+                program.as_ref(),
+                self.object_timestamps.get(&physical.id()).copied(),
+            ));
+        }
+        Some((original, None))
+    }
+
+    pub(crate) fn is_copy_effect_live_in_world(
+        &self,
+        effect: &ResolvedContinuousEffect,
+        object: ObjectId,
+        cards: &GameObjects,
+        programs: &BTreeMap<CardId, crate::program::Program>,
+    ) -> bool {
+        let watch = effect.condition_object.unwrap_or(object);
+        match effect.duration {
+            ResolvedDuration::WhileSourceOnBattlefield { source } => {
+                cards.get(source).is_some_and(|card| {
+                    card.zone() == ObjectZone::Battlefield
+                        && cards.phased_out_under(source).is_none()
+                })
+            }
+            ResolvedDuration::WhileSourceTapped { source } => {
+                cards.get(source).is_some_and(|card| {
+                    card.zone() == ObjectZone::Battlefield
+                        && cards.phased_out_under(source).is_none()
+                        && card.tapped() == Some(true)
+                })
+            }
+            ResolvedDuration::WhileSourceControlled {
+                source,
+                controller,
+                epoch,
+            } => cards.get(source).is_some_and(|card| {
+                card.zone() == ObjectZone::Battlefield
+                    && cards.phased_out_under(source).is_none()
+                    && card.control_epoch() == Some(epoch)
+                    && card.controller() == Some(controller)
+            }),
+            ResolvedDuration::WhileSourceControlledAndTapped {
+                source,
+                controller,
+                epoch,
+            } => cards.get(source).is_some_and(|card| {
+                card.zone() == ObjectZone::Battlefield
+                    && cards.phased_out_under(source).is_none()
+                    && card.control_epoch() == Some(epoch)
+                    && card.controller() == Some(controller)
+                    && card.tapped() == Some(true)
+            }),
+            ResolvedDuration::WhileTargetHasCounter(kind) => {
+                cards.get(watch).is_some_and(|card| {
+                    card.zone() == ObjectZone::Battlefield
+                        && cards.phased_out_under(watch).is_none()
+                }) && self.permanent_counter_count(watch, kind).is_positive()
+            }
+            ResolvedDuration::WhileTargetTapped => cards.get(watch).is_some_and(|card| {
+                card.zone() == ObjectZone::Battlefield
+                    && cards.phased_out_under(watch).is_none()
+                    && card.tapped() == Some(true)
+            }),
+            ResolvedDuration::WhileTargetEnchanted => {
+                cards.get(watch).is_some_and(|card| {
+                    card.zone() == ObjectZone::Battlefield
+                        && cards.phased_out_under(watch).is_none()
+                }) && self.attachments.iter().any(|(&att, host)| {
+                    *host == crate::targets::TargetRef::Object(watch)
+                        && cards.get(att).is_some_and(|card| {
+                            card.zone() == ObjectZone::Battlefield
+                                && cards.phased_out_under(att).is_none()
+                                && (self.bestowed_auras.contains_key(&att)
+                                    || card
+                                        .base_program(programs)
+                                        .and_then(crate::program::Program::permanent)
+                                        .and_then(|perm| perm.attachment)
+                                        .is_some_and(|kind| {
+                                            matches!(
+                                                kind,
+                                                crate::attachment::AttachmentKind::Aura(_)
+                                            )
+                                        }))
+                        })
+                })
+            }
+            _ => true,
+        }
+    }
+
+    /// World-aware last active Layer 1 copy snapshot and its creating timestamp.
+    pub(crate) fn copied_definition_in_world(
+        &self,
+        object: ObjectId,
+        cards: &GameObjects,
+        programs: &BTreeMap<CardId, crate::program::Program>,
+    ) -> Option<(&crate::program::Program, CharacteristicTimestamp)> {
+        self.resolved
+            .values()
+            .filter(|effect| {
+                effect.affected.contains(&object)
+                    && self.is_copy_effect_live_in_world(effect, object, cards, programs)
+            })
+            .filter_map(|effect| match effect.parts.0.as_slice() {
+                [ResolvedPart::Copy(program)] => Some((
+                    self.mutated_copies
+                        .get(&(object, effect.id))
+                        .map_or(program.as_ref(), |(merged, _)| merged),
+                    effect.timestamp,
+                )),
+                _ => None,
+            })
+            .max_by_key(|(_, timestamp)| *timestamp)
+    }
+
     /// Last independent layer-1 snapshot and its creating timestamp. The caller
     /// supplies a live battlefield incarnation; no donor reference is retained.
     pub(crate) fn copied_definition(
@@ -837,10 +983,40 @@ impl CharacteristicState {
         self.add_effect_for_objects(creator, BTreeSet::from([target]), parts, duration)
     }
 
+    // Wired by toolbox_exec.rs BecomeCopy during integration.
+    #[allow(dead_code)]
+    pub(crate) fn add_effect_with_condition(
+        &mut self,
+        creator: StackEntryId,
+        target: ObjectId,
+        condition_object: Option<ObjectId>,
+        parts: ResolvedParts,
+        duration: ResolvedDuration,
+    ) -> Result<ResolvedContinuousEffect, CharacteristicsError> {
+        self.add_effect_for_objects_with_condition(
+            creator,
+            BTreeSet::from([target]),
+            condition_object,
+            parts,
+            duration,
+        )
+    }
+
     pub(crate) fn add_effect_for_objects(
         &mut self,
         creator: StackEntryId,
         affected: BTreeSet<ObjectId>,
+        parts: ResolvedParts,
+        duration: ResolvedDuration,
+    ) -> Result<ResolvedContinuousEffect, CharacteristicsError> {
+        self.add_effect_for_objects_with_condition(creator, affected, None, parts, duration)
+    }
+
+    pub(crate) fn add_effect_for_objects_with_condition(
+        &mut self,
+        creator: StackEntryId,
+        affected: BTreeSet<ObjectId>,
+        condition_object: Option<ObjectId>,
         mut parts: ResolvedParts,
         duration: ResolvedDuration,
     ) -> Result<ResolvedContinuousEffect, CharacteristicsError> {
@@ -864,6 +1040,7 @@ impl CharacteristicState {
             affected,
             parts,
             duration,
+            condition_object,
         };
         self.resolved.insert(id, effect.clone());
         self.next_effect = next_effect;
@@ -984,6 +1161,24 @@ impl CharacteristicState {
     ) -> Vec<ContinuousEffectId> {
         self.clear_extra_turn_history();
         self.expire_effects_matching(|duration| duration.expires_at_turn_start(active, turn))
+    }
+
+    // Wired by lifecycle_flow.rs step-entry expiry during integration.
+    #[allow(dead_code)]
+    pub(crate) fn expire_at_end_step_start(
+        &mut self,
+        active: crate::priority::SeatId,
+    ) -> Vec<ContinuousEffectId> {
+        self.expire_effects_matching(|duration| duration.expires_at_end_step_start(active))
+    }
+
+    // Wired by lifecycle_flow.rs step-entry expiry during integration.
+    #[allow(dead_code)]
+    pub(crate) fn expire_at_upkeep_start(
+        &mut self,
+        active: crate::priority::SeatId,
+    ) -> Vec<ContinuousEffectId> {
+        self.expire_effects_matching(|duration| duration.expires_at_upkeep_start(active))
     }
 
     pub(crate) fn expire_at_skipped_turns(
@@ -1116,15 +1311,65 @@ impl CharacteristicState {
                 _ => true,
             }
         };
+        let target_still_ok = |duration: ResolvedDuration, watch: ObjectId| -> bool {
+            let on_bf = cards.get(watch).is_some_and(|card| {
+                card.zone() == crate::object_identity::ObjectZone::Battlefield
+                    && cards.phased_out_under(watch).is_none()
+            });
+            match duration {
+                ResolvedDuration::WhileTargetHasCounter(kind) => {
+                    on_bf
+                        && evaluated
+                            .get(watch)
+                            .is_some_and(|obj| obj.present_counter_kinds.contains(&kind))
+                }
+                ResolvedDuration::WhileTargetEnchanted => {
+                    on_bf
+                        && evaluated.objects.values().any(|att| {
+                            att.zone == crate::object_identity::ObjectZone::Battlefield
+                                && att.attached_to == Some(crate::targets::TargetRef::Object(watch))
+                                && att.has_type(CardType::Enchantment)
+                                && matches!(
+                                    att.attachment_kind,
+                                    Some(crate::attachment::AttachmentKind::Aura(_))
+                                )
+                        })
+                }
+                ResolvedDuration::WhileTargetTapped => {
+                    on_bf
+                        && cards
+                            .get(watch)
+                            .is_some_and(|card| card.tapped() == Some(true))
+                }
+                _ => true,
+            }
+        };
         self.resolved.retain(|id, effect| {
-            let keep = still_ok(effect.duration);
+            let mut keep = still_ok(effect.duration);
+            if keep && effect.duration.is_target_bound() {
+                let cond_obj = effect.condition_object;
+                effect
+                    .affected
+                    .retain(|&obj| target_still_ok(effect.duration, cond_obj.unwrap_or(obj)));
+                keep = !effect.affected.is_empty();
+            }
             if !keep {
                 expired.push(*id);
             }
             keep
         });
-        self.temporary_statics
-            .retain(|_, temp| still_ok(temp.duration));
+        self.temporary_statics.retain(|_, temp| {
+            if !still_ok(temp.duration) {
+                return false;
+            }
+            if temp.duration.is_target_bound()
+                && let Some(locked) = &mut temp.locked_objects
+            {
+                locked.retain(|&obj| target_still_ok(temp.duration, obj));
+                return !locked.is_empty();
+            }
+            true
+        });
         expired
     }
 

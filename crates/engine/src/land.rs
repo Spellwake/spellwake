@@ -73,6 +73,8 @@ pub enum EntryTap {
     ChooseColorExcept(ManaType),
     /// Choose a creature type as this permanent enters, without changing its tapped status.
     ChooseCreatureType,
+    /// Choose any card name as this permanent enters, without changing its tapped status.
+    ChooseCardName,
     /// Choose a name using the source-qualified nonland card catalogue.
     ChooseNonlandCardName,
     /// Choose an opponent as this permanent enters, without changing its tapped status.

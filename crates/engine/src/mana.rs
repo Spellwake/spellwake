@@ -339,6 +339,8 @@ pub struct CastManaSummary {
     pub squad_count: u8,
     /// Indices of printed kicker costs that were paid at least once when casting this spell.
     pub kicker_indices_paid: BTreeSet<usize>,
+    /// Value of X chosen when casting this spell, carried to ETB triggers (CR 107.3m).
+    pub chosen_x: Option<RulesInteger>,
 }
 impl Default for CastManaSummary {
     fn default() -> Self {
@@ -361,6 +363,7 @@ impl Default for CastManaSummary {
             additional_cost_paid: false,
             squad_count: 0,
             kicker_indices_paid: BTreeSet::new(),
+            chosen_x: None,
         }
     }
 }
@@ -440,7 +443,7 @@ pub enum ManaSpellKeyword {
 }
 
 /// One conjunctive spell-matching clause inside a [`ManaSpendPredicate`].
-#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SpellManaClause {
     pub card_type: Option<crate::program::CardType>,
     pub exclude_card_type: Option<crate::program::CardType>,
@@ -456,6 +459,115 @@ pub struct SpellManaClause {
     pub cast_mode: Option<SpellCastMode>,
     pub no_abilities: bool,
     pub min_mana_value: Option<u8>,
+    pub max_mana_value: Option<u8>,
+}
+
+impl SpellManaClause {
+    /// Convert this conjunctive spell clause into an [`crate::program::ObjectClause`].
+    ///
+    /// Returns `None` if the clause uses cast-mode, keyword, or color-count predicates
+    /// that cannot be faithfully expressed on [`crate::program::ObjectClause`].
+    #[must_use]
+    pub fn to_object_clause(self) -> Option<crate::program::ObjectClause> {
+        use crate::{
+            characteristics::Color,
+            program::{
+                CardTypeMask, ColorMask, ManaValueFilter, ObjectClause, ObjectColorFilter,
+                SubtypeFilter, SupertypeMask,
+            },
+        };
+
+        if self.keyword.is_some() || self.cast_mode.is_some() || self.no_abilities {
+            return None;
+        }
+        let mut clause = ObjectClause::any();
+        if let Some(ct) = self.card_type {
+            clause.any_types = CardTypeMask::from_card_type(ct);
+        }
+        if let Some(ex) = self.exclude_card_type {
+            clause.forbidden_types = CardTypeMask::from_card_type(ex);
+        }
+        if let Some(st) = self.supertype {
+            clause.required_supertypes = SupertypeMask::from_supertype(st);
+        }
+
+        let mut subtype: Option<SubtypeFilter> = None;
+        let mut set_subtype = |next: SubtypeFilter| -> Option<()> {
+            if subtype.replace(next).is_some() {
+                return None;
+            }
+            Some(())
+        };
+        if let Some(ct) = self.creature_type {
+            set_subtype(SubtypeFilter::Has(ct))?;
+        }
+        if let Some(at) = self.artifact_subtype {
+            set_subtype(SubtypeFilter::Artifact(at))?;
+        }
+        if let Some(et) = self.enchantment_subtype {
+            set_subtype(SubtypeFilter::Enchantment(et))?;
+        }
+        if let Some(pt) = self.planeswalker_subtype {
+            set_subtype(SubtypeFilter::Planeswalker(pt))?;
+        }
+        if let Some(st) = self.spell_subtype {
+            set_subtype(SubtypeFilter::Spell(st))?;
+        }
+        if self.is_aura {
+            set_subtype(SubtypeFilter::Aura)?;
+        }
+        if let Some(sub) = subtype {
+            clause.subtypes = sub;
+        }
+
+        if let Some(rule) = self.color_rule {
+            clause.color = match rule {
+                SpellColorRule::Colorless => ObjectColorFilter::Colorless,
+                SpellColorRule::Colored => ObjectColorFilter::Colored,
+                SpellColorRule::ExactColor(c) => ObjectColorFilter::has(c),
+                SpellColorRule::MonocoloredOf(c) => {
+                    let none_of = match c {
+                        Color::White => ColorMask::BLUE
+                            .union(ColorMask::BLACK)
+                            .union(ColorMask::RED)
+                            .union(ColorMask::GREEN),
+                        Color::Blue => ColorMask::WHITE
+                            .union(ColorMask::BLACK)
+                            .union(ColorMask::RED)
+                            .union(ColorMask::GREEN),
+                        Color::Black => ColorMask::WHITE
+                            .union(ColorMask::BLUE)
+                            .union(ColorMask::RED)
+                            .union(ColorMask::GREEN),
+                        Color::Red => ColorMask::WHITE
+                            .union(ColorMask::BLUE)
+                            .union(ColorMask::BLACK)
+                            .union(ColorMask::GREEN),
+                        Color::Green => ColorMask::WHITE
+                            .union(ColorMask::BLUE)
+                            .union(ColorMask::BLACK)
+                            .union(ColorMask::RED),
+                    };
+                    ObjectColorFilter::Mask {
+                        any_of: ColorMask::from_color(c),
+                        none_of,
+                    }
+                }
+                SpellColorRule::Multicolored => ObjectColorFilter::Multicolored,
+                SpellColorRule::ExactColorCount(_) => return None,
+            };
+        }
+
+        clause.mana_value = match (self.min_mana_value, self.max_mana_value) {
+            (None, None) => ManaValueFilter::Any,
+            (Some(min), None) => ManaValueFilter::AtLeast(u32::from(min)),
+            (None, Some(max)) => ManaValueFilter::AtMost(u32::from(max)),
+            (Some(min), Some(max)) if min == max => ManaValueFilter::Equal(u32::from(min)),
+            (Some(_), Some(_)) => return None,
+        };
+
+        Some(clause)
+    }
 }
 
 /// Ability-kind predicate inside an [`AbilityManaClause`].
@@ -485,6 +597,148 @@ pub enum ManaSpecialAction {
     CumulativeUpkeep,
 }
 
+impl ManaSpecialAction {
+    /// Every special action variant recognized by mana spending rules.
+    pub const ALL: [Self; 5] = [
+        Self::Foretell,
+        Self::TurnFaceUp,
+        Self::TurnCreatureFaceUp,
+        Self::UnlockDoor,
+        Self::CumulativeUpkeep,
+    ];
+}
+
+/// Action triggered when floating mana carrying a [`ManaSpendRider`] is spent on a matching spell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ManaSpendRiderKind {
+    CommanderEntryCounters,
+    SharedCommanderTypeScry,
+    CantBeCountered,
+    GrantKeyword {
+        keyword: crate::characteristics::KeywordAbility,
+        until_end_of_turn: bool,
+    },
+    GrantRiot,
+    EntryPlusOneCounters {
+        amount: u8,
+    },
+    EntryPlusOneAndHexproofUntilNextTurn,
+    CastDraw {
+        amount: u8,
+    },
+    CastGainLife {
+        amount: u8,
+    },
+    CastScry {
+        amount: u8,
+    },
+    CastCopySpell,
+    ExileOnResolveLinked,
+}
+
+/// Ordered, `BTreeMap`-safe mana spending rider carried inside [`ManaSpendPredicate`]
+/// when produced through [`crate::program::EffectManaYield`].
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ManaSpendRider {
+    /// DNF spell clauses that trigger this rider when the mana is spent to cast a matching spell.
+    /// Empty means any spell (or commander-scoped for commander-specific kinds).
+    pub spell_clauses: Vec<SpellManaClause>,
+    /// Effect applied when spent on a matching spell.
+    pub kind: ManaSpendRiderKind,
+}
+
+impl ManaSpendRider {
+    /// Sort and deduplicate spell clauses so identical riders compare equal as map keys.
+    pub fn canonicalize(&mut self) {
+        self.spell_clauses.sort();
+        self.spell_clauses.dedup();
+    }
+
+    /// Convert this ordered rider into a runtime [`ManaSpendEffect`].
+    #[must_use]
+    pub fn to_spend_effect(&self) -> Option<ManaSpendEffect> {
+        use crate::program::{ObjectClause, ObjectFilter};
+
+        match self.kind {
+            ManaSpendRiderKind::CommanderEntryCounters => {
+                return self
+                    .spell_clauses
+                    .is_empty()
+                    .then_some(ManaSpendEffect::CommanderEntryCounters);
+            }
+            ManaSpendRiderKind::SharedCommanderTypeScry => {
+                return self
+                    .spell_clauses
+                    .is_empty()
+                    .then_some(ManaSpendEffect::SharedCommanderTypeScry);
+            }
+            _ => {}
+        }
+
+        let filter = match self.spell_clauses.as_slice() {
+            [] => ObjectFilter::any(),
+            [a] => ObjectFilter::Clause(a.to_object_clause()?),
+            [a, b] => ObjectFilter::Either(a.to_object_clause()?, b.to_object_clause()?),
+            many if many.len() <= 4 => {
+                let mut clauses = [ObjectClause::any(); 4];
+                for (dst, src) in clauses.iter_mut().zip(many.iter()) {
+                    *dst = src.to_object_clause()?;
+                }
+                let len = u8::try_from(many.len()).ok()?;
+                ObjectFilter::AnyOf { clauses, len }
+            }
+            _ => return None,
+        };
+
+        match self.kind {
+            ManaSpendRiderKind::CantBeCountered => Some(ManaSpendEffect::CantBeCountered(filter)),
+            ManaSpendRiderKind::GrantKeyword {
+                keyword,
+                until_end_of_turn,
+            } => Some(ManaSpendEffect::GrantKeyword {
+                filter,
+                keyword,
+                until_end_of_turn,
+            }),
+            ManaSpendRiderKind::GrantRiot => Some(ManaSpendEffect::GrantRiot(filter)),
+            ManaSpendRiderKind::EntryPlusOneCounters { amount } if amount > 0 => {
+                Some(ManaSpendEffect::EntryPlusOneCounters { filter, amount })
+            }
+            ManaSpendRiderKind::EntryPlusOneAndHexproofUntilNextTurn => Some(
+                ManaSpendEffect::EntryPlusOneAndHexproofUntilNextTurn(filter),
+            ),
+            ManaSpendRiderKind::CastDraw { amount } if amount > 0 => {
+                Some(ManaSpendEffect::CastDraw { filter, amount })
+            }
+            ManaSpendRiderKind::CastGainLife { amount } if amount > 0 => {
+                Some(ManaSpendEffect::CastGainLife { filter, amount })
+            }
+            ManaSpendRiderKind::CastScry { amount } if amount > 0 => {
+                Some(ManaSpendEffect::CastScry { filter, amount })
+            }
+            ManaSpendRiderKind::CastCopySpell => Some(ManaSpendEffect::CastCopySpell(filter)),
+            ManaSpendRiderKind::ExileOnResolveLinked => {
+                Some(ManaSpendEffect::ExileOnResolveLinked(filter))
+            }
+            ManaSpendRiderKind::CommanderEntryCounters
+            | ManaSpendRiderKind::SharedCommanderTypeScry
+            | ManaSpendRiderKind::EntryPlusOneCounters { .. }
+            | ManaSpendRiderKind::CastDraw { .. }
+            | ManaSpendRiderKind::CastGainLife { .. }
+            | ManaSpendRiderKind::CastScry { .. } => None,
+        }
+    }
+
+    pub(crate) fn valid_authored(&self, vocabulary: &CreatureTypeVocabulary) -> bool {
+        self.spell_clauses.iter().all(|c| {
+            c.creature_type
+                .is_none_or(|k| vocabulary.label(k).is_some())
+        }) && self
+            .to_spend_effect()
+            .is_some_and(|effect| effect.valid_authored(vocabulary))
+    }
+}
+
 /// Generalized DNF mana spending rule.
 ///
 /// Clauses are kept in canonical sorted, deduplicated order so values are safe as
@@ -500,15 +754,48 @@ pub struct ManaSpendPredicate {
     pub disallow_generic: bool,
     pub allow_cost_containing_colorless: bool,
     pub allow_cost_containing_x: bool,
+    /// Optional conditional spend rider attached to mana produced under this rule.
+    pub spend_rider: Option<ManaSpendRider>,
 }
 
 impl ManaSpendPredicate {
+    /// Construct an unrestricted predicate carrying only `rider` so effect-produced mana
+    /// can be spent normally while triggering `rider` on matching spells.
+    #[must_use]
+    pub fn from_spend_rider(mut rider: ManaSpendRider) -> Self {
+        rider.canonicalize();
+        Self {
+            allow_any_spell: true,
+            allow_any_ability: true,
+            special_actions: ManaSpecialAction::ALL.into_iter().collect(),
+            spend_rider: Some(rider),
+            ..Default::default()
+        }
+    }
+
+    /// Return whether this predicate imposes no spending restriction and exists solely to carry a spend rider.
+    #[must_use]
+    pub fn is_unrestricted_rider_only(&self) -> bool {
+        self.spend_rider.is_some()
+            && self.allow_any_spell
+            && self.allow_any_ability
+            && !self.disallow_generic
+            && !self.allow_cost_containing_colorless
+            && !self.allow_cost_containing_x
+            && !self.makes_spell_uncounterable
+            && self.spell_clauses.is_empty()
+            && self.ability_clauses.is_empty()
+    }
+
     /// Sort and deduplicate clauses so identical predicates compare equal as map keys.
     pub fn canonicalize(&mut self) {
         self.spell_clauses.sort();
         self.spell_clauses.dedup();
         self.ability_clauses.sort();
         self.ability_clauses.dedup();
+        if let Some(rider) = &mut self.spend_rider {
+            rider.canonicalize();
+        }
     }
 
     /// Return whether this predicate permits at least one spending category or imposes a cost shape rule.
@@ -522,6 +809,7 @@ impl ManaSpendPredicate {
             || self.allow_cost_containing_colorless
             || self.allow_cost_containing_x
             || self.disallow_generic
+            || self.spend_rider.is_some()
     }
 
     pub(crate) fn valid_authored(&self, vocabulary: &CreatureTypeVocabulary) -> bool {
@@ -534,6 +822,10 @@ impl ManaSpendPredicate {
                 c.source_creature_type
                     .is_none_or(|k| vocabulary.label(k).is_some())
             })
+            && self
+                .spend_rider
+                .as_ref()
+                .is_none_or(|rider| rider.valid_authored(vocabulary))
     }
 }
 
@@ -691,6 +983,8 @@ pub struct CastManaActivation {
 }
 
 /// A spending effect carried by mana independently of whether its producer stays in play.
+// ManaSpendEffect stays Copy with inline ObjectFilter values to avoid heap traffic on mana lots.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ManaSpendEffect {
     CommanderEntryCounters,
@@ -698,6 +992,66 @@ pub enum ManaSpendEffect {
     RetainUntilCleanup,
     /// CR 702.189 (Firebending): unspent mana persists across combat steps until combat ends.
     RetainUntilEndOfCombat,
+    /// If spent on a spell matching `filter`, that spell cannot be countered (e.g. Boseiju, Who Shelters All).
+    CantBeCountered(crate::program::ObjectFilter),
+    /// If spent on a spell matching `filter`, that spell/permanent gains `keyword` (permanently or until end of turn).
+    GrantKeyword {
+        filter: crate::program::ObjectFilter,
+        keyword: crate::characteristics::KeywordAbility,
+        until_end_of_turn: bool,
+    },
+    /// If spent on a spell matching `filter`, that creature spell gains riot (e.g. Domri, Chaos Bringer).
+    GrantRiot(crate::program::ObjectFilter),
+    /// If spent on a spell matching `filter`, it enters with `amount` additional +1/+1 counters (e.g. Guildmage's Forum).
+    EntryPlusOneCounters {
+        filter: crate::program::ObjectFilter,
+        amount: u8,
+    },
+    /// If spent on a spell matching `filter`, it enters with an additional +1/+1 counter and gains hexproof until controller's next turn (e.g. Jade Orb of Dragonkind).
+    EntryPlusOneAndHexproofUntilNextTurn(crate::program::ObjectFilter),
+    /// When spent to cast a spell matching `filter`, the caster draws `amount` cards (e.g. Gilanra, Caller of Wirewood).
+    CastDraw {
+        filter: crate::program::ObjectFilter,
+        amount: u8,
+    },
+    /// When spent to cast a spell matching `filter`, the caster gains `amount` life (e.g. Scaled Nurturer).
+    CastGainLife {
+        filter: crate::program::ObjectFilter,
+        amount: u8,
+    },
+    /// When spent to cast a spell matching `filter`, the caster scries `amount` (e.g. Lapis Orb of Dragonkind).
+    CastScry {
+        filter: crate::program::ObjectFilter,
+        amount: u8,
+    },
+    /// When spent to cast a spell matching `filter`, copy that spell and allow choosing new targets (e.g. Pyromancer's Goggles, Primal Wellspring).
+    CastCopySpell(crate::program::ObjectFilter),
+    /// When spent to cast a spell matching `filter`, the caster may exile it linked to the mana source instead of putting it into its owner's graveyard as it resolves (e.g. Forger's Foundry).
+    ExileOnResolveLinked(crate::program::ObjectFilter),
+}
+
+impl ManaSpendEffect {
+    /// Validate that any embedded filter creature subtypes belong to `vocabulary` and counts are positive.
+    pub(crate) fn valid_authored(&self, vocabulary: &CreatureTypeVocabulary) -> bool {
+        match self {
+            Self::CommanderEntryCounters
+            | Self::SharedCommanderTypeScry
+            | Self::RetainUntilCleanup
+            | Self::RetainUntilEndOfCombat => true,
+            Self::CantBeCountered(filter)
+            | Self::GrantKeyword { filter, .. }
+            | Self::GrantRiot(filter)
+            | Self::EntryPlusOneAndHexproofUntilNextTurn(filter)
+            | Self::CastCopySpell(filter)
+            | Self::ExileOnResolveLinked(filter) => filter.validate_vocabulary(vocabulary).is_ok(),
+            Self::EntryPlusOneCounters { filter, amount }
+            | Self::CastDraw { filter, amount }
+            | Self::CastGainLife { filter, amount }
+            | Self::CastScry { filter, amount } => {
+                *amount > 0 && filter.validate_vocabulary(vocabulary).is_ok()
+            }
+        }
+    }
 }
 
 /// Public metadata for units with a spending effect. The identifier belongs only to this game.
@@ -821,6 +1175,8 @@ pub enum ManaSideEffect {
 }
 
 /// Orthogonal cost, condition, restriction, spend-effect, or side-effect modifier wrapping a [`ManaOutput`].
+// ManaSpendEffect carries an inline Copy ObjectFilter; keep SpendEffect unboxed for builder ergonomics.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ManaOutputModifier {
     /// Pay this mana cost alongside tapping the source.
@@ -1180,7 +1536,7 @@ impl ManaOutput {
                             pred.valid_authored(vocabulary)
                         }
                     },
-                    ManaOutputModifier::SpendEffect(_) => true,
+                    ManaOutputModifier::SpendEffect(effect) => effect.valid_authored(vocabulary),
                     ManaOutputModifier::SideEffect(
                         ManaSideEffect::GainLife(n) | ManaSideEffect::DamageController(n),
                     ) => n.is_positive(),
@@ -1312,7 +1668,7 @@ mod predicate_tests {
             ..Default::default()
         };
         let mut p1 = ManaSpendPredicate {
-            spell_clauses: vec![clause_b.clone(), clause_a.clone(), clause_b.clone()],
+            spell_clauses: vec![clause_b, clause_a, clause_b],
             ..Default::default()
         };
         let mut p2 = ManaSpendPredicate {
@@ -1350,5 +1706,114 @@ mod predicate_tests {
         assert!(r2.permits_special_action(ManaSpecialAction::TurnFaceUp));
         assert!(r2.permits_special_action(ManaSpecialAction::TurnCreatureFaceUp));
         assert!(!r2.permits_special_action(ManaSpecialAction::Foretell));
+    }
+
+    #[test]
+    fn mana_spend_rider_converts_cleanly_to_spend_effect_and_unrestricted_predicate() {
+        use crate::characteristics::KeywordAbility;
+        use crate::program::{CardTypeMask, ManaValueFilter, ObjectClause, ObjectFilter};
+
+        let boseiju_rider = ManaSpendRider {
+            spell_clauses: vec![
+                SpellManaClause {
+                    card_type: Some(CardType::Sorcery),
+                    ..Default::default()
+                },
+                SpellManaClause {
+                    card_type: Some(CardType::Instant),
+                    ..Default::default()
+                },
+            ],
+            kind: ManaSpendRiderKind::CantBeCountered,
+        };
+        let pred = ManaSpendPredicate::from_spend_rider(boseiju_rider);
+        assert!(pred.is_non_empty());
+        assert!(pred.is_unrestricted_rider_only());
+        assert!(pred.allow_any_spell);
+        assert!(pred.allow_any_ability);
+        assert!(pred.special_actions.contains(&ManaSpecialAction::Foretell));
+        let effect = pred
+            .spend_rider
+            .as_ref()
+            .and_then(ManaSpendRider::to_spend_effect)
+            .expect("boseiju rider must convert to ManaSpendEffect");
+        assert!(matches!(
+            effect,
+            ManaSpendEffect::CantBeCountered(ObjectFilter::Either(_, _))
+        ));
+
+        let gilanra_rider = ManaSpendRider {
+            spell_clauses: vec![SpellManaClause {
+                min_mana_value: Some(6),
+                ..Default::default()
+            }],
+            kind: ManaSpendRiderKind::CastDraw { amount: 1 },
+        };
+        assert_eq!(
+            gilanra_rider.to_spend_effect(),
+            Some(ManaSpendEffect::CastDraw {
+                filter: ObjectFilter::Clause(ObjectClause {
+                    mana_value: ManaValueFilter::AtLeast(6),
+                    ..ObjectClause::any()
+                }),
+                amount: 1,
+            })
+        );
+
+        let foundry_rider = ManaSpendRider {
+            spell_clauses: vec![
+                SpellManaClause {
+                    card_type: Some(CardType::Instant),
+                    max_mana_value: Some(3),
+                    ..Default::default()
+                },
+                SpellManaClause {
+                    card_type: Some(CardType::Sorcery),
+                    max_mana_value: Some(3),
+                    ..Default::default()
+                },
+            ],
+            kind: ManaSpendRiderKind::ExileOnResolveLinked,
+        };
+        assert_eq!(
+            foundry_rider.to_spend_effect(),
+            Some(ManaSpendEffect::ExileOnResolveLinked(ObjectFilter::Either(
+                ObjectClause {
+                    any_types: CardTypeMask::INSTANT,
+                    mana_value: ManaValueFilter::AtMost(3),
+                    ..ObjectClause::any()
+                },
+                ObjectClause {
+                    any_types: CardTypeMask::SORCERY,
+                    mana_value: ManaValueFilter::AtMost(3),
+                    ..ObjectClause::any()
+                },
+            )))
+        );
+
+        let haste_rider = ManaSpendRider {
+            spell_clauses: vec![SpellManaClause {
+                card_type: Some(CardType::Creature),
+                ..Default::default()
+            }],
+            kind: ManaSpendRiderKind::GrantKeyword {
+                keyword: KeywordAbility::Haste,
+                until_end_of_turn: true,
+            },
+        };
+        assert!(matches!(
+            haste_rider.to_spend_effect(),
+            Some(ManaSpendEffect::GrantKeyword {
+                keyword: KeywordAbility::Haste,
+                until_end_of_turn: true,
+                ..
+            })
+        ));
+
+        let zero_draw = ManaSpendRider {
+            spell_clauses: vec![],
+            kind: ManaSpendRiderKind::CastDraw { amount: 0 },
+        };
+        assert_eq!(zero_draw.to_spend_effect(), None);
     }
 }

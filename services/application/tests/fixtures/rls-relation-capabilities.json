@@ -3072,7 +3072,8 @@
         "dropped",
         "payout_coins",
         "payout_operation_id",
-        "enrolled_at"
+        "enrolled_at",
+        "dropped_at"
       ],
       "supabase_auth_admin": []
     }

@@ -65,6 +65,7 @@ fn value_expr_uses_damage_pairs(expr: &crate::program::ValueExpr) -> bool {
         | ValueExpr::OpponentMinCount { filter, .. }
         | ValueExpr::DistinctColors { filter }
         | ValueExpr::Aggregate { filter, .. }
+        | ValueExpr::ZoneAggregate { filter, .. }
         | ValueExpr::ObjectMatches { filter, .. } => filter_uses_damage_pairs(**filter),
         ValueExpr::PlayerStat(
             PlayerStatExpr::PlayerControlsMost { filter, .. }
@@ -802,7 +803,7 @@ impl EffectWindow {
         &mut self,
         object: ObjectId,
         before: &RulesSnapshot,
-    ) -> Result<(), EffectError> {
+    ) -> Result<bool, EffectError> {
         use crate::land::EntryTap;
         let has_entry_tap = self
             .copiable_program(object)
@@ -810,6 +811,7 @@ impl EffectWindow {
             .and_then(|p| p.entry_tap)
             .is_some();
         let mut tapped = false;
+        let mut reveal_condition_met = false;
         if has_entry_tap {
             let current = self
                 .current_characteristics(object)?
@@ -921,6 +923,31 @@ impl EffectWindow {
                         self.characteristics
                             .entry_option_choices
                             .insert(object, idx);
+                        if matches!(rule, EntryTap::ChooseOptions(_)) {
+                            for ability in &current.printed_text.entry_counter_abilities {
+                                if let EntryCounterAbility::OptionChoiceEffect(effects) = ability
+                                    && let Some(effect) = effects.get(usize::from(idx))
+                                {
+                                    match effect {
+                                        crate::program::EntryOptionEffect::ChooseColor(mana) => {
+                                            self.entry_color_choices.insert(object, *mana);
+                                            if let Some(color) = mana.color() {
+                                                self.characteristics
+                                                    .entry_color_choices
+                                                    .insert(object, color);
+                                            }
+                                        }
+                                        crate::program::EntryOptionEffect::ChooseCreatureType(
+                                            ct,
+                                        ) => {
+                                            self.entry_creature_type_choices.insert(object, *ct);
+                                        }
+                                        crate::program::EntryOptionEffect::PutCounters(_)
+                                        | crate::program::EntryOptionEffect::ApplySelfParts(_) => {}
+                                    }
+                                }
+                            }
+                        }
                         false
                     }
                     EntryTap::ChooseModalFace => {
@@ -946,12 +973,16 @@ impl EffectWindow {
                         }
                         false
                     }
-                    EntryTap::ChooseNonlandCardName => {
-                        if !matches!(
-                            self.entry_choices.get(&object),
-                            Some(crate::land::EntryChoice::CardName(_))
-                        ) {
+                    EntryTap::ChooseCardName | EntryTap::ChooseNonlandCardName => {
+                        let Some(crate::land::EntryChoice::CardName(index)) =
+                            self.entry_choices.get(&object).copied()
+                        else {
                             return Err(EffectError::SelectionRequired);
+                        };
+                        if let Some(card_name) = self.resolve_entry_card_name(object, index) {
+                            self.characteristics
+                                .named_cards
+                                .insert(object, card_name.as_str().to_owned());
                         }
                         false
                     }
@@ -1012,6 +1043,13 @@ impl EffectWindow {
                         subtype,
                         or_control,
                     } => {
+                        let counter_reward_only = current
+                            .printed_text
+                            .entry_counter_abilities
+                            .iter()
+                            .any(|a| {
+                                matches!(a, EntryCounterAbility::RevealOrControlCounter { .. })
+                            });
                         if or_control
                             && previous.evaluated.objects.values().any(|p| {
                                 p.zone == ObjectZone::Battlefield
@@ -1020,6 +1058,7 @@ impl EffectWindow {
                             })
                         {
                             self.entry_choices.remove(&object);
+                            reveal_condition_met = true;
                             false
                         } else {
                             let Some(crate::land::EntryChoice::Reveal(revealed)) =
@@ -1049,9 +1088,10 @@ impl EffectWindow {
                                     return Err(EffectError::IllegalTarget);
                                 }
                                 self.pending_entry_reveals.push(card.clone());
+                                reveal_condition_met = true;
                                 false
                             } else {
-                                true
+                                !counter_reward_only
                             }
                         }
                     }
@@ -1322,7 +1362,7 @@ impl EffectWindow {
         if tapped {
             self.window.enter_tapped(object)?;
         }
-        Ok(())
+        Ok(reveal_condition_met)
     }
 
     pub(super) fn apply_entry_counters(
@@ -1370,7 +1410,7 @@ impl EffectWindow {
         if let Some(count) = self.prospective_devour_counters.remove(&object) {
             placement.plus_one = placement.plus_one.plus(&RulesInteger::from_usize(count));
         }
-        self.apply_entry_status(object, before)?;
+        let reveal_condition_met = self.apply_entry_status(object, before)?;
         if self
             .copiable_program(object)
             .is_some_and(|program| program.enters_prepared)
@@ -1851,6 +1891,101 @@ impl EffectWindow {
                                 &RulesInteger::from_usize(shared)
                                     .times(&RulesInteger::from(i64::from(*n))),
                             );
+                        }
+                    }
+                    EntryCounterAbility::OptionChoiceEffect(effects) => {
+                        if let Some(idx) = self
+                            .characteristics
+                            .entry_option_choices
+                            .get(&object)
+                            .copied()
+                            && let Some(effect) = effects.get(usize::from(idx))
+                        {
+                            match effect {
+                                crate::program::EntryOptionEffect::PutCounters(bundles) => {
+                                    for (kind, amount) in bundles {
+                                        if !amount.is_positive() {
+                                            continue;
+                                        }
+                                        match *kind {
+                                            CounterKind::PlusOne => {
+                                                placement.plus_one =
+                                                    placement.plus_one.plus(amount);
+                                            }
+                                            CounterKind::MinusOne => {
+                                                placement.minus_one =
+                                                    placement.minus_one.plus(amount);
+                                            }
+                                            CounterKind::Charge => {
+                                                charge = charge.plus(amount);
+                                            }
+                                            CounterKind::Loyalty => {
+                                                extra_loyalty = extra_loyalty.plus(amount);
+                                            }
+                                            other => {
+                                                let added = amount.times(&multiplier);
+                                                if let Some(map) = self
+                                                    .characteristics
+                                                    .named_permanent_counters_mut(other)
+                                                {
+                                                    let entry = map
+                                                        .entry(object)
+                                                        .or_insert_with(|| 0.into());
+                                                    *entry = entry.plus(&added);
+                                                }
+                                                self.characteristics
+                                                    .refresh_keyword_counter_grant(
+                                                        grant_entry,
+                                                        object,
+                                                        other,
+                                                    )?;
+                                            }
+                                        }
+                                    }
+                                }
+                                crate::program::EntryOptionEffect::ApplySelfParts(parts) => {
+                                    self.characteristics.add_effect_for_objects(
+                                        grant_entry,
+                                        BTreeSet::from([object]),
+                                        crate::characteristics::ResolvedParts(parts.clone()),
+                                        crate::characteristics::ResolvedDuration::NoStatedDuration,
+                                    )?;
+                                }
+                                crate::program::EntryOptionEffect::ChooseColor(_)
+                                | crate::program::EntryOptionEffect::ChooseCreatureType(_) => {}
+                            }
+                        }
+                    }
+                    EntryCounterAbility::RevealOrControlCounter { kind, amount } => {
+                        if reveal_condition_met && amount.is_positive() {
+                            match *kind {
+                                CounterKind::PlusOne => {
+                                    placement.plus_one = placement.plus_one.plus(amount);
+                                }
+                                CounterKind::MinusOne => {
+                                    placement.minus_one = placement.minus_one.plus(amount);
+                                }
+                                CounterKind::Charge => {
+                                    charge = charge.plus(amount);
+                                }
+                                CounterKind::Loyalty => {
+                                    extra_loyalty = extra_loyalty.plus(amount);
+                                }
+                                other => {
+                                    let added = amount.times(&multiplier);
+                                    if let Some(map) =
+                                        self.characteristics.named_permanent_counters_mut(other)
+                                    {
+                                        let entry = map.entry(object).or_insert_with(|| 0.into());
+                                        *entry = entry.plus(&added);
+                                    }
+                                    self.characteristics.refresh_keyword_counter_grant(
+                                        grant_entry,
+                                        object,
+                                        other,
+                                    )?;
+                                }
+                            }
                         }
                     }
                 }

@@ -939,6 +939,28 @@ impl StackWindow {
             shuffled.record,
         ))
     }
+    pub(crate) fn move_library_card_to_top(
+        &self,
+        player: SeatId,
+        selected: ObjectId,
+    ) -> Result<Self, StackWindowError> {
+        if !matches!(self.status, Status::Resolving { .. }) {
+            return Err(StackWindowError::NotResolving);
+        }
+        let revision = self.next_revision(self.revision)?;
+        let library = self.cards.library(player);
+        let mut order = Vec::with_capacity(library.len());
+        order.push(selected);
+        order.extend(library.iter().copied().filter(|&id| id != selected));
+        let cards = self
+            .cards
+            .reorder_library(self.cards.revision(), player, order)?;
+        Ok(Self {
+            revision,
+            cards,
+            ..self.clone()
+        })
+    }
     pub(crate) fn opening_bottom_with_movements(
         &self,
         expected: u64,
@@ -1937,7 +1959,10 @@ impl StackWindow {
                         object.zone() == ObjectZone::Hand(actor) && object.card_id().is_some()
                     }
                     crate::program::ZoneActionKind::ExileCost => {
-                        object.zone() == ObjectZone::Graveyard(actor) && object.card_id().is_some()
+                        (matches!(object.zone(), ObjectZone::Graveyard(s) | ObjectZone::Hand(s) if s == actor)
+                            && object.card_id().is_some())
+                            || (object.zone() == ObjectZone::Battlefield
+                                && object.controller() == Some(actor))
                     }
                     crate::program::ZoneActionKind::SacrificeCost => {
                         object.zone() == ObjectZone::Battlefield
@@ -2341,11 +2366,13 @@ impl StackWindow {
         id: StackEntryId,
         x: RulesInteger,
     ) -> Result<(), StackWindowError> {
-        self.stack
+        let entry = self
+            .stack
             .last_mut()
             .filter(|entry| entry.id == id)
-            .ok_or(StackWindowError::InconsistentStack)?
-            .chosen_x = Some(x);
+            .ok_or(StackWindowError::InconsistentStack)?;
+        entry.cast_summary.chosen_x = Some(x.clone());
+        entry.chosen_x = Some(x);
         Ok(())
     }
     /// Bind X on the currently resolving stack entry (for `Instruction::BindResolutionX`).

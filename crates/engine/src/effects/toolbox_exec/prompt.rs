@@ -458,17 +458,23 @@ impl EffectWindow {
                     }
                 }
                 chosen_count = chosen.len();
-                let mirror_lki = if spec.bind_to == crate::toolbox::BindingId(0) {
-                    let eval_lki = self.evaluated_characteristics()?;
-                    Some(
-                        chosen
-                            .iter()
-                            .filter_map(|id| eval_lki.get(*id).cloned())
-                            .collect::<Vec<_>>(),
-                    )
-                } else {
-                    None
-                };
+                let eval_lki = self.evaluated_characteristics()?;
+                let chosen_lki: Vec<_> = chosen
+                    .iter()
+                    .filter_map(|id| eval_lki.get(*id).cloned())
+                    .collect();
+                let chosen_snaps: Vec<crate::toolbox::ObjectSnapshot> = chosen
+                    .iter()
+                    .filter_map(|&id| self.capture_object_snapshot(id, &eval_lki))
+                    .collect();
+                let mirror_lki = spec.bind_to == crate::toolbox::BindingId(0);
+                let append_bindings = matches!(
+                    spec.domain,
+                    PromptDomain::Objects {
+                        append_bindings: true,
+                        ..
+                    }
+                );
                 if let Some(unchosen_slot) = spec.bind_unchosen
                     && let ResolvedPromptDomain::Objects { candidates, .. } = resolved_domain
                 {
@@ -478,24 +484,49 @@ impl EffectWindow {
                         .copied()
                         .filter(|id| !chosen_set.contains(id))
                         .collect();
+                    let unchosen_snaps: Vec<crate::toolbox::ObjectSnapshot> = unchosen
+                        .iter()
+                        .filter_map(|&id| self.capture_object_snapshot(id, &eval_lki))
+                        .collect();
                     if let Some(cur) = self.resolution_cursor_mut() {
-                        cur.env.bind(unchosen_slot, ExecValue::Objects(unchosen));
+                        if append_bindings {
+                            cur.env.append_objects(unchosen_slot, unchosen);
+                            cur.env.append_snapshots(unchosen_slot, unchosen_snaps);
+                        } else {
+                            cur.env.bind(unchosen_slot, ExecValue::Objects(unchosen));
+                            cur.env.bind_snapshots(unchosen_slot, unchosen_snaps);
+                        }
                     }
                 }
                 if let Some(cur) = self.resolution_cursor_mut() {
-                    if let Some(lki) = mirror_lki {
+                    if mirror_lki {
                         cur.vowed_creatures.extend(chosen.iter().copied());
-                        cur.results.last_action_lki = lki;
+                        cur.results.last_action_lki = chosen_lki;
+                        cur.results.last_action_snapshots = chosen_snaps.clone();
                         cur.results.last_moved_objects = chosen.clone();
                         cur.results.last_action_succeeded = !chosen.is_empty();
                         cur.results.last_action_count =
                             Some(RulesInteger::from_usize(chosen.len()));
                     }
-                    cur.env.bind(spec.bind_to, ExecValue::Objects(chosen));
+                    if append_bindings {
+                        cur.env.append_objects(spec.bind_to, chosen);
+                        cur.env.append_snapshots(spec.bind_to, chosen_snaps);
+                    } else {
+                        cur.env.bind(spec.bind_to, ExecValue::Objects(chosen));
+                        cur.env.bind_snapshots(spec.bind_to, chosen_snaps);
+                    }
                 }
             }
             PromptChoiceReply::Players(seats) => {
                 chosen_count = seats.len();
+                if let Some(&first) = seats.first()
+                    && let crate::stack_window::StackKind::ActivatedAbility { source }
+                    | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
+                {
+                    self.characteristics
+                        .entry_player_choices
+                        .insert(source.id(), first);
+                }
                 if let Some(cur) = self.resolution_cursor_mut() {
                     if let Some(&first) = seats.first() {
                         cur.chosen_opponent = Some(first);

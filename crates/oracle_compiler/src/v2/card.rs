@@ -10,16 +10,19 @@ use crate::preprocess::{
     BULLET, EM_DASH, normalize_self, split_cost_and_effect, split_loyalty_line, split_saga_line,
     strip_reminder, strip_reminder_multiline,
 };
-use crate::v2::clause::{parse_effect_body_str, parse_effect_sentence};
+use crate::v2::clause::{
+    parse_effect_body_str, parse_effect_body_str_allow_external_x, parse_effect_sentence,
+};
 use crate::v2::cost::{parse_cost_atom, parse_cost_list};
 use crate::v2::filter::{parse_keyword_list, parse_subject_ref};
 use crate::v2::ir::{
     Ability, AnaphoraRef, CastPermissionMode, ChoiceCount, ChoiceKind, CompiledCardV2,
-    CompiledFaceV2, ConditionExpr, ConditionFlag, Cost, DelayedTriggerKind, Duration, Effect,
-    EntryModifiers, FilterPredicate, KeywordKind, LoyaltyDelta, ManaCost, ManaSymbol, ModalMode,
-    ObjectFilter, ObjectMutation, ParseError, ParseStage, PlayerRef, Replacement, Span, SpreeMode,
-    StaticAbility, StaticFlagKind, StickerPayload, SubjectRef, SubjectTriggerKind, TableRowPayload,
-    TokenSpec, TriggerEvent, TriggerSpec, ValueExpr, VarName, ZoneKind, ZoneOwner, ZoneRef,
+    CompiledFaceV2, ConditionExpr, ConditionFlag, Cost, CounterKind, DelayedTriggerKind, Duration,
+    Effect, EntryModifiers, FilterPredicate, KeywordKind, LoyaltyDelta, ManaCost, ManaSymbol,
+    ModalMode, ObjectFilter, ObjectMutation, ParseError, ParseStage, PlayerRef, Replacement, Span,
+    SpreeMode, StaticAbility, StaticFlagKind, StepOwner, StickerPayload, SubjectRef,
+    SubjectStaticRule, SubjectTriggerKind, TableRowPayload, TokenSpec, TriggerEvent, TriggerSpec,
+    ValueExpr, VarName, ZoneKind, ZoneOwner, ZoneRef,
 };
 use crate::v2::lexer::{TokenKind, tokenize};
 use crate::v2::parser::{TokenStream, try_parse};
@@ -116,7 +119,7 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
             let rhs_owned = strip_ability_word_prefix(rhs_raw);
             let rhs = rhs_owned.as_str();
             if is_spell || !open_ended {
-                match parse_effect_body_str(rhs, vocab) {
+                match parse_effect_body_str_allow_external_x(rhs, vocab) {
                     Ok(effs) => out.abilities.push(Ability::TableRow {
                         min,
                         max,
@@ -143,7 +146,7 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                         open_ended,
                         payload: TableRowPayload::Face(Box::new(compiled)),
                     });
-                } else if let Ok(effs) = parse_effect_body_str(rhs, vocab) {
+                } else if let Ok(effs) = parse_effect_body_str_allow_external_x(rhs, vocab) {
                     out.abilities.push(Ability::TableRow {
                         min,
                         max,
@@ -158,9 +161,9 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
             continue;
         }
 
-        // 0b1. Unbulleted em-dash die-roll table row (`1 — It has base toughness 1...`, `1—9 — ...`)
+        // 0b1. Unbulleted em-dash die-roll table row (`1 - ...`, `1-9 - ...`, `1 or 2 - +2, ...`)
         if let Some((min, max, rhs)) = split_em_dash_table_row(line)
-            && let Ok(effs) = parse_effect_body_str(rhs, vocab)
+            && let Ok(effs) = parse_die_roll_table_row_effects(rhs, vocab)
         {
             out.abilities.push(Ability::TableRow {
                 min,
@@ -228,6 +231,24 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
             );
             if compiled.is_ok() {
                 out.abilities.push(Ability::CaseSolved(Box::new(compiled)));
+            } else {
+                out.errors.extend(compiled.errors);
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(inf_rhs) = line.strip_prefix("\u{221e} \u{2014} ") {
+            let compiled = compile_face_v2(
+                FaceInput {
+                    name: face.name,
+                    type_line: face.type_line,
+                    oracle_text: inf_rhs.trim(),
+                },
+                vocab,
+            );
+            if compiled.is_ok() {
+                out.abilities
+                    .push(Ability::InfinityHarnessed(Box::new(compiled)));
             } else {
                 out.errors.extend(compiled.errors);
             }
@@ -394,6 +415,15 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
             }
             continue;
         }
+        if is_spell
+            && next_is_bullet
+            && !is_trigger_line(line)
+            && let Some(body) =
+                try_compile_extended_modal_body(line, &lines, &mut i, vocab, &mut out.errors)
+        {
+            out.spell_effects.extend(body);
+            continue;
+        }
 
         // 2. Spree block (`Spree` followed by `+ {cost} - <body>` lines)
         if line.eq_ignore_ascii_case("spree") {
@@ -458,6 +488,20 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                 }
                 continue;
             }
+            if next_is_bullet
+                && let Some(body) = try_compile_extended_modal_body(
+                    body_str,
+                    &lines,
+                    &mut i,
+                    vocab,
+                    &mut out.errors,
+                )
+            {
+                if !body.is_empty() {
+                    out.abilities.push(Ability::SagaChapter { chapters, body });
+                }
+                continue;
+            }
             match parse_effect_body_str(body_str, vocab) {
                 Ok(body) => out.abilities.push(Ability::SagaChapter { chapters, body }),
                 Err(errs) => out.errors.extend(errs),
@@ -485,6 +529,29 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                         "modal loyalty ability with zero modes",
                         line,
                     )),
+                    Some(_) => {}
+                    None => out.errors.push(make_parse_error(
+                        delta_str.len(),
+                        ParseStage::Cost,
+                        format!("invalid loyalty delta `{delta_str}`"),
+                        line,
+                    )),
+                }
+                continue;
+            }
+            if next_is_bullet
+                && let Some(body) = try_compile_extended_modal_body(
+                    body_str,
+                    &lines,
+                    &mut i,
+                    vocab,
+                    &mut out.errors,
+                )
+            {
+                match delta {
+                    Some(d) if !body.is_empty() => {
+                        out.abilities.push(Ability::Loyalty { delta: d, body });
+                    }
                     Some(_) => {}
                     None => out.errors.push(make_parse_error(
                         delta_str.len(),
@@ -546,24 +613,63 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                     }
                     continue;
                 }
-                match (cost_res, parse_effect_body_str(body_str, vocab)) {
-                    (Ok(cost), Ok(mut body)) => {
-                        let mut restrictions = Vec::new();
-                        body.retain(|eff| match eff {
-                            Effect::Restriction(rs) => {
-                                restrictions.extend(rs.iter().cloned());
-                                false
-                            }
-                            _ => true,
-                        });
-                        out.abilities.push(Ability::Activated {
-                            cost,
-                            body,
-                            restrictions,
-                        });
+                if next_is_bullet
+                    && let Some(mut body) = try_compile_extended_modal_body(
+                        body_str,
+                        &lines,
+                        &mut i,
+                        vocab,
+                        &mut out.errors,
+                    )
+                {
+                    match cost_res {
+                        Ok(cost) if !body.is_empty() => {
+                            let mut restrictions = Vec::new();
+                            body.retain(|eff| match eff {
+                                Effect::Restriction(rs) => {
+                                    restrictions.extend(rs.iter().cloned());
+                                    false
+                                }
+                                _ => true,
+                            });
+                            out.abilities.push(Ability::Activated {
+                                cost,
+                                body,
+                                restrictions,
+                            });
+                        }
+                        Ok(_) => {}
+                        Err(e) => out.errors.push(e),
                     }
-                    (Err(e), _) => out.errors.push(e),
-                    (_, Err(errs)) => out.errors.extend(errs),
+                    continue;
+                }
+                match cost_res {
+                    Ok(cost) => {
+                        let parsed_body = if cost_has_variable_x(&cost) {
+                            parse_effect_body_str_allow_external_x(body_str, vocab)
+                        } else {
+                            parse_effect_body_str(body_str, vocab)
+                        };
+                        match parsed_body {
+                            Ok(mut body) => {
+                                let mut restrictions = Vec::new();
+                                body.retain(|eff| match eff {
+                                    Effect::Restriction(rs) => {
+                                        restrictions.extend(rs.iter().cloned());
+                                        false
+                                    }
+                                    _ => true,
+                                });
+                                out.abilities.push(Ability::Activated {
+                                    cost,
+                                    body,
+                                    restrictions,
+                                });
+                            }
+                            Err(errs) => out.errors.extend(errs),
+                        }
+                    }
+                    Err(e) => out.errors.push(e),
                 }
                 i += 1;
                 continue;
@@ -739,6 +845,42 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
             continue;
         }
 
+        // 8b. Replacement modal (`As ~ enters, choose one -` followed by bullet lines)
+        if next_is_bullet
+            && let Some(as_enters_rest) = low_line
+                .strip_prefix("as ~ enters, ")
+                .map(|r| &line[line.len() - r.len()..])
+                .or_else(|| {
+                    low_line
+                        .strip_prefix("as ~ enters the battlefield, ")
+                        .map(|r| &line[line.len() - r.len()..])
+                })
+        {
+            if let Some(hdr) = parse_modal_header(as_enters_rest, true, vocab) {
+                i += 1;
+                let modes = collect_modal_modes(&lines, &mut i, vocab, &mut out.errors);
+                if !modes.is_empty() {
+                    let body = build_modal_effects(hdr, modes, vocab, &mut out.errors);
+                    if !body.is_empty() {
+                        out.replacements.push(Replacement::AsEnters(body));
+                    }
+                }
+                continue;
+            }
+            if let Some(body) = try_compile_extended_modal_body(
+                as_enters_rest,
+                &lines,
+                &mut i,
+                vocab,
+                &mut out.errors,
+            ) {
+                if !body.is_empty() {
+                    out.replacements.push(Replacement::AsEnters(body));
+                }
+                continue;
+            }
+        }
+
         // 9. Replacement or Static ability on permanent/emblem (supports multi-sentence paragraphs
         //    such as `You may exert ~ as it attacks. When you do, ...` or `If damage would be dealt to ~, prevent that damage. Remove a +1/+1 counter from ~.`)
         match tokenize(line) {
@@ -756,6 +898,16 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                     continue;
                 }
                 if let Some(st) = try_parse_reveal_opening_hand_static(line, &toks, vocab) {
+                    out.statics.push(st);
+                    i += 1;
+                    continue;
+                }
+                if let Some(st) = try_parse_opponent_untap_step_static(line, &toks, vocab) {
+                    out.statics.push(st);
+                    i += 1;
+                    continue;
+                }
+                if let Some(st) = try_parse_opponent_draw_step_static(line, &toks, vocab) {
                     out.statics.push(st);
                     i += 1;
                     continue;
@@ -781,6 +933,9 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                         parse_static_ability(&mut sts)
                             .ok()
                             .or_else(|| try_parse_conditional_exert_static(line, head_toks, vocab))
+                            .or_else(|| {
+                                try_parse_opponent_untap_step_static(line, head_toks, vocab)
+                            })
                     } else {
                         None
                     };
@@ -970,6 +1125,39 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
     out
 }
 
+fn cost_has_variable_x(costs: &[Cost]) -> bool {
+    costs.iter().any(cost_atom_has_variable_x)
+}
+
+fn cost_atom_has_variable_x(cost: &Cost) -> bool {
+    match cost {
+        Cost::Mana(mc) | Cost::ScaledMana { base: mc, .. } | Cost::Waterbend(mc) => {
+            mc.symbols.contains(&ManaSymbol::VariableX)
+        }
+        Cost::PayLife(v)
+        | Cost::PayEnergy(v)
+        | Cost::Mill(v)
+        | Cost::CollectEvidence(v)
+        | Cost::Blight(v)
+        | Cost::Sacrifice { count: v, .. }
+        | Cost::Discard { count: v, .. }
+        | Cost::Exile { count: v, .. }
+        | Cost::TapUntapped { count: v, .. }
+        | Cost::UntapTapped { count: v, .. }
+        | Cost::PutCounters { count: v, .. }
+        | Cost::RemoveCounters { count: v, .. }
+        | Cost::RevealFromHand { count: v, .. }
+        | Cost::ExileTop { count: v, .. }
+        | Cost::ExileTopMatching { count: v, .. }
+        | Cost::BeholdCount { count: v, .. } => matches!(v, ValueExpr::Var(VarName::X)),
+        Cost::Or(a, b) => cost_atom_has_variable_x(a) || cost_atom_has_variable_x(b),
+        Cost::PayCostAnyNumberOfTimes(inner) | Cost::PayCostUpToTimes { cost: inner, .. } => {
+            cost_atom_has_variable_x(inner)
+        }
+        _ => false,
+    }
+}
+
 fn is_still_land_or_type_static(
     sl: &[crate::v2::lexer::Token<'_>],
     source: &str,
@@ -1156,25 +1344,183 @@ struct ModalHeaderInfo {
     chooser: PlayerRef,
     count: ChoiceCount,
     optional: bool,
+    secret: bool,
     extra_effects: Option<ExtraModalEffects>,
     bind_x: Option<ValueExpr>,
     conditional_alt: Option<(ConditionExpr, PlayerRef, ChoiceCount)>,
+    conditional_upgrade: Option<(u8, u8, Option<PlayerRef>, bool, ConditionExpr)>,
 }
 
-const MODAL_CHOOSER_PREFIXES: &[(&str, PlayerRef, bool)] = &[
-    ("an opponent chooses ", PlayerRef::AnyOpponent, false),
-    ("target opponent chooses ", PlayerRef::TargetOpponent, false),
-    ("target player chooses ", PlayerRef::TargetPlayer, false),
+const MODAL_CHOOSER_PREFIXES: &[(&str, PlayerRef, bool, bool)] = &[
+    (
+        "an opponent of your choice chooses ",
+        PlayerRef::AnyOpponent,
+        false,
+        false,
+    ),
+    (
+        "an opponent of your choice may choose ",
+        PlayerRef::AnyOpponent,
+        true,
+        false,
+    ),
+    ("an opponent chooses ", PlayerRef::AnyOpponent, false, false),
+    (
+        "an opponent may choose ",
+        PlayerRef::AnyOpponent,
+        true,
+        false,
+    ),
+    (
+        "target opponent chooses ",
+        PlayerRef::TargetOpponent,
+        false,
+        false,
+    ),
+    (
+        "target opponent may choose ",
+        PlayerRef::TargetOpponent,
+        true,
+        false,
+    ),
+    (
+        "target player chooses ",
+        PlayerRef::TargetPlayer,
+        false,
+        false,
+    ),
+    (
+        "target player may choose ",
+        PlayerRef::TargetPlayer,
+        true,
+        false,
+    ),
+    (
+        "the defending player chooses ",
+        PlayerRef::DefendingPlayer,
+        false,
+        false,
+    ),
     (
         "defending player chooses ",
         PlayerRef::DefendingPlayer,
         false,
+        false,
     ),
-    ("each player chooses ", PlayerRef::EachPlayer, false),
-    ("each opponent chooses ", PlayerRef::EachOpponent, false),
-    ("that player chooses ", PlayerRef::ThatPlayer, false),
-    ("you may choose ", PlayerRef::You, true),
-    ("choose ", PlayerRef::You, false),
+    (
+        "defending player may choose ",
+        PlayerRef::DefendingPlayer,
+        true,
+        false,
+    ),
+    (
+        "each player secretly chooses ",
+        PlayerRef::EachPlayer,
+        false,
+        true,
+    ),
+    ("each player chooses ", PlayerRef::EachPlayer, false, false),
+    (
+        "each player may choose ",
+        PlayerRef::EachPlayer,
+        true,
+        false,
+    ),
+    (
+        "each other player chooses ",
+        PlayerRef::EachOtherPlayer,
+        false,
+        false,
+    ),
+    (
+        "each opponent secretly chooses ",
+        PlayerRef::EachOpponent,
+        false,
+        true,
+    ),
+    (
+        "each opponent chooses ",
+        PlayerRef::EachOpponent,
+        false,
+        false,
+    ),
+    (
+        "each opponent may choose ",
+        PlayerRef::EachOpponent,
+        true,
+        false,
+    ),
+    ("that player chooses ", PlayerRef::ThatPlayer, false, false),
+    (
+        "that player may choose ",
+        PlayerRef::ThatPlayer,
+        true,
+        false,
+    ),
+    (
+        "that opponent chooses ",
+        PlayerRef::ThatPlayer,
+        false,
+        false,
+    ),
+    (
+        "the chosen player chooses ",
+        PlayerRef::ChosenPlayer,
+        false,
+        false,
+    ),
+    (
+        "the chosen player may choose ",
+        PlayerRef::ChosenPlayer,
+        true,
+        false,
+    ),
+    ("a player chooses ", PlayerRef::AnyPlayer, false, false),
+    (
+        "the active player chooses ",
+        PlayerRef::ActivePlayer,
+        false,
+        false,
+    ),
+    (
+        "active player chooses ",
+        PlayerRef::ActivePlayer,
+        false,
+        false,
+    ),
+    (
+        "attacking player chooses ",
+        PlayerRef::AttackingPlayer,
+        false,
+        false,
+    ),
+    (
+        "its controller chooses ",
+        PlayerRef::ItsController,
+        false,
+        false,
+    ),
+    (
+        "that creature's controller chooses ",
+        PlayerRef::ThatObjectController,
+        false,
+        false,
+    ),
+    (
+        "that permanent's controller chooses ",
+        PlayerRef::ThatObjectController,
+        false,
+        false,
+    ),
+    (
+        "that spell's controller chooses ",
+        PlayerRef::ThatSpellController,
+        false,
+        false,
+    ),
+    ("secretly choose ", PlayerRef::You, false, true),
+    ("you may choose ", PlayerRef::You, true, false),
+    ("choose ", PlayerRef::You, false, false),
 ];
 
 const MODAL_COUNT_TABLE: &[(&str, ChoiceCount)] = &[
@@ -1183,6 +1529,11 @@ const MODAL_COUNT_TABLE: &[(&str, ChoiceCount)] = &[
     ("three", ChoiceCount::Exact(3)),
     ("four", ChoiceCount::Exact(4)),
     ("five", ChoiceCount::Exact(5)),
+    ("one at random", ChoiceCount::RandomOne),
+    ("two at random", ChoiceCount::Random(2)),
+    ("three at random", ChoiceCount::Random(3)),
+    ("four at random", ChoiceCount::Random(4)),
+    ("five at random", ChoiceCount::Random(5)),
     ("one or both", ChoiceCount::OneOrBoth),
     ("one or more", ChoiceCount::OneOrMore),
     ("up to one", ChoiceCount::UpTo(1)),
@@ -1190,26 +1541,35 @@ const MODAL_COUNT_TABLE: &[(&str, ChoiceCount)] = &[
     ("up to three", ChoiceCount::UpTo(3)),
     ("up to four", ChoiceCount::UpTo(4)),
     ("up to five", ChoiceCount::UpTo(5)),
-    ("up to x", ChoiceCount::VariableX),
+    ("up to x", ChoiceCount::UpToX),
+    ("up to that many", ChoiceCount::UpToThatMany),
     ("x", ChoiceCount::VariableX),
     ("that many", ChoiceCount::VariableX),
     ("any number", ChoiceCount::AnyNumber),
-    ("one that hasn't been chosen", ChoiceCount::UniqueOne),
+    (
+        "one that hasn't been chosen",
+        ChoiceCount::UniqueOneNotChosen,
+    ),
     (
         "one that hasn't been chosen this turn",
         ChoiceCount::UniqueOnePerTurn,
     ),
 ];
 
-fn parse_simple_modal_core(clause_low: &str) -> Option<(PlayerRef, bool, ChoiceCount)> {
-    let (chooser, optional, prefix_len) = MODAL_CHOOSER_PREFIXES
-        .iter()
-        .find_map(|&(pfx, p, opt)| clause_low.starts_with(pfx).then_some((p, opt, pfx.len())))?;
+fn parse_simple_modal_core(clause_low: &str) -> Option<(PlayerRef, bool, bool, ChoiceCount)> {
+    let (chooser, optional, secret, prefix_len) =
+        MODAL_CHOOSER_PREFIXES
+            .iter()
+            .find_map(|&(pfx, p, opt, sec)| {
+                clause_low
+                    .starts_with(pfx)
+                    .then_some((p, opt, sec, pfx.len()))
+            })?;
     let core = clause_low[prefix_len..].trim();
     let c = MODAL_COUNT_TABLE
         .iter()
         .find_map(|(k, c)| (*k == core).then_some(*c))?;
-    Some((chooser, optional, c))
+    Some((chooser, optional, secret, c))
 }
 
 fn parse_modal_value_expr(raw: &str, vocab: &Vocabulary) -> Option<ValueExpr> {
@@ -1269,26 +1629,81 @@ fn parse_modal_header(
     // - `Choose one. X is <val>.`
     // - `Choose one that hasn't been chosen this turn. Create a creature token with those characteristics.`
     if let Some((first_sent, second_sent)) = head.split_once('.') {
-        let first_low = first_sent.trim().to_ascii_lowercase();
+        let first_trimmed = first_sent.trim();
+        let first_low = first_trimmed.to_ascii_lowercase();
         let second_trimmed = second_sent.trim().trim_end_matches('.').trim();
         let second_low = second_trimmed.to_ascii_lowercase();
         if second_low == "you may choose the same mode more than once" {
-            if let Some(count) = match first_low.as_str() {
-                "choose two" => Some(ChoiceCount::Repeatable(2)),
-                "choose three" => Some(ChoiceCount::Repeatable(3)),
-                "choose four" => Some(ChoiceCount::Repeatable(4)),
-                "choose five" => Some(ChoiceCount::Repeatable(5)),
-                "choose x" => Some(ChoiceCount::RepeatableX),
-                _ => None,
-            } {
-                return Some(ModalHeaderInfo {
-                    chooser: PlayerRef::You,
-                    count,
-                    optional: false,
-                    extra_effects: None,
-                    bind_x: None,
-                    conditional_alt: None,
-                });
+            let (base_low, bind_x) = if let Some(w_idx) = first_low.find(", where x is ") {
+                let val_str = first_trimmed[w_idx + ", where x is ".len()..].trim();
+                let val = parse_modal_value_expr(val_str, vocab)?;
+                (first_low[..w_idx].trim().to_string(), Some(val))
+            } else {
+                (first_low.clone(), None)
+            };
+            if let Some((chooser, optional, secret, raw_count)) = parse_simple_modal_core(&base_low)
+            {
+                let count = match raw_count {
+                    ChoiceCount::Exact(n) if n >= 2 => Some(ChoiceCount::Repeatable(n)),
+                    ChoiceCount::UpTo(n) if n >= 2 => Some(ChoiceCount::RepeatableUpTo(n)),
+                    ChoiceCount::VariableX => Some(ChoiceCount::RepeatableX),
+                    ChoiceCount::UpToX => Some(ChoiceCount::RepeatableUpToX),
+                    _ => None,
+                };
+                if let Some(count) = count {
+                    return Some(ModalHeaderInfo {
+                        chooser,
+                        count,
+                        optional,
+                        secret,
+                        extra_effects: None,
+                        bind_x,
+                        conditional_alt: None,
+                        conditional_upgrade: None,
+                    });
+                }
+            }
+            return None;
+        }
+        if second_low == "each mode must target a different player" {
+            if let Some((chooser, optional, secret, raw_count)) =
+                parse_simple_modal_core(&first_low)
+            {
+                let diff_count = match raw_count {
+                    ChoiceCount::Exact(n) => Some(ChoiceCount::EachModeDifferentPlayer {
+                        min: n,
+                        max: Some(n),
+                        up_to: false,
+                    }),
+                    ChoiceCount::UpTo(n) => Some(ChoiceCount::EachModeDifferentPlayer {
+                        min: 0,
+                        max: Some(n),
+                        up_to: true,
+                    }),
+                    ChoiceCount::OneOrMore => Some(ChoiceCount::EachModeDifferentPlayer {
+                        min: 1,
+                        max: None,
+                        up_to: false,
+                    }),
+                    ChoiceCount::OneOrBoth => Some(ChoiceCount::EachModeDifferentPlayer {
+                        min: 1,
+                        max: Some(2),
+                        up_to: false,
+                    }),
+                    _ => None,
+                };
+                if let Some(count) = diff_count {
+                    return Some(ModalHeaderInfo {
+                        chooser,
+                        count,
+                        optional,
+                        secret,
+                        extra_effects: None,
+                        bind_x: None,
+                        conditional_alt: None,
+                        conditional_upgrade: None,
+                    });
+                }
             }
             return None;
         }
@@ -1302,50 +1717,105 @@ fn parse_modal_header(
                 chooser: PlayerRef::You,
                 count: ChoiceCount::OneOrBothWithCommander,
                 optional: false,
+                secret: false,
                 extra_effects: None,
                 bind_x: None,
                 conditional_alt: None,
+                conditional_upgrade: None,
             });
         }
         if second_low.starts_with("activate only") {
-            let (chooser, optional, count) = parse_simple_modal_core(&first_low)?;
+            let (chooser, optional, secret, count) = parse_simple_modal_core(&first_low)?;
             return Some(ModalHeaderInfo {
                 chooser,
                 count,
                 optional,
+                secret,
                 extra_effects: Some(ExtraModalEffects::Raw(second_sent.trim().to_string())),
                 bind_x: None,
                 conditional_alt: None,
+                conditional_upgrade: None,
             });
         }
         if second_low.starts_with("x is ")
-            && let Some((chooser, optional, count)) = parse_simple_modal_core(&first_low)
+            && let Some((chooser, optional, secret, count)) = parse_simple_modal_core(&first_low)
             && let Some(val) = parse_modal_value_expr(&second_trimmed[5..], vocab)
         {
             return Some(ModalHeaderInfo {
                 chooser,
                 count,
                 optional,
+                secret,
                 extra_effects: None,
                 bind_x: Some(val),
                 conditional_alt: None,
+                conditional_upgrade: None,
             });
         }
         if second_low.starts_with("if ")
-            && let Some((chooser, optional, count)) = parse_simple_modal_core(&first_low)
+            && let Some((chooser, optional, secret, count)) = parse_simple_modal_core(&first_low)
         {
+            if let ChoiceCount::Exact(base) = count {
+                let upgrade_spec = second_low
+                    .strip_suffix(", you may choose two instead")
+                    .map(|s| (s.len(), 2u8, Some(PlayerRef::You), true))
+                    .or_else(|| {
+                        second_low
+                            .strip_suffix(", you choose two instead")
+                            .map(|s| (s.len(), 2u8, Some(PlayerRef::You), false))
+                    })
+                    .or_else(|| {
+                        second_low
+                            .strip_suffix(", choose two instead")
+                            .map(|s| (s.len(), 2u8, None, false))
+                    })
+                    .or_else(|| {
+                        second_low
+                            .strip_suffix(", you may choose three instead")
+                            .map(|s| (s.len(), 3u8, Some(PlayerRef::You), true))
+                    })
+                    .or_else(|| {
+                        second_low
+                            .strip_suffix(", you choose three instead")
+                            .map(|s| (s.len(), 3u8, Some(PlayerRef::You), false))
+                    })
+                    .or_else(|| {
+                        second_low
+                            .strip_suffix(", choose three instead")
+                            .map(|s| (s.len(), 3u8, None, false))
+                    });
+                if let Some((cond_end, upgraded, alt_chooser, alt_optional)) = upgrade_spec
+                    && cond_end > 3
+                    && let Some(cond) = parse_modal_condition(&second_trimmed[3..cond_end], vocab)
+                {
+                    return Some(ModalHeaderInfo {
+                        chooser,
+                        count,
+                        optional,
+                        secret,
+                        extra_effects: None,
+                        bind_x: None,
+                        conditional_alt: None,
+                        conditional_upgrade: Some((
+                            base,
+                            upgraded,
+                            alt_chooser,
+                            alt_optional,
+                            cond,
+                        )),
+                    });
+                }
+            }
             let alt_spec = if let Some(cond_low_end) =
                 second_low.strip_suffix(", you may choose both instead")
             {
                 Some((cond_low_end.len(), PlayerRef::You, ChoiceCount::OneOrBoth))
-            } else if let Some(cond_low_end) = second_low
-                .strip_suffix(", choose both instead")
-                .or_else(|| second_low.strip_suffix(", choose two instead"))
-            {
+            } else if let Some(cond_low_end) = second_low.strip_suffix(", choose both instead") {
                 Some((cond_low_end.len(), chooser, ChoiceCount::Exact(2)))
             } else {
                 second_low
                     .strip_suffix(", you choose one instead")
+                    .or_else(|| second_low.strip_suffix(", choose one instead"))
                     .map(|cond_low_end| (cond_low_end.len(), PlayerRef::You, ChoiceCount::Exact(1)))
             };
             if let Some((cond_end, alt_chooser, alt_count)) = alt_spec
@@ -1356,23 +1826,27 @@ fn parse_modal_header(
                     chooser,
                     count,
                     optional,
+                    secret,
                     extra_effects: None,
                     bind_x: None,
                     conditional_alt: Some((cond, alt_chooser, alt_count)),
+                    conditional_upgrade: None,
                 });
             }
         }
         if allow_no_dash
-            && let Some((chooser, optional, count)) = parse_simple_modal_core(&first_low)
+            && let Some((chooser, optional, secret, count)) = parse_simple_modal_core(&first_low)
         {
             if second_low == "create a creature token with those characteristics" {
                 return Some(ModalHeaderInfo {
                     chooser,
                     count,
                     optional,
+                    secret,
                     extra_effects: None,
                     bind_x: None,
                     conditional_alt: None,
+                    conditional_upgrade: None,
                 });
             }
             if !second_trimmed.is_empty()
@@ -1382,26 +1856,30 @@ fn parse_modal_header(
                     chooser,
                     count,
                     optional,
+                    secret,
                     extra_effects: Some(ExtraModalEffects::Parsed(effs)),
                     bind_x: None,
                     conditional_alt: None,
+                    conditional_upgrade: None,
                 });
             }
         }
         return None;
     }
     let first_low = head_low;
-    let (chooser, optional, prefix_len) = MODAL_CHOOSER_PREFIXES
-        .iter()
-        .find_map(|&(pfx, p, opt)| first_low.starts_with(pfx).then_some((p, opt, pfx.len())))?;
+    let (chooser, optional, secret, prefix_len) =
+        MODAL_CHOOSER_PREFIXES
+            .iter()
+            .find_map(|&(pfx, p, opt, sec)| {
+                first_low
+                    .starts_with(pfx)
+                    .then_some((p, opt, sec, pfx.len()))
+            })?;
     let rest_raw = head[prefix_len..].trim();
     let rest_low = rest_raw.to_ascii_lowercase();
     if let Some(where_idx) = rest_low.find(", where x is ") {
         let core = rest_low[..where_idx].trim();
         let val_str = rest_raw[where_idx + ", where x is ".len()..].trim();
-        if core == "up to x" {
-            return None;
-        }
         let count = MODAL_COUNT_TABLE
             .iter()
             .find_map(|(k, c)| (*k == core).then_some(*c))?;
@@ -1410,9 +1888,11 @@ fn parse_modal_header(
             chooser,
             count,
             optional,
+            secret,
             extra_effects: None,
             bind_x: Some(val),
             conditional_alt: None,
+            conditional_upgrade: None,
         });
     }
     let (core, extra_effects) = if let Some(and_idx) = rest_low.find(" and ") {
@@ -1429,14 +1909,17 @@ fn parse_modal_header(
         chooser,
         count,
         optional,
+        secret,
         extra_effects,
         bind_x: None,
         conditional_alt: None,
+        conditional_upgrade: None,
     })
 }
 
 enum ReflexiveModalHeader {
     WhenYouDo,
+    WhenCounterRemovedThisWay,
     DelayedEvent(TriggerSpec),
 }
 
@@ -1457,8 +1940,20 @@ fn split_reflexive_modal<'a>(
         let Some(hdr) = parse_modal_header(modal_part, true, vocab) else {
             continue;
         };
-        if header_part.eq_ignore_ascii_case("when you do") {
+        if header_part.eq_ignore_ascii_case("when you do")
+            || header_part.eq_ignore_ascii_case("when they do")
+            || header_part.eq_ignore_ascii_case("when that player does")
+        {
             return Some((pre_str, ReflexiveModalHeader::WhenYouDo, hdr));
+        }
+        if header_part.eq_ignore_ascii_case("when you remove a counter this way")
+            || header_part.eq_ignore_ascii_case("when they remove a counter this way")
+        {
+            return Some((
+                pre_str,
+                ReflexiveModalHeader::WhenCounterRemovedThisWay,
+                hdr,
+            ));
         }
         if let Ok(htoks) = tokenize(header_part) {
             let mut hts = TokenStream::new(header_part, &htoks, vocab, ParseStage::Trigger);
@@ -1469,6 +1964,147 @@ fn split_reflexive_modal<'a>(
             }
         }
     }
+    None
+}
+
+fn try_compile_extended_modal_body(
+    rest: &str,
+    lines: &[String],
+    i: &mut usize,
+    vocab: &Vocabulary,
+    errors: &mut Vec<ParseError>,
+) -> Option<Vec<Effect>> {
+    // 1. Conditional modal (`if <cond>, <modal>`)
+    if rest.len() > 3 && rest[..3].eq_ignore_ascii_case("if ") {
+        let after_if = rest[3..].trim();
+        for (idx, _) in after_if.rmatch_indices(", ") {
+            let cond_str = after_if[..idx].trim();
+            let modal_str = after_if[idx + 2..].trim();
+            let Some(hdr) = parse_modal_header(modal_str, true, vocab) else {
+                continue;
+            };
+            if let Ok(ctoks) = tokenize(cond_str) {
+                let mut cts = TokenStream::new(cond_str, &ctoks, vocab, ParseStage::Effect);
+                if let Ok(cond) = crate::v2::condition::parse_condition(&mut cts)
+                    && cts.is_eof()
+                {
+                    *i += 1;
+                    let modes = collect_modal_modes(lines, i, vocab, errors);
+                    if modes.is_empty() {
+                        return Some(Vec::new());
+                    }
+                    let modal_body = build_modal_effects(hdr, modes, vocab, errors);
+                    return Some(vec![Effect::BranchCondition {
+                        condition: cond,
+                        then_body: modal_body,
+                        else_body: Vec::new(),
+                    }]);
+                }
+            }
+        }
+    }
+
+    // 2. For-each modal (`For each <domain>, <modal>`)
+    if rest.len() > 9 && rest[..9].eq_ignore_ascii_case("for each ") {
+        for (idx, _) in rest.rmatch_indices(", ") {
+            let prefix_str = rest[..idx].trim();
+            let modal_str = rest[idx + 2..].trim();
+            let Some(hdr) = parse_modal_header(modal_str, true, vocab) else {
+                continue;
+            };
+            if let Some(domain) = crate::v2::clause::parse_for_each_prefix_str(prefix_str, vocab) {
+                *i += 1;
+                let modes = collect_modal_modes(lines, i, vocab, errors);
+                if modes.is_empty() {
+                    return Some(Vec::new());
+                }
+                let modal_body = build_modal_effects(hdr, modes, vocab, errors);
+                if modal_body.is_empty() {
+                    return Some(Vec::new());
+                }
+                return Some(vec![Effect::ForEach {
+                    over: domain,
+                    body: modal_body,
+                }]);
+            }
+        }
+    }
+
+    // 3. Reflexive modal (`<eff>. When you do / When they do / When <event>, <modal>`)
+    if let Some((pre_str, reflex_hdr, hdr)) = split_reflexive_modal(rest, vocab) {
+        *i += 1;
+        let modes = collect_modal_modes(lines, i, vocab, errors);
+        match parse_effect_body_str(pre_str, vocab) {
+            Ok(mut body) if !modes.is_empty() => {
+                let reflex_body = build_modal_effects(hdr, modes, vocab, errors);
+                match reflex_hdr {
+                    ReflexiveModalHeader::WhenYouDo => {
+                        body.push(Effect::ReflexiveTrigger(reflex_body));
+                    }
+                    ReflexiveModalHeader::WhenCounterRemovedThisWay => {
+                        body.push(Effect::DelayedTrigger {
+                            trigger: DelayedTriggerKind::WhenCounterRemovedThisWay { source: None },
+                            body: reflex_body,
+                        });
+                    }
+                    ReflexiveModalHeader::DelayedEvent(delayed_trig) => {
+                        body.push(Effect::DelayedTrigger {
+                            trigger: DelayedTriggerKind::Event(delayed_trig),
+                            body: reflex_body,
+                        });
+                    }
+                }
+                return Some(body);
+            }
+            Ok(_) => return Some(Vec::new()),
+            Err(errs) => {
+                errors.extend(errs);
+                return Some(Vec::new());
+            }
+        }
+    }
+
+    // 4. Leading effect sentence(s) followed by modal (`<eff>. <modal>` or `<eff>. If <cond>, <modal>`)
+    for (dot_idx, _) in rest.rmatch_indices(". ") {
+        let pre_str = rest[..dot_idx].trim();
+        let modal_str = rest[dot_idx + 2..].trim();
+        if pre_str.is_empty() {
+            continue;
+        }
+        if let Some(hdr) = parse_modal_header(modal_str, true, vocab)
+            && let Ok(mut body) = parse_effect_body_str(pre_str, vocab)
+        {
+            *i += 1;
+            let modes = collect_modal_modes(lines, i, vocab, errors);
+            if modes.is_empty() {
+                return Some(Vec::new());
+            }
+            body.extend(build_modal_effects(hdr, modes, vocab, errors));
+            return Some(body);
+        }
+    }
+
+    // 5. Leading effect followed by `, then <modal>`
+    let rest_low = rest.to_ascii_lowercase();
+    for (idx, _) in rest_low.rmatch_indices(", then ") {
+        let pre_str = rest[..idx].trim();
+        let modal_str = rest[idx + ", then ".len()..].trim();
+        if pre_str.is_empty() {
+            continue;
+        }
+        if let Some(hdr) = parse_modal_header(modal_str, true, vocab)
+            && let Ok(mut body) = parse_effect_body_str(pre_str, vocab)
+        {
+            *i += 1;
+            let modes = collect_modal_modes(lines, i, vocab, errors);
+            if modes.is_empty() {
+                return Some(Vec::new());
+            }
+            body.extend(build_modal_effects(hdr, modes, vocab, errors));
+            return Some(body);
+        }
+    }
+
     None
 }
 
@@ -1514,107 +2150,11 @@ fn try_compile_triggered_modal(
         return true;
     }
 
-    // Conditional modal trigger (`Whenever ..., if <cond>, choose one -`)
-    if rest.len() > 3 && rest[..3].eq_ignore_ascii_case("if ") {
-        let after_if = rest[3..].trim();
-        for (idx, _) in after_if.rmatch_indices(", ") {
-            let cond_str = after_if[..idx].trim();
-            let modal_str = after_if[idx + 2..].trim();
-            let Some(hdr) = parse_modal_header(modal_str, true, vocab) else {
-                continue;
-            };
-            if let Ok(ctoks) = tokenize(cond_str) {
-                let mut cts = TokenStream::new(cond_str, &ctoks, vocab, ParseStage::Effect);
-                if let Ok(cond) = crate::v2::condition::parse_condition(&mut cts)
-                    && cts.is_eof()
-                {
-                    *i += 1;
-                    let start_i = *i;
-                    let modes = collect_modal_modes(lines, i, vocab, &mut out.errors);
-                    if modes.is_empty() {
-                        if *i == start_i {
-                            out.errors.push(make_parse_error(
-                                line.len(),
-                                ParseStage::Effect,
-                                "modal trigger with zero modes",
-                                line,
-                            ));
-                        }
-                    } else {
-                        let modal_body = build_modal_effects(hdr, modes, vocab, &mut out.errors);
-                        out.abilities.push(Ability::Triggered {
-                            trigger,
-                            body: vec![Effect::BranchCondition {
-                                condition: cond,
-                                then_body: modal_body,
-                                else_body: Vec::new(),
-                            }],
-                        });
-                    }
-                    return true;
-                }
-            }
-        }
-    }
-
-    if let Some((pre_str, reflex_hdr, hdr)) = split_reflexive_modal(rest, vocab) {
-        *i += 1;
-        let start_i = *i;
-        let modes = collect_modal_modes(lines, i, vocab, &mut out.errors);
-        match parse_effect_body_str(pre_str, vocab) {
-            Ok(mut body) if !modes.is_empty() => {
-                let reflex_body = build_modal_effects(hdr, modes, vocab, &mut out.errors);
-                match reflex_hdr {
-                    ReflexiveModalHeader::WhenYouDo => {
-                        body.push(Effect::ReflexiveTrigger(reflex_body));
-                    }
-                    ReflexiveModalHeader::DelayedEvent(delayed_trig) => {
-                        body.push(Effect::DelayedTrigger {
-                            trigger: DelayedTriggerKind::Event(delayed_trig),
-                            body: reflex_body,
-                        });
-                    }
-                }
-                out.abilities.push(Ability::Triggered { trigger, body });
-            }
-            Ok(_) if *i == start_i => out.errors.push(make_parse_error(
-                line.len(),
-                ParseStage::Effect,
-                "modal trigger with zero modes",
-                line,
-            )),
-            Ok(_) => {}
-            Err(errs) => out.errors.extend(errs),
+    if let Some(body) = try_compile_extended_modal_body(rest, lines, i, vocab, &mut out.errors) {
+        if !body.is_empty() {
+            out.abilities.push(Ability::Triggered { trigger, body });
         }
         return true;
-    }
-
-    // Trigger with leading effect sentence(s) followed by a modal choice (`When ..., <eff>. Choose one -`)
-    if let Some(dot_idx) = rest.rfind(". ") {
-        let pre_str = rest[..dot_idx].trim();
-        let modal_str = rest[dot_idx + 2..].trim();
-        if !pre_str.is_empty()
-            && let Some(hdr) = parse_modal_header(modal_str, true, vocab)
-            && let Ok(mut body) = parse_effect_body_str(pre_str, vocab)
-        {
-            *i += 1;
-            let start_i = *i;
-            let modes = collect_modal_modes(lines, i, vocab, &mut out.errors);
-            if modes.is_empty() {
-                if *i == start_i {
-                    out.errors.push(make_parse_error(
-                        line.len(),
-                        ParseStage::Effect,
-                        "modal trigger with zero modes",
-                        line,
-                    ));
-                }
-            } else {
-                body.extend(build_modal_effects(hdr, modes, vocab, &mut out.errors));
-                out.abilities.push(Ability::Triggered { trigger, body });
-            }
-            return true;
-        }
     }
 
     false
@@ -1683,6 +2223,7 @@ fn try_parse_flashback_cost_reduction(
             predicates: vec![FilterPredicate::NamedSelf],
             ..Default::default()
         },
+        self_spell: true,
         delta,
         less,
         scale,
@@ -1830,11 +2371,18 @@ fn build_modal_choice_branch(
     chooser: PlayerRef,
     count: ChoiceCount,
     optional: bool,
+    secret: bool,
     modes: Vec<ModalMode>,
 ) -> Vec<Effect> {
-    let prompt = Effect::PromptChoice {
-        chooser,
-        kind: ChoiceKind::Modal { count, modes },
+    let kind = ChoiceKind::Modal { count, modes };
+    let prompt = if secret {
+        Effect::SecretlyChoose {
+            chooser,
+            kind,
+            reveal_immediately: false,
+        }
+    } else {
+        Effect::PromptChoice { chooser, kind }
     };
     vec![if optional {
         Effect::Optional {
@@ -1852,17 +2400,49 @@ fn build_modal_effects(
     vocab: &Vocabulary,
     errors: &mut Vec<ParseError>,
 ) -> Vec<Effect> {
-    let mut body = if let Some((cond, alt_chooser, alt_count)) = hdr.conditional_alt {
-        let then_body = build_modal_choice_branch(alt_chooser, alt_count, false, modes.clone());
-        let else_body = build_modal_choice_branch(hdr.chooser, hdr.count, hdr.optional, modes);
-        vec![Effect::BranchCondition {
-            condition: cond,
-            then_body,
-            else_body,
-        }]
-    } else {
-        build_modal_choice_branch(hdr.chooser, hdr.count, hdr.optional, modes)
-    };
+    let mut body =
+        if let Some((base, upgraded, alt_chooser, alt_optional, cond)) = hdr.conditional_upgrade {
+            let kind = ChoiceKind::ModalConditionalUpgrade {
+                base,
+                upgraded,
+                alt_chooser,
+                alt_optional,
+                condition: Box::new(cond),
+                modes,
+            };
+            let prompt = if hdr.secret {
+                Effect::SecretlyChoose {
+                    chooser: hdr.chooser,
+                    kind,
+                    reveal_immediately: false,
+                }
+            } else {
+                Effect::PromptChoice {
+                    chooser: hdr.chooser,
+                    kind,
+                }
+            };
+            vec![if hdr.optional {
+                Effect::Optional {
+                    actor: hdr.chooser,
+                    body: vec![prompt],
+                }
+            } else {
+                prompt
+            }]
+        } else if let Some((cond, alt_chooser, alt_count)) = hdr.conditional_alt {
+            let then_body =
+                build_modal_choice_branch(alt_chooser, alt_count, false, hdr.secret, modes.clone());
+            let else_body =
+                build_modal_choice_branch(hdr.chooser, hdr.count, hdr.optional, hdr.secret, modes);
+            vec![Effect::BranchCondition {
+                condition: cond,
+                then_body,
+                else_body,
+            }]
+        } else {
+            build_modal_choice_branch(hdr.chooser, hdr.count, hdr.optional, hdr.secret, modes)
+        };
     if let Some(extra) = hdr.extra_effects {
         match extra {
             ExtraModalEffects::Parsed(effs) => body.extend(effs),
@@ -2224,15 +2804,118 @@ fn strip_ability_word_prefix(line: &str) -> String {
 fn split_em_dash_table_row(line: &str) -> Option<(u16, u16, &str)> {
     let (lhs, rhs) = line.split_once(" \u{2014} ")?;
     let h = lhs.trim();
-    for sep in ["\u{2014}", "\u{2013}", "-"] {
+    for sep in ["\u{2014}", "\u{2013}", "-", " or "] {
         if let Some((a, b)) = h.split_once(sep) {
             let min = a.trim().parse::<u16>().ok()?;
             let max = b.trim().parse::<u16>().ok()?;
-            return (max >= min).then_some((min, max, rhs.trim()));
+            let valid = if sep == " or " {
+                min.checked_add(1) == Some(max)
+            } else {
+                max >= min
+            };
+            return valid.then_some((min, max, rhs.trim()));
         }
     }
     let min = h.parse::<u16>().ok()?;
     Some((min, min, rhs.trim()))
+}
+
+/// Parse the RHS of an em-dash die-roll table row, supporting an optional leading
+/// signed loyalty delta prefix (`+2, ...`, `-1, ...`, `\u{2212}1, ...`).
+fn parse_die_roll_table_row_effects(
+    rhs: &str,
+    vocab: &Vocabulary,
+) -> Result<Vec<Effect>, Vec<ParseError>> {
+    if let Ok(effs) = parse_effect_body_str_allow_external_x(rhs, vocab) {
+        return Ok(effs);
+    }
+    let split = rhs.split_once(", ").or_else(|| rhs.split_once(": "));
+    if let Some((prefix, rest)) = split {
+        let p = prefix.trim();
+        let starts_signed = p.starts_with('+') || p.starts_with('-') || p.starts_with('\u{2212}');
+        if starts_signed && let Some(LoyaltyDelta::Fixed(delta)) = parse_loyalty_delta(p) {
+            let rest_effs = parse_effect_body_str_allow_external_x(rest.trim(), vocab)?;
+            let mut out = Vec::with_capacity(rest_effs.len() + 1);
+            if delta > 0 {
+                out.push(Effect::MutateObject {
+                    subject: SubjectRef::SelfObject,
+                    mutation: ObjectMutation::PutCounters {
+                        kind: CounterKind::Loyalty,
+                        count: ValueExpr::Const(i32::from(delta)),
+                    },
+                    duration: Duration::Permanent,
+                });
+            } else if delta < 0 {
+                out.push(Effect::MutateObject {
+                    subject: SubjectRef::SelfObject,
+                    mutation: ObjectMutation::RemoveCounters {
+                        kind: CounterKind::Loyalty,
+                        count: Some(ValueExpr::Const(i32::from(delta.unsigned_abs()))),
+                        all: false,
+                    },
+                    duration: Duration::Permanent,
+                });
+            }
+            out.extend(rest_effs);
+            return Ok(out);
+        }
+    }
+    parse_effect_body_str_allow_external_x(rhs, vocab)
+}
+
+/// Parse `Untap <subj> during each opponent's untap step.` as a permanent/emblem static rule.
+fn try_parse_opponent_untap_step_static(
+    line: &str,
+    toks: &[crate::v2::lexer::Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<StaticAbility> {
+    let mut ts = TokenStream::new(line, toks, vocab, ParseStage::Static);
+    if !ts.eat_word("untap") {
+        return None;
+    }
+    let subject = try_parse(&mut ts, parse_subject_ref).ok()?;
+    if !(ts.eat_phrase(&["during", "each", "opponent's", "untap", "step"])
+        || ts.eat_phrase(&["during", "each", "other", "player's", "untap", "step"]))
+    {
+        return None;
+    }
+    let _ = ts.eat_period();
+    if !ts.is_eof() {
+        return None;
+    }
+    Some(StaticAbility::SubjectRule {
+        subject,
+        rule: SubjectStaticRule::UntapDuringEachOtherUntap,
+        condition: None,
+    })
+}
+
+/// Parse `<player> draw(s) a card during each opponent's draw step.` as a static draw-step rule.
+fn try_parse_opponent_draw_step_static(
+    line: &str,
+    toks: &[crate::v2::lexer::Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<StaticAbility> {
+    let mut ts = TokenStream::new(line, toks, vocab, ParseStage::Static);
+    let player = try_parse(&mut ts, crate::v2::filter::parse_player_ref).ok()?;
+    if !ts.eat_any_word(&["draw", "draws"]) {
+        return None;
+    }
+    let step_owner =
+        if ts.eat_phrase(&["a", "card", "during", "each", "opponent's", "draw", "step"]) {
+            StepOwner::EachOpponent
+        } else if ts.eat_phrase(&[
+            "a", "card", "during", "each", "other", "player's", "draw", "step",
+        ]) {
+            StepOwner::EachOtherPlayer
+        } else {
+            return None;
+        };
+    let _ = ts.eat_period();
+    if !ts.is_eof() {
+        return None;
+    }
+    Some(StaticAbility::DrawDuringStep { player, step_owner })
 }
 
 fn roman_to_u8(s: &str) -> Option<u8> {

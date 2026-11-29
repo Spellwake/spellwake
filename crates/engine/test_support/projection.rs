@@ -1987,6 +1987,9 @@ fn related(value: &TriggerRelated) -> Value {
         TriggerRelated::CounterSource(object) => {
             json!({"tag":"CounterSource","object":opaque(object)})
         }
+        TriggerRelated::CounterDelta { object, delta } => {
+            json!({"tag":"CounterDelta","object":opaque(object),"delta":delta})
+        }
         TriggerRelated::AttackGroup {
             attacked,
             creatures,
@@ -3870,6 +3873,14 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
             units,
         } => {
             json!({"tag":"CommanderTypeManaSpent","source":appearance(source),"player":player.0,"units":units})
+        }
+        RulesOccurrence::ManaSpendTriggered {
+            source,
+            player,
+            units,
+            ..
+        } => {
+            json!({"tag":"ManaSpendTriggered","source":appearance(source),"player":player.0,"units":units})
         }
         RulesOccurrence::ReflexiveDiscardDamage {
             source,
