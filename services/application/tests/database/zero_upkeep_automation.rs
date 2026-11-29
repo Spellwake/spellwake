@@ -872,7 +872,7 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
     c.batch_execute("BEGIN; SET LOCAL session_replication_role = 'replica';")
         .await?;
     c.execute(
-        "INSERT INTO app.set_ballot(season_id,account_id,set_id) VALUES($1,$2,$3)",
+        "INSERT INTO app.set_ballot(season_id,account_id,set_id,revision) VALUES($1,$2,$3,1)",
         &[&season, &voters[0], &sets[0]],
     )
     .await?;
@@ -880,7 +880,7 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
         sets[0], sets[1], sets[2], sets[4], sets[5], sets[7], sets[8],
     ] {
         c.execute(
-            "INSERT INTO app.set_ballot(season_id,account_id,set_id) VALUES($1,$2,$3)",
+            "INSERT INTO app.set_ballot(season_id,account_id,set_id,revision) VALUES($1,$2,$3,1)",
             &[&season, &voters[1], &pick],
         )
         .await?;
