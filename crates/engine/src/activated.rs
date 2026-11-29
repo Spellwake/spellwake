@@ -985,6 +985,8 @@ pub enum CostExileZone {
     Battlefield,
     Graveyard,
     Hand,
+    /// Exile from among permanents the actor controls and/or cards in the actor's graveyard (CR 702.167 Craft).
+    BattlefieldOrGraveyard,
 }
 
 /// Additional non-mana cost paid atomically alongside an activated ability's `SourceCost`

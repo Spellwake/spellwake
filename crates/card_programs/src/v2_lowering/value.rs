@@ -16,12 +16,13 @@ use spellwake_oracle_compiler::{ast, v2::ir as v2};
 
 use crate::v2_lowering::{
     atoms::{
-        lower_color_mask, lower_counter_kind, lower_stat_kind, lower_value_zone,
-        lower_world_affected_players, lower_world_query_zone, lower_world_resolving_player,
+        lower_color_mask, lower_counter_kind, lower_source_zone_filter, lower_stat_kind,
+        lower_value_zone, lower_world_affected_players, lower_world_query_zone,
+        lower_world_resolving_player,
     },
-    ctx::LowerCtx,
+    ctx::{LowerCtx, TriggerEventKind},
     error::{LowerResult, LoweringError},
-    filter::{lower_object_filter, scan_filter_player_target, split_among_prior_cards},
+    filter::{lower_object_filter, scan_filter_player_target},
 };
 
 fn scan_player_ref_target(player: v2::PlayerRef) -> Option<BodyTarget> {
@@ -40,9 +41,10 @@ fn scan_zone_owner_target(owner: v2::ZoneOwner) -> Option<BodyTarget> {
     }
 }
 
-fn scan_subject_player_target(subject: &v2::SubjectRef) -> Option<BodyTarget> {
+pub(crate) fn scan_subject_player_target(subject: &v2::SubjectRef) -> Option<BodyTarget> {
     match subject {
         v2::SubjectRef::Player(p) | v2::SubjectRef::HandOf(p) => scan_player_ref_target(*p),
+        v2::SubjectRef::TopCardOf(z) => scan_zone_owner_target(z.owner),
         v2::SubjectRef::TargetPlayer { opponent_only, .. } => Some(if *opponent_only {
             BodyTarget::SINGLE_OPPONENT
         } else {
@@ -67,14 +69,38 @@ pub(crate) fn scan_value_expr_player_target(expr: &v2::ValueExpr) -> Option<Body
         | v2::ValueExpr::AggregateStat { filter: flt, .. }
         | v2::ValueExpr::ManaSpentFromFilter(flt)
         | v2::ValueExpr::DistinctCounterKinds(flt)
-        | v2::ValueExpr::DistinctCardTypesAmong(flt) => scan_filter_player_target(flt),
+        | v2::ValueExpr::DistinctCardTypesAmong(flt)
+        | v2::ValueExpr::MaxPlayerCount { filter: flt, .. }
+        | v2::ValueExpr::MinPlayerCount { filter: flt, .. } => scan_filter_player_target(flt),
         v2::ValueExpr::PlayerStat { player, .. }
         | v2::ValueExpr::PlayerCounterCount { player, .. }
         | v2::ValueExpr::DomainCount(player)
         | v2::ValueExpr::PartySize(player)
         | v2::ValueExpr::Speed(player)
         | v2::ValueExpr::CommanderCastCount(player)
-        | v2::ValueExpr::DamageDealtToPlayerThisTurn(player) => scan_player_ref_target(*player),
+        | v2::ValueExpr::DamageDealtToPlayerThisTurn(player)
+        | v2::ValueExpr::StartingLifeTotal(player)
+        | v2::ValueExpr::HalfStartingLifeTotal { player, .. }
+        | v2::ValueExpr::DungeonsCompleted { player, .. }
+        | v2::ValueExpr::TokensCreatedThisTurn { player, .. } => scan_player_ref_target(*player),
+        v2::ValueExpr::SpellsCastByPlayerThisTurn { player, filter }
+        | v2::ValueExpr::PermanentsSacrificedThisTurn { player, filter } => {
+            scan_player_ref_target(*player).or_else(|| scan_filter_player_target(filter))
+        }
+        v2::ValueExpr::ExcessOverYourCount {
+            player,
+            filter,
+            your_filter,
+        } => scan_player_ref_target(*player)
+            .or_else(|| scan_filter_player_target(filter))
+            .or_else(|| scan_filter_player_target(your_filter)),
+        v2::ValueExpr::CardsPutIntoGraveyardThisTurn { zone_owner, .. } => {
+            scan_zone_owner_target(*zone_owner)
+        }
+        v2::ValueExpr::DamageDealtToSubjectThisTurn { target, source } => {
+            scan_subject_player_target(target)
+                .or_else(|| source.as_deref().and_then(scan_filter_player_target))
+        }
         v2::ValueExpr::EventCountThisTurn {
             player: Some(p), ..
         } => scan_player_ref_target(*p),
@@ -85,7 +111,10 @@ pub(crate) fn scan_value_expr_player_target(expr: &v2::ValueExpr) -> Option<Body
         v2::ValueExpr::DistinctCardTypes(zone) | v2::ValueExpr::DistinctManaValues(zone) => {
             scan_zone_owner_target(zone.owner)
         }
-        v2::ValueExpr::Add(a, b) | v2::ValueExpr::Sub(a, b) | v2::ValueExpr::Mul(a, b) => {
+        v2::ValueExpr::Add(a, b)
+        | v2::ValueExpr::Sub(a, b)
+        | v2::ValueExpr::Mul(a, b)
+        | v2::ValueExpr::DifferenceBetween(a, b) => {
             scan_value_expr_player_target(a).or_else(|| scan_value_expr_player_target(b))
         }
         v2::ValueExpr::Div { expr: inner, .. } => scan_value_expr_player_target(inner),
@@ -187,7 +216,7 @@ pub(crate) fn lower_value_object_ref(
 ) -> LowerResult<ValueObjectRef> {
     match subject {
         v2::SubjectRef::SelfObject => Ok(ValueObjectRef::AbilitySource),
-        v2::SubjectRef::TargetObject { .. } if ctx.has_object_target => {
+        v2::SubjectRef::TargetObject { .. } if ctx.has_object_target || ctx.has_spell_target => {
             Ok(ValueObjectRef::TargetObject)
         }
         v2::SubjectRef::Group(f) if is_plain_revealed_card_filter(f) => {
@@ -205,24 +234,45 @@ pub(crate) fn lower_value_object_ref(
                 }
             }
             v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard => {
-                if ctx.last_moved_binding.is_some()
-                    || ctx.last_zone_put.is_some()
-                    || ctx.in_loop_object.is_some()
-                    || ctx.in_trigger
-                {
-                    Err(LoweringError::Unsupported("v2:value:exiled-object-stat"))
-                } else {
+                if let Some(slot) = ctx.last_moved_binding {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else if let Some(slot) = ctx.in_loop_object {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else if ctx.last_zone_put.is_some() {
+                    Ok(ValueObjectRef::LastMoved)
+                } else if !ctx.in_trigger {
                     Ok(ValueObjectRef::ExiledCostCreature)
+                } else {
+                    Err(LoweringError::Unsupported("v2:value:exiled-object-stat"))
+                }
+            }
+            v2::AnaphoraRef::DiscardedObject => {
+                if let Some(slot) = ctx.last_moved_binding {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else if let Some(slot) = ctx.in_loop_object {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else if ctx.last_zone_put.is_some() {
+                    Ok(ValueObjectRef::LastMoved)
+                } else {
+                    Err(LoweringError::Unsupported("v2:value:object-stat-anaphora"))
                 }
             }
             v2::AnaphoraRef::RevealedCard => Ok(ValueObjectRef::RevealedTop),
-            v2::AnaphoraRef::DestroyedObject => Ok(ValueObjectRef::DestructionTarget),
+            v2::AnaphoraRef::DestroyedObject => {
+                if ctx.has_object_target {
+                    Ok(ValueObjectRef::DestructionTarget)
+                } else if let Some(slot) = ctx.last_moved_binding {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else {
+                    Ok(ValueObjectRef::LastDestroyed)
+                }
+            }
             v2::AnaphoraRef::ThatSpell => {
-                if ctx.in_loop_object.is_some() {
-                    Err(LoweringError::Unsupported("v2:value:loop-object-stat"))
+                if let Some(slot) = ctx.in_loop_object {
+                    Ok(ValueObjectRef::BoundObject(slot))
                 } else if ctx.trigger_is_spell_cast {
                     Ok(ValueObjectRef::TriggeringSpell)
-                } else if ctx.has_object_target {
+                } else if ctx.has_object_target || ctx.has_spell_target {
                     Ok(ValueObjectRef::TargetObject)
                 } else {
                     Err(LoweringError::Unsupported("v2:value:that-spell-unbound"))
@@ -237,20 +287,44 @@ pub(crate) fn lower_value_object_ref(
             | v2::AnaphoraRef::ThatToken
             | v2::AnaphoraRef::ThatLand
             | v2::AnaphoraRef::ThatObject => {
-                if ctx.in_loop_object.is_some() {
-                    Err(LoweringError::Unsupported("v2:value:loop-object-stat"))
+                if let Some(slot) = ctx.in_loop_object {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else if ctx.last_amassed_army
+                    && !ctx.has_object_target
+                    && ctx.last_moved_binding.is_none()
+                {
+                    Ok(ValueObjectRef::LastAmassedArmy)
                 } else if ctx.has_object_target {
                     Ok(ValueObjectRef::TargetObject)
-                } else if ctx.last_moved_binding.is_some() {
-                    Err(LoweringError::Unsupported("v2:value:moved-object-stat"))
+                } else if let Some(slot) = ctx.last_moved_binding {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else if ctx.has_spell_target {
+                    Ok(ValueObjectRef::TargetObject)
                 } else if ctx.attached_host_antecedent {
                     Ok(ValueObjectRef::AttachedHost)
-                } else if ctx.in_trigger {
+                } else if matches!(anaph, v2::AnaphoraRef::ThatCard) && ctx.last_zone_put.is_some()
+                {
+                    Ok(ValueObjectRef::LastMoved)
+                } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                     Ok(ValueObjectRef::TriggerSubject)
+                } else if ctx.in_trigger {
+                    if matches!(anaph, v2::AnaphoraRef::It)
+                        && (ctx.last_antecedent_is_source || ctx.self_antecedent)
+                    {
+                        Ok(ValueObjectRef::AbilitySource)
+                    } else {
+                        Err(LoweringError::Unsupported(
+                            "v2:value:unbound-trigger-object-stat",
+                        ))
+                    }
                 } else if ctx.is_spell_body {
-                    Err(LoweringError::Unsupported(
-                        "v2:value:unbound-spell-object-stat",
-                    ))
+                    if ctx.last_zone_put.is_some() {
+                        Ok(ValueObjectRef::LastMoved)
+                    } else {
+                        Err(LoweringError::Unsupported(
+                            "v2:value:unbound-spell-object-stat",
+                        ))
+                    }
                 } else {
                     Ok(ValueObjectRef::AbilitySource)
                 }
@@ -346,6 +420,8 @@ pub(crate) fn lower_value_expr(
                             | v2::AnaphoraRef::ThatCreature
                             | v2::AnaphoraRef::ThatPermanent
                             | v2::AnaphoraRef::ThatCard
+                            | v2::AnaphoraRef::ThatToken
+                            | v2::AnaphoraRef::ThatLand
                             | v2::AnaphoraRef::ThatObject
                     )
                 )
@@ -356,44 +432,12 @@ pub(crate) fn lower_value_expr(
                     op: StatAggregate::Sum,
                 });
             }
-            if let Some(binding) = ctx.last_moved_binding
-                && let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) =
-                    subject.as_ref()
-                && f.zones.is_empty()
-                && f.predicates.iter().any(|p| {
-                    matches!(
-                        p,
-                        v2::FilterPredicate::AmongPriorCards
-                            | v2::FilterPredicate::AffectedByPriorAction(
-                                v2::PriorActionKind::ExiledThisWay
-                                    | v2::PriorActionKind::SacrificedThisWay
-                                    | v2::PriorActionKind::DiscardedThisWay
-                                    | v2::PriorActionKind::DestroyedThisWay
-                                    | v2::PriorActionKind::ReturnedThisWay
-                                    | v2::PriorActionKind::MilledThisWay
-                                    | v2::PriorActionKind::RevealedThisWay
-                                    | v2::PriorActionKind::SearchedThisWay
-                            )
-                    )
-                })
+            if let v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) =
+                subject.as_ref()
+                && let Some(agg) =
+                    try_lower_prior_set_aggregate(f, stat_kind, StatAggregate::Sum, ctx)?
             {
-                let mut stripped = (**f).clone();
-                stripped.predicates.retain(|p| {
-                    !matches!(
-                        p,
-                        v2::FilterPredicate::AmongPriorCards
-                            | v2::FilterPredicate::AffectedByPriorAction(_)
-                    )
-                });
-                let obj_filter = lower_object_filter(&stripped, ctx)?;
-                return Ok(EngineValueExpr::QueryAggregate {
-                    query: Box::new(ObjectQuery::BoundFiltered {
-                        binding,
-                        filter: Box::new(obj_filter),
-                    }),
-                    stat: stat_kind,
-                    op: StatAggregate::Sum,
-                });
+                return Ok(agg);
             }
             if matches!(
                 subject.as_ref(),
@@ -439,8 +483,8 @@ pub(crate) fn lower_value_expr(
                 });
             }
             if let Some(binding) = ctx.last_moved_binding
-                && !ctx.in_trigger
-                && ((!ctx.has_object_target
+                && ((!ctx.in_trigger
+                    && !ctx.has_object_target
                     && matches!(
                         subject.as_ref(),
                         v2::SubjectRef::Anaphora(
@@ -579,8 +623,28 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::DamageDealtToPlayerThisTurn(_) => Err(LoweringError::Unsupported(
             "v2:value:damage-dealt-to-player",
         )),
-        v2::ValueExpr::StatDifference(_) => {
-            Err(LoweringError::Unsupported("v2:value:stat-difference"))
+        v2::ValueExpr::StatDifference(subject) => {
+            let power = lower_value_expr(
+                &v2::ValueExpr::ObjectStat {
+                    subject: subject.clone(),
+                    stat: ast::StatKind::Power,
+                },
+                ctx,
+            )?;
+            let toughness = lower_value_expr(
+                &v2::ValueExpr::ObjectStat {
+                    subject: subject.clone(),
+                    stat: ast::StatKind::Toughness,
+                },
+                ctx,
+            )?;
+            Ok(EngineValueExpr::conditional(
+                power.clone(),
+                Comparison::GreaterOrEqual,
+                toughness.clone(),
+                EngineValueExpr::Sub(Box::new(power.clone()), Box::new(toughness.clone())),
+                EngineValueExpr::Sub(Box::new(toughness), Box::new(power)),
+            ))
         }
         v2::ValueExpr::HighestLifeTotal => {
             let you = EngineValueExpr::PlayerStat(PlayerStatExpr::ControllerLife);
@@ -597,8 +661,21 @@ pub(crate) fn lower_value_expr(
         v2::ValueExpr::VisitedAttractionsThisTurn => {
             Err(LoweringError::Unsupported("v2:value:visited-attractions"))
         }
-        v2::ValueExpr::DifferenceBetween(_, _) => {
-            Err(LoweringError::Unsupported("v2:value:difference-between"))
+        v2::ValueExpr::DifferenceBetween(a, b) => {
+            // Identical plural operands represent two distinct objects or players from the same
+            // group (e.g. "those creatures' powers") and must stay fail-closed.
+            if a == b {
+                return Err(LoweringError::Unsupported("v2:value:difference-between"));
+            }
+            let va = lower_value_expr(a, ctx)?;
+            let vb = lower_value_expr(b, ctx)?;
+            Ok(EngineValueExpr::conditional(
+                va.clone(),
+                Comparison::GreaterOrEqual,
+                vb.clone(),
+                EngineValueExpr::Sub(Box::new(va.clone()), Box::new(vb.clone())),
+                EngineValueExpr::Sub(Box::new(vb), Box::new(va)),
+            ))
         }
         v2::ValueExpr::CountPlayersWithCondition {
             opponents_only,
@@ -642,7 +719,472 @@ pub(crate) fn lower_value_expr(
                 round_up: matches!(rounding, ast::Rounding::Up),
             })
         }
+        // --- Stage 4B Pillar 5 ---
+        v2::ValueExpr::StartingLifeTotal(player) => {
+            if *player == v2::PlayerRef::You {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::ControllerStartingLife,
+                ))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:starting-life-other"))
+            }
+        }
+        v2::ValueExpr::HalfStartingLifeTotal { player, rounding } => {
+            if *player != v2::PlayerRef::You {
+                return Err(LoweringError::Unsupported(
+                    "v2:value:half-starting-life-other",
+                ));
+            }
+            const TWO: NonZeroU16 = match NonZeroU16::new(2) {
+                Some(v) => v,
+                None => unreachable!(),
+            };
+            Ok(EngineValueExpr::DivConst {
+                expr: Box::new(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::ControllerStartingLife,
+                )),
+                divisor: TWO,
+                round_up: matches!(rounding, ast::Rounding::Up),
+            })
+        }
+        v2::ValueExpr::CoinsHeadsCount => {
+            Ok(EngineValueExpr::EventValue(EventValueKind::CoinFlipsWon))
+        }
+        v2::ValueExpr::MaxPlayerCount {
+            filter,
+            opponents_only,
+        } => lower_extreme_player_count(filter, *opponents_only, true, ctx),
+        v2::ValueExpr::MinPlayerCount {
+            filter,
+            opponents_only,
+        } => lower_extreme_player_count(filter, *opponents_only, false, ctx),
+        v2::ValueExpr::HighestOpponentLife => {
+            Ok(EngineValueExpr::PlayerStat(PlayerStatExpr::OpponentMaxLife))
+        }
+        v2::ValueExpr::CountersPutThisTurn {
+            player,
+            kind,
+            filter,
+        } => {
+            if *player == Some(v2::PlayerRef::You)
+                && *kind == v2::CounterKind::Any
+                && is_plain_creature_filter_no_ctrl(filter)
+            {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::CountersPlacedOnCreaturesThisTurn,
+                ))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:value:counters-put-this-turn",
+                ))
+            }
+        }
+        v2::ValueExpr::SpellsCastByPlayerThisTurn { player, filter } => {
+            if matches!(
+                player,
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyPlayer
+            ) {
+                return Err(LoweringError::Unsupported(
+                    "v2:value:spells-cast-by-player-quantifier",
+                ));
+            }
+            let mut cleaned = filter.as_ref().clone();
+            let from_zone = match cleaned.zones.as_slice() {
+                [] => None,
+                [only] => {
+                    let z = *only;
+                    cleaned.zones.clear();
+                    Some(lower_source_zone_filter(z)?)
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:value:spells-cast-multi-zone",
+                    ));
+                }
+            };
+            let players = lower_world_affected_players(*player, ctx)?;
+            let obj_filter = lower_object_filter(&cleaned, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::SpellsCastMatchingThisTurn {
+                    players,
+                    filter: Box::new(obj_filter),
+                    from_zone,
+                },
+            ))
+        }
+        v2::ValueExpr::PlayersBeingAttackedCount { opponents_only } => {
+            if *opponents_only {
+                Err(LoweringError::Unsupported(
+                    "v2:value:opponents-being-attacked-count",
+                ))
+            } else {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::PlayersBeingAttacked,
+                ))
+            }
+        }
+        v2::ValueExpr::TokensCreatedThisTurn { player, filter } => {
+            if *player == v2::PlayerRef::You && filter.is_none() {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::CreatedTokensThisTurn,
+                ))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:value:tokens-created-this-turn",
+                ))
+            }
+        }
+        v2::ValueExpr::PermanentsSacrificedThisTurn { player, filter } => {
+            if matches!(
+                player,
+                v2::PlayerRef::AnyOpponent | v2::PlayerRef::AnyPlayer
+            ) {
+                return Err(LoweringError::Unsupported(
+                    "v2:value:permanents-sacrificed-quantifier",
+                ));
+            }
+            let players = lower_world_affected_players(*player, ctx)?;
+            let obj_filter = lower_object_filter(filter, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::SacrificedMatchingThisTurn {
+                    players,
+                    filter: Box::new(obj_filter),
+                },
+            ))
+        }
+        v2::ValueExpr::CardsPutIntoGraveyardThisTurn {
+            zone_owner,
+            from,
+            exclude_from,
+        } => match (*zone_owner, *from, *exclude_from) {
+            (v2::ZoneOwner::You | v2::ZoneOwner::Default, None, None) => Ok(
+                EngineValueExpr::PlayerStat(PlayerStatExpr::CardsEnteredGraveyardThisTurn),
+            ),
+            (v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer, None, None) => {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                        filter: Box::new(EngineObjectFilter::any()),
+                        from_battlefield_only: false,
+                        controller: None,
+                    },
+                ))
+            }
+            (
+                v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
+                Some(v2::ZoneKind::Battlefield),
+                None,
+            ) => Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                    filter: Box::new(EngineObjectFilter::any()),
+                    from_battlefield_only: true,
+                    controller: None,
+                },
+            )),
+            (
+                v2::ZoneOwner::Any | v2::ZoneOwner::All | v2::ZoneOwner::EachPlayer,
+                None,
+                Some(v2::ZoneKind::Battlefield),
+            ) => Ok(EngineValueExpr::Sub(
+                Box::new(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                        filter: Box::new(EngineObjectFilter::any()),
+                        from_battlefield_only: false,
+                        controller: None,
+                    },
+                )),
+                Box::new(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                        filter: Box::new(EngineObjectFilter::any()),
+                        from_battlefield_only: true,
+                        controller: None,
+                    },
+                )),
+            )),
+            _ => Err(LoweringError::Unsupported(
+                "v2:value:cards-put-into-graveyard-this-turn",
+            )),
+        },
+        v2::ValueExpr::PlayersAttackedThisCombat {
+            attacker,
+            opponents_only,
+        } => {
+            if *attacker == v2::PlayerRef::You && *opponents_only {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::OpponentsAttackedThisCombat,
+                ))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:value:players-attacked-this-combat",
+                ))
+            }
+        }
+        v2::ValueExpr::DistinctCardTypesSacrificedThisTurn { player, filter } => {
+            let filter_ok = filter.as_deref().is_none_or(is_plain_any_permanent_filter);
+            if *player == v2::PlayerRef::You && filter_ok {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::DistinctCardTypesSacrificedThisTurn,
+                ))
+            } else {
+                Err(LoweringError::Unsupported(
+                    "v2:value:distinct-card-types-sacrificed",
+                ))
+            }
+        }
+        v2::ValueExpr::DungeonsCompleted { player, distinct } => {
+            if *player == v2::PlayerRef::You && !*distinct {
+                Ok(EngineValueExpr::PlayerStat(
+                    PlayerStatExpr::CompletedDungeons,
+                ))
+            } else {
+                Err(LoweringError::Unsupported("v2:value:dungeons-completed"))
+            }
+        }
+        v2::ValueExpr::ExcessOverYourCount {
+            player,
+            filter,
+            your_filter,
+        } => lower_excess_over_your_count(*player, filter, your_filter, ctx),
+        v2::ValueExpr::DamageDealtToSubjectThisTurn { target, source } => {
+            if source.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:value:damage-dealt-to-subject-filtered",
+                ));
+            }
+            let vr = lower_value_object_ref(target, ctx)?;
+            Ok(EngineValueExpr::PlayerStat(
+                PlayerStatExpr::DamageReceivedThisTurn {
+                    subject: vr,
+                    excess_only: false,
+                },
+            ))
+        }
+        v2::ValueExpr::VotesCount { .. }
+        | v2::ValueExpr::ModesChosenCount(_)
+        | v2::ValueExpr::ManaSymbolSpentOnX(_)
+        | v2::ValueExpr::ChromaInManaCost { .. }
+        | v2::ValueExpr::ChromaInActivationCosts { .. }
+        | v2::ValueExpr::ChromaInZone { .. }
+        | v2::ValueExpr::MaxOpponentEventThisTurn { .. }
+        | v2::ValueExpr::EnergyTurnCount { .. }
+        | v2::ValueExpr::ExiledUnderOpponentsControlThisTurn(_)
+        | v2::ValueExpr::RingTemptedCount(_)
+        | v2::ValueExpr::DieRollDistinctResults
+        | v2::ValueExpr::PriorDifference
+        | v2::ValueExpr::HighBid
+        | v2::ValueExpr::TargetCount
+        | v2::ValueExpr::TargetsMatchingCount { .. }
+        | v2::ValueExpr::MaxSharedCreatureTypeCount(_)
+        | v2::ValueExpr::PlayersAttackedThisTurn { .. }
+        | v2::ValueExpr::AttackingPlayersTargetsCount { .. }
+        | v2::ValueExpr::TimesDescendedThisTurn(_)
+        | v2::ValueExpr::DistinctColorPairsAmong(_)
+        | v2::ValueExpr::DistinctSubtypesAmong { .. }
+        | v2::ValueExpr::DistinctSubtypesOfSubject(_)
+        | v2::ValueExpr::DistinctCounterKindsOfSubject(_)
+        | v2::ValueExpr::TotalTypesAndSubtypes(_)
+        | v2::ValueExpr::GenericManaInCost(_)
+        | v2::ValueExpr::MaxDamageDealtBySingleSourceThisTurn { .. }
+        | v2::ValueExpr::SpellsCastOutsideHandThisTurn(_)
+        | v2::ValueExpr::SharedCardTypesWithExiledBySelf
+        | v2::ValueExpr::DistinctManaCostsAmong(_)
+        | v2::ValueExpr::KeywordsAmongListCount { .. }
+        | v2::ValueExpr::GreatestNotedNumber
+        | v2::ValueExpr::ExtremeChosenNumber(_)
+        | v2::ValueExpr::ManaGroupSpentToCast(_)
+        | v2::ValueExpr::UnspentManaCount { .. }
+        | v2::ValueExpr::TimesAttackedThisTurn(_)
+        | v2::ValueExpr::PlayersWhoLostGame
+        | v2::ValueExpr::MatchingChosenColorsCount(_)
+        | v2::ValueExpr::KeywordNumericValue { .. }
+        | v2::ValueExpr::ManaColorsSpentThisWay(_)
+        | v2::ValueExpr::OpponentsDealtDamageThisWay { .. }
+        | v2::ValueExpr::CreaturesLeftBattlefieldThisTurn(_)
+        | v2::ValueExpr::DevotionToChosenColor
+        | v2::ValueExpr::RingBearerPower(_)
+        | v2::ValueExpr::MinimumDeckSize
+        | v2::ValueExpr::ManaByPlayerThisWay { .. } => {
+            Err(LoweringError::Unsupported("v2:value:unsupported-pillar5"))
+        }
     }
+}
+
+fn lower_extreme_player_count(
+    filter: &v2::ObjectFilter,
+    opponents_only: bool,
+    is_max: bool,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EngineValueExpr> {
+    if filter.controller.is_some() {
+        return Err(LoweringError::Unsupported("v2:value:extreme-player-count"));
+    }
+    let mut cleaned = filter.clone();
+    let zone = match cleaned.zones.as_slice() {
+        [] => ValueZone::Battlefield,
+        [z] if matches!(
+            z.owner,
+            v2::ZoneOwner::Default
+                | v2::ZoneOwner::Any
+                | v2::ZoneOwner::All
+                | v2::ZoneOwner::EachPlayer
+                | v2::ZoneOwner::ThatPlayer
+                | v2::ZoneOwner::Opponent
+                | v2::ZoneOwner::Opponents
+        ) =>
+        {
+            let vz = match z.zone {
+                v2::ZoneKind::Battlefield => ValueZone::Battlefield,
+                v2::ZoneKind::Graveyard => ValueZone::Graveyard(ResolvingPlayer::Controller),
+                v2::ZoneKind::Hand => ValueZone::Hand(ResolvingPlayer::Controller),
+                v2::ZoneKind::Library => ValueZone::Library(ResolvingPlayer::Controller),
+                v2::ZoneKind::Exile => ValueZone::Exile(Some(ResolvingPlayer::Controller)),
+                v2::ZoneKind::CommandZone | v2::ZoneKind::Stack | v2::ZoneKind::OutsideTheGame => {
+                    return Err(LoweringError::Unsupported("v2:value:extreme-player-count"));
+                }
+            };
+            cleaned.zones.clear();
+            vz
+        }
+        _ => return Err(LoweringError::Unsupported("v2:value:extreme-player-count")),
+    };
+    let ef = lower_object_filter(&cleaned, ctx)?;
+    let opp_expr = if is_max {
+        EngineValueExpr::OpponentMaxCount {
+            zone,
+            filter: Box::new(ef),
+        }
+    } else {
+        EngineValueExpr::OpponentMinCount {
+            zone,
+            filter: Box::new(ef),
+        }
+    };
+    if opponents_only {
+        return Ok(opp_expr);
+    }
+    let you_expr = if zone == ValueZone::Battlefield {
+        EngineValueExpr::count_battlefield(ef.controlled())
+    } else {
+        EngineValueExpr::Count {
+            zone,
+            filter: Box::new(ef),
+            controller_scope: None,
+        }
+    };
+    let cmp = if is_max {
+        Comparison::GreaterOrEqual
+    } else {
+        Comparison::LessOrEqual
+    };
+    Ok(EngineValueExpr::conditional(
+        you_expr.clone(),
+        cmp,
+        opp_expr.clone(),
+        you_expr,
+        opp_expr,
+    ))
+}
+
+fn lower_excess_over_your_count(
+    player: v2::PlayerRef,
+    filter: &v2::ObjectFilter,
+    your_filter: &v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EngineValueExpr> {
+    let bf_only = |f: &v2::ObjectFilter| {
+        f.zones.is_empty() || (f.zones.len() == 1 && f.zones[0].zone == v2::ZoneKind::Battlefield)
+    };
+    if !bf_only(filter)
+        || !bf_only(your_filter)
+        || filter.controller.is_some()
+        || !matches!(
+            your_filter.controller,
+            None | Some(ast::ControllerRelation::You)
+        )
+    {
+        return Err(LoweringError::Unsupported(
+            "v2:value:excess-over-your-count",
+        ));
+    }
+    let rp = lower_world_resolving_player(player, ctx)?;
+    let mut other_cleaned = filter.clone();
+    other_cleaned.zones.clear();
+    let other_ef = lower_object_filter(&other_cleaned, ctx)?;
+    let mut your_cleaned = your_filter.clone();
+    your_cleaned.zones.clear();
+    your_cleaned.controller = None;
+    let your_ef = lower_object_filter(&your_cleaned, ctx)?.controlled();
+
+    let other_count = EngineValueExpr::count_player_battlefield(rp, other_ef);
+    let your_count = EngineValueExpr::count_battlefield(your_ef);
+    Ok(EngineValueExpr::conditional(
+        other_count.clone(),
+        Comparison::Greater,
+        your_count.clone(),
+        EngineValueExpr::Sub(Box::new(other_count), Box::new(your_count)),
+        EngineValueExpr::literal(0),
+    ))
+}
+
+fn is_plain_creature_filter_no_ctrl(f: &v2::ObjectFilter) -> bool {
+    let is_creature = (f.all_types == ast::CardTypeMask::CREATURE && f.any_types.is_empty())
+        || (f.any_types == ast::CardTypeMask::CREATURE && f.all_types.is_empty());
+    let zone_ok =
+        f.zones.is_empty() || (f.zones.len() == 1 && f.zones[0].zone == v2::ZoneKind::Battlefield);
+    is_creature
+        && zone_ok
+        && f.controller.is_none()
+        && f.owner.is_none()
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+        && !f.any_permanent
+        && !f.any_card
+        && !f.any_spell
+        && !f.is_ability
+}
+
+fn is_plain_any_permanent_filter(f: &v2::ObjectFilter) -> bool {
+    let zone_ok =
+        f.zones.is_empty() || (f.zones.len() == 1 && f.zones[0].zone == v2::ZoneKind::Battlefield);
+    let ctrl_ok = matches!(f.controller, None | Some(ast::ControllerRelation::You));
+    let flags_ok = f.flags.is_empty() || f.flags == v2::FilterFlags::LKI_PAST_TENSE;
+    zone_ok
+        && ctrl_ok
+        && flags_ok
+        && f.all_types.is_empty()
+        && f.any_types.is_empty()
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.owner.is_none()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.predicates.is_empty()
+        && !f.any_card
+        && !f.any_spell
+        && !f.is_ability
 }
 
 /// Resolve the four canonical party creature types (`Cleric`, `Rogue`, `Warrior`, `Wizard`).
@@ -670,10 +1212,18 @@ fn lower_prior_action_count(
 ) -> LowerResult<EngineValueExpr> {
     match kind {
         v2::PriorActionKind::ThatMany => {
-            if ctx.last_moved_binding.is_none()
-                && let Some(ev) = ctx.trigger_damage_event
-            {
-                Ok(EngineValueExpr::EventValue(ev))
+            if ctx.last_moved_binding.is_none() {
+                if let Some(ev) = ctx.trigger_damage_event {
+                    Ok(EngineValueExpr::EventValue(ev))
+                } else if ctx.last_energy_paid {
+                    Ok(EngineValueExpr::EventValue(EventValueKind::PaidEnergy))
+                } else if matches!(ctx.trigger_event_kind, Some(TriggerEventKind::Counter)) {
+                    Ok(EngineValueExpr::EventValue(
+                        EventValueKind::TriggerEventCount,
+                    ))
+                } else {
+                    Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
+                }
             } else {
                 Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
             }
@@ -685,7 +1235,9 @@ fn lower_prior_action_count(
         | v2::PriorActionKind::ReturnedThisWay
         | v2::PriorActionKind::MilledThisWay
         | v2::PriorActionKind::SearchedThisWay
-        | v2::PriorActionKind::CreatedThisWay => {
+        | v2::PriorActionKind::CreatedThisWay
+        | v2::PriorActionKind::ShuffledThisWay
+        | v2::PriorActionKind::PutIntoHandThisWay => {
             Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
         }
         v2::PriorActionKind::DestroyedThisWay => Ok(EngineValueExpr::EventValue(
@@ -704,6 +1256,40 @@ fn lower_prior_action_count(
                 ))
             } else if let Some(ev) = ctx.trigger_damage_event {
                 Ok(EngineValueExpr::EventValue(ev))
+            } else if ctx.last_prevented_damage {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::DamagePreventedThisWay,
+                ))
+            } else if ctx.last_energy_paid {
+                Ok(EngineValueExpr::EventValue(EventValueKind::PaidEnergy))
+            } else if ctx.last_moved_binding.is_some() || ctx.last_zone_put.is_some() {
+                Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
+            } else if ctx.last_counter_removed_cost {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::PaidNamedCounters,
+                ))
+            } else if ctx.last_tapped_cost {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::PaidCreatureTaps,
+                ))
+            } else if matches!(
+                ctx.trigger_event_kind,
+                Some(
+                    TriggerEventKind::Counter
+                        | TriggerEventKind::ZoneChange
+                        | TriggerEventKind::Dies
+                        | TriggerEventKind::LifeChange
+                        | TriggerEventKind::AttackOrBlock
+                        | TriggerEventKind::Damage
+                )
+            ) {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::TriggerEventCount,
+                ))
+            } else if matches!(ctx.trigger_event_kind, Some(TriggerEventKind::SpellCast)) {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::TriggerSpellManaSpent,
+                ))
             } else {
                 Err(LoweringError::Unsupported(
                     "v2:value:prior-dealt-damage-amount",
@@ -711,7 +1297,7 @@ fn lower_prior_action_count(
             }
         }
         v2::PriorActionKind::EnergyPaidThisWay => {
-            Err(LoweringError::Unsupported("v2:value:prior-energy-paid"))
+            Ok(EngineValueExpr::EventValue(EventValueKind::PaidEnergy))
         }
         v2::PriorActionKind::CastThisWay => {
             Err(LoweringError::Unsupported("v2:value:prior-cast-count"))
@@ -731,9 +1317,15 @@ fn lower_prior_action_count(
         v2::PriorActionKind::CountersRemovedThisWay => {
             if ctx.last_moved_binding.is_some() {
                 Ok(EngineValueExpr::EventValue(EventValueKind::LastActionCount))
-            } else if !ctx.is_spell_body && !ctx.in_trigger && ctx.self_antecedent {
+            } else if ctx.last_counter_removed_cost
+                || (!ctx.is_spell_body && !ctx.in_trigger && ctx.self_antecedent)
+            {
                 Ok(EngineValueExpr::EventValue(
                     EventValueKind::PaidNamedCounters,
+                ))
+            } else if matches!(ctx.trigger_event_kind, Some(TriggerEventKind::Counter)) {
+                Ok(EngineValueExpr::EventValue(
+                    EventValueKind::TriggerEventCount,
                 ))
             } else {
                 Err(LoweringError::Unsupported(
@@ -776,9 +1368,36 @@ fn lower_prior_action_count(
         v2::PriorActionKind::DieRollResult => {
             Ok(EngineValueExpr::EventValue(EventValueKind::LastDieRoll))
         }
-        v2::PriorActionKind::ChosenThisWay | v2::PriorActionKind::NotChosenThisWay => {
-            Err(LoweringError::Unsupported("v2:value:prior-chosen-count"))
+        v2::PriorActionKind::ChosenThisWay => {
+            if let Some(binding) = ctx.last_moved_binding {
+                Ok(EngineValueExpr::BoundCount {
+                    binding,
+                    filter: None,
+                })
+            } else {
+                Err(LoweringError::Unsupported("v2:value:prior-chosen-count"))
+            }
         }
+        v2::PriorActionKind::NotChosenThisWay => {
+            if let Some(binding) = ctx.last_unchosen_binding {
+                Ok(EngineValueExpr::BoundCount {
+                    binding,
+                    filter: None,
+                })
+            } else {
+                Err(LoweringError::Unsupported("v2:value:prior-chosen-count"))
+            }
+        }
+        // --- Stage 4B Pillar 5 ---
+        v2::PriorActionKind::GoadedThisWay
+        | v2::PriorActionKind::ManaLostThisWay
+        | v2::PriorActionKind::ManaPaidThisWayPrior
+        | v2::PriorActionKind::CounteredThisWay
+        | v2::PriorActionKind::GainedControlThisWay
+        | v2::PriorActionKind::PhasedOutThisWay
+        | v2::PriorActionKind::PlayedOrCastThisWay => Err(LoweringError::Unsupported(
+            "v2:value:prior-action-unsupported-pillar5",
+        )),
     }
 }
 
@@ -1098,8 +1717,12 @@ fn lower_count_players_with_condition(
 fn strip_of_chosen_player_for_count(f: &v2::ObjectFilter) -> v2::ObjectFilter {
     let mut cleaned = f.clone();
     fn strip_rec(flt: &mut v2::ObjectFilter) {
-        flt.predicates
-            .retain(|p| !matches!(p, v2::FilterPredicate::OfChosenPlayer(_)));
+        flt.predicates.retain(|p| {
+            !matches!(
+                p,
+                v2::FilterPredicate::OfChosenPlayer(_) | v2::FilterPredicate::OfPlayerChoice(_)
+            )
+        });
         for pred in &mut flt.predicates {
             if let v2::FilterPredicate::AnyOf(subs) = pred {
                 for sub in subs {
@@ -1479,21 +2102,59 @@ fn lower_count_expr(
     {
         return Ok(arrivals);
     }
-    let (stripped_prior, had_among_prior) = split_among_prior_cards(filter);
-    if had_among_prior && stripped_prior.zones.is_empty() {
-        let Some(binding) = ctx.last_moved_binding else {
-            return Err(LoweringError::Unsupported(
-                "v2:filter:pred:among-prior-cards",
-            ));
+    let (stripped_prior, prior_match) = split_prior_set_predicate(filter);
+    if let Some(prior) = prior_match
+        && stripped_prior.zones.is_empty()
+    {
+        let ef = if stripped_prior.is_empty() {
+            EngineObjectFilter::any()
+        } else {
+            lower_object_filter(&stripped_prior, ctx)?
         };
-        let obj = lower_object_filter(&stripped_prior, ctx)?;
-        return Ok(EngineValueExpr::BoundCount {
-            binding,
-            filter: Some(Box::new(obj)),
-        });
+        if prior.affected_is_not_chosen {
+            if let Some(slot) = ctx.last_unchosen_binding {
+                return Ok(EngineValueExpr::Count {
+                    zone: ValueZone::Bound(slot),
+                    filter: Box::new(ef),
+                    controller_scope: None,
+                });
+            }
+            return Err(LoweringError::Unsupported("v2:value:prior-chosen-count"));
+        }
+        if let Some(slot) = ctx.last_moved_binding {
+            return Ok(EngineValueExpr::Count {
+                zone: ValueZone::Bound(slot),
+                filter: Box::new(ef),
+                controller_scope: None,
+            });
+        }
+        if (prior.had_among || prior.affected_is_chosen) && ctx.has_object_target {
+            let query = if ef == EngineObjectFilter::any() {
+                ObjectQuery::Targets
+            } else {
+                ObjectQuery::Filtered {
+                    source: Box::new(ObjectQuery::Targets),
+                    filter: Box::new(ef),
+                }
+            };
+            return Ok(EngineValueExpr::QueryCount(Box::new(query)));
+        }
+        if prior.had_among && ctx.in_trigger {
+            return Ok(EngineValueExpr::Count {
+                zone: ValueZone::TriggerSubjects,
+                filter: Box::new(ef),
+                controller_scope: None,
+            });
+        }
+        if prior.had_affected {
+            return Ok(EngineValueExpr::LastActionMatchingCount(Box::new(ef)));
+        }
+        return Err(LoweringError::Unsupported(
+            "v2:filter:pred:among-prior-cards",
+        ));
     }
 
-    // Check if the count specifically filters objects affected by the immediately preceding action.
+    // Check if the count specifically filters objects affected by another prior action kind.
     let has_prior_action = filter
         .predicates
         .iter()
@@ -1503,7 +2164,11 @@ fn lower_count_expr(
         stripped
             .predicates
             .retain(|p| !matches!(p, v2::FilterPredicate::AffectedByPriorAction(_)));
-        let obj = lower_object_filter(&stripped, ctx)?;
+        let obj = if stripped.is_empty() {
+            EngineObjectFilter::any()
+        } else {
+            lower_object_filter(&stripped, ctx)?
+        };
         return Ok(EngineValueExpr::LastActionMatchingCount(Box::new(obj)));
     }
 
@@ -1651,19 +2316,29 @@ fn lower_counter_count_expr(
         ) => CounterSubjectRef::AttachedHost,
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget) => CounterSubjectRef::TargetObject,
         v2::SubjectRef::Anaphora(
-            v2::AnaphoraRef::It
+            anaph @ (v2::AnaphoraRef::It
             | v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThatPermanent
             | v2::AnaphoraRef::ThatCard
             | v2::AnaphoraRef::ThatToken
             | v2::AnaphoraRef::ThatLand
             | v2::AnaphoraRef::ThatObject
-            | v2::AnaphoraRef::ThatSource,
+            | v2::AnaphoraRef::ThatSource),
         ) => {
             if ctx.has_object_target {
                 CounterSubjectRef::TargetObject
-            } else if ctx.in_trigger {
+            } else if ctx.in_trigger && ctx.trigger_has_object_subject {
                 CounterSubjectRef::TriggerSubject
+            } else if ctx.in_trigger {
+                if matches!(anaph, v2::AnaphoraRef::It)
+                    && (ctx.last_antecedent_is_source || ctx.self_antecedent)
+                {
+                    CounterSubjectRef::AbilitySource
+                } else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:value:unbound-trigger-counter-subject",
+                    ));
+                }
             } else {
                 CounterSubjectRef::AbilitySource
             }
@@ -1756,6 +2431,149 @@ fn lower_player_counter_subject_expr(
     })
 }
 
+#[derive(Debug, Clone, Copy)]
+struct PriorSetMatch {
+    had_among: bool,
+    had_affected: bool,
+    affected_is_chosen: bool,
+    affected_is_not_chosen: bool,
+}
+
+fn is_prior_set_action(kind: v2::PriorActionKind) -> bool {
+    matches!(
+        kind,
+        v2::PriorActionKind::ExiledThisWay
+            | v2::PriorActionKind::SacrificedThisWay
+            | v2::PriorActionKind::DestroyedThisWay
+            | v2::PriorActionKind::DiscardedThisWay
+            | v2::PriorActionKind::RevealedThisWay
+            | v2::PriorActionKind::MilledThisWay
+            | v2::PriorActionKind::ReturnedThisWay
+            | v2::PriorActionKind::CreatedThisWay
+            | v2::PriorActionKind::ChosenThisWay
+            | v2::PriorActionKind::NotChosenThisWay
+            | v2::PriorActionKind::TappedThisWay
+            | v2::PriorActionKind::SearchedThisWay
+    )
+}
+
+fn split_prior_set_predicate(
+    filter: &v2::ObjectFilter,
+) -> (v2::ObjectFilter, Option<PriorSetMatch>) {
+    let mut had_among = false;
+    let mut had_affected = false;
+    let mut affected_is_chosen = false;
+    let mut affected_is_not_chosen = false;
+    for pred in &filter.predicates {
+        match pred {
+            v2::FilterPredicate::AmongPriorCards => had_among = true,
+            v2::FilterPredicate::AffectedByPriorAction(kind) if is_prior_set_action(*kind) => {
+                had_affected = true;
+                if *kind == v2::PriorActionKind::ChosenThisWay {
+                    affected_is_chosen = true;
+                }
+                if *kind == v2::PriorActionKind::NotChosenThisWay {
+                    affected_is_not_chosen = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if !had_among && !had_affected {
+        return (filter.clone(), None);
+    }
+    let mut cleaned = filter.clone();
+    cleaned.predicates.retain(|p| {
+        !matches!(p, v2::FilterPredicate::AmongPriorCards)
+            && !matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(kind) if is_prior_set_action(*kind)
+            )
+    });
+    (
+        cleaned,
+        Some(PriorSetMatch {
+            had_among,
+            had_affected,
+            affected_is_chosen,
+            affected_is_not_chosen,
+        }),
+    )
+}
+
+fn try_lower_prior_set_aggregate(
+    filter: &v2::ObjectFilter,
+    stat_kind: ObjectStatKind,
+    agg_op: StatAggregate,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<EngineValueExpr>> {
+    let (stripped, prior_match) = split_prior_set_predicate(filter);
+    let Some(prior) = prior_match else {
+        return Ok(None);
+    };
+    if !stripped.zones.is_empty() {
+        return Ok(None);
+    }
+    let ef = if stripped.is_empty() {
+        EngineObjectFilter::any()
+    } else {
+        lower_object_filter(&stripped, ctx)?
+    };
+    if prior.affected_is_not_chosen {
+        if let Some(slot) = ctx.last_unchosen_binding {
+            return Ok(Some(EngineValueExpr::zone_aggregate(
+                ValueZone::Bound(slot),
+                ef,
+                stat_kind,
+                agg_op,
+            )));
+        }
+        return Err(LoweringError::Unsupported("v2:value:prior-chosen-count"));
+    }
+    if let Some(slot) = ctx.last_moved_binding {
+        return Ok(Some(EngineValueExpr::zone_aggregate(
+            ValueZone::Bound(slot),
+            ef,
+            stat_kind,
+            agg_op,
+        )));
+    }
+    if (prior.had_among || prior.affected_is_chosen) && ctx.has_object_target {
+        let query = if ef == EngineObjectFilter::any() {
+            ObjectQuery::Targets
+        } else {
+            ObjectQuery::Filtered {
+                source: Box::new(ObjectQuery::Targets),
+                filter: Box::new(ef),
+            }
+        };
+        return Ok(Some(EngineValueExpr::QueryAggregate {
+            query: Box::new(query),
+            stat: stat_kind,
+            op: agg_op,
+        }));
+    }
+    if prior.had_among && ctx.in_trigger {
+        return Ok(Some(EngineValueExpr::zone_aggregate(
+            ValueZone::TriggerSubjects,
+            ef,
+            stat_kind,
+            agg_op,
+        )));
+    }
+    if prior.had_affected {
+        return Ok(Some(EngineValueExpr::zone_aggregate(
+            ValueZone::LastMoved,
+            ef,
+            stat_kind,
+            agg_op,
+        )));
+    }
+    Err(LoweringError::Unsupported(
+        "v2:filter:pred:among-prior-cards",
+    ))
+}
+
 fn lower_aggregate_stat_expr(
     op: v2::AggregateOp,
     stat: ast::StatKind,
@@ -1770,22 +2588,8 @@ fn lower_aggregate_stat_expr(
     let stat_kind = lower_stat_kind(stat);
     let simplified = simplify_any_of_predicates(filter);
     let filter = &simplified;
-    let (stripped_prior, had_among_prior) = split_among_prior_cards(filter);
-    if had_among_prior && stripped_prior.zones.is_empty() {
-        let Some(binding) = ctx.last_moved_binding else {
-            return Err(LoweringError::Unsupported(
-                "v2:filter:pred:among-prior-cards",
-            ));
-        };
-        let obj_filter = lower_object_filter(&stripped_prior, ctx)?;
-        return Ok(EngineValueExpr::QueryAggregate {
-            query: Box::new(ObjectQuery::BoundFiltered {
-                binding,
-                filter: Box::new(obj_filter),
-            }),
-            stat: stat_kind,
-            op: agg_op,
-        });
+    if let Some(agg) = try_lower_prior_set_aggregate(filter, stat_kind, agg_op, ctx)? {
+        return Ok(agg);
     }
     let obj_filter = lower_object_filter(filter, ctx)?;
 
@@ -1893,6 +2697,9 @@ fn lower_single_object_color_count(
     // control gets +1/+1 for each of its colors") so it never aliases `AbilitySource`.
     if is_general_anaphora
         && !ctx.has_object_target
+        && !ctx.has_spell_target
+        && !ctx.last_amassed_army
+        && ctx.last_moved_binding.is_none()
         && !ctx.attached_host_antecedent
         && !ctx.in_trigger
         && !ctx.self_antecedent
@@ -2259,6 +3066,39 @@ fn lower_distinct_card_types_among(
             }
             _ => {}
         }
+    }
+
+    let (stripped_prior, prior_match) = split_prior_set_predicate(filter);
+    if let Some(prior) = prior_match
+        && stripped_prior.zones.is_empty()
+    {
+        let ef = if stripped_prior.is_empty() {
+            EngineObjectFilter::any()
+        } else {
+            lower_object_filter(&stripped_prior, ctx)?
+        };
+        let vz = if prior.affected_is_not_chosen {
+            let Some(slot) = ctx.last_unchosen_binding else {
+                return Err(LoweringError::Unsupported("v2:value:prior-chosen-count"));
+            };
+            ValueZone::Bound(slot)
+        } else if let Some(slot) = ctx.last_moved_binding {
+            ValueZone::Bound(slot)
+        } else if prior.had_among && ctx.in_trigger {
+            ValueZone::TriggerSubjects
+        } else if prior.had_affected {
+            ValueZone::LastMoved
+        } else {
+            return Err(LoweringError::Unsupported(
+                "v2:filter:pred:among-prior-cards",
+            ));
+        };
+        return Ok(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::DistinctCardTypesMatching {
+                zone: vz,
+                filter: Box::new(ef),
+            },
+        ));
     }
 
     let mut cleaned = filter.clone();

@@ -196,12 +196,7 @@ impl EffectWindow {
                 | crate::program::ManaValueFilter::CompareAnchor { .. } => false,
             }
         }
-        match filter {
-            crate::program::ObjectFilter::Clause(a) => clause_ok(a, program),
-            crate::program::ObjectFilter::Either(a, b) => {
-                clause_ok(a, program) || clause_ok(b, program)
-            }
-        }
+        filter.any_clause(|&clause| clause_ok(clause, program))
     }
 
     /// Apply active `StaticModifierRule::StealCreatedTokens` replacements (CR 614.1, e.g. Crafty Cutpurse)
@@ -1181,7 +1176,7 @@ impl EffectWindow {
                     revision: self.revision,
                     chooser: member.creator,
                     member: member.member,
-                    preview: member.clone(),
+                    preview: Box::new(member.clone()),
                     rule,
                     eligible_reveals: Vec::new(),
                 }));
@@ -1220,6 +1215,7 @@ impl EffectWindow {
                 | crate::land::EntryTap::ChooseColor
                 | crate::land::EntryTap::ChooseColorExcept(_)
                 | crate::land::EntryTap::ChooseCreatureType
+                | crate::land::EntryTap::ChooseCardName
                 | crate::land::EntryTap::ChooseNonlandCardName
                 | crate::land::EntryTap::ChooseOpponent
                 | crate::land::EntryTap::ChoosePlayer
@@ -1294,7 +1290,7 @@ impl EffectWindow {
                 revision: self.revision,
                 chooser,
                 member: member.member,
-                preview: member.clone(),
+                preview: Box::new(member.clone()),
                 rule,
                 eligible_reveals,
             }));
@@ -1345,7 +1341,8 @@ impl EffectWindow {
                 crate::land::EntryChoice::CreatureType(kind),
             ) if self.creature_vocabulary.label(kind).is_some() => {}
             (
-                crate::land::EntryTap::ChooseNonlandCardName,
+                crate::land::EntryTap::ChooseCardName
+                | crate::land::EntryTap::ChooseNonlandCardName,
                 crate::land::EntryChoice::CardName(index),
             ) if frame.card_names().get(index.0).is_some() => {}
             (
@@ -1440,7 +1437,7 @@ impl EffectWindow {
                 return Ok(Some(crate::token::TokenAuraChoiceFrame {
                     revision: self.revision,
                     chooser,
-                    preview: preview.clone(),
+                    preview: Box::new(preview.clone()),
                     domain,
                 }));
             }

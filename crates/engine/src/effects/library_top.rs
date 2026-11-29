@@ -1288,13 +1288,23 @@ impl EffectWindow {
             work.kind,
             LibraryActionKind::Mill | LibraryActionKind::Surveil
         ) {
-            work.cursor.results.last_action_count =
-                Some(RulesInteger::from_usize(public_zone_moves.len()));
-            work.cursor.results.last_action_succeeded = !public_zone_moves.is_empty();
-            work.cursor.results.last_moved_objects = public_zone_moves
+            let moved_after: Vec<ObjectId> = public_zone_moves
                 .iter()
                 .map(|movement| movement.after)
                 .collect();
+            let eval_after = self.evaluated_characteristics()?;
+            work.cursor.results.last_action_lki = moved_after
+                .iter()
+                .filter_map(|&id| eval_after.get(id).cloned())
+                .collect();
+            work.cursor.results.last_action_snapshots = moved_after
+                .iter()
+                .filter_map(|&id| self.capture_object_snapshot(id, &eval_after))
+                .collect();
+            work.cursor.results.last_action_count =
+                Some(RulesInteger::from_usize(moved_after.len()));
+            work.cursor.results.last_action_succeeded = !moved_after.is_empty();
+            work.cursor.results.last_moved_objects = moved_after;
         }
         if work.kind == LibraryActionKind::Mill {
             work.cursor.results.milled_mana_values = public_zone_moves

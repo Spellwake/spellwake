@@ -1116,9 +1116,11 @@ impl EffectWindow {
                 if *pay {
                     let cost = resolved.max(0.into());
                     let mut all_paid = !seats.is_empty();
+                    let mut total_paid: RulesInteger = 0.into();
                     for actor in seats {
                         let before = self.player_counters_of_kind(actor, *kind);
                         if before >= cost {
+                            total_paid = total_paid.plus(&cost);
                             if cost.is_positive() {
                                 let after = before.minus(&cost);
                                 let before_snapshot = self.rules_snapshot(None)?;
@@ -1172,6 +1174,9 @@ impl EffectWindow {
                     }
                     if let Some(cursor) = self.resolution_cursor_mut() {
                         cursor.results.last_action_succeeded = all_paid;
+                        if *kind == crate::effects::CounterKind::Energy {
+                            cursor.results.paid_energy = Some(total_paid);
+                        }
                     }
                 } else {
                     let source_id = match entry.kind() {

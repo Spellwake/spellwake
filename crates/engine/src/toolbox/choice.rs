@@ -62,6 +62,9 @@ pub enum PromptDomain {
         constraint: Option<SelectionConstraint>,
         max_total_power: Option<Box<ValueExpr>>,
         hidden: bool,
+        /// When true, append chosen/unchosen objects into `bind_to`/`bind_unchosen` across loop
+        /// iterations instead of overwriting previous iterations.
+        append_bindings: bool,
     },
     /// Choose `min..=max` players from `selector`.
     Players {
@@ -545,6 +548,7 @@ impl PromptChoiceSpec {
                 constraint: distinct_powers.then_some(SelectionConstraint::DistinctPowers),
                 max_total_power: max_total_power.map(Box::new),
                 hidden: false,
+                append_bindings: false,
             },
             category: ChoiceCategory::Generic,
             bind_to: BindingId(0),

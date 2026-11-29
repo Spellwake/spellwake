@@ -50,6 +50,7 @@ pub(crate) struct LowerCtx<'a> {
     pub next_binding_slot: u16,
     pub in_trigger: bool,
     pub trigger_has_participant: bool,
+    pub trigger_has_object_subject: bool,
     pub trigger_is_spell_cast: bool,
     pub trigger_damage_event: Option<EventValueKind>,
     pub has_object_target: bool,
@@ -59,8 +60,10 @@ pub(crate) struct LowerCtx<'a> {
     pub bound_x_slot: Option<BindingId>,
     pub last_moved_binding: Option<BindingId>,
     pub last_unchosen_binding: Option<BindingId>,
+    pub one_of_them_pool: Option<(BindingId, BindingId)>,
     pub last_succeeded_binding: Option<BindingId>,
     pub self_antecedent: bool,
+    pub last_antecedent_is_source: bool,
     pub attached_host_antecedent: bool,
     pub delayed_tag_key: Option<(TagKey, Option<spellwake_engine::toolbox::QueryZone>)>,
     pub is_spell_body: bool,
@@ -82,6 +85,40 @@ pub(crate) struct LowerCtx<'a> {
     /// Ordered printed kicker costs on this face, used to map `KickedWith(cost)` conditions
     /// to deterministic `SourceStateExpr::KickedIndex(idx)`.
     pub kicker_costs: Vec<spellwake_oracle_compiler::v2::ir::Cost>,
+    /// True after `PlayerMutation::Amass` runs in the current body so downstream value
+    /// expressions can bind `ValueObjectRef::LastAmassedArmy`.
+    pub last_amassed_army: bool,
+    /// True when the current body targets a spell or stack entry (`BodyTarget::Spell` / `StackEntry`).
+    pub has_spell_target: bool,
+    /// True when an activation or additional cost removed counters from a permanent.
+    #[allow(dead_code)] // Populated and consumed by Step B2.2 cost/value lowering.
+    pub last_counter_removed_cost: bool,
+    /// True when an activation or additional cost tapped permanent(s).
+    #[allow(dead_code)] // Populated and consumed by Step B2.2 cost/value lowering.
+    pub last_tapped_cost: bool,
+    /// True after an inline energy payment ran in the current body.
+    #[allow(dead_code)] // Consumed by Step B2.2 value lowering.
+    pub last_energy_paid: bool,
+    /// True after a damage-prevention instruction ran in the current body.
+    #[allow(dead_code)] // Consumed by Step B2.2 value lowering.
+    pub last_prevented_damage: bool,
+    /// High-level event family of the enclosing trigger, if any.
+    #[allow(dead_code)] // Populated and consumed by Step B2.2 trigger/value lowering.
+    pub trigger_event_kind: Option<TriggerEventKind>,
+}
+
+/// High-level classification of an enclosing trigger event for downstream value lowering.
+#[allow(dead_code)] // Shared trigger-event classification for Step B2.2 trigger/value lowering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TriggerEventKind {
+    Damage,
+    Dies,
+    ZoneChange,
+    SpellCast,
+    LifeChange,
+    AttackOrBlock,
+    Counter,
+    Other,
 }
 
 /// How `"If you didn't put a card into <zone> this way"` observes whether a prior zone move succeeded.
@@ -107,6 +144,7 @@ impl<'a> LowerCtx<'a> {
             next_binding_slot: 1,
             in_trigger: false,
             trigger_has_participant: true,
+            trigger_has_object_subject: true,
             trigger_is_spell_cast: false,
             trigger_damage_event: None,
             has_object_target: false,
@@ -116,8 +154,10 @@ impl<'a> LowerCtx<'a> {
             bound_x_slot: None,
             last_moved_binding: None,
             last_unchosen_binding: None,
+            one_of_them_pool: None,
             last_succeeded_binding: None,
             self_antecedent: false,
+            last_antecedent_is_source: false,
             attached_host_antecedent: false,
             delayed_tag_key: None,
             is_spell_body: false,
@@ -127,19 +167,75 @@ impl<'a> LowerCtx<'a> {
             inside_control_flow_depth: 0,
             link_exiles_to_source: false,
             kicker_costs: Vec::new(),
+            last_amassed_army: false,
+            has_spell_target: false,
+            last_counter_removed_cost: false,
+            last_tapped_cost: false,
+            last_energy_paid: false,
+            last_prevented_damage: false,
+            trigger_event_kind: None,
         }
     }
 
     fn reset_body_target_state(&mut self) {
         self.has_object_target = false;
+        self.has_spell_target = false;
         self.last_player_target = None;
         self.trigger_damage_event = None;
         self.self_antecedent = false;
+        self.last_antecedent_is_source = false;
         self.attached_host_antecedent = false;
+        self.one_of_them_pool = None;
         self.delayed_tag_key = None;
         self.last_damage_was_self = false;
         self.last_zone_put = None;
         self.inside_control_flow_depth = 0;
+        self.last_amassed_army = false;
+        self.last_counter_removed_cost = false;
+        self.last_tapped_cost = false;
+        self.last_energy_paid = false;
+        self.last_prevented_damage = false;
+        self.trigger_event_kind = None;
+    }
+
+    /// Resolve the active `OneOfThem` pool binding: when the prior instruction was itself a
+    /// `OneOfThem` split whose `moved_id` is still `self.last_moved_binding`, return the
+    /// remaining unchosen pool; otherwise return `self.last_moved_binding`.
+    #[must_use]
+    pub fn resolve_one_of_them_binding(&self) -> Option<BindingId> {
+        if let Some((expected_moved, remaining_pool)) = self.one_of_them_pool
+            && self.last_moved_binding == Some(expected_moved)
+        {
+            return Some(remaining_pool);
+        }
+        self.last_moved_binding
+    }
+
+    /// Run `f` with a clean inner lowering context for granted permanent/emblem abilities,
+    /// clearing outer spell-body, target, trigger, loop, and binding state while keeping
+    /// ability-ID and binding-slot allocation monotonic and restoring the outer context afterward.
+    pub fn with_granted_ability_ctx<T>(
+        &mut self,
+        self_antecedent: bool,
+        f: impl FnOnce(&mut LowerCtx<'_>) -> T,
+    ) -> T {
+        let mut inner = LowerCtx::new(self.vocab, "", self.face_name);
+        inner.next_mana_id = self.next_mana_id;
+        inner.next_activated_id = self.next_activated_id;
+        inner.next_triggered_id = self.next_triggered_id;
+        inner.next_static_id = self.next_static_id;
+        inner.next_replacement_id = self.next_replacement_id;
+        inner.next_binding_slot = self.next_binding_slot;
+        inner.has_only_single_ability = self.has_only_single_ability;
+        inner.self_antecedent = self_antecedent;
+        let res = f(&mut inner);
+        self.next_mana_id = inner.next_mana_id;
+        self.next_activated_id = inner.next_activated_id;
+        self.next_triggered_id = inner.next_triggered_id;
+        self.next_static_id = inner.next_static_id;
+        self.next_replacement_id = inner.next_replacement_id;
+        self.next_binding_slot = inner.next_binding_slot;
+        res
     }
 
     pub fn alloc_mana_id(&mut self) -> ManaAbilityId {

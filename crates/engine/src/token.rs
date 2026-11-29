@@ -119,7 +119,7 @@ pub struct TokenEntryChoiceFrame {
     pub(crate) revision: u64,
     pub(crate) chooser: crate::priority::SeatId,
     pub(crate) member: TokenBatchMember,
-    pub(crate) preview: TokenEntryPreview,
+    pub(crate) preview: Box<TokenEntryPreview>,
     pub(crate) rule: crate::land::EntryTap,
     pub(crate) eligible_reveals: Vec<crate::object_identity::ObjectId>,
 }
@@ -162,7 +162,7 @@ impl TokenEntryChoiceFrame {
 pub struct TokenAuraChoiceFrame {
     pub(crate) revision: u64,
     pub(crate) chooser: crate::priority::SeatId,
-    pub(crate) preview: TokenEntryPreview,
+    pub(crate) preview: Box<TokenEntryPreview>,
     pub(crate) domain: Vec<crate::targets::TargetRef>,
 }
 

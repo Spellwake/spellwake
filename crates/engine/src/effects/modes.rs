@@ -241,6 +241,10 @@ impl EffectWindow {
                 {
                     return Err(EffectError::InvalidCastResource);
                 }
+                if body.targets_must_differ_in_controller || body.targets_must_share_card_type {
+                    let evaluated = self.evaluated_characteristics()?;
+                    self.validate_multi_target_constraints(body, &selections, &evaluated)?;
+                }
                 let clause_id = TargetClauseId(
                     u32::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?,
                 );
@@ -328,6 +332,15 @@ impl EffectWindow {
                         )
                 )
             });
+        let clause_bounds = |clause: &ExecutableBody| -> (usize, usize) {
+            clause
+                .permanent_target_bounds()
+                .unwrap_or(if clause.is_up_to_one_target() {
+                    (0, 1)
+                } else {
+                    (1, 1)
+                })
+        };
         let mut mandatory_after = vec![0usize; body.instructions.len()];
         let mut optional_after = vec![0usize; body.instructions.len()];
         let mut mand = 0usize;
@@ -336,11 +349,9 @@ impl EffectWindow {
             mandatory_after[idx] = mand;
             optional_after[idx] = opt;
             if let Instruction::FixedTargetClause(clause) = op {
-                if clause.is_up_to_one_target() {
-                    opt += 1;
-                } else {
-                    mand += 1;
-                }
+                let (min, max) = clause_bounds(clause);
+                mand += min;
+                opt += max.saturating_sub(min);
             }
         }
         let mut choices = choices.iter();
@@ -363,28 +374,45 @@ impl EffectWindow {
                     let seat = first_target_controller.ok_or(EffectError::IllegalTarget)?;
                     *filter = filter.bind_first_target_controller(seat);
                 }
-                let target = if clause.is_up_to_one_target() {
+                let (min, max) = clause_bounds(clause);
+                let mut chosen_targets = Vec::with_capacity(max.min(8));
+                for _ in 0..min {
+                    let target = *choices.next().ok_or(EffectError::TargetRequired)?;
+                    if !legal(&bound_clause, target) || chosen_targets.contains(&target) {
+                        return Err(EffectError::IllegalTarget);
+                    }
+                    chosen_targets.push(target);
+                }
+                while chosen_targets.len() < max {
                     let rem = choices.as_slice();
                     if rem.len() <= mandatory_after[idx] {
-                        continue;
+                        break;
                     }
                     let candidate = rem[0];
-                    if !legal(&bound_clause, candidate) {
+                    if !legal(&bound_clause, candidate) || chosen_targets.contains(&candidate) {
                         if rem.len() <= mandatory_after[idx] + optional_after[idx] {
-                            continue;
+                            break;
                         }
                         return Err(EffectError::IllegalTarget);
                     }
-                    *choices.next().ok_or(EffectError::TargetRequired)?
-                } else {
                     let target = *choices.next().ok_or(EffectError::TargetRequired)?;
-                    if !legal(&bound_clause, target) {
-                        return Err(EffectError::IllegalTarget);
-                    }
-                    target
-                };
+                    chosen_targets.push(target);
+                }
+                if chosen_targets.is_empty() {
+                    continue;
+                }
+                if bound_clause.targets_must_differ_in_controller
+                    || bound_clause.targets_must_share_card_type
+                {
+                    let evaluated = self.evaluated_characteristics()?;
+                    self.validate_multi_target_constraints(
+                        &bound_clause,
+                        &chosen_targets,
+                        &evaluated,
+                    )?;
+                }
                 if first_target_controller.is_none() {
-                    first_target_controller = match target {
+                    first_target_controller = match chosen_targets[0] {
                         TargetRef::Player(seat) => Some(seat),
                         TargetRef::Object(id) => self
                             .evaluated_characteristics()
@@ -396,23 +424,32 @@ impl EffectWindow {
                         _ => None,
                     };
                 }
-                let local_ord =
-                    u32::try_from(targets.len()).map_err(|_| EffectError::InvalidCastResource)?;
-                let id = TargetId(
-                    next_target_id
-                        .checked_add(local_ord)
-                        .ok_or(EffectError::InvalidCastResource)?,
-                );
+                let clause_ord =
+                    u32::try_from(segments.len()).map_err(|_| EffectError::InvalidCastResource)?;
                 let clause_id = TargetClauseId(
                     next_clause_id
-                        .checked_add(local_ord)
+                        .checked_add(clause_ord)
                         .ok_or(EffectError::InvalidCastResource)?,
                 );
-                targets.push(TargetChoice {
-                    id,
-                    clause: clause_id,
-                    target,
-                });
+                let mut bound_ids = Vec::with_capacity(chosen_targets.len());
+                for target in chosen_targets {
+                    let local_ord = u32::try_from(targets.len())
+                        .map_err(|_| EffectError::InvalidCastResource)?;
+                    let id = TargetId(
+                        next_target_id
+                            .checked_add(local_ord)
+                            .ok_or(EffectError::InvalidCastResource)?,
+                    );
+                    targets.push(TargetChoice {
+                        id,
+                        clause: clause_id,
+                        target,
+                    });
+                    bound_ids.push((id, bound_clause.target));
+                }
+                let mut bound_iter = bound_ids.into_iter();
+                let first_bound = bound_iter.next();
+                let extra_targets: Vec<_> = bound_iter.collect();
                 let start = base_offset + instructions.len();
                 if shared_action {
                     instructions.push(Instruction::Jump {
@@ -431,13 +468,13 @@ impl EffectWindow {
                     reported: report_first && segments.is_empty(),
                     clause: Some(TargetClause {
                         id: clause_id,
-                        minimum: 1,
-                        maximum: 1,
+                        minimum: min,
+                        maximum: max,
                     }),
-                    extra_targets: vec![],
+                    extra_targets,
                     start,
                     end: base_offset + instructions.len(),
-                    target: Some((id, bound_clause.target)),
+                    target: first_bound,
                 });
             } else {
                 outer_indices.push(instructions.len());

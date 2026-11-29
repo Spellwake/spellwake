@@ -147,7 +147,8 @@ fn lower_granted_face_inner(
             | v2::Ability::TableRow { .. }
             | v2::Ability::StickerRow { .. }
             | v2::Ability::CaseSolveCondition(_)
-            | v2::Ability::CaseSolved(_) => {
+            | v2::Ability::CaseSolved(_)
+            | v2::Ability::InfinityHarnessed(_) => {
                 return Err(LoweringError::Unsupported("v2:granted:unsupported-ability"));
             }
         }
@@ -835,6 +836,7 @@ fn try_fuse_unless_cost_reduction(current: &mut v2::Effect, next: &v2::Effect) -
     };
     let v2::StaticAbility::CostModifier {
         subject,
+        self_spell: _,
         delta,
         less: true,
         scale,
@@ -2256,6 +2258,8 @@ fn lower_face_v2_inner(
                         vec![Instruction::ScheduleDelayedStepTrigger {
                             step: engine_step,
                             own_step_only,
+                            step_owner: None,
+                            skip_current_turn: false,
                             body: Box::new(sub_body),
                         }],
                     )?;
@@ -2457,6 +2461,9 @@ fn lower_face_v2_inner(
             }
             v2::Ability::CaseSolved(subface) => {
                 lower_case_solved(subface, &mut program, &mut ctx)?;
+            }
+            v2::Ability::InfinityHarnessed(_) => {
+                return Err(LoweringError::Unsupported("v2:ability:infinity-harnessed"));
             }
         }
     }
@@ -3171,7 +3178,10 @@ fn run_v2_compiler(
 fn scan_mana_spec_player_target(spec: &v2::ManaSpec) -> Option<BodyTarget> {
     use crate::v2_lowering::value::scan_value_expr_player_target;
     match spec {
-        v2::ManaSpec::Exact(_) | v2::ManaSpec::Choice(_) | v2::ManaSpec::ThatColor(_) => None,
+        v2::ManaSpec::Exact(_)
+        | v2::ManaSpec::Choice(_)
+        | v2::ManaSpec::ThatColor(_)
+        | v2::ManaSpec::EqualToObjectManaCost(_) => None,
         v2::ManaSpec::AnyColor { amount, .. }
         | v2::ManaSpec::ColorFromDomain { amount, .. }
         | v2::ManaSpec::AnyCombination { amount, .. }
@@ -3763,7 +3773,8 @@ fn lower_case_solved(
             | v2::Ability::TableRow { .. }
             | v2::Ability::StickerRow { .. }
             | v2::Ability::CaseSolveCondition(_)
-            | v2::Ability::CaseSolved(_) => {
+            | v2::Ability::CaseSolved(_)
+            | v2::Ability::InfinityHarnessed(_) => {
                 return Err(LoweringError::Unsupported("v2:ability:case-solve"));
             }
         }

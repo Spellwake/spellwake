@@ -1,6 +1,42 @@
 //! Spell casting validation, cost payment, and stack placement.
 use super::*;
 
+/// Extract a hybrid or Phyrexian mana symbol encoded inside `ConditionalCastCost::EvokeExtra`.
+pub(super) fn evoke_hybrid_symbol(
+    cost: &crate::activated::ExtraActivationCost,
+) -> Option<crate::mana::HybridSymbol> {
+    use crate::activated::{ExtraActivationCost, LifeCostAmount};
+    use crate::mana::{HybridAlternative, HybridSymbol};
+    let ExtraActivationCost::Either(left, right) = cost else {
+        return None;
+    };
+    let single_mana = |mc: &ManaCost| -> Option<ManaType> {
+        if mc.generic != 0.into() || mc.required.len() != 1 {
+            return None;
+        }
+        let (&mt, amt) = mc.required.iter().next()?;
+        (*amt == 1.into()).then_some(mt)
+    };
+    let ExtraActivationCost::PayMana(left_mc) = left.as_ref() else {
+        return None;
+    };
+    let first = single_mana(left_mc)?;
+    let alternative = match right.as_ref() {
+        ExtraActivationCost::PayMana(right_mc) => {
+            if let Some(second) = single_mana(right_mc) {
+                HybridAlternative::Mana(second)
+            } else if right_mc.required.is_empty() && right_mc.generic == 2.into() {
+                HybridAlternative::TwoGeneric
+            } else {
+                return None;
+            }
+        }
+        ExtraActivationCost::PayLife(LifeCostAmount::Fixed(2)) => HybridAlternative::TwoLife,
+        _ => return None,
+    };
+    Some(HybridSymbol { first, alternative })
+}
+
 impl EffectWindow {
     #[allow(clippy::too_many_arguments)] // One complete cast announcement plus an optional resolving parent.
     #[inline(never)]
@@ -110,8 +146,38 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidCastResource);
         }
+        let cast_transformed = if payment.use_alternative
+            && source.face_down().is_none()
+            && !siege
+            && disturb.is_none()
+            && !payment.modal_back
+            && !payment.prototype
+            && !payment.prepare
+            && !payment.adventure
+            && !payment.fused
+            && payment.split_half.is_none()
+            && !payment
+                .objects
+                .iter()
+                .any(|r| matches!(r, crate::mana::CastResource::Escape(_)))
+            && let Some(front) = printed
+            && let Some(crate::program::ConditionalCastCost::CastTransformed(price)) =
+                &front.conditional_cost
+        {
+            Some((
+                front
+                    .transform_back
+                    .as_deref()
+                    .ok_or(EffectError::InvalidCastResource)?,
+                price,
+            ))
+        } else {
+            None
+        };
         let definition = if let Some(disturb) = disturb {
             Some(&disturb.back)
+        } else if let Some((back, _)) = cast_transformed {
+            Some(back)
         } else if siege {
             Some(
                 printed
@@ -149,40 +215,41 @@ impl EffectWindow {
         } else {
             printed
         };
-        let proposed_cards = if siege || disturb.is_some() || payment.modal_back {
-            let mut cards = self.window.cards().clone();
-            cards
-                .select_reverse_spell(spell)
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else if payment.prototype {
-            let mut cards = self.window.cards().clone();
-            cards
-                .select_prototype(spell)
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else if payment.prepare {
-            let spell_def = definition.ok_or(EffectError::InvalidCastResource)?;
-            let mut cards = self.window.cards().clone();
-            cards
-                .preview_spell_copy(spell, spell_def.clone())
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else if let Some((_, half)) = selected {
-            let mut cards = self.window.cards().clone();
-            cards
-                .select_split_half(spell, half)
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else if payment.adventure {
-            let mut cards = self.window.cards().clone();
-            cards
-                .select_adventure(spell)
-                .map_err(StackWindowError::from)?;
-            Some(cards)
-        } else {
-            None
-        };
+        let proposed_cards =
+            if siege || disturb.is_some() || payment.modal_back || cast_transformed.is_some() {
+                let mut cards = self.window.cards().clone();
+                cards
+                    .select_reverse_spell(spell)
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else if payment.prototype {
+                let mut cards = self.window.cards().clone();
+                cards
+                    .select_prototype(spell)
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else if payment.prepare {
+                let spell_def = definition.ok_or(EffectError::InvalidCastResource)?;
+                let mut cards = self.window.cards().clone();
+                cards
+                    .preview_spell_copy(spell, spell_def.clone())
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else if let Some((_, half)) = selected {
+                let mut cards = self.window.cards().clone();
+                cards
+                    .select_split_half(spell, half)
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else if payment.adventure {
+                let mut cards = self.window.cards().clone();
+                cards
+                    .select_adventure(spell)
+                    .map_err(StackWindowError::from)?;
+                Some(cards)
+            } else {
+                None
+            };
         use crate::mana::CastResource;
         let foretold_turn = self.foretold_on(spell).filter(|_| source.owner() == actor);
         let from_foretell = foretold_turn.is_some();
@@ -250,7 +317,21 @@ impl EffectWindow {
             return Err(EffectError::InvalidCastResource);
         }
         let from_graveyard = source.zone() == ObjectZone::Graveyard(actor);
+        let pre_eval = if from_graveyard || own_aftermath || disturb.is_some() {
+            Some(self.evaluated_characteristics()?)
+        } else {
+            None
+        };
+        let graveyard_view = pre_eval.as_ref().and_then(|ev| ev.get(spell));
+        let gy_abilities_removed =
+            graveyard_view.is_some_and(|v| v.abilities.cast_abilities_removed);
+        if (own_aftermath || disturb.is_some() || (from_graveyard && cast_transformed.is_some()))
+            && gy_abilities_removed
+        {
+            return Err(EffectError::InvalidCastResource);
+        }
         let mayhem = from_graveyard
+            && !gy_abilities_removed
             && payment.use_alternative
             && definition.is_some_and(|p| {
                 matches!(
@@ -263,7 +344,23 @@ impl EffectWindow {
                 .as_ref()
                 .and_then(|h| h.discarded.get(&spell))
                 == Some(&actor);
-        let via_escape = from_graveyard
+        let escape_cards = payment
+            .objects
+            .iter()
+            .filter(|r| matches!(r, CastResource::Escape(_)))
+            .count();
+        let printed_escape_matches = from_graveyard
+            && !gy_abilities_removed
+            && payment.use_alternative
+            && definition.is_some_and(|p| {
+                matches!(
+                    p.conditional_cost,
+                    Some(crate::program::ConditionalCastCost::Escape { exile, .. })
+                        if usize::from(exile) == escape_cards
+                )
+            });
+        let printed_escape_any = from_graveyard
+            && !gy_abilities_removed
             && payment.use_alternative
             && definition.is_some_and(|p| {
                 matches!(
@@ -271,11 +368,19 @@ impl EffectWindow {
                     Some(crate::program::ConditionalCastCost::Escape { .. })
                 )
             });
-        let escape_cards = payment
-            .objects
-            .iter()
-            .filter(|r| matches!(r, CastResource::Escape(_)))
-            .count();
+        let granted_escape_matches = from_graveyard
+            && payment.use_alternative
+            && graveyard_view.is_some_and(|v| {
+                v.keywords.iter().any(|kw| {
+                    matches!(
+                        kw,
+                        KeywordAbility::EscapeEqualToManaCost { exile }
+                            if usize::from(*exile) == escape_cards
+                    )
+                })
+            });
+        let via_granted_escape = granted_escape_matches && !printed_escape_matches;
+        let via_escape = printed_escape_any || via_granted_escape;
         if escape_cards > 0 && !via_escape {
             return Err(EffectError::InvalidCastResource);
         }
@@ -295,12 +400,17 @@ impl EffectWindow {
             && !via_escape
             && disturb.is_none()
             && graveyard_discard.is_none();
-        let printed_flashback =
-            may_pay_flashback && definition.is_some_and(|p| p.flashback.is_some());
-        let granted_flashback = may_pay_flashback
+        let printed_flashback = may_pay_flashback
+            && !gy_abilities_removed
+            && definition.is_some_and(|p| p.flashback.is_some());
+        let granted_flashback_by_keyword = may_pay_flashback
+            && graveyard_view
+                .is_some_and(|v| v.has_keyword(KeywordAbility::FlashbackEqualToManaCost));
+        let granted_flashback = (may_pay_flashback
             && self.has_granted_flashback(spell, actor)
             && definition
-                .is_some_and(|p| p.has_type(CardType::Instant) || p.has_type(CardType::Sorcery));
+                .is_some_and(|p| p.has_type(CardType::Instant) || p.has_type(CardType::Sorcery)))
+            || granted_flashback_by_keyword;
         if payment.use_granted_flashback
             && (!granted_flashback
                 || payment.use_alternative
@@ -387,11 +497,13 @@ impl EffectWindow {
             .or(definition)
             .ok_or(EffectError::NotCastableSpell)?;
         let cast_mutating = payment.use_alternative
+            && !via_granted_escape
             && matches!(
                 program.conditional_cost,
                 Some(crate::program::ConditionalCastCost::Mutate(_))
             );
         let cast_bestowed = payment.use_alternative
+            && !via_granted_escape
             && matches!(
                 program.conditional_cost,
                 Some(crate::program::ConditionalCastCost::Bestow(_))
@@ -404,6 +516,7 @@ impl EffectWindow {
             || payment.prepare
             || siege
             || disturb.is_some()
+            || cast_transformed.is_some()
             || selected.is_some()
         {
             let mut face_up = self.characteristics.clone();
@@ -427,10 +540,13 @@ impl EffectWindow {
                 name_rules: &self.name_rules,
                 step: turn.map(|t| t.position().step).or(self.current_step),
             })?
+        } else if let Some(ev) = pre_eval {
+            ev
         } else {
             self.evaluated_characteristics()?
         };
         let self_graveyard_permission = from_graveyard
+            && !gy_abilities_removed
             && (current
                 .get(spell)
                 .and_then(|card| card.printed_text.graveyard_self_cast.as_ref())
@@ -1121,6 +1237,7 @@ impl EffectWindow {
             }
         });
         let sneak_defender = if payment.use_alternative
+            && !via_granted_escape
             && matches!(
                 current_spell.printed_text.conditional_cost,
                 Some(crate::program::ConditionalCastCost::Sneak(_))
@@ -1292,7 +1409,7 @@ impl EffectWindow {
                 }
             }
         }
-        let spliced = self.prepare_splice(&payment.splice, actor, current_spell, &current)?;
+        let mut spliced = self.prepare_splice(&payment.splice, actor, current_spell, &current)?;
         let mut mode_targets = Vec::new();
         let mut mode_clauses = Vec::new();
         let via_gy_alt_cost = if from_graveyard
@@ -1342,6 +1459,7 @@ impl EffectWindow {
                             || from_foretell
                             || from_plot
                             || cast_for_miracle
+                            || cast_transformed.is_some()
                             || (payment.use_alternative
                                 && current_spell.printed_text.conditional_cost.is_some())
                         {
@@ -1414,7 +1532,9 @@ impl EffectWindow {
                                     ..
                                 }
                                 | crate::program::ConditionalCastCost::Cleave { unbracketed, .. },
-                            ) if payment.use_alternative => unbracketed.as_ref().clone(),
+                            ) if payment.use_alternative && !via_granted_escape => {
+                                unbracketed.as_ref().clone()
+                            }
                             _ => spell.body.clone(),
                         };
                         let has_fixed = body
@@ -1459,6 +1579,8 @@ impl EffectWindow {
                 }
                 let cost = if let Some(disturb) = disturb {
                     &disturb.cost
+                } else if let Some((_, transformed_price)) = cast_transformed {
+                    transformed_price
                 } else if source.face_down().is_some() {
                     &face_down_price
                 } else if (from_free_exile
@@ -1647,6 +1769,9 @@ impl EffectWindow {
             if target.is_some() || !(minimum..=maximum).contains(&payment.permanent_targets.len()) {
                 return Err(EffectError::InvalidCastResource);
             }
+            if let Some(body) = payload.body() {
+                self.validate_multi_target_constraints(body, &payment.permanent_targets, &current)?;
+            }
             for (ordinal, &chosen) in payment.permanent_targets.iter().enumerate() {
                 if Self::protected_target(
                     chosen,
@@ -1797,7 +1922,7 @@ impl EffectWindow {
         let sacrifice = emerge.next();
         let emerge_type = match &current_spell.printed_text.conditional_cost {
             Some(crate::program::ConditionalCastCost::Emerge { from, .. })
-                if payment.use_alternative =>
+                if payment.use_alternative && !via_granted_escape =>
             {
                 Some(*from)
             }
@@ -1823,7 +1948,7 @@ impl EffectWindow {
         };
         let required_hand_exiles = match &current_spell.printed_text.conditional_cost {
             Some(crate::program::ConditionalCastCost::ExileHandCards { count, .. })
-                if payment.use_alternative =>
+                if payment.use_alternative && !via_granted_escape =>
             {
                 usize::from(*count)
             }
@@ -1840,7 +1965,7 @@ impl EffectWindow {
         }
         let required_taps = match &current_spell.printed_text.conditional_cost {
             Some(crate::program::ConditionalCastCost::TapPermanents { count, .. })
-                if payment.use_alternative =>
+                if payment.use_alternative && !via_granted_escape =>
             {
                 usize::from(*count)
             }
@@ -1863,6 +1988,7 @@ impl EffectWindow {
             }
         });
         let web_paid = payment.use_alternative
+            && !via_granted_escape
             && matches!(
                 current_spell.printed_text.conditional_cost,
                 Some(crate::program::ConditionalCastCost::WebSlinging(_))
@@ -1886,15 +2012,40 @@ impl EffectWindow {
         if web.next().is_some() {
             return Err(EffectError::InvalidCastResource);
         }
+        let mut evoke_hybrid_symbols: Vec<crate::mana::HybridSymbol> = Vec::new();
         let mut cost = if let Some((_, _, _, alt_mana)) = &external_alternative {
             alt_mana.clone()
         } else if from_foretell {
-            let Some(crate::program::ExileAction::Foretell(price)) =
+            if let Some(crate::program::ExileAction::Foretell(price)) =
                 &current_spell.printed_text.exile_action
-            else {
+            {
+                price.clone()
+            } else if let Some(discount) = self
+                .characteristics
+                .foretold_granted_discount
+                .get(&spell)
+                .copied()
+                .or_else(|| {
+                    current_spell.keywords.iter().find_map(|kw| match kw {
+                        KeywordAbility::ForetellReduced { generic_discount } => {
+                            Some(*generic_discount)
+                        }
+                        _ => None,
+                    })
+                })
+            {
+                if matches!(&program.kind, ProgramKind::Spell(s) if s.uncastable_mana_cost) {
+                    return Err(EffectError::NotCastableSpell);
+                }
+                let mut discounted = cost.clone();
+                discounted.generic = discounted
+                    .generic
+                    .minus(&i64::from(discount).into())
+                    .max(0.into());
+                discounted
+            } else {
                 return Err(EffectError::InvalidCastResource);
-            };
-            price.clone()
+            }
         } else if resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::Madness) {
             current_spell
                 .printed_text
@@ -1913,6 +2064,19 @@ impl EffectWindow {
             || resolving_cast.is_some_and(|cast| cast.kind != ExileCastAbility::Impulse)
         {
             ManaCost::free()
+        } else if via_granted_escape {
+            if via_flashback {
+                return Err(EffectError::InvalidCastResource);
+            }
+            if matches!(&program.kind, ProgramKind::Spell(s) if s.uncastable_mana_cost) {
+                return Err(EffectError::NotCastableSpell);
+            }
+            cost.clone()
+        } else if let Some((_, transformed_price)) = cast_transformed {
+            if via_flashback {
+                return Err(EffectError::InvalidCastResource);
+            }
+            transformed_price.clone()
         } else if payment.use_alternative {
             use crate::program::ConditionalCastCost;
             let alternative = current_spell
@@ -1928,7 +2092,9 @@ impl EffectWindow {
                 ConditionalCastCost::Emerge { .. } => emerge_discount.is_some(),
                 ConditionalCastCost::Overload { .. }
                 | ConditionalCastCost::Cleave { .. }
-                | ConditionalCastCost::Evoke(_) => true,
+                | ConditionalCastCost::Evoke(_)
+                | ConditionalCastCost::EvokeExtra { .. } => true,
+                ConditionalCastCost::CastTransformed(_) => cast_transformed.is_some(),
                 ConditionalCastCost::Sneak(_) => sneak_defender.is_some(),
                 ConditionalCastCost::Mutate(_) => cast_mutating,
                 ConditionalCastCost::Bestow(_) => cast_bestowed,
@@ -2028,9 +2194,28 @@ impl EffectWindow {
             if via_flashback || !eligible {
                 return Err(EffectError::InvalidCastResource);
             }
-            alternative.mana().clone()
+            if let ConditionalCastCost::EvokeExtra { mana, extra_costs } = alternative {
+                let mut evoke_cost = mana.clone();
+                for extra in extra_costs {
+                    if let Some(sym) = evoke_hybrid_symbol(extra) {
+                        let slot = evoke_cost
+                            .required
+                            .entry(sym.first)
+                            .or_insert_with(|| 0.into());
+                        *slot = slot.plus(&1.into());
+                        evoke_hybrid_symbols.push(sym);
+                    }
+                }
+                evoke_cost
+            } else {
+                alternative.mana().clone()
+            }
         } else if let Some(gy_mana) = via_gy_alt_cost {
             gy_mana.clone()
+        } else if via_granted_flashback
+            && let Some(override_cost) = self.granted_flashback_costs.get(&spell)
+        {
+            override_cost.clone()
         } else {
             cost.clone()
         };
@@ -2073,11 +2258,14 @@ impl EffectWindow {
             && via_gy_alt_cost.is_none()
             && source.face_down().is_none()
             && !via_printed_flashback
+            && !(via_granted_flashback && self.granted_flashback_costs.contains_key(&spell))
             && !from_foretell
             && !from_plot
-            && !payment.use_alternative
+            && (!payment.use_alternative || via_granted_escape)
             && resolving_cast.is_none_or(|cast| cast.kind == ExileCastAbility::Impulse);
-        let symbols = if pays_printed_cost {
+        let symbols = if !evoke_hybrid_symbols.is_empty() {
+            evoke_hybrid_symbols.as_slice()
+        } else if pays_printed_cost {
             program.hybrid_symbols.as_slice()
         } else {
             &[]
@@ -2107,6 +2295,8 @@ impl EffectWindow {
                 .x_symbols
         } else if via_printed_flashback {
             program.flashback_x_mana_symbols
+        } else if via_granted_flashback && self.granted_flashback_costs.contains_key(&spell) {
+            0
         } else {
             program.x_mana_symbols
         };
@@ -2126,12 +2316,18 @@ impl EffectWindow {
                     )
             });
         let active_alt_extra_uses_x = payment.use_alternative
+            && !via_granted_escape
             && matches!(
                 &current_spell.printed_text.conditional_cost,
-                Some(crate::program::ConditionalCastCost::Alternative { extra, .. })
-                    if extra
-                        .iter()
-                        .any(crate::activated::ExtraActivationCost::uses_chosen_x)
+                Some(
+                    crate::program::ConditionalCastCost::Alternative { extra, .. }
+                        | crate::program::ConditionalCastCost::EvokeExtra {
+                            extra_costs: extra,
+                            ..
+                        }
+                ) if extra
+                    .iter()
+                    .any(crate::activated::ExtraActivationCost::uses_chosen_x)
             );
         let active_gy_self_extra_uses_x = from_graveyard
             && matches!(
@@ -2169,10 +2365,10 @@ impl EffectWindow {
                 || external_alternative.is_some()
                 || via_gy_alt_cost.is_some()
                 || (via_printed_flashback && priced_x_symbols == 0)
-                || from_foretell
+                || (from_foretell && current_spell.printed_text.exile_action.is_some())
                 || from_plot
                 || resolving_cast.is_some_and(|cast| cast.kind != ExileCastAbility::Impulse)
-                || payment.use_alternative;
+                || (payment.use_alternative && !via_granted_escape);
             if x < 0.into()
                 || (priced_x_symbols == 0 && cast_for_miracle
                     || program.x_mana_symbols != 0 && fixed_alternative && !cast_for_miracle)
@@ -2313,6 +2509,7 @@ impl EffectWindow {
             match kind {
                 K::Dash => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
                             Some(ConditionalCastCost::EndStep {
@@ -2323,6 +2520,7 @@ impl EffectWindow {
                 }
                 K::Blitz => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
                             Some(ConditionalCastCost::EndStep {
@@ -2333,6 +2531,7 @@ impl EffectWindow {
                 }
                 K::Warp => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
                             Some(ConditionalCastCost::EndStep {
@@ -2346,9 +2545,13 @@ impl EffectWindow {
                 K::Bestow => cast_bestowed,
                 K::Evoke => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
-                            Some(ConditionalCastCost::Evoke(_))
+                            Some(
+                                ConditionalCastCost::Evoke(_)
+                                    | ConditionalCastCost::EvokeExtra { .. }
+                            )
                         )
                 }
                 K::Mutate => cast_mutating,
@@ -2360,6 +2563,7 @@ impl EffectWindow {
                 K::Kicker => !kicked.is_empty(),
                 K::Spectacle => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
                             Some(ConditionalCastCost::Spectacle(_))
@@ -2367,6 +2571,7 @@ impl EffectWindow {
                 }
                 K::Prowl => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
                             Some(ConditionalCastCost::Prowl(_))
@@ -2374,6 +2579,7 @@ impl EffectWindow {
                 }
                 K::Surge => {
                     payment.use_alternative
+                        && !via_granted_escape
                         && matches!(
                             current_spell.printed_text.conditional_cost,
                             Some(ConditionalCastCost::Surge(_))
@@ -3338,7 +3544,7 @@ impl EffectWindow {
             };
             window.select_split_half(*stacked, half)?;
         }
-        if siege || disturb.is_some() || payment.modal_back {
+        if siege || disturb.is_some() || payment.modal_back || cast_transformed.is_some() {
             let Some(StackKind::CardSpell(stacked)) =
                 window.entries().last().map(|entry| entry.kind())
             else {
@@ -3424,6 +3630,23 @@ impl EffectWindow {
                     maximum: 1,
                 })
                 .collect();
+        }
+        if !spliced.is_empty()
+            && let StackPayload::Instructions(ref base) = payload
+        {
+            let mut offset = base.body.instructions.len();
+            for addition in &mut spliced {
+                let shift =
+                    isize::try_from(offset).map_err(|_| EffectError::InconsistentProgram)?;
+                if shift != 0 {
+                    for op in &mut addition.body.instructions {
+                        op.shift_jumps(shift, 0);
+                    }
+                }
+                offset = offset
+                    .checked_add(addition.body.instructions.len())
+                    .ok_or(EffectError::InconsistentProgram)?;
+            }
         }
         splice::append_splice_text(&mut payload, &spliced, &mut mode_clauses, &mut mode_targets)?;
         if !mode_clauses.is_empty() {
@@ -3553,6 +3776,9 @@ impl EffectWindow {
             next.source_cast_pending.insert(entry, permissions);
         }
         next.characteristics.foretold.remove(&spell);
+        next.characteristics
+            .foretold_granted_discount
+            .remove(&spell);
         next.window = window;
         let mut append = RulesJournal::default();
         let announcement = self.rules_snapshot(turn)?;
@@ -4204,10 +4430,7 @@ impl EffectWindow {
             }
             true
         };
-        match filter.object {
-            crate::program::ObjectFilter::Clause(c) => clause_ok(c),
-            crate::program::ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
-        }
+        filter.object.any_clause(|&c| clause_ok(c))
     }
 
     fn spell_filter_matches_cast(
@@ -4288,10 +4511,7 @@ impl EffectWindow {
             single.matches_characteristics(spell, aura_or_equipment, source_entry_type)
                 && extra_clause_ok(c)
         };
-        let object_ok = match filter.object {
-            crate::program::ObjectFilter::Clause(c) => clause_ok(c),
-            crate::program::ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
-        };
+        let object_ok = filter.object.any_clause(|&c| clause_ok(c));
         if !object_ok {
             return false;
         }
@@ -4525,10 +4745,7 @@ impl EffectWindow {
             }
             true
         };
-        match filter.object {
-            crate::program::ObjectFilter::Clause(c) => match_clause(c),
-            crate::program::ObjectFilter::Either(a, b) => match_clause(a) || match_clause(b),
-        }
+        filter.object.any_clause(|&c| match_clause(c))
     }
 
     /// Build the combined executable payload, target clauses, and bound targets for a fused split spell (CR 702.102).

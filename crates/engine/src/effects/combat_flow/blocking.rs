@@ -1,8 +1,8 @@
 //! Creature evasion is checked against the world at the declare-blockers turn action.
 use super::*;
 use crate::{
-    characteristics::{BlockingRestriction, Color},
-    land::LandType,
+    characteristics::{BlockingKeywordIgnore, BlockingRestriction, Color},
+    land::{BasicLandType, LandType},
     program::{CardType, Supertype},
 };
 
@@ -93,15 +93,12 @@ impl EffectWindow {
             if max_one {
                 at_most_one_blocker.insert(id);
             }
-            if !attacker.keywords.is_disjoint(&defenders_lands) {
-                continue;
-            }
             let mut available = Vec::new();
             for blocker in &blockers {
                 if !attacker
                     .controller
                     .is_some_and(|seat| barred_blocks.contains(&(blocker.object, seat)))
-                    && self.can_block(&evaluated, attacker, blocker)?
+                    && self.can_block(&evaluated, attacker, blocker, &defenders_lands)?
                 {
                     available.push(blocker.object);
                 }
@@ -272,12 +269,68 @@ fn landwalk_abilities(
     evasion
 }
 
+fn blocking_ignore_matches(rule: BlockingKeywordIgnore, target: BlockingKeywordIgnore) -> bool {
+    match (rule, target) {
+        (BlockingKeywordIgnore::Landwalk(None), BlockingKeywordIgnore::Landwalk(_)) => true,
+        (a, b) => a == b,
+    }
+}
+
+fn keyword_ignored_for_blocking(
+    attacker: &ObjectCharacteristics,
+    blocker: &ObjectCharacteristics,
+    target: BlockingKeywordIgnore,
+) -> bool {
+    attacker.blocking_restrictions.iter().any(|r| {
+        matches!(
+            r,
+            BlockingRestriction::BeBlockedIgnoringKeyword(rule)
+                if blocking_ignore_matches(*rule, target)
+        )
+    }) || blocker.blocking_restrictions.iter().any(|r| {
+        matches!(
+            r,
+            BlockingRestriction::CanBlockIgnoringKeyword(rule)
+                if blocking_ignore_matches(*rule, target)
+        )
+    })
+}
+
+fn landwalk_ignore_target(keyword: KeywordAbility) -> Option<BlockingKeywordIgnore> {
+    match keyword {
+        KeywordAbility::Plainswalk => {
+            Some(BlockingKeywordIgnore::Landwalk(Some(BasicLandType::Plains)))
+        }
+        KeywordAbility::Islandwalk => {
+            Some(BlockingKeywordIgnore::Landwalk(Some(BasicLandType::Island)))
+        }
+        KeywordAbility::Swampwalk => {
+            Some(BlockingKeywordIgnore::Landwalk(Some(BasicLandType::Swamp)))
+        }
+        KeywordAbility::Mountainwalk => Some(BlockingKeywordIgnore::Landwalk(Some(
+            BasicLandType::Mountain,
+        ))),
+        KeywordAbility::Forestwalk => {
+            Some(BlockingKeywordIgnore::Landwalk(Some(BasicLandType::Forest)))
+        }
+        KeywordAbility::Desertwalk
+        | KeywordAbility::NonbasicLandwalk
+        | KeywordAbility::LegendaryLandwalk
+        | KeywordAbility::SnowLandwalk
+        | KeywordAbility::SnowForestwalk
+        | KeywordAbility::SnowSwampwalk
+        | KeywordAbility::ArtifactLandwalk => Some(BlockingKeywordIgnore::Landwalk(None)),
+        _ => None,
+    }
+}
+
 impl EffectWindow {
     fn can_block(
         &self,
         evaluated: &EvaluatedCharacteristics,
         attacker: &ObjectCharacteristics,
         blocker: &ObjectCharacteristics,
+        defenders_lands: &BTreeSet<KeywordAbility>,
     ) -> Result<bool, CombatError> {
         use KeywordAbility::*;
         if blocker
@@ -491,16 +544,41 @@ impl EffectWindow {
         ) {
             return Ok(false);
         }
-        if attacker.has_keyword(Flying)
-            && !(blocker.has_keyword(Flying) || blocker.has_keyword(Reach))
-            || attacker.has_keyword(Shadow) != blocker.has_keyword(Shadow)
-            || attacker.has_keyword(Horsemanship) && !blocker.has_keyword(Horsemanship)
-        {
+        if attacker.keywords.intersection(defenders_lands).any(|&kw| {
+            landwalk_ignore_target(kw)
+                .is_none_or(|target| !keyword_ignored_for_blocking(attacker, blocker, target))
+        }) {
+            return Ok(false);
+        }
+        let flying_blocked = attacker.has_keyword(Flying)
+            && !keyword_ignored_for_blocking(attacker, blocker, BlockingKeywordIgnore::Flying)
+            && !(blocker.has_keyword(Flying) || blocker.has_keyword(Reach));
+        let shadow_blocked =
+            if keyword_ignored_for_blocking(attacker, blocker, BlockingKeywordIgnore::Shadow) {
+                !attacker.has_keyword(Shadow) && blocker.has_keyword(Shadow)
+            } else {
+                attacker.has_keyword(Shadow) != blocker.has_keyword(Shadow)
+            };
+        let horsemanship_blocked = attacker.has_keyword(Horsemanship)
+            && !keyword_ignored_for_blocking(
+                attacker,
+                blocker,
+                BlockingKeywordIgnore::Horsemanship,
+            )
+            && !blocker.has_keyword(Horsemanship);
+        if flying_blocked || shadow_blocked || horsemanship_blocked {
             return Ok(false);
         }
         if !blocker.has_type(CardType::Artifact)
-            && (attacker.has_keyword(Fear) && !blocker.current_colors.contains(&Color::Black)
+            && (attacker.has_keyword(Fear)
+                && !keyword_ignored_for_blocking(attacker, blocker, BlockingKeywordIgnore::Fear)
+                && !blocker.current_colors.contains(&Color::Black)
                 || attacker.has_keyword(Intimidate)
+                    && !keyword_ignored_for_blocking(
+                        attacker,
+                        blocker,
+                        BlockingKeywordIgnore::Intimidate,
+                    )
                     && attacker.current_colors.is_disjoint(&blocker.current_colors))
         {
             return Ok(false);

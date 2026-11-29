@@ -1458,6 +1458,8 @@ fn public_and_private_library_searches_scope_reveals_and_invalidate_shuffled_car
                 pair_constraint: None,
                 destination: SearchDestination::LibraryTop,
                 reveal: false,
+                shuffle: true,
+                conjunctive_slots: Vec::new(),
             }),
         }],
     );

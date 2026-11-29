@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::ast::{CardTypeMask, ColorMask, SupertypeMask, TurnStepAst};
+use crate::ast::{CardTypeMask, ColorMask, StatKind, SupertypeMask, TurnStepAst};
 
 mod atoms;
 pub use atoms::*;
@@ -31,6 +31,13 @@ pub enum Duration {
     ForAsLongAsExiled,
     ForTheRestOfTheGame,
     Permanent,
+    // --- Stage 4B Pillar 5 ---
+    DuringNextTurnOf(PlayerRef),
+    UntilNextTurnOf(PlayerRef),
+    UntilEndOfPlayersNextTurn(PlayerRef),
+    UntilPlayersNextEndStep(PlayerRef),
+    UntilEndOfThatTurn,
+    DuringThatCombat,
 }
 
 /// Typed color domain for dynamically-restricted mana production.
@@ -68,6 +75,8 @@ pub enum ManaSpec {
         base: Box<ManaSpec>,
         scale: ValueExpr,
     },
+    // --- Stage 4B Pillar 5 ---
+    EqualToObjectManaCost(Box<SubjectRef>),
 }
 
 /// Typed mana spend purpose for `Spend this mana only to ...` or `Spend this mana only on ...`.
@@ -80,6 +89,11 @@ pub enum ManaSpendPurpose {
     CostsContainingX,
     CostsContainingColorless,
     AnyOf(Vec<ManaSpendPurpose>),
+    // --- Stage 4B Pillar 5 ---
+    GainClassLevel,
+    TurnFaceUp(Option<Box<ObjectFilter>>),
+    UnlockDoor,
+    PayMorphCost,
 }
 
 /// Typed mana spend restriction.
@@ -117,6 +131,24 @@ pub enum CopyException {
     SetBasePTAndTypes {
         power: Option<i32>,
         toughness: Option<i32>,
+        subtypes: Vec<String>,
+        types: CardTypeMask,
+        keep_existing_types: bool,
+    },
+    // --- Stage 4B Pillar 5 ---
+    RemoveSubtypes(Vec<String>),
+    RemoveKeywords(Vec<KeywordSpec>),
+    NoManaCost,
+    SetName(String),
+    SetColorWithKeep {
+        colors: ColorMask,
+        keep_existing: bool,
+    },
+    SetBasePTColorsAndTypes {
+        power: Option<i32>,
+        toughness: Option<i32>,
+        colors: ColorMask,
+        keep_existing_colors: bool,
         subtypes: Vec<String>,
         types: CardTypeMask,
         keep_existing_types: bool,
@@ -252,6 +284,32 @@ pub enum Cost {
     RevealChosenPlayer,
     UnattachEquipment,
     Or(Box<Cost>, Box<Cost>),
+    // --- Stage 4B Pillar 5 ---
+    ExileTopMatching {
+        zone: ZoneRef,
+        filter: ObjectFilter,
+        count: ValueExpr,
+    },
+    PayObjectManaCost {
+        subject: SubjectRef,
+        reduction: Option<ManaCost>,
+    },
+    RollDie {
+        sides: u8,
+        count: u8,
+    },
+    ChooseCharacteristic(CharacteristicKind),
+    ChooseColorFrom(ColorMask),
+    BeholdCount {
+        count: ValueExpr,
+        filter: ObjectFilter,
+    },
+    DiscardSelf,
+    PayCostAnyNumberOfTimes(Box<Cost>),
+    PayCostUpToTimes {
+        cost: Box<Cost>,
+        max: u8,
+    },
 }
 
 /// Specific combat sub-step for timing restrictions.
@@ -351,6 +409,20 @@ pub enum ObjectStateAction {
     SwitchPowerAndToughness,
     RemoveFromCombat,
     PutSticker,
+    // --- Stage 4B Pillar 5 ---
+    BecomeSaddled,
+    BecomeUnprepared,
+    BecomeUnblocked,
+    BecomeBlocked,
+    NoLongerSuspected,
+    NoLongerSnow,
+    UnlockDoor,
+    RemoveFromEquipmentType,
+    LockOrUnlockDoor,
+    BecomeSnow,
+    RemoveAllMarkedDamage,
+    AdaptIgnoringCounters,
+    PreventDestruction,
 }
 
 /// Scaled keyword actions applied to an object (`Adapt N`, `Monstrosity N`, `Endure N`, `Explore N`).
@@ -442,6 +514,8 @@ pub enum ObjectMutation {
     MustBlockThisTurn(Option<Box<SubjectRef>>),
     ChangeText(CharacteristicKind),
     RetargetTo(Box<SubjectRef>),
+    // --- Stage 4B Pillar 5 ---
+    RemoveSubtypes(Vec<String>),
 }
 
 /// Zero-argument player keyword actions and game-state rules.
@@ -473,6 +547,19 @@ pub enum PlayerActionKind {
     ChooseSameModeMultiple,
     XCantBeZero,
     LifeTotalCantChange,
+    // --- Stage 4B Pillar 5 ---
+    LoseAllUnspentMana,
+    ForceActivateAllLandManaAbilities,
+    IgnoreThisEffect,
+    DoubleAllUnspentMana,
+    ReverseTurnOrder,
+    RollAgain,
+    DoTheSame,
+    AddManaLostThisWay,
+    EndCombatPhase,
+    BecomeNight,
+    BecomeDay,
+    ChooseHowPlayersVote,
 }
 
 /// Scaled numeric player keyword actions (`Scry N`, `Surveil N`, `Investigate N`, etc.).
@@ -567,6 +654,19 @@ pub enum ChoiceCount {
     Repeatable(u8),
     RepeatableX,
     OneOrBothWithCommander,
+    // --- Stage 4B Pillar 5 ---
+    RandomOne,
+    Random(u8),
+    UpToX,
+    UpToThatMany,
+    UniqueOneNotChosen,
+    RepeatableUpTo(u8),
+    RepeatableUpToX,
+    EachModeDifferentPlayer {
+        min: u8,
+        max: Option<u8>,
+        up_to: bool,
+    },
 }
 
 /// Typed characteristic choice category.
@@ -585,6 +685,17 @@ pub enum CharacteristicKind {
     LandType,
     ColorWord,
     NonbasicLandCardName,
+    // --- Stage 4B Pillar 5 ---
+    CreatureCardName,
+    NonbasicLandType,
+    Direction,
+    PlaneswalkerType,
+    ArtifactCardName,
+    EnchantmentCardName,
+    InstantOrSorceryCardName,
+    LandCardName,
+    PermanentType,
+    NonartifactNonlandCardName,
 }
 
 /// One mode in a modal spell/ability.
@@ -621,6 +732,28 @@ pub enum ChoiceKind {
         keywords: Vec<KeywordSpec>,
         duration: Duration,
     },
+    // --- Stage 4B Pillar 5 ---
+    ChooseCounterFromList {
+        subject: SubjectRef,
+        kinds: Vec<CounterKind>,
+    },
+    ChooseAbilitiesFromList {
+        count: u8,
+        keywords: Vec<KeywordSpec>,
+    },
+    ModalConditionalUpgrade {
+        base: u8,
+        upgraded: u8,
+        alt_chooser: Option<PlayerRef>,
+        alt_optional: bool,
+        condition: Box<ConditionExpr>,
+        modes: Vec<ModalMode>,
+    },
+    ChooseColorOfFilter(Box<ObjectFilter>),
+    ChooseNumberWithMin(u8),
+    ChooseSharedCardTypeAmongCraftCards {
+        min_cards: u8,
+    },
 }
 
 /// Typed iteration domain for `Effect::ForEach`.
@@ -637,6 +770,41 @@ pub enum ForEachDomain {
     Count(ValueExpr),
     EachUnitOfValue(ValueExpr),
     EachOpponentWithCondition(ConditionExpr),
+    // --- Stage 4B Pillar 5 ---
+    VoteFor(String),
+    VoteReceived(Box<SubjectRef>),
+    DieResultValue(u8),
+    DieResultParity {
+        odd: bool,
+    },
+    DistinctDieResult,
+    ColorPair,
+    ColoredManaSymbolIn(Box<SubjectRef>),
+    CoinFlipOutcome {
+        won: bool,
+    },
+    CardMovedToZoneThisWay {
+        player: Option<PlayerRef>,
+        zone: ZoneRef,
+        library_pos: Option<LibraryPosition>,
+        manifested: bool,
+    },
+    PlayerBeingAttacked {
+        opponents_only: bool,
+    },
+    CounterPutThisTurn {
+        kind: CounterKind,
+        filter: Box<ObjectFilter>,
+    },
+    TargetObjects {
+        count: TargetCount,
+        filter: Box<ObjectFilter>,
+    },
+    NonlandCardType,
+    CardTypeAmong(Box<ObjectFilter>),
+    AdditionalManaPaid(ManaCost),
+    KindOfCounterOn(Box<SubjectRef>),
+    BasicLandTypeAmong(Box<ObjectFilter>),
 }
 
 /// Step owner for step-based triggers.
@@ -662,8 +830,28 @@ pub enum StepOwner {
 /// Delayed trigger specification.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DelayedTriggerKind {
-    Step { step: TurnStepAst, owner: StepOwner },
+    Step {
+        step: TurnStepAst,
+        owner: StepOwner,
+    },
     Event(TriggerSpec),
+    // --- Stage 4B Pillar 5 ---
+    NextAction {
+        player: PlayerRef,
+        event: Box<TriggerEvent>,
+    },
+    WhenExcessDamageDealt {
+        target: Option<Box<SubjectRef>>,
+    },
+    WhenDamagePrevented,
+    WhenCounterRemovedThisWay {
+        source: Option<Box<SubjectRef>>,
+    },
+    WhenStatBecomesThisWay {
+        subject: Box<SubjectRef>,
+        stat: StatKind,
+        value: ValueExpr,
+    },
 }
 
 /// Count specification for zone moves (`count`, `up_to`, `any_number`).
@@ -797,6 +985,208 @@ pub enum Effect {
         end_cost: Cost,
     },
     Restriction(Vec<ActivationRestriction>),
+    // --- Stage 4B Pillar 5 ---
+    RepeatProcess {
+        until: Option<ConditionExpr>,
+        count: Option<ValueExpr>,
+        any_number: bool,
+        for_filters: Vec<ObjectFilter>,
+    },
+    Vote {
+        voter: PlayerRef,
+        secret: bool,
+        domain: VoteDomain,
+    },
+    FriendOrFoe {
+        friend_body: Vec<Effect>,
+        foe_body: Vec<Effect>,
+    },
+    SecretlyChoose {
+        chooser: PlayerRef,
+        kind: ChoiceKind,
+        reveal_immediately: bool,
+    },
+    Guess {
+        guesser: PlayerRef,
+        condition: ConditionExpr,
+    },
+    ExchangeStat {
+        subject1: SubjectRef,
+        stat1: StatKind,
+        subject2: SubjectRef,
+        stat2: StatKind,
+        duration: Duration,
+    },
+    ExchangeTextBox {
+        subject1: SubjectRef,
+        subject2: Option<SubjectRef>,
+    },
+    RestartGame {
+        keep_exiled: Option<ObjectFilter>,
+    },
+    ActivateLoyaltyTwiceThisTurn {
+        subject: Option<SubjectRef>,
+        additional: bool,
+    },
+    AdditionalStep {
+        player: Option<PlayerRef>,
+        step: TurnStepAst,
+        is_beginning_phase: bool,
+        count: ValueExpr,
+    },
+    CopyForEachOther {
+        subject: SubjectRef,
+        filter: ObjectFilter,
+        include_players: bool,
+    },
+    OnlyFilterCanAttack {
+        filter: ObjectFilter,
+        duration: Duration,
+    },
+    AbilityCounterCap {
+        kind: CounterKind,
+        max: u16,
+    },
+    RollDieAdd {
+        player: PlayerRef,
+        sides: u8,
+        count: ValueExpr,
+        add: ValueExpr,
+    },
+    RollPriorDie {
+        player: PlayerRef,
+        count: ValueExpr,
+    },
+    EntersTappedAndAttacking {
+        actor: PlayerRef,
+        subject: SubjectRef,
+        from: Vec<ZoneRef>,
+        to: ZoneDest,
+        defending: Option<PlayerRef>,
+        or_planeswalker_or_battle: bool,
+        modifiers: EntryModifiers,
+        except: Option<Box<SubjectRef>>,
+        count: Option<CountSpec>,
+    },
+    EntersBlocking {
+        actor: PlayerRef,
+        subject: SubjectRef,
+        blocked: SubjectRef,
+        from: Vec<ZoneRef>,
+        to: ZoneDest,
+    },
+    EntersFlipped {
+        actor: PlayerRef,
+        subject: SubjectRef,
+        from: Vec<ZoneRef>,
+        to: ZoneDest,
+        modifiers: EntryModifiers,
+    },
+    PutCardUnderLibraryTop {
+        actor: PlayerRef,
+        subject: SubjectRef,
+        from: Vec<ZoneRef>,
+        owner: ZoneOwner,
+        depth: ValueExpr,
+        count: Option<CountSpec>,
+    },
+    GainControlOfChosenPermanent {
+        player: PlayerRef,
+    },
+    RepeatAsManyTimesAsYouChoose {
+        body: Vec<Effect>,
+    },
+    ExileAllButBottom {
+        player: PlayerRef,
+        keep_count: ValueExpr,
+        face_down: bool,
+    },
+    ExileTopUntilCondition {
+        player: PlayerRef,
+        condition: ConditionExpr,
+    },
+    PreventUpToDamage {
+        target: Option<SubjectRef>,
+        amount: ValueExpr,
+        up_to: bool,
+    },
+    NextTimeReplacement {
+        player: PlayerRef,
+        event: Box<TriggerEvent>,
+        instead: Vec<Effect>,
+        duration: Duration,
+    },
+    NoteStatOnZoneChange {
+        stat: StatKind,
+        zone: ZoneRef,
+    },
+    FightDifferentTargets {
+        fighters: SubjectRef,
+        targets: SubjectRef,
+    },
+    ChangeAttackTargetTo {
+        subject: SubjectRef,
+        target: PlayerRef,
+    },
+    CostReducedBy {
+        delta: ManaCost,
+        scale: Option<ValueExpr>,
+    },
+    ControlPlayerNextTurn {
+        controller: PlayerRef,
+        target: PlayerRef,
+        turn_owner: PlayerRef,
+    },
+    DiscardAnyTimeAsInstant {
+        player: PlayerRef,
+        subject: SubjectRef,
+    },
+    TapFilterForMana {
+        player: PlayerRef,
+        filter: ObjectFilter,
+        duration: Duration,
+    },
+    ReorderGraveyard {
+        actor: PlayerRef,
+        graveyard: ZoneRef,
+        at_random: bool,
+    },
+    ChooseBlockersRule {
+        player: PlayerRef,
+        which_block: bool,
+        how_block: bool,
+        subject: Option<SubjectRef>,
+        duration: Duration,
+    },
+    HasNoEffect(SubjectRef),
+    DefineVariable {
+        var: VarName,
+        expr: ValueExpr,
+    },
+    IfDidntPay {
+        player: PlayerRef,
+        cost: Cost,
+        body: Vec<Effect>,
+    },
+    BiddingAction(BiddingActionKind),
+}
+
+/// Typed auction/bidding sub-action for `Effect::BiddingAction`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BiddingActionKind {
+    Start { player: PlayerRef, initial_bid: u16 },
+    TopHighBid { player: PlayerRef },
+    EndIfHighBidStands,
+}
+
+/// Domain of options players vote on in `Effect::Vote`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VoteDomain {
+    NamedChoices(Vec<String>),
+    Player { exclude_self: bool },
+    Object(Box<ObjectFilter>),
+    ObjectOrPlayer(Box<ObjectFilter>),
+    Colors(ColorMask),
 }
 
 /// Typed static rule restriction kind.
@@ -823,7 +1213,9 @@ pub enum RuleRestrictionKind {
     CantAttackOrBlockUnless(Box<ConditionExpr>),
     CanBlockOnly(Box<ObjectFilter>),
     DamageCantBePrevented,
-    ActivatedAbilitiesCantBeActivated { except_mana: bool },
+    ActivatedAbilitiesCantBeActivated {
+        except_mana: bool,
+    },
     MustBeBlocked,
     AreGoaded,
     CantAttackAlone,
@@ -832,10 +1224,55 @@ pub enum RuleRestrictionKind {
     CantBecomeUntapped,
     CantBeEnchantedBy(Box<ObjectFilter>),
     CantPhaseOut,
-    CantEnterBattlefield { from_zones: Vec<ZoneKind> },
+    CantEnterBattlefield {
+        from_zones: Vec<ZoneKind>,
+    },
     CantHaveCountersPutOn,
     CanBeTargetedWithoutHexproof,
-    CantCauseSacrificeOrExile { player: PlayerRef },
+    CantCauseSacrificeOrExile {
+        player: PlayerRef,
+    },
+    // --- Stage 4B Pillar 5 ---
+    CantPhaseIn,
+    CantBeSacrificed,
+    CantTransform,
+    CantBeTurnedFaceUp {
+        during_your_turn: bool,
+    },
+    CantBeEquipped,
+    CantBeEnchanted,
+    CantHaveSpecificCounters(CounterKind),
+    CantHaveMoreThanCounters {
+        kind: CounterKind,
+        max: u16,
+    },
+    CantBeCounteredBy(Box<ObjectFilter>),
+    CantBeDestroyedByMultipleSources,
+    CantCrewVehicles,
+    CantCauseDiscardOrSacrifice(PlayerRef),
+    CantCauseSearchLibrary(PlayerRef),
+    ActivatedAbilitiesWithTapCantBeActivated,
+    CategoryAbilitiesCantBeActivated(ActivationAbilityCategory),
+    CantGainControlOfByOthers,
+    CantBecomeSuspected,
+    CantAttackPlayerAlreadyAttackedThisTurn,
+    CantAttackDuringExtraTurns,
+    MustBeBlockedByFilter(Box<ObjectFilter>),
+    MustBeBlockedByAtLeast(u8),
+    CountersCantBeRemoved(CounterKind),
+    CombatDamageCantBePrevented,
+    DamageNotRemovedDuringCleanup,
+    DamageDoesntCauseLifeLoss,
+    CanBeTargetedIgnoringHexproof {
+        by: PlayerRef,
+        hexproof: bool,
+        shroud: bool,
+    },
+    AllAbleMustBlockSelf(Box<ObjectFilter>),
+    CombatDamageByFilterCantBePrevented(Box<ObjectFilter>),
+    MustBeBlockedByExactly(u8),
+    CantBeAttackedExceptBy(Box<ObjectFilter>),
+    RevealedAndCantBePlayed,
 }
 
 /// Typed player-level static restriction kind.
@@ -857,6 +1294,24 @@ pub enum PlayerRestrictionKind {
     DontLoseUnspentMana(ColorMask),
     ConvertUnspentMana(ColorMask),
     CantCastDuringEarlyTurns { max_turn: u8 },
+    // --- Stage 4B Pillar 5 ---
+    CantPayLifeForCosts { except_mana: bool },
+    CantActivateLoyaltyAbilities,
+    CantCycle,
+    CantSpendManaToCastSelf,
+    CantVentureMoreThanOncePerTurn,
+    CantGetPoisonCounters,
+    CantPlayLands,
+    CantLoseLife,
+    OnlyUntapChosenType(CardTypeMask),
+    RevealEachCardDrawn,
+    CantActivateNonManaOrLoyalty,
+    LifeTotalCantChange,
+    CantBecomeMonarch,
+    CantBlockWithMoreThanOne,
+    DrawFromBottom,
+    PlayAnyNumberOfLands,
+    AttackOnlyChosenDirection { include_planeswalkers: bool },
 }
 
 /// Category of keyworded or named activated abilities for [`ActivationCostScope`].
@@ -871,6 +1326,13 @@ pub enum ActivationAbilityCategory {
     Loyalty,
     Exhaust,
     PowerUp,
+    // --- Stage 4B Pillar 5 ---
+    Outlast,
+    Eternalize,
+    Embalm,
+    Plot,
+    Warp,
+    Bestow,
 }
 
 /// Scope of activated abilities affected by [`StaticAbility::ActivationCostModifier`].
@@ -943,6 +1405,11 @@ pub enum TriggerModifierKind {
     AdditionalOnCombatDamageToPlayer,
     EntersDontTrigger,
     AdditionalOnAbility,
+    // --- Stage 4B Pillar 5 ---
+    EntersOrDiesDontTrigger,
+    AdditionalOnTurnFaceUp,
+    AdditionalOnDungeonRoom,
+    WardDontTrigger,
 }
 
 /// Hand-size modification rule.
@@ -986,6 +1453,28 @@ pub enum SubjectStaticRule {
     },
     LoseKeywords(Vec<KeywordSpec>),
     CantHaveOrGainKeywords(Vec<KeywordSpec>),
+    // --- Stage 4B Pillar 5 ---
+    CanAttackOpponentsAsThoughHaste,
+    CanBlockAdditionalExpr(ValueExpr),
+    SetNameAndCreatureTypeLastChosen,
+    MustAttackPlayer(PlayerRef),
+    UseToughnessForAction {
+        crew: bool,
+        saddle: bool,
+        station: bool,
+    },
+    CanBlockAsThoughUntapped,
+    BoastTwicePerTurn,
+    AssignDamageAsPositivePower,
+    HasChosenAbilities,
+    EveryNonbasicLandType {
+        keep_existing: bool,
+    },
+    IsChosenColorWithKeep {
+        keep_existing: bool,
+    },
+    LethalDamageByPower,
+    ExtraPowerUpActivation,
 }
 
 /// Zero-argument or scalar global static card flag.
@@ -1006,6 +1495,22 @@ pub enum StaticFlagKind {
     RetainAttachment,
     CostReductionRule,
     CrewPowerBonus(i32),
+    // --- Stage 4B Pillar 5 ---
+    DevotionBonus(u8),
+    NotLegendaryIfToken,
+    ControlOpponentsWhileSearching,
+    VoteAdditionalTime,
+    ChooseColorBeforeGame,
+    DamageAsThoughWither,
+    AttackingPlayerChoosesBlockers,
+    DeckMaxCopies(u8),
+    DamageToYouAsInfect,
+    MinimumSpellCost(u8),
+    UnspentManaLossDealsDamage,
+    GainLifeFromRadiation,
+    ChangeAllColorWordsToChosen,
+    ActivateExhaustAsThoughNotActivated,
+    XCantBeZero,
 }
 
 /// Class / Leveler card structural marker.
@@ -1050,6 +1555,8 @@ pub enum StaticAbility {
     },
     CostModifier {
         subject: ObjectFilter,
+        #[serde(default)]
+        self_spell: bool,
         delta: ManaCost,
         less: bool,
         scale: Option<ValueExpr>,
@@ -1210,6 +1717,226 @@ pub enum StaticAbility {
         extra_cost: Option<Vec<Cost>>,
     },
     Compound(Vec<StaticAbility>),
+    // --- Stage 4B Pillar 5 ---
+    CompanionRestriction(Box<ConditionExpr>),
+    CountersRemainOnZoneChange {
+        subject: SubjectRef,
+        exclude_zones: Vec<ZoneKind>,
+    },
+    MaxBlockersPerCombat(u8),
+    BaseStatSingle {
+        subject: SubjectRef,
+        stat: StatKind,
+        value: i32,
+    },
+    IsCopyOf {
+        subject: SubjectRef,
+        source: SubjectRef,
+    },
+    HasAbilitiesOf {
+        subject: SubjectRef,
+        source: SubjectRef,
+        scope: AbilityCopyScope,
+        exclude_loyalty: bool,
+    },
+    DontDieForZeroLoyalty(ObjectFilter),
+    BlockAsThoughKeyword {
+        subject: SubjectRef,
+        filter: ObjectFilter,
+        keyword: KeywordKind,
+    },
+    KeywordCostModifier {
+        keyword: KeywordKind,
+        delta: ManaCost,
+        less: bool,
+        zone: Option<ZoneRef>,
+        any_players_turn: bool,
+    },
+    AsBecomesAttached(Vec<Effect>),
+    CastFromZoneUsingKeyword {
+        filter: Option<ObjectFilter>,
+        zones: Vec<(ZoneRef, bool)>,
+        keyword: KeywordKind,
+    },
+    HasAllNonlegendaryCreatureNames(SubjectRef),
+    SetNameStatic {
+        subject: SubjectRef,
+        name: String,
+    },
+    CanAttackPlayersAsThoughNoDefender {
+        subject: SubjectRef,
+        condition: ConditionExpr,
+    },
+    EachPlayerMustRedirectTarget {
+        player: PlayerRef,
+        source_filter: Option<ObjectFilter>,
+        filter: ObjectFilter,
+    },
+    EquipWithRestriction {
+        cost: Vec<Cost>,
+        restriction: ActivationRestriction,
+    },
+    MayRevealFirstCardDrawn {
+        rider: Vec<Effect>,
+    },
+    ContinuesUntilEndOfTurnIfLeaves,
+    KeywordWithRestriction {
+        keyword: KeywordSpec,
+        restriction: ActivationRestriction,
+    },
+    SpendColorAsColor {
+        from: ColorMask,
+        to: Option<ColorMask>,
+        self_activations_only: bool,
+    },
+    LookAdditionalCards {
+        action: ScaledPlayerAction,
+        extra: u8,
+    },
+    EntersAsCopyOfStatic {
+        filter: ObjectFilter,
+        source: SubjectRef,
+    },
+    MayEnterTappedWithRider {
+        rider: Vec<Effect>,
+    },
+    AsFilterEntersMutate {
+        filter: ObjectFilter,
+        mutation: ObjectMutation,
+    },
+    AdditionalNonManaCost {
+        subject: ObjectFilter,
+        is_activation: bool,
+        mana_abilities_only: bool,
+        self_only: bool,
+        cost: Cost,
+        scale: Option<ValueExpr>,
+    },
+    CostModifierMaxCap {
+        inner: Box<StaticAbility>,
+        max: ManaCost,
+    },
+    PtModifierMaxCap {
+        inner: Box<StaticAbility>,
+        max: i32,
+    },
+    CumulativeUpkeepAction {
+        body: Vec<Effect>,
+    },
+    ProtectionFromDynamic {
+        subject: SubjectRef,
+        predicate: FilterPredicate,
+    },
+    ActivateGrantedAbilitiesOnceEachTurn,
+    SpendAnyColorForGrantedAbilities,
+    PayAlternativeKeywordCost {
+        subject: Option<SubjectRef>,
+        keyword: Option<KeywordKind>,
+        category: Option<ActivationAbilityCategory>,
+        first_each_turn: bool,
+        alt_cost: Vec<Cost>,
+    },
+    CastFromHandWithCostReduction {
+        condition: ConditionExpr,
+        alt_cost: Vec<Cost>,
+    },
+    ActivateLoyaltyTwiceEachTurn(Option<SubjectRef>),
+    AfterDieRollModifyResult {
+        cost: Cost,
+        delta: i8,
+        once_each_turn: bool,
+    },
+    SubjectNoLongerSnow(SubjectRef),
+    CastWhileSearchingLibrary,
+    MulliganExileHandDraw,
+    LandwalkOfBasicTypesAmong {
+        subject: SubjectRef,
+        filter: ObjectFilter,
+    },
+    IgnoreEffectWithCost {
+        player: PlayerRef,
+        cost: Cost,
+        duration: Duration,
+        inner: Option<Box<StaticAbility>>,
+    },
+    ZoneCastPermissionExt {
+        player: PlayerRef,
+        filter: Option<ObjectFilter>,
+        zones: Vec<(ZoneRef, bool)>,
+        mode: CastPermissionMode,
+        spend_as_any_color: bool,
+        mana_source_filter: Option<ObjectFilter>,
+        on_cast_rider: Option<Vec<Effect>>,
+        condition: Option<ConditionExpr>,
+    },
+    EntersWithCopyOfEachCounterKindOnSelf {
+        subject: SubjectRef,
+    },
+    LookAtFaceDownAnyTime {
+        player: PlayerRef,
+        filter: ObjectFilter,
+    },
+    LookAtSubjectAnyTime {
+        player: PlayerRef,
+        subject: SubjectRef,
+    },
+    AssignAttackerDamage {
+        filter: ObjectFilter,
+        attacking_you_only: bool,
+        divide_as_chosen: bool,
+    },
+    UnlockCostReduction(ManaCost),
+    ActivateFromHandAnyTime {
+        subject: SubjectRef,
+    },
+    DiscardAnyTimeAsInstant {
+        player: PlayerRef,
+        subject: SubjectRef,
+    },
+    PayLifeInsteadOfManaSymbol {
+        symbol: ManaSymbol,
+        life: u16,
+    },
+    DrawDuringStep {
+        player: PlayerRef,
+        step_owner: StepOwner,
+    },
+    PlayerCantSacrificeForCosts {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+        except_mana: bool,
+        condition: Option<ConditionExpr>,
+    },
+    PlayerCantSacrificeSubject {
+        player: PlayerRef,
+        subject: Box<SubjectRef>,
+        condition: Option<ConditionExpr>,
+    },
+    PlayerCantPlayLandsMatching {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+        condition: Option<ConditionExpr>,
+    },
+    PlayerCantChooseUntappedTarget {
+        player: PlayerRef,
+        filter: Box<ObjectFilter>,
+        condition: Option<ConditionExpr>,
+    },
+    PlayerMustAttackWithAtLeastOne {
+        player: PlayerRef,
+        filter: Option<Box<ObjectFilter>>,
+        target: Option<Box<SubjectRef>>,
+        condition: Option<ConditionExpr>,
+    },
+}
+
+/// Scope of abilities copied in `StaticAbility::HasAbilitiesOf`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AbilityCopyScope {
+    All,
+    ActivatedOnly,
+    ActivatedAndTriggered,
+    LoyaltyOnly,
 }
 
 /// Token replacement rule kind.
@@ -1290,6 +2017,10 @@ pub enum DamageReplacement {
         target: Option<SubjectRef>,
         amount: ValueExpr,
     },
+    // --- Stage 4B Pillar 5 ---
+    FloorNoncombatDamageToSelfPower {
+        source: ObjectFilter,
+    },
 }
 
 /// Player-targeted replacement rule kind.
@@ -1326,6 +2057,41 @@ pub enum PlayerReplacementKind {
         factor: u8,
     },
     RollDicePlusOneIgnoreLowest,
+    // --- Stage 4B Pillar 5 ---
+    FlipTwoCoinsIgnoreOne,
+    FirstCoinFlipHeads {
+        win_flips: bool,
+    },
+    DrawFromExiledPile,
+    LearnInstead(Vec<Effect>),
+    RollDiceIgnoreOne {
+        planar: bool,
+    },
+    SearchLibraryExileInstead {
+        play_while_exiled: bool,
+        spend_as_any_color: bool,
+    },
+    PayLifeExileTopInstead,
+    SearchTopNInstead(u8),
+    SkipDrawStepWithRider(Vec<Effect>),
+    MaySkipTurnIf {
+        condition: Box<ConditionExpr>,
+        rider: Vec<Effect>,
+    },
+    LoseGameInstead(Vec<Effect>),
+    LifeToZeroInstead(Vec<Effect>),
+    DiscardToLibraryTopOptional,
+    MaySkipDraw,
+    PoisonCapOnePerTurn,
+    DrawRevealOptionalPayDiscard {
+        cost: Box<Cost>,
+        otherwise_draw: bool,
+    },
+    DrawExileOpponentLibraryFaceDown,
+    CopySpellPlusOne {
+        may_choose_new_targets: bool,
+    },
+    VillainousChoiceAdditionalTime,
 }
 
 /// Miscellaneous typed replacement rules.
@@ -1407,6 +2173,78 @@ pub enum Replacement {
         event: TriggerEvent,
         instead: Vec<Effect>,
     },
+    // --- Stage 4B Pillar 5 ---
+    TokenControllerOverride {
+        from: PlayerRef,
+        to: PlayerRef,
+    },
+    ExcessDamageRedirect {
+        from: SubjectRef,
+        target: SubjectRef,
+    },
+    DyingDealtDamageExile {
+        source: ObjectFilter,
+    },
+    RedirectDamageToPlayer {
+        from: SubjectRef,
+        to: PlayerRef,
+        optional: bool,
+    },
+    CommanderTaxLifeInstead {
+        life: u16,
+        optional: bool,
+    },
+    PreventDamageThreshold {
+        max_damage: u16,
+        target: SubjectRef,
+    },
+    LandTappedManaOverride {
+        player: Option<PlayerRef>,
+        filter: ObjectFilter,
+        min_mana: Option<u8>,
+        produce: ManaSpec,
+        override_amount: bool,
+    },
+    PermanentTappedManaMultiply {
+        factor: u8,
+    },
+    CounterSpellExileInstead {
+        source: ObjectFilter,
+        rider: Vec<Effect>,
+    },
+    UntapRemoveCountersInstead {
+        counter: CounterKind,
+    },
+    ColoredManaOverride {
+        color: ColorMask,
+    },
+    TriggerOnPlayerDrawAdditional {
+        filter: ObjectFilter,
+    },
+    AddCounterPlusOne {
+        filter: ObjectFilter,
+        kind: Option<CounterKind>,
+        include_player: Option<PlayerRef>,
+    },
+    ConniveInstead {
+        filter: ObjectFilter,
+        instead: Vec<Effect>,
+    },
+    SpellOrAbilityLifeGainBecomesLoss,
+    BasicLandManaOverride(Vec<(String, ManaCost)>),
+    ModularCounterPlusOne {
+        filter: ObjectFilter,
+    },
+    EntersWithFewerCounters {
+        subject: Option<SubjectRef>,
+        kind: CounterKind,
+        count: ValueExpr,
+    },
+    NoteStatOnZoneChange {
+        stat: StatKind,
+        zone: ZoneKind,
+        filter: ObjectFilter,
+    },
 }
 
 /// Single-player trigger action kind.
@@ -1443,6 +2281,20 @@ pub enum PlayerTriggerKind {
     FinishesVoting,
     Forages,
     InvestigatesFirstTime,
+    // --- Stage 4B Pillar 5 ---
+    ManifestDread,
+    GiveGift,
+    CollectEvidence,
+    SolveCase,
+    ChooseRingBearer,
+    LoseCoinFlip,
+    RollHighestDieResult,
+    RollNthDie(u8),
+    ChooseTargets,
+    Waterbend,
+    Earthbend,
+    Firebend,
+    Airbend,
 }
 
 /// Single-subject state-transition trigger kind.
@@ -1472,6 +2324,13 @@ pub enum SubjectTriggerKind {
     EnlistsCreature,
     BecomesSaddledFirstTime,
     Evolves,
+    // --- Stage 4B Pillar 5 ---
+    BecomesPlotted,
+    Fights,
+    IsCountered,
+    IsChampioned,
+    Mentors,
+    Adapts,
 }
 
 /// Player + filtered-object trigger kind.
@@ -1665,6 +2524,67 @@ pub enum TriggerEvent {
         player: PlayerRef,
     },
     Global(GlobalTriggerKind),
+    // --- Stage 4B Pillar 5 ---
+    ActivateKeywordAbility {
+        player: PlayerRef,
+        category: ActivationAbilityCategory,
+        source: Option<SubjectRef>,
+    },
+    ActivateLoyaltyAbilityOf {
+        player: PlayerRef,
+        subject: SubjectRef,
+    },
+    ActivateAbilityWithoutTap {
+        player: PlayerRef,
+        subject: SubjectRef,
+    },
+    AbilityActivatedMatching {
+        player: PlayerRef,
+        source: Option<SubjectRef>,
+        required_cost: Option<ManaCost>,
+    },
+    TriggeredAbilityCausedBy {
+        cause: TriggerCauseKind,
+        permanent_filter: ObjectFilter,
+        self_ability_only: bool,
+    },
+    DamagePrevented {
+        target: SubjectRef,
+    },
+    Destroys {
+        source: ObjectFilter,
+        target: ObjectFilter,
+        batch: bool,
+    },
+    WouldBeDestroyed(SubjectRef),
+    RolledNaturalDie {
+        player: PlayerRef,
+        value: u8,
+    },
+    ZoneChangeExcluding {
+        subject: SubjectRef,
+        from: Option<ZoneKind>,
+        exclude_from: Vec<ZoneKind>,
+        to: Option<ZoneKind>,
+    },
+    MultiAttackTargetRelation {
+        filter: ObjectFilter,
+        min_count: u8,
+        same_target: bool,
+    },
+    ScryToBottom {
+        player: PlayerRef,
+        batch: bool,
+        filter: Option<Box<ObjectFilter>>,
+    },
+}
+
+/// Cause kind for `TriggerEvent::TriggeredAbilityCausedBy`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TriggerCauseKind {
+    Entering,
+    Attacking,
+    TurningFaceUp,
 }
 
 /// Trigger specification (one or more events + optional intervening-if).
@@ -1727,4 +2647,6 @@ pub enum Ability {
     },
     CaseSolveCondition(ConditionExpr),
     CaseSolved(Box<CompiledFaceV2>),
+    // --- Stage 4B Pillar 5 ---
+    InfinityHarnessed(Box<CompiledFaceV2>),
 }

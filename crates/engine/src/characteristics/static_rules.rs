@@ -1913,6 +1913,10 @@ impl StaticContinuousAbility {
                                 }
                                 | crate::activated::SourceCost::ExileGraveyard { .. }
                                 | crate::activated::SourceCost::Power { .. }
+                                | crate::activated::SourceCost::HandDiscardSelf(
+                                    crate::activated::HandDiscardKeyword::Cycling,
+                                )
+                                | crate::activated::SourceCost::GraveyardSelf { unearth: true }
                         )
                     {
                         return Err(CharacteristicDefinitionError::InvalidKeywordGrant);
@@ -2021,6 +2025,9 @@ impl StaticContinuousAbility {
                 }
                 StaticPart::GrantRestriction(restriction) => {
                     validate_static_restriction(restriction, vocabulary)?;
+                }
+                StaticPart::GrantStatic(ability) => {
+                    super::world_eval::validate_granted_static_ability(ability, vocabulary)?;
                 }
                 StaticPart::Names(_)
                 | StaticPart::InheritCounteredCreatureAbilities

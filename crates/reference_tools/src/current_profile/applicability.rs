@@ -264,6 +264,7 @@ native!(StaticContinuousAbility, self, {
                     | StaticPart::GrantFixedColorMana(_)
                     | StaticPart::BlockingRestriction(_)
                     | StaticPart::GrantRestriction(_)
+                    | StaticPart::GrantStatic(_)
             ) {
                 return Err(ApplicabilityError);
             }
@@ -305,7 +306,7 @@ native!(ExecutableBody, self, {
                 !include_abilities
                     && (filter == SpellFilter::creature() || filter == SpellFilter::noncreature())
             }
-            BodyTarget::StackEntry(_) => true,
+            BodyTarget::StackEntry(_) | BodyTarget::SpellOrPermanent { .. } => true,
         }
     };
     if target_rejected {
@@ -969,6 +970,7 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::TypeWithSubtypes { .. }
         | ResolvedPart::BlockingRestriction(_)
         | ResolvedPart::GrantRestriction(_)
+        | ResolvedPart::GrantStatic(_)
         | ResolvedPart::RetainSourceAttachmentOnProtection(_)
         | ResolvedPart::CompoundAbilities(_) => Err(ApplicabilityError),
         ResolvedPart::Abilities(change) => change.check_current10(),
@@ -1062,6 +1064,7 @@ native!(TriggerCauseSet, self, {
             | TriggerRelated::MiracleRevealed(_)
             | TriggerRelated::Step { .. }
             | TriggerRelated::DamageDealtToPermanent { .. }
+            | TriggerRelated::CounterDelta { .. }
             | TriggerRelated::ReflexiveTrigger { .. } => Ok(()),
         })
 });
@@ -1736,6 +1739,7 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::PermanentTargeted { .. }
         | RulesOccurrence::PlayerTargeted { .. }
         | RulesOccurrence::CommanderTypeManaSpent { .. }
+        | RulesOccurrence::ManaSpendTriggered { .. }
         | RulesOccurrence::ReflexiveDiscardDamage { .. }
         | RulesOccurrence::ManaAddedByEffect { .. }
         | RulesOccurrence::EmblemActivated { .. }

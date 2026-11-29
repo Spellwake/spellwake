@@ -66,12 +66,24 @@ impl EffectWindow {
                 }
             }
         }
+        let eval_after = self.evaluated_characteristics()?;
+        let drawn_lki: Vec<_> = drawn_ids
+            .iter()
+            .filter_map(|&id| eval_after.get(id).cloned())
+            .collect();
+        let drawn_snaps: Vec<crate::toolbox::ObjectSnapshot> = drawn_ids
+            .iter()
+            .filter_map(|&id| self.capture_object_snapshot(id, &eval_after))
+            .collect();
         if let Some(cur) = self.resolution_cursor_mut() {
             if let Some(bind) = spec.bind_drawn {
                 cur.env.bind(bind, ExecValue::Objects(drawn_ids.clone()));
+                cur.env.bind_snapshots(bind, drawn_snaps.clone());
             }
             cur.results.last_action_succeeded = !drawn_ids.is_empty();
             cur.results.last_action_count = Some(RulesInteger::from_usize(drawn_ids.len()));
+            cur.results.last_action_lki = drawn_lki;
+            cur.results.last_action_snapshots = drawn_snaps;
             cur.results.last_moved_objects = drawn_ids;
         }
         self.advance_instruction()?;
@@ -499,6 +511,20 @@ impl EffectWindow {
                 }
             };
 
+        let pre_eval = self.evaluated_characteristics()?;
+        let pre_snaps_by_id: BTreeMap<ObjectId, crate::toolbox::ObjectSnapshot> = selected
+            .iter()
+            .filter_map(|&id| {
+                self.capture_object_snapshot(id, &pre_eval)
+                    .map(|snap| (id, snap))
+            })
+            .collect();
+        let pre_lki_by_id: BTreeMap<ObjectId, crate::characteristics::ObjectCharacteristics> =
+            selected
+                .iter()
+                .filter_map(|&id| pre_eval.get(id).cloned().map(|c| (id, c)))
+                .collect();
+
         let cause = EventCause::Instruction {
             entry: entry.id(),
             instruction: index,
@@ -728,32 +754,69 @@ impl EffectWindow {
                 }
             }
             ObjectMutation::Control(ControlOp::Exchange { other }) => {
-                let a_opt = if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
+                let (a_opt, b_opt) = if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
+                    && matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
                     && self.window.target_assessment().is_some()
                 {
-                    self.legal_permanent_targets()?.into_iter().next()
+                    let targets: Vec<ObjectId> =
+                        self.legal_permanent_targets()?.into_iter().collect();
+                    if targets.len() == 2 {
+                        (Some(targets[0]), Some(targets[1]))
+                    } else {
+                        // CR 701.10a: if the entire exchange cannot be completed because fewer
+                        // than two legal permanent targets remain, nothing happens.
+                        (None, None)
+                    }
+                } else if other.as_ref() == &spec.source {
+                    if selected.len() == 2 {
+                        (Some(selected[0]), Some(selected[1]))
+                    } else {
+                        (None, None)
+                    }
                 } else {
-                    selected.first().copied()
-                };
-                let b_opt = if matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
-                    && self.window.target_assessment().is_some()
-                {
-                    self.legal_permanent_targets()?.into_iter().next()
-                } else {
-                    self.eval_object_query_at(
-                        controller,
-                        Some(entry),
-                        other,
-                        self.resolution_cursor(),
-                    )?
-                    .into_iter()
-                    .next()
+                    let a_opt = if matches!(spec.source, crate::toolbox::ObjectQuery::Targets)
+                        && self.window.target_assessment().is_some()
+                    {
+                        self.legal_permanent_targets()?.into_iter().next()
+                    } else {
+                        selected.first().copied()
+                    };
+                    let b_opt = if matches!(other.as_ref(), crate::toolbox::ObjectQuery::Targets)
+                        && self.window.target_assessment().is_some()
+                    {
+                        self.legal_permanent_targets()?.into_iter().next()
+                    } else {
+                        self.eval_object_query_at(
+                            controller,
+                            Some(entry),
+                            other,
+                            self.resolution_cursor(),
+                        )?
+                        .into_iter()
+                        .next()
+                    };
+                    (a_opt, b_opt)
                 };
                 if let (Some(a), Some(b)) = (a_opt, b_opt)
                     && a != b
                 {
                     let before = self.rules_snapshot(None)?;
                     let current = &before.view().evaluated;
+                    let pairwise_ok = self
+                        .payloads
+                        .get(&entry.id())
+                        .and_then(|p| match p {
+                            crate::effects::StackPayload::Instructions(inner) => Some(&inner.body),
+                            crate::effects::StackPayload::Permanent => None,
+                        })
+                        .is_none_or(|body| {
+                            self.validate_multi_target_constraints(
+                                body,
+                                &[TargetRef::Object(a), TargetRef::Object(b)],
+                                current,
+                            )
+                            .is_ok()
+                        });
                     let ctrl_a = current
                         .get(a)
                         .filter(|o| o.zone == ObjectZone::Battlefield)
@@ -762,7 +825,8 @@ impl EffectWindow {
                         .get(b)
                         .filter(|o| o.zone == ObjectZone::Battlefield)
                         .and_then(|o| o.controller);
-                    if let (Some(ca), Some(cb)) = (ctrl_a, ctrl_b)
+                    if pairwise_ok
+                        && let (Some(ca), Some(cb)) = (ctrl_a, ctrl_b)
                         && ca != cb
                     {
                         let eff_a = self.characteristics.add_effect(
@@ -1067,6 +1131,65 @@ impl EffectWindow {
                     }
                 }
             }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::GrantFlashbackCost(cost)) => {
+                let evaluated = self.evaluated_characteristics()?;
+                for id in selected {
+                    if evaluated.get(id).is_some_and(|card| {
+                        card.zone == ObjectZone::Graveyard(controller)
+                            && (card.has_type(CardType::Instant)
+                                || card.has_type(CardType::Sorcery))
+                    }) {
+                        self.granted_flashback_costs.insert(id, cost.clone());
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::GrantSuspend) => {
+                let evaluated = self.evaluated_characteristics()?;
+                for id in selected {
+                    if evaluated.get(id).is_some_and(|card| {
+                        card.zone == ObjectZone::Exile
+                            && !matches!(
+                                card.printed_text.exile_action,
+                                Some(crate::program::ExileAction::Suspend { .. })
+                            )
+                    }) {
+                        self.characteristics.granted_suspend.insert(id);
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::MarkForetold) => {
+                for id in selected {
+                    if let Some(card) = self.window.cards().get(id)
+                        && card.zone() == ObjectZone::Exile
+                    {
+                        let owner = card.owner();
+                        self.characteristics
+                            .foretold
+                            .insert(id, self.current_turn_number);
+                        self.face_down_exile.insert(id, owner);
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
+            ObjectMutation::StateMarker(ObjectStateMarkerOp::MarkPlotted) => {
+                for id in selected {
+                    if self
+                        .window
+                        .cards()
+                        .get(id)
+                        .is_some_and(|card| card.zone() == ObjectZone::Exile)
+                    {
+                        self.plotted.insert(id, self.current_turn_number);
+                        mutated.push(id);
+                        succeeded = true;
+                    }
+                }
+            }
             ObjectMutation::Control(ControlOp::Gain {
                 controller: new_ctrl,
                 duration,
@@ -1136,9 +1259,39 @@ impl EffectWindow {
             _ => return Err(EffectError::InconsistentProgram),
         }
 
+        let mut mutated_snaps: Vec<crate::toolbox::ObjectSnapshot> =
+            Vec::with_capacity(mutated.len());
+        let mut mutated_lki: Vec<crate::characteristics::ObjectCharacteristics> =
+            Vec::with_capacity(mutated.len());
+        let post_eval = if mutated
+            .iter()
+            .any(|id| !pre_snaps_by_id.contains_key(id) || !pre_lki_by_id.contains_key(id))
+        {
+            Some(self.evaluated_characteristics()?)
+        } else {
+            None
+        };
+        for &id in &mutated {
+            if let Some(snap) = pre_snaps_by_id.get(&id).cloned().or_else(|| {
+                post_eval
+                    .as_ref()
+                    .and_then(|eval| self.capture_object_snapshot(id, eval))
+            }) {
+                mutated_snaps.push(snap);
+            }
+            if let Some(chars) = pre_lki_by_id
+                .get(&id)
+                .cloned()
+                .or_else(|| post_eval.as_ref().and_then(|eval| eval.get(id).cloned()))
+            {
+                mutated_lki.push(chars);
+            }
+        }
+
         if let Some(cur) = self.resolution_cursor_mut() {
             if let Some(bind) = spec.bind_mutated {
                 cur.env.bind(bind, ExecValue::Objects(mutated.clone()));
+                cur.env.bind_snapshots(bind, mutated_snaps.clone());
             }
             if let Some(bind) = spec.bind_succeeded {
                 cur.env.bind(bind, ExecValue::Bool(succeeded));
@@ -1150,6 +1303,8 @@ impl EffectWindow {
                 cur.results.last_action_succeeded = succeeded;
                 cur.results.last_action_count = Some(RulesInteger::from_usize(mutated.len()));
             }
+            cur.results.last_action_lki = mutated_lki;
+            cur.results.last_action_snapshots = mutated_snaps;
             cur.results.last_moved_objects = mutated;
         }
 

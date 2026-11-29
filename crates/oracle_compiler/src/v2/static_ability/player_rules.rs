@@ -96,6 +96,61 @@ fn land_filter_from_spell_filter(spell_flt: &ObjectFilter) -> Option<ObjectFilte
     }
 }
 
+fn play_from_zones(
+    player: PlayerRef,
+    filter: Option<ObjectFilter>,
+    zones: Vec<(crate::v2::ir::ZoneRef, bool)>,
+    lands: bool,
+    spells: bool,
+    condition: Option<ConditionExpr>,
+) -> StaticAbility {
+    if let [(zone, top_only)] = zones.as_slice() {
+        return play_from_zone(player, filter, *zone, *top_only, lands, spells, condition);
+    }
+    StaticAbility::ZoneCastPermissionExt {
+        player,
+        filter,
+        zones,
+        mode: CastPermissionMode::PlayFromZone {
+            top_only: false,
+            lands,
+            spells,
+        },
+        spend_as_any_color: false,
+        mana_source_filter: None,
+        on_cast_rider: None,
+        condition,
+    }
+}
+
+fn emit_zone_cast_permission(
+    player: PlayerRef,
+    filter: Option<ObjectFilter>,
+    zones: Vec<(crate::v2::ir::ZoneRef, bool)>,
+    mode: CastPermissionMode,
+    spend_as_any_color: bool,
+    mana_source_filter: Option<ObjectFilter>,
+    condition: Option<ConditionExpr>,
+) -> StaticAbility {
+    if let [(zone, top_only)] = zones.as_slice()
+        && (!*top_only || matches!(mode, CastPermissionMode::PlayFromZone { .. }))
+        && !spend_as_any_color
+        && mana_source_filter.is_none()
+    {
+        return zone_cast_perm(player, filter, Some(*zone), mode, condition);
+    }
+    StaticAbility::ZoneCastPermissionExt {
+        player,
+        filter,
+        zones,
+        mode,
+        spend_as_any_color,
+        mana_source_filter,
+        on_cast_rider: None,
+        condition,
+    }
+}
+
 fn play_lands_and_cast_from_zone(
     player: PlayerRef,
     spell_flt: Option<ObjectFilter>,
@@ -123,6 +178,34 @@ fn play_lands_and_cast_from_zone(
     play_from_zone(player, spell_flt, zone, top_only, true, true, condition)
 }
 
+fn play_lands_and_cast_from_zones(
+    player: PlayerRef,
+    spell_flt: Option<ObjectFilter>,
+    zones: Vec<(crate::v2::ir::ZoneRef, bool)>,
+    condition: Option<ConditionExpr>,
+) -> StaticAbility {
+    if let [(zone, top_only)] = zones.as_slice() {
+        return play_lands_and_cast_from_zone(player, spell_flt, *zone, *top_only, condition);
+    }
+    if let Some(ref sf) = spell_flt
+        && sf.any_spell
+    {
+        let land_flt = land_filter_from_spell_filter(sf);
+        return StaticAbility::Compound(vec![
+            play_from_zones(
+                player,
+                land_flt,
+                zones.clone(),
+                true,
+                false,
+                condition.clone(),
+            ),
+            play_from_zones(player, spell_flt, zones, false, true, condition),
+        ]);
+    }
+    play_from_zones(player, spell_flt, zones, true, true, condition)
+}
+
 fn wrap_spend_rule(filter: ObjectFilter, condition: Option<ConditionExpr>) -> StaticAbility {
     let rule = StaticAbility::FilterRule {
         filter,
@@ -147,11 +230,47 @@ fn append_static(base: StaticAbility, extra: StaticAbility) -> StaticAbility {
     }
 }
 
-fn slice_has_top_of(tokens: &[crate::v2::lexer::Token<'_>]) -> bool {
-    tokens.windows(2).any(|w| {
-        matches!(w[0].kind, crate::v2::lexer::TokenKind::Word(s) if s.eq_ignore_ascii_case("top"))
-            && matches!(w[1].kind, crate::v2::lexer::TokenKind::Word(s) if s.eq_ignore_ascii_case("of"))
-    })
+pub(super) fn zone_slice_is_top_of_library(
+    ts: &TokenStream<'_>,
+    zone: crate::v2::ir::ZoneRef,
+    start: usize,
+    end: usize,
+) -> bool {
+    if zone.zone != crate::v2::ir::ZoneKind::Library {
+        return false;
+    }
+    use crate::v2::lexer::TokenKind;
+    let tokens = &ts.tokens[start..end];
+    for (i, w) in tokens.windows(4).enumerate() {
+        if matches!(
+            w[0].kind,
+            TokenKind::Word(s) if s.eq_ignore_ascii_case("from") || s.eq_ignore_ascii_case("or")
+        ) && matches!(w[1].kind, TokenKind::Word(s) if s.eq_ignore_ascii_case("the"))
+            && matches!(w[2].kind, TokenKind::Word(s) if s.eq_ignore_ascii_case("top"))
+            && matches!(w[3].kind, TokenKind::Word(s) if s.eq_ignore_ascii_case("of"))
+        {
+            let mut sub = ts.sub_stream(&ts.tokens[start + i + 4..end], ts.stage);
+            if let Ok(parsed) = try_parse(&mut sub, parse_zone_ref)
+                && parsed == zone
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub(super) fn drain_zones_with_top(
+    ts: &TokenStream<'_>,
+    filter: &mut ObjectFilter,
+    start: usize,
+    end: usize,
+) -> Vec<(crate::v2::ir::ZoneRef, bool)> {
+    filter
+        .zones
+        .drain(..)
+        .map(|z| (z, zone_slice_is_top_of_library(ts, z, start, end)))
+        .collect()
 }
 
 fn eat_each_turn_suffix(ts: &mut TokenStream<'_>) {
@@ -162,6 +281,394 @@ fn eat_each_turn_suffix(ts: &mut TokenStream<'_>) {
         &["during", "each", "of", "their", "turns"],
         &["each", "turn"],
     ]);
+}
+
+/// Parse one or more `or`-joined zone references with optional `the top of` prefixes.
+pub(super) fn parse_zone_list_with_top(
+    ts: &mut TokenStream<'_>,
+) -> PResult<Vec<(crate::v2::ir::ZoneRef, bool)>> {
+    let cp = ts.checkpoint();
+    let first_top = ts.eat_phrase(&["the", "top", "of"]);
+    let Ok(first_zone) = try_parse(ts, parse_zone_ref) else {
+        ts.restore(cp);
+        return Err(ts.err("expected zone reference"));
+    };
+    let mut zones = vec![(first_zone, first_top)];
+    loop {
+        let zcp = ts.checkpoint();
+        if ts.eat_word("or") {
+            let _ = ts.eat_word("from");
+            let top = ts.eat_phrase(&["the", "top", "of"]);
+            if let Ok(z2) = try_parse(ts, parse_zone_ref) {
+                zones.push((z2, top));
+                continue;
+            }
+        }
+        ts.restore(zcp);
+        break;
+    }
+    Ok(zones)
+}
+
+fn wrap_optional_cond(inner: StaticAbility, condition: Option<ConditionExpr>) -> StaticAbility {
+    match condition {
+        Some(c) => StaticAbility::Conditional {
+            condition: c,
+            inner: Box::new(inner),
+        },
+        None => inner,
+    }
+}
+
+fn parse_that_copy_cost_modifier(ts: &mut TokenStream<'_>) -> Option<crate::v2::ir::Effect> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["that", "copy", "costs"])
+        && let Some(delta) = ts.eat_mana_cost()
+    {
+        let less = if ts.eat_phrase(&["less", "to", "cast"]) {
+            Some(true)
+        } else if ts.eat_phrase(&["more", "to", "cast"]) {
+            Some(false)
+        } else {
+            None
+        };
+        if let Some(less) = less {
+            return Some(crate::v2::ir::Effect::ApplyContinuous {
+                effect: Box::new(StaticAbility::CostModifier {
+                    subject: ObjectFilter {
+                        any_spell: true,
+                        predicates: vec![crate::v2::ir::FilterPredicate::IsTheCopy],
+                        ..Default::default()
+                    },
+                    delta,
+                    less,
+                    scale: None,
+                    min_mana: None,
+                    condition: None,
+                    self_spell: false,
+                }),
+                duration: crate::v2::ir::Duration::UntilEndOfTurn,
+            });
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_may_reveal_first_card_drawn(
+    ts: &mut TokenStream<'_>,
+    condition: Option<ConditionExpr>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if !ts.eat_phrase(&["may", "reveal", "the", "first", "card", "you", "draw"]) {
+        ts.restore(cp);
+        return None;
+    }
+    let your_turn_only = if ts.eat_phrase(&["on", "each", "of", "your", "turns"]) {
+        true
+    } else if ts.eat_phrase(&["each", "turn"]) {
+        false
+    } else {
+        ts.restore(cp);
+        return None;
+    };
+    let _ = ts.eat_phrase(&["as", "you", "draw", "it"]);
+    if !ts.eat_period() {
+        ts.restore(cp);
+        return None;
+    }
+    let mut branches: Vec<crate::v2::ir::Effect> = Vec::new();
+    while !ts.is_eof() {
+        if !ts.eat_phrase(&["whenever", "you", "reveal"]) {
+            branches.clear();
+            break;
+        }
+        let Ok(flt) = try_parse(ts, parse_object_filter) else {
+            branches.clear();
+            break;
+        };
+        let _ = ts.eat_phrase(&["this", "way"]);
+        if !ts.eat_comma() {
+            branches.clear();
+            break;
+        }
+        let mut branch_body: Vec<crate::v2::ir::Effect> = Vec::new();
+        while !ts.is_eof() && !ts.peek_phrase(&["whenever", "you", "reveal"]) {
+            let start = ts.pos;
+            let mut end = start;
+            while end < ts.tokens.len()
+                && !matches!(ts.tokens[end].kind, crate::v2::lexer::TokenKind::Period)
+            {
+                end += 1;
+            }
+            if end == start {
+                let _ = ts.eat_period();
+                continue;
+            }
+            let sl = &ts.tokens[start..end];
+            let mut sub = ts.sub_stream(sl, crate::v2::ir::ParseStage::Effect);
+            if let Ok(effs) = crate::v2::clause::parse_effect_sentence(&mut sub)
+                && !effs.is_empty()
+                && sub.is_eof()
+            {
+                branch_body.extend(effs);
+                ts.commit_substream_eof(end, &sub);
+                let _ = ts.eat_period();
+                continue;
+            }
+            let mut sub_cp = ts.sub_stream(sl, crate::v2::ir::ParseStage::Static);
+            if let Some(eff) = parse_that_copy_cost_modifier(&mut sub_cp)
+                && sub_cp.is_eof()
+            {
+                branch_body.push(eff);
+                ts.commit_substream_eof(end, &sub_cp);
+                let _ = ts.eat_period();
+                continue;
+            }
+            let mut sub_st = ts.sub_stream(sl, crate::v2::ir::ParseStage::Static);
+            if let Ok(st) = super::parse_static_ability(&mut sub_st)
+                && sub_st.is_eof()
+            {
+                branch_body.push(crate::v2::ir::Effect::ApplyContinuous {
+                    effect: Box::new(st),
+                    duration: crate::v2::ir::Duration::UntilEndOfTurn,
+                });
+                ts.commit_substream_eof(end, &sub_st);
+                let _ = ts.eat_period();
+                continue;
+            }
+            branch_body.clear();
+            break;
+        }
+        if branch_body.is_empty() {
+            branches.clear();
+            break;
+        }
+        branches.push(crate::v2::ir::Effect::BranchCondition {
+            condition: crate::v2::ir::ConditionExpr::PriorActionMatched {
+                action: crate::v2::ir::PriorActionKind::RevealedThisWay,
+                filter: Box::new(flt),
+            },
+            then_body: vec![crate::v2::ir::Effect::ReflexiveTrigger(branch_body)],
+            else_body: Vec::new(),
+        });
+    }
+    if branches.is_empty() {
+        ts.restore(cp);
+        return None;
+    }
+    let turn_cond = your_turn_only.then_some(ConditionExpr::Flag(
+        crate::v2::ir::ConditionFlag::IsYourTurn,
+    ));
+    let merged = merge_cond(condition, turn_cond);
+    Some(wrap_optional_cond(
+        StaticAbility::MayRevealFirstCardDrawn { rider: branches },
+        merged,
+    ))
+}
+
+fn parse_card_type_choice_list(ts: &mut TokenStream<'_>) -> Option<crate::ast::CardTypeMask> {
+    let cp = ts.checkpoint();
+    let mut count = 0usize;
+    let mut mask = crate::ast::CardTypeMask::EMPTY;
+    while let Some(w) = ts.peek_word() {
+        if let Some(ct) = crate::vocab::lookup_card_type(&w.to_ascii_lowercase()) {
+            ts.next_word();
+            mask = mask.union(ct);
+            count += 1;
+            let _ = ts.eat_comma();
+            let _ = ts.eat_word("or");
+        } else {
+            break;
+        }
+    }
+    if count >= 2 {
+        Some(mask)
+    } else {
+        ts.restore(cp);
+        None
+    }
+}
+
+fn eat_untap_only_chosen_type_sentence(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_period()
+        && let Ok(PlayerRef::ThatPlayer | PlayerRef::EachPlayer | PlayerRef::You) =
+            try_parse(ts, parse_player_ref)
+        && ts.eat_phrase(&["can", "untap", "only", "permanents"])
+        && ts.eat_phrase(&["of", "the", "chosen", "type"])
+    {
+        let _ = ts.eat_phrase(&["this", "step"]);
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_only_untap_chosen_type(
+    ts: &mut TokenStream<'_>,
+    player: PlayerRef,
+    condition: Option<ConditionExpr>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_any_word(&["choose", "chooses"])
+        && let Some(mask) = parse_card_type_choice_list(ts)
+        && ts.eat_any_phrase(&[
+            &["during", "their", "untap", "step"],
+            &["during", "your", "untap", "step"],
+        ])
+        && eat_untap_only_chosen_type_sentence(ts)
+    {
+        return Some(StaticAbility::PlayerRestriction {
+            player,
+            restriction: PlayerRestrictionKind::OnlyUntapChosenType(mask),
+            condition,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn eat_attack_nearest_opponent(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_phrase(&["may", "attack", "only", "the", "nearest", "opponent"])
+}
+
+fn eat_in_chosen_direction(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["in", "the"]) {
+        let _ = ts.eat_word("last");
+        if ts.eat_phrase(&["chosen", "direction"]) {
+            return true;
+        }
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_attack_only_chosen_direction(
+    ts: &mut TokenStream<'_>,
+    player: PlayerRef,
+    condition: Option<ConditionExpr>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if eat_attack_nearest_opponent(ts) && eat_in_chosen_direction(ts) {
+        let acp = ts.checkpoint();
+        let mut include_planeswalkers = false;
+        if ts.eat_word("and") {
+            let valid_pw = if let Ok(pw_flt) = try_parse(ts, parse_object_filter) {
+                (pw_flt.any_types.0 & crate::ast::CardTypeMask::PLANESWALKER.0) != 0
+                    || (pw_flt.all_types.0 & crate::ast::CardTypeMask::PLANESWALKER.0) != 0
+            } else {
+                false
+            };
+            if valid_pw {
+                include_planeswalkers = true;
+            } else {
+                ts.restore(acp);
+            }
+        }
+        return Some(StaticAbility::PlayerRestriction {
+            player,
+            restriction: PlayerRestrictionKind::AttackOnlyChosenDirection {
+                include_planeswalkers,
+            },
+            condition,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_draw_from_bottom(
+    ts: &mut TokenStream<'_>,
+    player: PlayerRef,
+    condition: Option<ConditionExpr>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_any_phrase(&[
+        &["draw", "cards", "from", "the", "bottom", "of"],
+        &["draws", "cards", "from", "the", "bottom", "of"],
+    ]) && let Ok(zone) = try_parse(ts, parse_zone_ref)
+        && zone.zone == crate::v2::ir::ZoneKind::Library
+        && ts.eat_phrase(&["rather", "than", "the", "top"])
+    {
+        return Some(StaticAbility::PlayerRestriction {
+            player,
+            restriction: PlayerRestrictionKind::DrawFromBottom,
+            condition,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_control_opponents_while_searching(
+    ts: &mut TokenStream<'_>,
+    player: PlayerRef,
+    condition: Option<ConditionExpr>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if player == PlayerRef::You
+        && ts.eat_word("control")
+        && let Ok(PlayerRef::EachOpponent | PlayerRef::AnyOpponent) =
+            try_parse(ts, parse_player_ref)
+        && ts.eat_any_phrase(&[
+            &["while", "they're", "searching"],
+            &["while", "they", "search"],
+        ])
+        && let Ok(zone) = try_parse(ts, parse_zone_ref)
+        && zone.zone == crate::v2::ir::ZoneKind::Library
+    {
+        return Some(wrap_optional_cond(
+            StaticAbility::GlobalFlag(StaticFlagKind::ControlOpponentsWhileSearching),
+            condition,
+        ));
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_must_attack_with_at_least_one(
+    ts: &mut TokenStream<'_>,
+    player: PlayerRef,
+    condition: Option<ConditionExpr>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["must", "attack", "with", "at", "least", "one"])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && ((flt.any_types.0 & crate::ast::CardTypeMask::CREATURE.0) != 0
+            || (flt.all_types.0 & crate::ast::CardTypeMask::CREATURE.0) != 0)
+        && ts.eat_phrase(&["each", "combat"])
+    {
+        let _ = ts.eat_phrase(&["if", "able"]);
+        return Some(StaticAbility::PlayerMustAttackWithAtLeastOne {
+            player,
+            filter: Some(Box::new(flt)),
+            target: None,
+            condition,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_reveal_each_card_drawn(
+    ts: &mut TokenStream<'_>,
+    player: PlayerRef,
+    condition: Option<ConditionExpr>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_any_phrase(&[&["reveal", "each", "card"], &["reveals", "each", "card"]])
+        && ts.eat_any_phrase(&[&["they", "draw"], &["you", "draw"]])
+    {
+        return Some(StaticAbility::PlayerRestriction {
+            player,
+            restriction: PlayerRestrictionKind::RevealEachCardDrawn,
+            condition,
+        });
+    }
+    ts.restore(cp);
+    None
 }
 
 fn parse_optional_by_alt_cost(
@@ -289,6 +796,17 @@ pub(super) fn parse_player_static_ability(
     ts: &mut TokenStream<'_>,
     condition: Option<ConditionExpr>,
 ) -> PResult<StaticAbility> {
+    if let Some((player, cost, duration)) = super::parse_ignore_this_effect_companion(ts) {
+        return Ok(wrap_optional_cond(
+            StaticAbility::IgnoreEffectWithCost {
+                player,
+                cost,
+                duration,
+                inner: None,
+            },
+            condition,
+        ));
+    }
     // 0c. Player-headed static abilities (`You may look at the top card of ...`,
     //     `You may play lands and cast spells from ...`,
     //     `Each opponent can cast spells only any time they could cast a sorcery`)
@@ -379,6 +897,56 @@ pub(super) fn parse_player_static_ability(
                         }
                     }
                     ts.restore(wcp);
+                    let _ = ts.eat_word("who");
+                    // `who <player_who_cond> can't (play lands or cast <flt> | play lands | cast spells | cast <flt>)`
+                    if let Ok(who_cond) = try_parse(ts, |s| {
+                        super::cond_ext::parse_player_who_condition(s, PlayerRef::ThatPlayer)
+                    }) && ts.eat_word("can't")
+                    {
+                        let pcond = and_cond(condition.clone(), who_cond);
+                        if ts.eat_phrase(&["play", "lands", "or", "cast"])
+                            && let Ok(flt) = try_parse(ts, parse_object_filter)
+                            && !flt.is_empty()
+                        {
+                            return Ok(StaticAbility::Compound(vec![
+                                StaticAbility::PlayerRestriction {
+                                    player,
+                                    restriction: PlayerRestrictionKind::CantPlayLands,
+                                    condition: Some(pcond.clone()),
+                                },
+                                StaticAbility::CantCastSpellsMatching {
+                                    player,
+                                    filter: flt,
+                                    condition: Some(pcond),
+                                },
+                            ]));
+                        }
+                        if ts.eat_phrase(&["play", "lands"]) {
+                            return Ok(StaticAbility::PlayerRestriction {
+                                player,
+                                restriction: PlayerRestrictionKind::CantPlayLands,
+                                condition: Some(pcond),
+                            });
+                        }
+                        if ts.eat_phrase(&["cast", "spells"]) {
+                            return Ok(StaticAbility::PlayerRestriction {
+                                player,
+                                restriction: PlayerRestrictionKind::CantCastSpells,
+                                condition: Some(pcond),
+                            });
+                        }
+                        if ts.eat_word("cast")
+                            && let Ok(flt) = try_parse(ts, parse_object_filter)
+                            && !flt.is_empty()
+                        {
+                            return Ok(StaticAbility::CantCastSpellsMatching {
+                                player,
+                                filter: flt,
+                                condition: Some(pcond),
+                            });
+                        }
+                    }
+                    ts.restore(wcp);
                 }
                 ts.restore(wcp);
             }
@@ -414,13 +982,55 @@ pub(super) fn parse_player_static_ability(
                         &["rather", "than", "pay"],
                         &["rather", "than", "paying"],
                     ])
-                    && (ts.eat_any_phrase(&[
-                        &["its", "mana", "cost"],
-                        &["that", "spell's", "mana", "cost"],
-                        &["this", "spell's", "mana", "cost"],
-                    ]) || (ts.eat_tilde() && ts.eat_phrase(&["'s", "mana", "cost"])))
                 {
-                    return Ok(StaticAbility::AlternativeCost(costs));
+                    let is_mana_cost_tail = {
+                        let m_cp = ts.checkpoint();
+                        if ts.eat_any_phrase(&[
+                            &["its", "mana", "cost"],
+                            &["that", "spell's", "mana", "cost"],
+                            &["this", "spell's", "mana", "cost"],
+                        ]) || (ts.eat_tilde() && ts.eat_phrase(&["'s", "mana", "cost"]))
+                        {
+                            true
+                        } else {
+                            ts.restore(m_cp);
+                            false
+                        }
+                    };
+                    if is_mana_cost_tail {
+                        let from_hand = ts.eat_phrase(&["from", "your", "hand"]);
+                        if from_hand
+                            && player == PlayerRef::You
+                            && let Some(c) = condition
+                        {
+                            return Ok(StaticAbility::CastFromHandWithCostReduction {
+                                condition: c,
+                                alt_cost: costs,
+                            });
+                        }
+                        return Ok(wrap_optional_cond(
+                            StaticAbility::AlternativeCost(costs),
+                            condition,
+                        ));
+                    }
+                    if player == PlayerRef::You
+                        && let [crate::v2::ir::Cost::PayLife(crate::v2::ir::ValueExpr::Const(n))] =
+                            costs.as_slice()
+                        && let Ok(life) = u16::try_from(*n)
+                        && let Some(mc) = ts.eat_mana_cost()
+                        && mc.symbols.len() == 1
+                    {
+                        return Ok(wrap_optional_cond(
+                            StaticAbility::PayLifeInsteadOfManaSymbol {
+                                symbol: mc.symbols[0].clone(),
+                                life,
+                            },
+                            condition,
+                        ));
+                    }
+                    if let Some(kw_alt) = parse_pay_alt_keyword_cost_tail(ts, costs) {
+                        return Ok(kw_alt);
+                    }
                 }
                 ts.restore(alt_cp);
             }
@@ -542,6 +1152,30 @@ pub(super) fn parse_player_static_ability(
                     }
                 }
                 ts.restore(eq_cp);
+            }
+            if player == PlayerRef::You
+                && let Some(st) = parse_may_reveal_first_card_drawn(ts, condition.clone())
+            {
+                return Ok(st);
+            }
+            if let Some(st) = parse_only_untap_chosen_type(ts, player, condition.clone()) {
+                return Ok(st);
+            }
+            if let Some(st) = parse_attack_only_chosen_direction(ts, player, condition.clone()) {
+                return Ok(st);
+            }
+            if let Some(st) = parse_draw_from_bottom(ts, player, condition.clone()) {
+                return Ok(st);
+            }
+            if let Some(st) = parse_control_opponents_while_searching(ts, player, condition.clone())
+            {
+                return Ok(st);
+            }
+            if let Some(st) = parse_must_attack_with_at_least_one(ts, player, condition.clone()) {
+                return Ok(st);
+            }
+            if let Some(st) = parse_reveal_each_card_drawn(ts, player, condition.clone()) {
+                return Ok(st);
             }
             if player == PlayerRef::You
                 && ts.eat_phrase(&["may", "reveal"])
@@ -861,6 +1495,24 @@ pub(super) fn parse_player_static_ability(
                     player,
                     kind: VisibilityKind::LookAtTop(library),
                 };
+                let fcp = ts.checkpoint();
+                if ts.eat_phrase(&["and", "at", "face-down"])
+                    && let Ok(flt) = try_parse(ts, parse_object_filter)
+                    && !flt.is_empty()
+                {
+                    let _ = ts.eat_phrase(&["any", "time"]);
+                    return Ok(StaticAbility::Compound(vec![
+                        first,
+                        wrap_optional_cond(
+                            StaticAbility::LookAtFaceDownAnyTime {
+                                player,
+                                filter: flt,
+                            },
+                            condition,
+                        ),
+                    ]));
+                }
+                ts.restore(fcp);
                 let ccp = ts.checkpoint();
                 if ts.eat_comma() && ts.eat_word("and") {
                     if let Ok(second) = try_parse(ts, |t| parse_static_core(t, condition.clone())) {
@@ -869,6 +1521,34 @@ pub(super) fn parse_player_static_ability(
                     ts.restore(ccp);
                 }
                 return Ok(first);
+            }
+            {
+                let fdcp = ts.checkpoint();
+                if ts.eat_phrase(&["may", "look", "at", "face-down"])
+                    && let Ok(flt) = try_parse(ts, parse_object_filter)
+                    && !flt.is_empty()
+                {
+                    let _ = ts.eat_phrase(&["any", "time"]);
+                    return Ok(wrap_optional_cond(
+                        StaticAbility::LookAtFaceDownAnyTime {
+                            player,
+                            filter: flt,
+                        },
+                        condition,
+                    ));
+                }
+                ts.restore(fdcp);
+            }
+            if let Some(w2) = parse_wave2_player_static(ts, player, &condition) {
+                return Ok(w2);
+            }
+            if ts.eat_phrase(&["may", "play", "any", "number", "of", "lands"]) {
+                eat_each_turn_suffix(ts);
+                return Ok(StaticAbility::PlayerRestriction {
+                    player,
+                    restriction: PlayerRestrictionKind::PlayAnyNumberOfLands,
+                    condition,
+                });
             }
             if ts.eat_phrase(&["may", "play", "an", "additional", "land"]) {
                 eat_each_turn_suffix(ts);
@@ -907,32 +1587,44 @@ pub(super) fn parse_player_static_ability(
                     ));
                 }
                 ts.restore(plflt);
-                if ts.eat_phrase(&["may", "play"])
-                    && let Ok(mut flt) = try_parse(ts, parse_object_filter)
-                {
-                    if ts.eat_word("from") {
-                        let top_only = ts.eat_phrase(&["the", "top", "of"]);
-                        if let Ok(zone) = try_parse(ts, parse_zone_ref) {
-                            return Ok(play_from_zone(
-                                player,
-                                Some(flt),
-                                zone,
-                                top_only,
-                                true,
-                                false,
-                                condition,
-                            ));
+                if ts.eat_phrase(&["may", "play"]) {
+                    let flt_start = ts.pos;
+                    if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
+                        let flt_end = ts.pos;
+                        let is_land_only = !flt.any_card
+                            && !flt.any_spell
+                            && ((flt.all_types == crate::ast::CardTypeMask::LAND
+                                && (flt.any_types.is_empty()
+                                    || flt.any_types == crate::ast::CardTypeMask::LAND))
+                                || (flt.any_types == crate::ast::CardTypeMask::LAND
+                                    && flt.all_types.is_empty()));
+                        let spells = !is_land_only;
+                        if !ts.peek_phrase(&["and", "cast"]) {
+                            if ts.eat_word("from") {
+                                if let Ok(zones) = try_parse(ts, parse_zone_list_with_top)
+                                    && !ts.peek_phrase(&["and", "cast"])
+                                {
+                                    return Ok(play_from_zones(
+                                        player,
+                                        Some(flt),
+                                        zones,
+                                        true,
+                                        spells,
+                                        condition,
+                                    ));
+                                }
+                            } else if !flt.zones.is_empty() {
+                                let zones = drain_zones_with_top(ts, &mut flt, flt_start, flt_end);
+                                return Ok(play_from_zones(
+                                    player,
+                                    Some(flt),
+                                    zones,
+                                    true,
+                                    spells,
+                                    condition,
+                                ));
+                            }
                         }
-                    } else if let Some(zone) = flt.zones.pop() {
-                        return Ok(play_from_zone(
-                            player,
-                            Some(flt),
-                            zone,
-                            false,
-                            true,
-                            false,
-                            condition,
-                        ));
                     }
                 }
                 ts.restore(plflt);
@@ -1040,8 +1732,11 @@ pub(super) fn parse_player_static_ability(
                     };
                     if let Some(kind) = kind_opt {
                         let spell_filter = if kind == FilterStaticKind::SpendManaAsAnyColor
-                            && (ts.eat_any_phrase(&[&["those", "spells"], &["that", "spell"]])
-                                || ts.eat_word("it"))
+                            && (ts.eat_any_phrase(&[
+                                &["those", "spells"],
+                                &["that", "spell"],
+                                &["them"],
+                            ]) || ts.eat_word("it"))
                         {
                             Some(ObjectFilter {
                                 any_spell: true,
@@ -1111,13 +1806,16 @@ pub(super) fn parse_player_static_ability(
                     &["may", "play", "a", "land", "or", "cast"],
                 ]) {
                     let mut absorbed_from_zone = false;
+                    let mut absorbed_span: Option<(usize, usize)> = None;
                     let spell_flt = if ts
                         .eat_any_phrase(&[&["spells", "from"], &["a", "spell", "from"]])
                     {
                         Some(None)
                     } else {
                         let s_cp = ts.checkpoint();
+                        let s_start = ts.pos;
                         if let Ok(mut sf) = try_parse(ts, parse_object_filter) {
+                            let s_end = ts.pos;
                             if ts.eat_word("from") {
                                 Some(Some(sf))
                             } else if sf
@@ -1148,6 +1846,7 @@ pub(super) fn parse_player_static_ability(
                                     ts.restore(hcp);
                                 }
                                 absorbed_from_zone = true;
+                                absorbed_span = Some((s_start, s_end));
                                 Some(Some(sf))
                             } else {
                                 ts.restore(s_cp);
@@ -1160,12 +1859,14 @@ pub(super) fn parse_player_static_ability(
                     };
                     if let Some(mut spell_flt) = spell_flt {
                         if absorbed_from_zone {
-                            let zone = spell_flt
-                                .as_mut()
-                                .and_then(|f| f.zones.pop())
-                                .unwrap_or_else(exile_zone);
-                            return Ok(play_lands_and_cast_from_zone(
-                                player, spell_flt, zone, false, condition,
+                            let zones = match (&mut spell_flt, absorbed_span) {
+                                (Some(f), Some((s_start, s_end))) if !f.zones.is_empty() => {
+                                    drain_zones_with_top(ts, f, s_start, s_end)
+                                }
+                                _ => vec![(exile_zone(), false)],
+                            };
+                            return Ok(play_lands_and_cast_from_zones(
+                                player, spell_flt, zones, condition,
                             ));
                         }
                         let owned_by_you =
@@ -1302,23 +2003,37 @@ pub(super) fn parse_player_static_ability(
                             ts.restore(sc_cp);
                             return Ok(base);
                         }
-                        if ts.eat_word("among")
-                            && let Ok(mut among_flt) = try_parse(ts, parse_object_filter)
-                        {
-                            let zone = among_flt.zones.pop().unwrap_or_else(exile_zone);
-                            return Ok(play_lands_and_cast_from_zone(
-                                player,
-                                spell_flt.or(Some(among_flt)),
-                                zone,
-                                false,
-                                condition,
-                            ));
+                        if ts.eat_word("among") {
+                            let a_start = ts.pos;
+                            if let Ok(mut among_flt) = try_parse(ts, parse_object_filter) {
+                                let a_end = ts.pos;
+                                let zones = if among_flt.zones.is_empty() {
+                                    vec![(exile_zone(), false)]
+                                } else {
+                                    drain_zones_with_top(ts, &mut among_flt, a_start, a_end)
+                                };
+                                return Ok(play_lands_and_cast_from_zones(
+                                    player,
+                                    spell_flt.or(Some(among_flt)),
+                                    zones,
+                                    condition,
+                                ));
+                            }
                         }
-                        let top_only = ts.eat_phrase(&["the", "top", "of"]);
-                        if let Ok(zone) = try_parse(ts, parse_zone_ref) {
-                            return Ok(play_lands_and_cast_from_zone(
-                                player, spell_flt, zone, top_only, condition,
-                            ));
+                        if let Ok(zones) = try_parse(ts, parse_zone_list_with_top) {
+                            let perms: Vec<StaticAbility> = zones
+                                .into_iter()
+                                .map(|(zone, top_only)| {
+                                    play_lands_and_cast_from_zone(
+                                        player,
+                                        spell_flt.clone(),
+                                        zone,
+                                        top_only,
+                                        condition.clone(),
+                                    )
+                                })
+                                .collect();
+                            return Ok(wrap_compound(perms));
                         }
                     }
                 }
@@ -1334,20 +2049,34 @@ pub(super) fn parse_player_static_ability(
                             let cast_start = ts.pos;
                             if let Ok(mut cast_flt) = try_parse(ts, parse_object_filter) {
                                 let cast_end = ts.pos;
-                                let mut top_only = ts.eat_phrase(&["from", "the", "top", "of"]);
-                                let zone = if top_only {
-                                    opt(ts, parse_zone_ref)
-                                } else if ts.eat_word("from") {
-                                    top_only = ts.eat_phrase(&["the", "top", "of"]);
-                                    opt(ts, parse_zone_ref)
-                                } else if let Some(z) = cast_flt.zones.pop() {
-                                    top_only = slice_has_top_of(&ts.tokens[cast_start..cast_end]);
-                                    Some(z)
-                                } else if let Some(z) = play_flt.zones.pop() {
-                                    top_only = slice_has_top_of(&ts.tokens[play_start..play_end]);
-                                    Some(z)
+                                let play_own_zones =
+                                    drain_zones_with_top(ts, &mut play_flt, play_start, play_end);
+                                let cast_own_zones =
+                                    drain_zones_with_top(ts, &mut cast_flt, cast_start, cast_end);
+                                let trailing_zones = if cast_own_zones.is_empty() {
+                                    let fcp = ts.checkpoint();
+                                    if ts.eat_word("from")
+                                        && let Ok(tz) = try_parse(ts, parse_zone_list_with_top)
+                                    {
+                                        Some(tz)
+                                    } else {
+                                        ts.restore(fcp);
+                                        None
+                                    }
                                 } else {
                                     None
+                                };
+                                let (play_zones, cast_zones) = match (
+                                    play_own_zones.is_empty(),
+                                    cast_own_zones.is_empty(),
+                                    trailing_zones,
+                                ) {
+                                    (false, false, _) => (play_own_zones, cast_own_zones),
+                                    (false, true, Some(tz)) => (play_own_zones, tz),
+                                    (false, true, None) => (play_own_zones.clone(), play_own_zones),
+                                    (true, false, _) => (cast_own_zones.clone(), cast_own_zones),
+                                    (true, true, Some(tz)) => (tz.clone(), tz),
+                                    (true, true, None) => (Vec::new(), Vec::new()),
                                 };
                                 let is_land_filter = (play_flt.any_types.0
                                     & crate::ast::CardTypeMask::LAND.0)
@@ -1364,13 +2093,12 @@ pub(super) fn parse_player_static_ability(
                                             all_types: crate::ast::CardTypeMask::LAND,
                                             ..Default::default()
                                         };
-                                if let Some(zone) = zone {
-                                    if is_plain_land {
-                                        return Ok(play_from_zone(
+                                if !play_zones.is_empty() && !cast_zones.is_empty() {
+                                    if is_plain_land && play_zones == cast_zones {
+                                        return Ok(play_from_zones(
                                             player,
                                             Some(cast_flt),
-                                            zone,
-                                            top_only,
+                                            cast_zones,
                                             true,
                                             true,
                                             condition,
@@ -1378,20 +2106,18 @@ pub(super) fn parse_player_static_ability(
                                     }
                                     if is_land_filter {
                                         return Ok(StaticAbility::Compound(vec![
-                                            play_from_zone(
+                                            play_from_zones(
                                                 player,
                                                 Some(play_flt),
-                                                zone,
-                                                top_only,
+                                                play_zones,
                                                 true,
                                                 false,
                                                 condition.clone(),
                                             ),
-                                            play_from_zone(
+                                            play_from_zones(
                                                 player,
                                                 Some(cast_flt),
-                                                zone,
-                                                top_only,
+                                                cast_zones,
                                                 false,
                                                 true,
                                                 condition,
@@ -1439,22 +2165,30 @@ pub(super) fn parse_player_static_ability(
                         condition,
                     ));
                 }
-                if ts.eat_word("among")
-                    && let Ok(mut among_flt) = try_parse(ts, parse_object_filter)
-                {
-                    let zone = among_flt.zones.pop().unwrap_or(crate::v2::ir::ZoneRef {
-                        zone: crate::v2::ir::ZoneKind::Graveyard,
-                        owner: crate::v2::ir::ZoneOwner::You,
-                    });
-                    return Ok(play_from_zone(
-                        player,
-                        Some(among_flt),
-                        zone,
-                        false,
-                        true,
-                        true,
-                        condition,
-                    ));
+                if ts.eat_word("among") {
+                    let a_start = ts.pos;
+                    if let Ok(mut among_flt) = try_parse(ts, parse_object_filter) {
+                        let a_end = ts.pos;
+                        let zones = if among_flt.zones.is_empty() {
+                            vec![(
+                                crate::v2::ir::ZoneRef {
+                                    zone: crate::v2::ir::ZoneKind::Graveyard,
+                                    owner: crate::v2::ir::ZoneOwner::You,
+                                },
+                                false,
+                            )]
+                        } else {
+                            drain_zones_with_top(ts, &mut among_flt, a_start, a_end)
+                        };
+                        return Ok(play_from_zones(
+                            player,
+                            Some(among_flt),
+                            zones,
+                            true,
+                            true,
+                            condition,
+                        ));
+                    }
                 }
                 let top_only = ts.eat_phrase(&["the", "top", "of"]);
                 let zone = parse_zone_ref(ts)?;
@@ -1556,12 +2290,20 @@ pub(super) fn parse_player_static_ability(
                 // `You may cast ~ from your graveyard [or [from] exile]` / `You may cast ~|it as though it had flash [if ...]`
                 let c_cp = ts.checkpoint();
                 if ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]) || ts.eat_word("it") {
+                    let after_self_cp = ts.checkpoint();
+                    let from_hand = ts.eat_phrase(&["from", "your", "hand"]);
                     if ts.eat_phrase(&["without", "paying", "its", "mana", "cost"]) {
+                        let from_hand_after =
+                            !from_hand && ts.eat_phrase(&["from", "your", "hand"]);
+                        let is_from_hand = from_hand || from_hand_after;
                         let base = StaticAbility::ZoneCastPermission {
                             player,
                             filter: None,
                             subject: Some(SubjectRef::SelfObject),
-                            zone: None,
+                            zone: is_from_hand.then_some(crate::v2::ir::ZoneRef {
+                                zone: crate::v2::ir::ZoneKind::Hand,
+                                owner: crate::v2::ir::ZoneOwner::You,
+                            }),
                             mode: CastPermissionMode::WithoutPaying,
                             condition: condition.clone(),
                         };
@@ -1578,7 +2320,19 @@ pub(super) fn parse_player_static_ability(
                                 },
                             ]));
                         }
+                        if is_from_hand
+                            && player == PlayerRef::You
+                            && let Some(c) = condition
+                        {
+                            return Ok(StaticAbility::CastFromHandWithCostReduction {
+                                condition: c,
+                                alt_cost: Vec::new(),
+                            });
+                        }
                         return Ok(base);
+                    }
+                    if from_hand {
+                        ts.restore(after_self_cp);
                     }
                     if ts.eat_word("from") {
                         let mut zones = vec![parse_zone_ref(ts)?];
@@ -1593,6 +2347,25 @@ pub(super) fn parse_player_static_ability(
                             }
                             ts.restore(zcp);
                             break;
+                        }
+                        {
+                            let kw_cp = ts.checkpoint();
+                            if zones.len() == 1
+                                && ts.eat_any_phrase(&[&["using", "its"], &["for", "its"]])
+                                && let Ok(keyword) =
+                                    try_parse(ts, crate::v2::filter::parse_keyword_kind)
+                                && ts.eat_any_word(&["ability", "cost"])
+                            {
+                                return Ok(wrap_optional_cond(
+                                    StaticAbility::CastFromZoneUsingKeyword {
+                                        filter: None,
+                                        zones: vec![(zones[0], false)],
+                                        keyword,
+                                    },
+                                    condition,
+                                ));
+                            }
+                            ts.restore(kw_cp);
                         }
                         let mut mode = CastPermissionMode::CastFromZone;
                         if ts.eat_word("by") {
@@ -1669,6 +2442,7 @@ pub(super) fn parse_player_static_ability(
                                     predicates: vec![crate::v2::ir::FilterPredicate::NamedSelf],
                                     ..Default::default()
                                 },
+                                self_spell: true,
                                 delta,
                                 less: false,
                                 scale,
@@ -1801,47 +2575,94 @@ pub(super) fn parse_player_static_ability(
                         && ts.eat_any_word(&["a", "an"])
                         && let Ok(kw) = try_parse(ts, crate::v2::filter::parse_keyword_kind)
                         && ts.eat_phrase(&["ability", "from"])
-                        && let Ok(zone) = try_parse(ts, parse_zone_ref)
                     {
-                        return Ok(zone_cast_perm(
-                            player,
-                            Some(ObjectFilter {
-                                any_spell: true,
-                                predicates: vec![crate::v2::ir::FilterPredicate::HasNamedAbility(
-                                    kw,
-                                )],
-                                ..Default::default()
-                            }),
-                            Some(zone),
-                            CastPermissionMode::PlayFromZone {
-                                top_only: false,
-                                lands: false,
-                                spells: true,
-                            },
-                            condition,
-                        ));
+                        let top_only = ts.eat_phrase(&["the", "top", "of"]);
+                        if let Ok(zone) = try_parse(ts, parse_zone_ref) {
+                            return Ok(zone_cast_perm(
+                                player,
+                                Some(ObjectFilter {
+                                    any_spell: true,
+                                    predicates: vec![
+                                        crate::v2::ir::FilterPredicate::HasNamedAbility(kw),
+                                    ],
+                                    ..Default::default()
+                                }),
+                                Some(zone),
+                                CastPermissionMode::PlayFromZone {
+                                    top_only,
+                                    lands: false,
+                                    spells: true,
+                                },
+                                condition,
+                            ));
+                        }
                     }
                     ts.restore(acp);
                 }
+                let flt1_start = ts.pos;
                 if let Ok(mut filter) = try_parse(ts, parse_object_filter) {
+                    let flt1_end = ts.pos;
+                    let mut zone_span = (flt1_start, flt1_end);
                     // Support `<flt1> and <flt2>`
                     {
                         let and_cp = ts.checkpoint();
-                        if ts.eat_word("and")
-                            && let Ok(mut other) = try_parse(ts, parse_object_filter)
-                        {
-                            let shared_zones = if !other.zones.is_empty() {
-                                std::mem::take(&mut other.zones)
+                        if ts.eat_word("and") {
+                            let flt2_start = ts.pos;
+                            if let Ok(mut other) = try_parse(ts, parse_object_filter) {
+                                let flt2_end = ts.pos;
+                                let zones_compatible =
+                                    match (filter.zones.is_empty(), other.zones.is_empty()) {
+                                        (false, false) => {
+                                            let z1: Vec<_> = filter
+                                                .zones
+                                                .iter()
+                                                .map(|&z| {
+                                                    (
+                                                        z,
+                                                        zone_slice_is_top_of_library(
+                                                            ts, z, flt1_start, flt1_end,
+                                                        ),
+                                                    )
+                                                })
+                                                .collect();
+                                            let z2: Vec<_> = other
+                                                .zones
+                                                .iter()
+                                                .map(|&z| {
+                                                    (
+                                                        z,
+                                                        zone_slice_is_top_of_library(
+                                                            ts, z, flt2_start, flt2_end,
+                                                        ),
+                                                    )
+                                                })
+                                                .collect();
+                                            z1 == z2
+                                        }
+                                        _ => true,
+                                    };
+                                if zones_compatible {
+                                    let shared_zones = if !other.zones.is_empty() {
+                                        filter.zones.clear();
+                                        zone_span = (flt2_start, flt2_end);
+                                        std::mem::take(&mut other.zones)
+                                    } else {
+                                        zone_span = (flt1_start, flt1_end);
+                                        std::mem::take(&mut filter.zones)
+                                    };
+                                    filter = ObjectFilter {
+                                        zones: shared_zones,
+                                        predicates: vec![crate::v2::ir::FilterPredicate::AnyOf(
+                                            vec![filter, other],
+                                        )],
+                                        ..Default::default()
+                                    };
+                                } else {
+                                    ts.restore(and_cp);
+                                }
                             } else {
-                                std::mem::take(&mut filter.zones)
-                            };
-                            filter = ObjectFilter {
-                                zones: shared_zones,
-                                predicates: vec![crate::v2::ir::FilterPredicate::AnyOf(vec![
-                                    filter, other,
-                                ])],
-                                ..Default::default()
-                            };
+                                ts.restore(and_cp);
+                            }
                         } else {
                             ts.restore(and_cp);
                         }
@@ -1952,55 +2773,113 @@ pub(super) fn parse_player_static_ability(
                         ));
                     }
                     if ts.eat_word("from") {
-                        if ts.eat_word("among")
-                            && let Ok(mut among_flt) = try_parse(ts, parse_object_filter)
-                        {
-                            let zone = among_flt.zones.pop().unwrap_or(crate::v2::ir::ZoneRef {
-                                zone: crate::v2::ir::ZoneKind::Graveyard,
-                                owner: crate::v2::ir::ZoneOwner::You,
-                            });
-                            let mut mode = CastPermissionMode::PlayFromZone {
-                                top_only: false,
-                                lands: false,
-                                spells: true,
-                            };
-                            parse_optional_by_alt_cost(ts, &mut mode, false);
-                            return Ok(zone_cast_perm(
-                                player,
-                                Some(filter),
-                                Some(zone),
-                                mode,
-                                condition,
-                            ));
+                        if ts.eat_word("among") {
+                            let a_start = ts.pos;
+                            if let Ok(mut among_flt) = try_parse(ts, parse_object_filter) {
+                                let a_end = ts.pos;
+                                if ts.eat_phrase(&["your", "opponents", "own"]) {
+                                    among_flt.owner =
+                                        Some(crate::ast::ControllerRelation::Opponent);
+                                }
+                                {
+                                    let ccp = ts.checkpoint();
+                                    if ts.eat_word("with")
+                                        && let Ok(kind) =
+                                            try_parse(ts, crate::v2::filter::parse_counter_kind)
+                                        && ts.eat_any_word(&["counter", "counters"])
+                                        && ts.eat_any_phrase(&[&["on", "them"], &["on", "it"]])
+                                    {
+                                        among_flt.predicates.push(
+                                            crate::v2::ir::FilterPredicate::HasCounterKind(kind),
+                                        );
+                                    } else {
+                                        ts.restore(ccp);
+                                    }
+                                }
+                                let zones = if among_flt.zones.is_empty() {
+                                    vec![(
+                                        crate::v2::ir::ZoneRef {
+                                            zone: crate::v2::ir::ZoneKind::Graveyard,
+                                            owner: crate::v2::ir::ZoneOwner::You,
+                                        },
+                                        false,
+                                    )]
+                                } else {
+                                    drain_zones_with_top(ts, &mut among_flt, a_start, a_end)
+                                };
+                                if filter.owner.is_none() {
+                                    filter.owner = among_flt.owner;
+                                }
+                                if filter.controller.is_none() {
+                                    filter.controller = among_flt.controller;
+                                }
+                                filter.flags = filter.flags.union(among_flt.flags);
+                                filter.predicates.extend(among_flt.predicates);
+                                let mut mode = CastPermissionMode::PlayFromZone {
+                                    top_only: zones.len() == 1 && zones[0].1,
+                                    lands: false,
+                                    spells: true,
+                                };
+                                parse_optional_by_alt_cost(ts, &mut mode, false);
+                                let (spend_as_any_color, mana_source_filter) =
+                                    match parse_and_spend_mana_as_any_color_for_spells(ts) {
+                                        Some(src) => (true, src),
+                                        None => (false, None),
+                                    };
+                                return Ok(StaticAbility::ZoneCastPermissionExt {
+                                    player,
+                                    filter: Some(filter),
+                                    zones,
+                                    mode,
+                                    spend_as_any_color,
+                                    mana_source_filter,
+                                    on_cast_rider: None,
+                                    condition,
+                                });
+                            }
                         }
-                        let top_only = ts.eat_phrase(&["the", "top", "of"]);
-                        if let Ok(zone) = try_parse(ts, parse_zone_ref) {
+                        if let Ok(zones) = try_parse(ts, parse_zone_list_with_top) {
                             let mut mode = CastPermissionMode::PlayFromZone {
-                                top_only,
+                                top_only: zones.len() == 1 && zones[0].1,
                                 lands: false,
                                 spells: true,
                             };
                             parse_optional_by_alt_cost(ts, &mut mode, true);
-                            return Ok(zone_cast_perm(
+                            let (spend_as_any_color, mana_source_filter) =
+                                match parse_and_spend_mana_as_any_color_for_spells(ts) {
+                                    Some(src) => (true, src),
+                                    None => (false, None),
+                                };
+                            return Ok(emit_zone_cast_permission(
                                 player,
                                 Some(filter),
-                                Some(zone),
+                                zones,
                                 mode,
+                                spend_as_any_color,
+                                mana_source_filter,
                                 condition,
                             ));
                         }
-                    } else if let Some(zone) = filter.zones.pop() {
+                    } else if !filter.zones.is_empty() {
+                        let zones = drain_zones_with_top(ts, &mut filter, zone_span.0, zone_span.1);
                         let mut mode = CastPermissionMode::PlayFromZone {
-                            top_only: false,
+                            top_only: zones.len() == 1 && zones[0].1,
                             lands: false,
                             spells: true,
                         };
                         parse_optional_by_alt_cost(ts, &mut mode, true);
-                        return Ok(zone_cast_perm(
+                        let (spend_as_any_color, mana_source_filter) =
+                            match parse_and_spend_mana_as_any_color_for_spells(ts) {
+                                Some(src) => (true, src),
+                                None => (false, None),
+                            };
+                        return Ok(emit_zone_cast_permission(
                             player,
                             Some(filter),
-                            Some(zone),
+                            zones,
                             mode,
+                            spend_as_any_color,
+                            mana_source_filter,
                             condition,
                         ));
                     }
@@ -2053,4 +2932,408 @@ pub(super) fn parse_player_static_ability(
     }
 
     Err(ts.err("not a player-headed static ability"))
+}
+
+fn eat_power_up_ability_you_activate(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["power-up", "ability", "you", "activate"]) {
+        eat_each_turn_suffix(ts);
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_pay_alt_keyword_cost_tail(
+    ts: &mut TokenStream<'_>,
+    alt_cost: Vec<crate::v2::ir::Cost>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    // `<subj>'s (crew|saddle) cost`
+    if let Ok(subj) = try_parse(ts, parse_subject_ref)
+        && matches!(subj, SubjectRef::SelfObject | SubjectRef::Anaphora(_))
+        && ts.eat_word("'s")
+    {
+        let kw = if ts.eat_word("crew") {
+            Some(crate::v2::ir::KeywordKind::Crew)
+        } else if ts.eat_word("saddle") {
+            Some(crate::v2::ir::KeywordKind::Saddle)
+        } else {
+            None
+        };
+        if let Some(keyword) = kw
+            && ts.eat_word("cost")
+        {
+            return Some(StaticAbility::PayAlternativeKeywordCost {
+                subject: Some(subj),
+                keyword: Some(keyword),
+                category: None,
+                first_each_turn: false,
+                alt_cost,
+            });
+        }
+    }
+    ts.restore(cp);
+
+    // `the power-up cost of the first power-up ability you activate [during each of your turns]`
+    if ts.eat_phrase(&["the", "power-up", "cost", "of", "the", "first"])
+        && eat_power_up_ability_you_activate(ts)
+    {
+        return Some(StaticAbility::PayAlternativeKeywordCost {
+            subject: None,
+            keyword: None,
+            category: Some(crate::v2::ir::ActivationAbilityCategory::PowerUp),
+            first_each_turn: true,
+            alt_cost,
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_color_word(ts: &mut TokenStream<'_>) -> Option<crate::ast::ColorMask> {
+    let w = ts.peek_word()?;
+    let c = crate::vocab::lookup_color(&w.to_ascii_lowercase())?;
+    ts.next_word();
+    Some(c)
+}
+
+fn eat_as_though_colorless_mana(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_phrase(&["as", "though", "it", "were", "colorless", "mana"])
+}
+
+fn eat_spend_other_mana_colorless_sentence(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_period()
+        && matches!(try_parse(ts, parse_player_ref), Ok(PlayerRef::You))
+        && ts.eat_phrase(&["may", "spend", "other", "mana", "only"])
+        && eat_as_though_colorless_mana(ts)
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_if_you_do_rider(ts: &mut TokenStream<'_>) -> Option<Vec<crate::v2::ir::Effect>> {
+    let cp = ts.checkpoint();
+    if ts.eat_period()
+        && ts.eat_phrase(&["if", "you", "do"])
+        && ts.eat_comma()
+        && let Ok(effs) = try_parse(ts, crate::v2::clause::parse_effect_sentence)
+        && !effs.is_empty()
+    {
+        return Some(effs);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_wave2_player_static(
+    ts: &mut TokenStream<'_>,
+    player: PlayerRef,
+    condition: &Option<ConditionExpr>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+
+    // `You may spend <color> mana as though it were (mana of any color | <color2> mana)[. You may spend other mana only as though it were colorless mana.]`
+    if player == PlayerRef::You
+        && ts.eat_phrase(&["may", "spend"])
+        && let Some(from) = parse_color_word(ts)
+        && ts.eat_phrase(&["mana", "as", "though", "it", "were"])
+    {
+        let to_opt = if ts.eat_phrase(&["mana", "of", "any", "color"]) {
+            Some(None)
+        } else if let Some(c2) = parse_color_word(ts)
+            && ts.eat_word("mana")
+        {
+            Some(Some(c2))
+        } else {
+            None
+        };
+        if let Some(to) = to_opt {
+            let self_activations_only = eat_to_pay_self_activation_costs(ts);
+            let first = StaticAbility::SpendColorAsColor {
+                from,
+                to,
+                self_activations_only,
+            };
+            let res = if eat_spend_other_mana_colorless_sentence(ts) {
+                let other = crate::ast::ColorMask(0b11111 & !from.0);
+                StaticAbility::Compound(vec![
+                    first,
+                    StaticAbility::SpendColorAsColor {
+                        from: other,
+                        to: Some(crate::ast::ColorMask::EMPTY),
+                        self_activations_only: false,
+                    },
+                ])
+            } else {
+                first
+            };
+            return Some(match condition.clone() {
+                Some(c) => StaticAbility::Conditional {
+                    condition: c,
+                    inner: Box::new(res),
+                },
+                None => res,
+            });
+        }
+    }
+    ts.restore(cp);
+
+    // `You may look at an additional <N> cards each time you (surveil|scry)`
+    if player == PlayerRef::You
+        && ts.eat_phrase(&["may", "look", "at", "an", "additional"])
+        && let Some(extra) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+        && ts.eat_any_word(&["cards", "card"])
+        && ts.eat_phrase(&["each", "time"])
+        && matches!(try_parse(ts, parse_player_ref), Ok(PlayerRef::You))
+    {
+        let action = if ts.eat_word("surveil") {
+            Some(crate::v2::ir::ScaledPlayerAction::Surveil)
+        } else if ts.eat_word("scry") {
+            Some(crate::v2::ir::ScaledPlayerAction::Scry)
+        } else {
+            None
+        };
+        if let Some(action) = action {
+            return Some(StaticAbility::LookAdditionalCards { action, extra });
+        }
+    }
+    ts.restore(cp);
+
+    // `You may have ~ enter tapped. If you do, <effects>`
+    if player == PlayerRef::You
+        && ts.eat_phrase(&["may", "have"])
+        && matches!(try_parse(ts, parse_subject_ref), Ok(SubjectRef::SelfObject))
+        && ts.eat_phrase(&["enter", "tapped"])
+        && let Some(rider) = parse_if_you_do_rider(ts)
+    {
+        return Some(StaticAbility::MayEnterTappedWithRider { rider });
+    }
+    ts.restore(cp);
+
+    // `You may activate [the] loyalty abilities of <subj> twice each turn rather than [only] once`
+    if player == PlayerRef::You && ts.eat_phrase(&["may", "activate"]) {
+        let _ = ts.eat_word("the");
+        if ts.eat_phrase(&["loyalty", "abilities", "of"])
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
+            && eat_twice_each_turn_rather_than_once(ts)
+        {
+            return Some(StaticAbility::ActivateLoyaltyTwiceEachTurn(Some(subj)));
+        }
+    }
+    ts.restore(cp);
+
+    // `You gain life rather than lose life from radiation`
+    if player == PlayerRef::You
+        && ts.eat_phrase(&[
+            "gain",
+            "life",
+            "rather",
+            "than",
+            "lose",
+            "life",
+            "from",
+            "radiation",
+        ])
+    {
+        return Some(StaticAbility::GlobalFlag(
+            StaticFlagKind::GainLifeFromRadiation,
+        ));
+    }
+    ts.restore(cp);
+
+    // `<player> must attack [you [or a planeswalker you control]] with at least one creature each combat if able`
+    if ts.eat_phrase(&["must", "attack"]) {
+        let target = parse_optional_attack_target_you(ts);
+        if eat_with_at_least_one_creature_each_combat(ts) {
+            return Some(StaticAbility::PlayerMustAttackWithAtLeastOne {
+                player,
+                filter: None,
+                target: target.map(Box::new),
+                condition: condition.clone(),
+            });
+        }
+    }
+    ts.restore(cp);
+
+    // `You may activate ~'s abilities from your hand [any time you could cast an instant / any time you have priority]`
+    if player == PlayerRef::You
+        && ts.eat_phrase(&["may", "activate"])
+        && let Ok(subject) = try_parse(ts, parse_subject_ref)
+        && ts.eat_phrase(&["'s", "abilities", "from"])
+        && matches!(try_parse(ts, parse_zone_ref), Ok(z) if z.zone == crate::v2::ir::ZoneKind::Hand)
+    {
+        let _ = ts.eat_phrase(&["any", "time", "you", "could", "cast", "an", "instant"])
+            || ts.eat_phrase(&["any", "time", "you", "have", "priority"])
+            || ts.eat_phrase(&["any", "time"]);
+        return Some(wrap_optional_cond(
+            StaticAbility::ActivateFromHandAnyTime { subject },
+            condition.clone(),
+        ));
+    }
+    ts.restore(cp);
+
+    // `You may discard <subj> any time you could cast an instant`
+    if ts.eat_phrase(&["may", "discard"])
+        && let Ok(subject) = try_parse(ts, parse_subject_ref)
+        && ts.eat_phrase(&["any", "time", "you", "could", "cast", "an", "instant"])
+    {
+        return Some(wrap_optional_cond(
+            StaticAbility::DiscardAnyTimeAsInstant { player, subject },
+            condition.clone(),
+        ));
+    }
+    ts.restore(cp);
+
+    // `You may activate exhaust abilities as though they haven't been activated`
+    if player == PlayerRef::You
+        && ts.eat_phrase(&["may", "activate", "exhaust", "abilities"])
+        && eat_as_though_not_activated(ts)
+    {
+        return Some(wrap_optional_cond(
+            StaticAbility::GlobalFlag(StaticFlagKind::ActivateExhaustAsThoughNotActivated),
+            condition.clone(),
+        ));
+    }
+    ts.restore(cp);
+
+    // `You may plot <flt> from [the top of] <zone>`
+    if player == PlayerRef::You && ts.eat_phrase(&["may", "plot"]) {
+        let flt_start = ts.pos;
+        if let Ok(mut filter) = try_parse(ts, parse_object_filter)
+            && !filter.is_empty()
+        {
+            let flt_end = ts.pos;
+            let zones = if ts.eat_word("from") {
+                try_parse(ts, parse_zone_list_with_top).unwrap_or_default()
+            } else if !filter.zones.is_empty() {
+                drain_zones_with_top(ts, &mut filter, flt_start, flt_end)
+            } else {
+                Vec::new()
+            };
+            if !zones.is_empty() {
+                return Some(wrap_optional_cond(
+                    StaticAbility::CastFromZoneUsingKeyword {
+                        filter: Some(filter),
+                        zones,
+                        keyword: crate::v2::ir::KeywordKind::Plot,
+                    },
+                    condition.clone(),
+                ));
+            }
+        }
+    }
+    ts.restore(cp);
+
+    None
+}
+
+fn eat_to_pay_self_activation_costs(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["to", "pay", "the", "activation", "costs", "of"])
+        && ts.eat_tilde()
+        && ts.eat_phrase(&["'s", "abilities"])
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_twice_each_turn_rather_than_once(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["twice", "each", "turn", "rather", "than"]) {
+        let _ = ts.eat_word("only");
+        if ts.eat_word("once") {
+            return true;
+        }
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_optional_attack_target_you(ts: &mut TokenStream<'_>) -> Option<SubjectRef> {
+    let cp = ts.checkpoint();
+    if matches!(try_parse(ts, parse_player_ref), Ok(PlayerRef::You)) {
+        let pcp = ts.checkpoint();
+        if ts.eat_phrase(&["or", "a", "planeswalker", "you", "control"]) {
+            return Some(SubjectRef::Compound(vec![
+                SubjectRef::Player(PlayerRef::You),
+                SubjectRef::Group(Box::new(ObjectFilter {
+                    any_types: crate::ast::CardTypeMask::PLANESWALKER,
+                    controller: Some(crate::ast::ControllerRelation::You),
+                    ..Default::default()
+                })),
+            ]));
+        }
+        ts.restore(pcp);
+        return Some(SubjectRef::Player(PlayerRef::You));
+    }
+    ts.restore(cp);
+    None
+}
+
+fn eat_with_at_least_one_creature_each_combat(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["with", "at", "least"])
+        && ts.next_number(false) == Some(1)
+        && ts.eat_phrase(&["creature", "each", "combat", "if", "able"])
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_as_though_not_activated(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_phrase(&["as", "though", "they", "haven't", "been", "activated"])
+}
+
+fn eat_as_though_any_color_mana(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_any_phrase(&[
+        &["it", "were", "mana", "of", "any", "color"],
+        &["it", "were", "mana", "of", "any", "type"],
+    ])
+}
+
+fn eat_to_cast_those_spells(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_any_phrase(&[
+        &["to", "cast", "those", "spells"],
+        &["to", "cast", "that", "spell"],
+        &["to", "cast", "them"],
+    ])
+}
+
+fn parse_and_spend_mana_as_any_color_for_spells(
+    ts: &mut TokenStream<'_>,
+) -> Option<Option<ObjectFilter>> {
+    let cp = ts.checkpoint();
+    if ts.eat_comma()
+        && ts.eat_word("and")
+        && matches!(try_parse(ts, parse_player_ref), Ok(PlayerRef::You))
+        && ts.eat_phrase(&["may", "spend", "mana"])
+    {
+        let mut source_filter = None;
+        if ts.eat_word("from") {
+            let fcp = ts.checkpoint();
+            if let Ok(src) = try_parse(ts, parse_object_filter)
+                && !src.is_empty()
+            {
+                source_filter = Some(src);
+            } else {
+                ts.restore(fcp);
+            }
+        }
+        if ts.eat_phrase(&["as", "though"])
+            && eat_as_though_any_color_mana(ts)
+            && eat_to_cast_those_spells(ts)
+        {
+            return Some(source_filter);
+        }
+    }
+    ts.restore(cp);
+    None
 }

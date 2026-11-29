@@ -16,8 +16,10 @@ mod post_modifiers;
 mod relatives;
 /// Parse a typed player reference.
 mod subject;
+pub(crate) use post_modifiers::parse_filter_keyword_list;
 use post_modifiers::parse_filter_post_modifiers;
 
+pub(crate) use subject::is_safe_compound_follow;
 pub use subject::parse_subject_ref;
 
 pub(super) fn eat_phrase_table<T: Copy>(
@@ -70,10 +72,116 @@ pub(super) fn push_shares_property(
     });
 }
 
+const OF_PLAYER_CHOICE_TABLE: &[(&[&str], PlayerRef)] = &[
+    (
+        &["of", "an", "opponent's", "choice"],
+        PlayerRef::AnyOpponent,
+    ),
+    (
+        &["of", "that", "opponent's", "choice"],
+        PlayerRef::ThatPlayer,
+    ),
+    (
+        &["of", "each", "opponent's", "choice"],
+        PlayerRef::EachOpponent,
+    ),
+    (&["of", "opponents'", "choice"], PlayerRef::AnyOpponent),
+    (
+        &["of", "target", "opponent's", "choice"],
+        PlayerRef::TargetOpponent,
+    ),
+    (
+        &["of", "target", "player's", "choice"],
+        PlayerRef::TargetPlayer,
+    ),
+    (
+        &["of", "defending", "player's", "choice"],
+        PlayerRef::DefendingPlayer,
+    ),
+    (&["of", "that", "player's", "choice"], PlayerRef::ThatPlayer),
+    (
+        &["of", "the", "chosen", "player's", "choice"],
+        PlayerRef::ChosenPlayer,
+    ),
+    (
+        &["of", "its", "controller's", "choice"],
+        PlayerRef::ItsController,
+    ),
+    (&["of", "its", "owner's", "choice"], PlayerRef::ItsOwner),
+    (&["of", "their", "choice"], PlayerRef::ThatPlayer),
+    (&["of", "your", "choice"], PlayerRef::You),
+];
+
+pub(super) fn try_eat_of_player_choice(ts: &mut TokenStream<'_>) -> Option<PlayerRef> {
+    eat_phrase_table(ts, OF_PLAYER_CHOICE_TABLE)
+}
+
 const PLAYER_REF_HEAD: &[(&[&[&str]], PlayerRef)] = &[
     (
         &[&["the", "player", "whose", "turn", "it", "is"]],
         PlayerRef::ActivePlayer,
+    ),
+    (
+        &[&["the", "player", "to", "your", "right"]],
+        PlayerRef::PlayerToYourRight,
+    ),
+    (
+        &[&["the", "opponent", "to", "your", "right"]],
+        PlayerRef::OpponentToYourRight,
+    ),
+    (
+        &[&["the", "player", "to", "their", "right"]],
+        PlayerRef::PlayerToTheirRight,
+    ),
+    (
+        &[&["the", "player", "to", "your", "left"]],
+        PlayerRef::PlayerToYourLeft,
+    ),
+    (
+        &[&["the", "opponent", "to", "your", "left"]],
+        PlayerRef::OpponentToYourLeft,
+    ),
+    (
+        &[&["the", "player", "to", "their", "left"]],
+        PlayerRef::PlayerToTheirLeft,
+    ),
+    (
+        &[&["the", "high", "bidder"], &["the", "highest", "bidder"]],
+        PlayerRef::HighBidder,
+    ),
+    (
+        &[
+            &[
+                "the", "opponent", "with", "the", "most", "cards", "in", "hand",
+            ],
+            &[
+                "an", "opponent", "with", "the", "most", "cards", "in", "hand",
+            ],
+            &[
+                "the", "opponent", "who", "has", "the", "most", "cards", "in", "hand",
+            ],
+            &[
+                "an", "opponent", "who", "has", "the", "most", "cards", "in", "hand",
+            ],
+        ],
+        PlayerRef::OpponentWithMostCardsInHand,
+    ),
+    (
+        &[
+            &["an", "opponent", "with", "the", "most", "life"],
+            &["the", "opponent", "with", "the", "most", "life"],
+            &["an", "opponent", "who", "has", "the", "most", "life"],
+            &["the", "opponent", "who", "has", "the", "most", "life"],
+            &["an", "opponent", "with", "the", "highest", "life", "total"],
+            &["the", "opponent", "with", "the", "highest", "life", "total"],
+            &[
+                "an", "opponent", "who", "has", "the", "highest", "life", "total",
+            ],
+            &[
+                "the", "opponent", "who", "has", "the", "highest", "life", "total",
+            ],
+        ],
+        PlayerRef::OpponentWithMostLife,
     ),
     (
         &[
@@ -107,6 +215,54 @@ const PLAYER_REF_HEAD: &[(&[&[&str]], PlayerRef)] = &[
             ],
         ],
         PlayerRef::MostObjectsPlayer,
+    ),
+    (
+        &[
+            &["each", "of", "its", "controller's", "opponents"],
+            &["its", "controller's", "opponents"],
+            &[
+                "each",
+                "of",
+                "that",
+                "creature's",
+                "controller's",
+                "opponents",
+            ],
+            &[
+                "each",
+                "of",
+                "that",
+                "permanent's",
+                "controller's",
+                "opponents",
+            ],
+        ],
+        PlayerRef::ItsControllersOpponents,
+    ),
+    (
+        &[
+            &["each", "of", "that", "player's", "opponents"],
+            &["each", "of", "that", "opponent's", "opponents"],
+            &["each", "of", "their", "opponents"],
+            &["that", "player's", "opponents"],
+        ],
+        PlayerRef::ThatPlayersOpponents,
+    ),
+    (
+        &[&["each", "player", "on", "your", "team"]],
+        PlayerRef::EachPlayerOnYourTeam,
+    ),
+    (
+        &[
+            &["each", "of", "your", "teammates"],
+            &["your", "teammates"],
+            &["each", "teammate"],
+        ],
+        PlayerRef::EachTeammate,
+    ),
+    (
+        &[&["each", "of", "your", "opponents"]],
+        PlayerRef::EachOpponent,
     ),
 ];
 
@@ -209,15 +365,23 @@ const PLAYER_REF_TAIL: &[(&[&[&str]], PlayerRef)] = &[
         ],
         PlayerRef::ThatPlayer,
     ),
-    (&[&["defending", "player"]], PlayerRef::DefendingPlayer),
     (
-        &[
-            &["active", "player"],
-            &["the", "attacking", "player"],
-            &["attacking", "player"],
-        ],
+        &[&["the", "defending", "player"], &["defending", "player"]],
+        PlayerRef::DefendingPlayer,
+    ),
+    (
+        &[&["the", "active", "player"], &["active", "player"]],
         PlayerRef::ActivePlayer,
     ),
+    (
+        &[&["the", "attacking", "player"], &["attacking", "player"]],
+        PlayerRef::AttackingPlayer,
+    ),
+    (&[&["the", "voter"]], PlayerRef::TheVoter),
+    (&[&["the", "first", "player"]], PlayerRef::FirstPlayer),
+    (&[&["the", "second", "player"]], PlayerRef::SecondPlayer),
+    (&[&["the", "starting", "player"]], PlayerRef::StartingPlayer),
+    (&[&["the", "monarch"]], PlayerRef::Monarch),
     (
         &[&["enchanted", "player"], &["enchanted", "opponent"]],
         PlayerRef::EnchantedPlayer,
@@ -260,6 +424,15 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
                 &["or", "tied", "for", "most", "life"],
                 &["among", "players"],
             ]);
+        } else if p == PlayerRef::OpponentWithMostLife {
+            let _ = ts.eat_any_phrase(&[
+                &["or", "tied", "for", "the", "most", "life"],
+                &["or", "tied", "for", "most", "life"],
+                &["among", "your", "opponents"],
+                &["among", "opponents"],
+            ]);
+        } else if p == PlayerRef::OpponentWithMostCardsInHand {
+            let _ = ts.eat_any_phrase(&[&["among", "your", "opponents"], &["among", "opponents"]]);
         }
         return Ok(p);
     }
@@ -273,7 +446,10 @@ pub fn parse_player_ref(ts: &mut TokenStream<'_>) -> PResult<PlayerRef> {
     ]) {
         return Ok(PlayerRef::SearchedLibraryPlayer);
     }
-    if ts.eat_phrase(&["each", "other", "opponent"]) {
+    if ts.eat_phrase(&["another", "opponent"]) {
+        return Ok(PlayerRef::AnotherOpponent);
+    }
+    if ts.eat_any_phrase(&[&["each", "other", "opponent"], &["other", "opponents"]]) {
         return Ok(PlayerRef::EachOtherOpponent);
     }
     if ts.eat_any_phrase(&[
@@ -752,7 +928,7 @@ pub fn parse_zone_dest(ts: &mut TokenStream<'_>) -> PResult<(ZoneDest, EntryModi
                 && ts.eat_word("of")
                 && try_parse(ts, parse_zone_ref).is_ok()
             {
-                let d = u16::try_from(n).unwrap_or(1);
+                let d = u16::try_from(n.saturating_add(1)).unwrap_or(2);
                 library_position = Some(LibraryPosition::FromTop(d));
             } else {
                 ts.restore(jb_cp);
@@ -1543,11 +1719,18 @@ fn parse_object_filter_opts(
                 }
             }
             "enchanted" => {
-                // Leave `a creature enchanted player controls` for `parse_filter_post_modifiers`!
+                // Leave `a creature enchanted player/opponent controls` for `parse_filter_post_modifiers`!
                 if has_filter_head(&flt, &card_types_seen, saw_subtype)
-                    && ts.peek_n(1).is_some_and(
-                        |t| matches!(t.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("player")),
-                    )
+                    && ts.peek_n(1).is_some_and(|t| {
+                        matches!(
+                            t.kind,
+                            TokenKind::Word(w)
+                                if w.eq_ignore_ascii_case("player")
+                                    || w.eq_ignore_ascii_case("opponent")
+                                    || w.eq_ignore_ascii_case("player's")
+                                    || w.eq_ignore_ascii_case("opponent's")
+                        )
+                    })
                 {
                     break;
                 }
@@ -1579,6 +1762,31 @@ fn parse_object_filter_opts(
                 }
                 ts.next_word();
                 flt.predicates.push(FilterPredicate::Modal);
+            }
+            "double-faced" => {
+                ts.next_word();
+                flt.predicates.push(FilterPredicate::DoubleFaced);
+            }
+            "prepared" => {
+                if has_filter_head(&flt, &card_types_seen, saw_subtype) {
+                    break;
+                }
+                ts.next_word();
+                flt.predicates.push(FilterPredicate::Prepared);
+            }
+            "foretold" => {
+                if has_filter_head(&flt, &card_types_seen, saw_subtype) {
+                    break;
+                }
+                ts.next_word();
+                flt.predicates.push(FilterPredicate::Foretold);
+            }
+            "plotted" => {
+                if has_filter_head(&flt, &card_types_seen, saw_subtype) {
+                    break;
+                }
+                ts.next_word();
+                flt.predicates.push(FilterPredicate::Plotted);
             }
             _ => {
                 if let Some(flag) = simple_filter_flag(&low) {
@@ -1937,6 +2145,10 @@ fn is_filter_modifier_word(w: &str, vocab: &crate::vocab::Vocabulary) -> bool {
                 | "face-down"
                 | "face-up"
                 | "modal"
+                | "double-faced"
+                | "prepared"
+                | "foretold"
+                | "plotted"
                 | "colorless"
                 | "colored"
                 | "multicolored"

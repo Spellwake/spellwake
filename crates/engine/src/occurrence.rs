@@ -573,6 +573,11 @@ pub enum TriggerRelated {
     /// A permanent observed as a target, bound without targeting it with the trigger.
     TargetedPermanent(ObjectId),
     CounterSource(ObjectId),
+    /// Object and exact positive counter delta observed by a counter-change trigger.
+    CounterDelta {
+        object: ObjectId,
+        delta: RulesInteger,
+    },
     StateTriggerSource(ObjectId),
     Phased(ObjectId),
     Mutated(ObjectId),
@@ -876,6 +881,14 @@ pub enum RulesOccurrence {
     CommanderTypeManaSpent {
         source: Box<SupportedAppearance>,
         player: SeatId,
+        units: RulesInteger,
+    },
+    /// A mana-spend rider triggered when mana with a spend effect was spent to cast a matching spell.
+    ManaSpendTriggered {
+        source: Box<SupportedAppearance>,
+        player: SeatId,
+        body: Box<ExecutableBody>,
+        stack_subject: Option<StackEntryId>,
         units: RulesInteger,
     },
     /// Mana added by a resolving effect, not a mana-ability activation.
@@ -2161,6 +2174,11 @@ enum DelayedStepAction {
     ExecuteBody {
         step: crate::turn::Step,
         own_step_only: bool,
+        /// Explicit seat whose step triggers this delayed ability (overrides `own_step_only` when set).
+        step_owner: Option<SeatId>,
+        /// Minimum turn number on which this trigger may fire (e.g. `current_turn + 1` for
+        /// extra-turn triggers like "At the beginning of that turn's end step").
+        min_turn: Option<u64>,
         body: Box<ExecutableBody>,
     },
 }
@@ -2562,12 +2580,27 @@ impl TriggerState {
         own_step_only: bool,
         body: Box<ExecutableBody>,
     ) {
+        self.delay_step_body_with_owner(source, controller, step, own_step_only, None, None, body);
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn delay_step_body_with_owner(
+        &mut self,
+        source: SupportedAppearance,
+        controller: SeatId,
+        step: crate::turn::Step,
+        own_step_only: bool,
+        step_owner: Option<SeatId>,
+        min_turn: Option<u64>,
+        body: Box<ExecutableBody>,
+    ) {
         self.delayed_steps.push(DelayedStepTrigger {
             source,
             controller,
             action: DelayedStepAction::ExecuteBody {
                 step,
                 own_step_only,
+                step_owner,
+                min_turn,
                 body,
             },
         });
@@ -2810,10 +2843,10 @@ impl TriggerState {
                 let suspend = !lookback
                     && object.zone() == ObjectZone::Exile
                     && check_suspended
-                    && matches!(
+                    && (matches!(
                         current.printed_text.exile_action,
                         Some(crate::program::ExileAction::Suspend { .. })
-                    );
+                    ) || view.characteristics.granted_suspend.contains(&object.id()));
                 let has_triggers = !current.abilities.triggered.is_empty()
                     || !current.granted_triggers.is_empty()
                     || !current.granted_exalted.is_empty()
@@ -3050,6 +3083,7 @@ impl TriggerState {
                     object,
                     ability_id,
                     granting_effect,
+                    before,
                     after,
                     &mut members,
                 )?;
@@ -3170,6 +3204,7 @@ impl TriggerState {
                         delay.source.object.id(),
                         synth_ability.id,
                         None,
+                        before,
                         after,
                         &mut members,
                     )?;
@@ -3347,6 +3382,49 @@ impl TriggerState {
                                 ),
                             ))],
                         ),
+                        upkeep_keyword: None,
+                    };
+                    self.next_instance = self
+                        .next_instance
+                        .checked_add(1)
+                        .ok_or(TriggerError::InstanceIdentityExhausted)?;
+                    self.waiting.insert(instance.id, instance.clone());
+                    discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
+                }
+            }
+            if let RulesOccurrence::ManaSpendTriggered {
+                source,
+                player,
+                body,
+                stack_subject,
+                units,
+            } = &occurrence.value
+            {
+                let related = match stack_subject {
+                    Some(entry_id) => TriggerRelated::TargetingEntry(*entry_id),
+                    None => TriggerRelated::ManaSource(source.object.id()),
+                };
+                let causes = TriggerCauseSet::new(
+                    id,
+                    TriggerCauseKey::Occurrence(occurrence.id),
+                    vec![TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(*player),
+                        related,
+                    }],
+                )?;
+                for _ in 0..units
+                    .to_usize()
+                    .ok_or(TriggerError::InstanceIdentityExhausted)?
+                {
+                    let instance = WaitingInstance {
+                        id: TriggerInstanceId(self.next_instance),
+                        definition: TriggeredAbilityId(0),
+                        granting_effect: None,
+                        causes: causes.clone(),
+                        source: source.as_ref().clone(),
+                        controller: *player,
+                        body: body.as_ref().clone(),
                         upkeep_keyword: None,
                     };
                     self.next_instance = self
@@ -3619,10 +3697,16 @@ impl TriggerState {
                         DelayedStepAction::ExecuteBody {
                             step,
                             own_step_only,
+                            step_owner,
+                            min_turn,
                             ..
                         } => {
-                            position.step == *step
-                                && (!*own_step_only || *active == delay.controller)
+                            let turn_ok = min_turn.is_none_or(|min| position.number >= min);
+                            let owner_ok = match step_owner {
+                                Some(seat) => *active == *seat,
+                                None => !*own_step_only || *active == delay.controller,
+                            };
+                            position.step == *step && turn_ok && owner_ok
                         }
                     })
                     .collect::<Vec<_>>();
@@ -3990,6 +4074,7 @@ impl TriggerState {
                         synth_id,
                         ability.id,
                         None,
+                        before,
                         after,
                         &mut members,
                     )?;
@@ -4101,6 +4186,7 @@ fn additional_trigger_count(
         candidate: Option<SeatId>,
         owner: Option<SeatId>,
         controller: SeatId,
+        enchanted_player: Option<SeatId>,
     ) -> bool {
         match cf {
             crate::program::ControllerFilter::Any => true,
@@ -4112,6 +4198,9 @@ fn additional_trigger_count(
             crate::program::ControllerFilter::OwnerYou => owner == Some(controller),
             crate::program::ControllerFilter::OwnerOpponent => {
                 owner.is_some_and(|seat| seat != controller)
+            }
+            crate::program::ControllerFilter::EnchantedPlayer => {
+                enchanted_player.is_some_and(|seat| candidate == Some(seat))
             }
             crate::program::ControllerFilter::Player(seat) => candidate == Some(seat),
             crate::program::ControllerFilter::RelatedPlayer
@@ -4126,6 +4215,7 @@ fn additional_trigger_count(
         filter: ObjectFilter,
         mult_source: Option<ObjectId>,
         controller: SeatId,
+        enchanted_player: Option<SeatId>,
         view: &crate::characteristics::ObjectCharacteristics,
     ) -> bool {
         let excluded = BTreeSet::new();
@@ -4149,6 +4239,7 @@ fn additional_trigger_count(
                 view.controller,
                 Some(view.owner),
                 controller,
+                enchanted_player,
             ) {
                 return false;
             }
@@ -4159,6 +4250,9 @@ fn additional_trigger_count(
                 crate::program::ControllerFilter::Opponent
                 | crate::program::ControllerFilter::NotYou
                 | crate::program::ControllerFilter::OwnerOpponent => view.owner != controller,
+                crate::program::ControllerFilter::EnchantedPlayer => {
+                    enchanted_player == Some(view.owner)
+                }
                 crate::program::ControllerFilter::Player(seat) => view.owner == seat,
                 _ => false,
             };
@@ -4167,36 +4261,39 @@ fn additional_trigger_count(
             }
             c.matches_static_characteristics(view, &excluded, mv_fn)
         };
-        match filter {
-            ObjectFilter::Clause(a) => clause_ok(a),
-            ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
-        }
+        filter.any_clause(|&clause| clause_ok(clause))
     }
     fn matches_spell_caster(
         filter: ObjectFilter,
         caster: SeatId,
         owner: Option<SeatId>,
         controller: SeatId,
+        enchanted_player: Option<SeatId>,
     ) -> bool {
         let clause_ok = |c: crate::program::ObjectClause| -> bool {
-            controller_filter_matches(c.controller, Some(caster), owner, controller)
-                && match c.owner {
-                    crate::program::ControllerFilter::Any => true,
-                    crate::program::ControllerFilter::You
-                    | crate::program::ControllerFilter::OwnerYou => owner == Some(controller),
-                    crate::program::ControllerFilter::Opponent
-                    | crate::program::ControllerFilter::NotYou
-                    | crate::program::ControllerFilter::OwnerOpponent => {
-                        owner.is_some_and(|seat| seat != controller)
-                    }
-                    crate::program::ControllerFilter::Player(seat) => owner == Some(seat),
-                    _ => false,
+            controller_filter_matches(
+                c.controller,
+                Some(caster),
+                owner,
+                controller,
+                enchanted_player,
+            ) && match c.owner {
+                crate::program::ControllerFilter::Any => true,
+                crate::program::ControllerFilter::You
+                | crate::program::ControllerFilter::OwnerYou => owner == Some(controller),
+                crate::program::ControllerFilter::Opponent
+                | crate::program::ControllerFilter::NotYou
+                | crate::program::ControllerFilter::OwnerOpponent => {
+                    owner.is_some_and(|seat| seat != controller)
                 }
+                crate::program::ControllerFilter::EnchantedPlayer => {
+                    enchanted_player.is_some_and(|seat| owner == Some(seat))
+                }
+                crate::program::ControllerFilter::Player(seat) => owner == Some(seat),
+                _ => false,
+            }
         };
-        match filter {
-            ObjectFilter::Clause(a) => clause_ok(a),
-            ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
-        }
+        filter.any_clause(|&clause| clause_ok(clause))
     }
     fn check_ev(
         ev: &TriggerMultiplierEvent,
@@ -4207,6 +4304,12 @@ fn additional_trigger_count(
         after: &RulesView<'_>,
         cut: &RulesView<'_>,
     ) -> bool {
+        let enchanted_player = mult_source
+            .and_then(|src| cut.characteristics.attachments.get(&src).copied())
+            .and_then(|host| match host {
+                crate::targets::TargetRef::Player(seat) => Some(seat),
+                _ => None,
+            });
         match ev {
             TriggerMultiplierEvent::Any => true,
             TriggerMultiplierEvent::Enters(filter) => causes.members().iter().any(|m| {
@@ -4220,7 +4323,13 @@ fn additional_trigger_count(
                                 .get(a.object.id())
                                 .or_else(|| cut.evaluated.get(a.object.id()))
                                 .is_some_and(|view| {
-                                    matches_multiplier_object(*filter, mult_source, controller, view)
+                                    matches_multiplier_object(
+                                        *filter,
+                                        mult_source,
+                                        controller,
+                                        enchanted_player,
+                                        view,
+                                    )
                                 })
                 )
             }),
@@ -4235,7 +4344,13 @@ fn additional_trigger_count(
                                 .get(b.object.id())
                                 .or_else(|| cut.evaluated.get(b.object.id()))
                                 .is_some_and(|view| {
-                                    matches_multiplier_object(*filter, mult_source, controller, view)
+                                    matches_multiplier_object(
+                                        *filter,
+                                        mult_source,
+                                        controller,
+                                        enchanted_player,
+                                        view,
+                                    )
                                 })
                 )
             }),
@@ -4250,7 +4365,13 @@ fn additional_trigger_count(
                                 .get(b.object.id())
                                 .or_else(|| cut.evaluated.get(b.object.id()))
                                 .is_some_and(|view| {
-                                    matches_multiplier_object(*filter, mult_source, controller, view)
+                                    matches_multiplier_object(
+                                        *filter,
+                                        mult_source,
+                                        controller,
+                                        enchanted_player,
+                                        view,
+                                    )
                                 })
                 )
             }),
@@ -4267,7 +4388,13 @@ fn additional_trigger_count(
                         .get(*id)
                         .or_else(|| cut.evaluated.get(*id))
                         .is_some_and(|view| {
-                            matches_multiplier_object(*filter, mult_source, controller, view)
+                            matches_multiplier_object(
+                                *filter,
+                                mult_source,
+                                controller,
+                                enchanted_player,
+                                view,
+                            )
                         })
                 })
             }),
@@ -4300,12 +4427,19 @@ fn additional_trigger_count(
                                 cast.controller(),
                                 owner,
                                 controller,
+                                enchanted_player,
                             )
                             && spell_filter.matches_spell_appearance(cast.spell())
                     }
                     TriggerRelated::SpellCopied { card_types, .. } => {
                         m.related_player.is_some_and(|copier| {
-                            matches_spell_caster(spell_filter.object, copier, None, controller)
+                            matches_spell_caster(
+                                spell_filter.object,
+                                copier,
+                                None,
+                                controller,
+                                enchanted_player,
+                            )
                         }) && spell_filter.matches_card_types(card_types)
                     }
                     _ => false,
@@ -4327,6 +4461,7 @@ fn additional_trigger_count(
                         view.and_then(|v| v.controller),
                         view.map(|v| v.owner),
                         controller,
+                        enchanted_player,
                     )
                 };
                 match &m.related {

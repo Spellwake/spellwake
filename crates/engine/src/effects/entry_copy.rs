@@ -215,7 +215,8 @@ impl EntryCopyPool {
                 | crate::program::ControllerFilter::TargetOpponent
                 | crate::program::ControllerFilter::ActivePlayer
                 | crate::program::ControllerFilter::DefendingPlayer
-                | crate::program::ControllerFilter::FirstTargetController => false,
+                | crate::program::ControllerFilter::FirstTargetController
+                | crate::program::ControllerFilter::EnchantedPlayer => false,
             };
             if !ctrl_ok {
                 return false;
@@ -246,12 +247,7 @@ impl EntryCopyPool {
                 {
                     return false;
                 }
-                match filter {
-                    crate::program::ObjectFilter::Clause(a) => matches_clause(a, snap),
-                    crate::program::ObjectFilter::Either(a, b) => {
-                        matches_clause(a, snap) || matches_clause(b, snap)
-                    }
-                }
+                filter.any_clause(|&clause| matches_clause(clause, snap))
             })
             .collect()
     }

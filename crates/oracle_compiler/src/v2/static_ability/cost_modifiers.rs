@@ -46,6 +46,7 @@ pub(super) fn parse_next_spell_modifier(
         {
             let p = match flt.controller {
                 Some(ControllerRelation::ThatPlayer) => PlayerRef::ThatPlayer,
+                Some(ControllerRelation::EnchantedPlayer) => PlayerRef::EnchantedPlayer,
                 _ => PlayerRef::You,
             };
             Some((p, flt.controller))
@@ -116,6 +117,7 @@ pub(super) fn parse_next_spell_modifier(
                 let scale = opt(ts, parse_static_scale_expr);
                 let cost_mod = StaticAbility::CostModifier {
                     subject: flt.clone(),
+                    self_spell: false,
                     delta,
                     less: true,
                     scale,
@@ -163,27 +165,38 @@ pub(super) fn parse_cost_modifier(
         nth_spell = Some(2);
     }
 
-    let mut flt: ObjectFilter = if ts.eat_tilde()
-        || ts.eat_phrase(&["this", "spell"])
-        || ts.eat_phrase(&["those", "spells"])
-        || ts.eat_word("it")
-    {
-        ObjectFilter {
-            any_spell: true,
-            ..Default::default()
-        }
+    let self_only = ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]);
+    let (mut flt, is_self_spell): (ObjectFilter, bool) = if self_only || ts.eat_word("it") {
+        (
+            ObjectFilter {
+                any_spell: true,
+                ..Default::default()
+            },
+            self_only && nth_spell.is_none(),
+        )
+    } else if ts.eat_phrase(&["those", "spells"]) {
+        (
+            ObjectFilter {
+                any_spell: true,
+                ..Default::default()
+            },
+            false,
+        )
     } else if ts.eat_phrase(&["your", "commander"]) {
-        ObjectFilter {
-            any_spell: true,
-            controller: Some(ControllerRelation::You),
-            flags: crate::v2::ir::FilterFlags::IS_COMMANDER,
-            ..Default::default()
-        }
+        (
+            ObjectFilter {
+                any_spell: true,
+                controller: Some(ControllerRelation::You),
+                flags: crate::v2::ir::FilterFlags::IS_COMMANDER,
+                ..Default::default()
+            },
+            false,
+        )
     } else {
         let first = parse_object_filter(ts)?;
         // Support `<flt1> and <flt2> [you cast] cost ...`
         let acp = ts.checkpoint();
-        if ts.eat_word("and")
+        let parsed = if ts.eat_word("and")
             && let Ok(second) = try_parse(ts, parse_object_filter)
         {
             ObjectFilter {
@@ -193,7 +206,8 @@ pub(super) fn parse_cost_modifier(
         } else {
             ts.restore(acp);
             first
-        }
+        };
+        (parsed, false)
     };
 
     // Preserve caster relation explicitly!
@@ -205,7 +219,7 @@ pub(super) fn parse_cost_modifier(
     } else if ts.eat_phrase(&["an", "opponent", "casts"]) {
         flt.controller = Some(ControllerRelation::Opponent);
     } else if ts.eat_phrase(&["enchanted", "player", "casts"]) {
-        flt.controller = Some(ControllerRelation::ThatPlayer);
+        flt.controller = Some(ControllerRelation::EnchantedPlayer);
     } else if ts.eat_phrase(&["players", "cast"]) {
         // Any player
     }
@@ -302,6 +316,40 @@ pub(super) fn parse_cost_modifier(
         ts.restore(acp);
     }
 
+    // `<flt> cost(s) <N> life more to cast [for each <scale>]`
+    {
+        let lcp = ts.checkpoint();
+        if let Ok(amt) = try_parse(ts, crate::v2::value::parse_value_expr)
+            && ts.eat_word("life")
+            && ts.eat_phrase(&["more", "to", "cast"])
+        {
+            let scale = parse_cost_scale_expr(ts);
+            let mut final_cond = condition;
+            if let Some(c) = inline_cond {
+                final_cond = Some(match final_cond {
+                    Some(prev) => ConditionExpr::And(Box::new(prev), Box::new(c)),
+                    None => c,
+                });
+            }
+            let inner = StaticAbility::AdditionalNonManaCost {
+                subject: flt,
+                is_activation: false,
+                mana_abilities_only: false,
+                self_only,
+                cost: crate::v2::ir::Cost::PayLife(amt),
+                scale,
+            };
+            return Ok(match final_cond {
+                Some(c) => StaticAbility::Conditional {
+                    condition: c,
+                    inner: Box::new(inner),
+                },
+                None => inner,
+            });
+        }
+        ts.restore(lcp);
+    }
+
     let delta = ts
         .eat_mana_cost()
         .ok_or_else(|| ts.err("expected mana delta in cost modifier"))?;
@@ -342,6 +390,7 @@ pub(super) fn parse_cost_modifier(
 
     let first_mod = StaticAbility::CostModifier {
         subject: flt.clone(),
+        self_spell: is_self_spell,
         delta,
         less,
         scale,
@@ -366,6 +415,7 @@ pub(super) fn parse_cost_modifier(
                 first_mod,
                 StaticAbility::CostModifier {
                     subject: flt,
+                    self_spell: is_self_spell,
                     delta: delta2,
                     less: less2,
                     scale: scale2,

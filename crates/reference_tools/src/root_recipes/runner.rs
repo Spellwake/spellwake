@@ -977,6 +977,7 @@ impl Bindings {
                                         | TriggerRelated::Mutated(_)
                                         | TriggerRelated::MiracleRevealed(_)
                                         | TriggerRelated::ReflexiveTrigger { .. }
+                                        | TriggerRelated::CounterDelta { .. }
                                         | TriggerRelated::LeftGame(_) => false,
                                     }
                                 }

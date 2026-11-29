@@ -1,10 +1,12 @@
 //! Strictly-typed [`Cost`] and cost-list parser for `v2`.
 
 use crate::v2::filter::{
-    parse_counter_kind, parse_keyword_list, parse_object_filter, parse_subject_ref, parse_zone_ref,
+    parse_counter_kind, parse_filter_keyword_list, parse_object_filter, parse_subject_ref,
+    parse_zone_ref,
 };
 use crate::v2::ir::{
-    Cost, FilterPredicate, ManaSymbol, ObjectFilter, PlayerRef, SubjectRef, ValueExpr, VarName,
+    AnaphoraRef, CharacteristicKind, Cost, FilterFlags, FilterPredicate, ManaSymbol, ObjectFilter,
+    PlayerRef, SubjectRef, TargetCount, ValueExpr, VarName,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
@@ -118,13 +120,181 @@ fn parse_cost_entry(ts: &mut TokenStream<'_>) -> PResult<Vec<Cost>> {
     Ok(vec![parse_cost_or_alt(ts)?])
 }
 
+fn wrap_any_number_of_times(ts: &mut TokenStream<'_>, cost: Cost) -> Cost {
+    if ts.eat_phrase(&["any", "number", "of", "times"]) {
+        return Cost::PayCostAnyNumberOfTimes(Box::new(cost));
+    }
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["up", "to"])
+        && let Some(n) = ts.next_number(false)
+        && n >= 1
+        && ts.eat_any_word(&["times", "time"])
+    {
+        return Cost::PayCostUpToTimes {
+            cost: Box::new(cost),
+            max: u8::try_from(n).unwrap_or(u8::MAX),
+        };
+    }
+    ts.restore(cp);
+    cost
+}
+
+fn eat_die_sides(ts: &mut TokenStream<'_>) -> Option<u8> {
+    let w = ts.peek_word()?;
+    let low = w.to_ascii_lowercase();
+    let rest = low.strip_prefix('d')?;
+    let digits = rest.strip_suffix('s').unwrap_or(rest);
+    let sides = digits.parse::<u8>().ok()?;
+    if sides >= 2 {
+        ts.next_word();
+        Some(sides)
+    } else {
+        None
+    }
+}
+
+fn try_parse_possessive_mana_cost_subject(ts: &mut TokenStream<'_>) -> Option<SubjectRef> {
+    let cp = ts.checkpoint();
+    let subj = if ts.eat_word("its") {
+        Some(SubjectRef::Anaphora(AnaphoraRef::It))
+    } else if ts.eat_tilde() && ts.eat_word("'s") {
+        Some(SubjectRef::SelfObject)
+    } else if ts.eat_phrase(&["enchanted", "creature's"]) {
+        Some(SubjectRef::Anaphora(AnaphoraRef::EnchantedCreature))
+    } else if ts.eat_phrase(&["enchanted", "permanent's"]) {
+        Some(SubjectRef::Anaphora(AnaphoraRef::EnchantedPermanent))
+    } else if ts.eat_phrase(&["equipped", "creature's"]) {
+        Some(SubjectRef::Anaphora(AnaphoraRef::EquippedCreature))
+    } else if ts.eat_phrase(&["that", "creature", "card's"]) || ts.eat_phrase(&["that", "card's"]) {
+        Some(SubjectRef::Anaphora(AnaphoraRef::ThatCard))
+    } else if ts.eat_phrase(&["that", "creature's"]) {
+        Some(SubjectRef::Anaphora(AnaphoraRef::ThatCreature))
+    } else if ts.eat_phrase(&["that", "permanent's"]) {
+        Some(SubjectRef::Anaphora(AnaphoraRef::ThatPermanent))
+    } else if ts.eat_phrase(&["that", "spell's"]) {
+        Some(SubjectRef::Anaphora(AnaphoraRef::ThatSpell))
+    } else if ts.eat_phrase(&["the", "exiled", "card's"])
+        || ts.eat_phrase(&["that", "exiled", "card's"])
+    {
+        Some(SubjectRef::Anaphora(AnaphoraRef::TheExiledCard))
+    } else if ts.eat_phrase(&["the", "chosen", "card's"])
+        || ts.eat_phrase(&["the", "chosen", "creature's"])
+        || ts.eat_phrase(&["the", "chosen", "permanent's"])
+    {
+        Some(SubjectRef::Anaphora(AnaphoraRef::ChosenObject))
+    } else if ts.eat_word("enchanted")
+        && let Some(w) = ts.peek_word()
+        && let Some(stem) = w.strip_suffix("'s")
+        && let Some(ct) = crate::vocab::lookup_card_type(&stem.to_ascii_lowercase())
+    {
+        ts.next_word();
+        Some(SubjectRef::Group(Box::new(ObjectFilter {
+            any_types: ct,
+            flags: FilterFlags::ENCHANTED,
+            ..Default::default()
+        })))
+    } else if ts.eat_word("target")
+        && let Some(w) = ts.peek_word()
+        && let Some(stem) = w.strip_suffix("'s")
+        && let Some(ct) = crate::vocab::lookup_card_type(&stem.to_ascii_lowercase())
+    {
+        ts.next_word();
+        Some(SubjectRef::TargetObject {
+            filter: Box::new(ObjectFilter {
+                any_types: ct,
+                ..Default::default()
+            }),
+            count: TargetCount::Exact(1),
+            another: false,
+        })
+    } else {
+        None
+    };
+    if let Some(subject) = subj
+        && ts.eat_phrase(&["mana", "cost"])
+    {
+        return Some(subject);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn try_eat_characteristic_kind(ts: &mut TokenStream<'_>) -> Option<CharacteristicKind> {
+    const TABLE: &[(&[&str], CharacteristicKind)] = &[
+        (
+            &["a", "nonbasic", "land", "card", "name"],
+            CharacteristicKind::NonbasicLandCardName,
+        ),
+        (
+            &["a", "nonland", "card", "name"],
+            CharacteristicKind::NonlandCardName,
+        ),
+        (
+            &["an", "instant", "or", "sorcery", "card", "name"],
+            CharacteristicKind::InstantOrSorceryCardName,
+        ),
+        (
+            &["an", "artifact", "card", "name"],
+            CharacteristicKind::ArtifactCardName,
+        ),
+        (
+            &["an", "enchantment", "card", "name"],
+            CharacteristicKind::EnchantmentCardName,
+        ),
+        (
+            &["a", "land", "card", "name"],
+            CharacteristicKind::LandCardName,
+        ),
+        (
+            &["a", "creature", "card", "name"],
+            CharacteristicKind::CreatureCardName,
+        ),
+        (&["a", "card", "name"], CharacteristicKind::CardName),
+        (
+            &["a", "basic", "land", "type"],
+            CharacteristicKind::BasicLandType,
+        ),
+        (
+            &["a", "nonbasic", "land", "type"],
+            CharacteristicKind::NonbasicLandType,
+        ),
+        (
+            &["two", "basic", "land", "types"],
+            CharacteristicKind::BasicLandTypes(2),
+        ),
+        (&["a", "creature", "type"], CharacteristicKind::CreatureType),
+        (
+            &["a", "planeswalker", "type"],
+            CharacteristicKind::PlaneswalkerType,
+        ),
+        (
+            &["a", "permanent", "type"],
+            CharacteristicKind::PermanentType,
+        ),
+        (&["a", "card", "type"], CharacteristicKind::CardType),
+        (&["a", "land", "type"], CharacteristicKind::LandType),
+        (&["a", "color", "word"], CharacteristicKind::ColorWord),
+        (&["a", "color"], CharacteristicKind::Color),
+        (&["a", "number"], CharacteristicKind::Number),
+        (&["odd", "or", "even"], CharacteristicKind::OddOrEven),
+        (&["even", "or", "odd"], CharacteristicKind::OddOrEven),
+        (&["left", "or", "right"], CharacteristicKind::Direction),
+    ];
+    TABLE
+        .iter()
+        .find_map(|&(phrase, kind)| ts.eat_phrase(phrase).then_some(kind))
+}
+
 fn parse_cost_or_alt(ts: &mut TokenStream<'_>) -> PResult<Cost> {
-    let first = parse_cost_atom(ts)?;
+    let first = parse_cost_atom_inner(ts)?;
     let cp = ts.checkpoint();
     if ts.eat_word("or")
-        && let Ok(alt) = try_parse(ts, parse_cost_atom)
+        && let Ok(alt) = try_parse(ts, parse_cost_atom_inner)
     {
-        return Ok(Cost::Or(Box::new(first), Box::new(alt)));
+        return Ok(wrap_any_number_of_times(
+            ts,
+            Cost::Or(Box::new(first), Box::new(alt)),
+        ));
     }
     ts.restore(cp);
     // 3+-way Oxford-comma disjunction: `a, b, or c`
@@ -134,7 +304,7 @@ fn parse_cost_or_alt(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         let step_cp = ts.checkpoint();
         if ts.eat_comma() {
             if ts.eat_word("or") {
-                if let Ok(last_alt) = try_parse(ts, parse_cost_atom) {
+                if let Ok(last_alt) = try_parse(ts, parse_cost_atom_inner) {
                     extra.push(last_alt);
                     saw_or = true;
                     break;
@@ -142,7 +312,7 @@ fn parse_cost_or_alt(ts: &mut TokenStream<'_>) -> PResult<Cost> {
                 ts.restore(step_cp);
                 break;
             }
-            if let Ok(next_alt) = try_parse(ts, parse_cost_atom) {
+            if let Ok(next_alt) = try_parse(ts, parse_cost_atom_inner) {
                 extra.push(next_alt);
                 continue;
             }
@@ -156,15 +326,23 @@ fn parse_cost_or_alt(ts: &mut TokenStream<'_>) -> PResult<Cost> {
             for item in iter {
                 acc = Cost::Or(Box::new(item), Box::new(acc));
             }
-            return Ok(Cost::Or(Box::new(first), Box::new(acc)));
+            return Ok(wrap_any_number_of_times(
+                ts,
+                Cost::Or(Box::new(first), Box::new(acc)),
+            ));
         }
     }
     ts.restore(cp);
-    Ok(first)
+    Ok(wrap_any_number_of_times(ts, first))
 }
 
-/// Parse one strictly-typed [`Cost`] atom.
+/// Parse one strictly-typed [`Cost`] atom (including optional trailing `any number of times`).
 pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
+    let cost = parse_cost_atom_inner(ts)?;
+    Ok(wrap_any_number_of_times(ts, cost))
+}
+
+fn parse_cost_atom_inner(ts: &mut TokenStream<'_>) -> PResult<Cost> {
     if matches!(
         ts.peek().map(|t| &t.kind),
         Some(TokenKind::Mana(ManaSymbol::Tap))
@@ -211,6 +389,19 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         if ts.eat_phrase(&["any", "amount", "of", "mana"]) {
             return Ok(Cost::PayAnyAmountMana);
         }
+        // `Pay <subject>'s mana cost [reduced by <mana>]`
+        if let Some(subject) = try_parse_possessive_mana_cost_subject(ts) {
+            let rcp = ts.checkpoint();
+            let reduction = if ts.eat_phrase(&["reduced", "by"])
+                && let Some(mc) = ts.eat_mana_cost()
+            {
+                Some(mc)
+            } else {
+                ts.restore(rcp);
+                None
+            };
+            return Ok(Cost::PayObjectManaCost { subject, reduction });
+        }
         // `Pay six {C}`
         {
             let mcp = ts.checkpoint();
@@ -255,10 +446,20 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Err(ts.err("expected `life`, energy, or mana after `pay`"));
     }
 
-    // `Behold a/an <flt>` (including gerund `beholding ...` after `by`)
+    // `Behold [a/an | <N> | X] <flt>` (including gerund `beholding ...` after `by`)
     if ts.eat_word("behold") || ts.eat_word("beholding") {
+        let count = if let Some(n) = ts.next_number(false) {
+            Some(ValueExpr::Const(n))
+        } else if ts.eat_word("x") {
+            Some(ValueExpr::Var(VarName::X))
+        } else {
+            None
+        };
         let filter = parse_object_filter(ts)?;
-        return Ok(Cost::Behold(filter));
+        return Ok(match count {
+            Some(count) => Cost::BeholdCount { count, filter },
+            None => Cost::Behold(filter),
+        });
     }
 
     // `Sacrifice ~` / `Sacrifice it` / `Sacrifice [up to] [all | any number of | one or more | N] <filter> [or <filter2>]`
@@ -382,6 +583,24 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
                 && let Ok(zone) = try_parse(ts, parse_zone_ref)
             {
                 return Ok(Cost::ExileTop { zone, count });
+            }
+            ts.restore(t_cp);
+            let m_count = if let Some(n) = ts.next_number(false) {
+                ValueExpr::Const(n)
+            } else if ts.eat_word("x") {
+                ValueExpr::Var(VarName::X)
+            } else {
+                ValueExpr::Const(1)
+            };
+            if let Ok(filter) = try_parse(ts, parse_object_filter)
+                && ts.eat_word("of")
+                && let Ok(zone) = try_parse(ts, parse_zone_ref)
+            {
+                return Ok(Cost::ExileTopMatching {
+                    zone,
+                    filter,
+                    count: m_count,
+                });
             }
             ts.restore(t_cp);
             return Err(ts.err("expected `card(s) of <zone>` after `exile the top`"));
@@ -674,15 +893,84 @@ pub fn parse_cost_atom(ts: &mut TokenStream<'_>) -> PResult<Cost> {
         return Ok(Cost::RevealFromHand { count, filter });
     }
 
-    // `Choose <keywords>` OR `Choose <subj1> [or <subj2>]`
-    if ts.eat_word("choose") {
-        if let Ok((kws, is_or)) = try_parse(ts, parse_keyword_list) {
+    // `Roll a d<N>` / `Roll <N> d<M>` (including gerund `rolling ...`)
+    {
+        let rcp = ts.checkpoint();
+        if ts.eat_word("roll") || ts.eat_word("rolling") {
+            let count = if ts.eat_word("a") || ts.eat_word("an") {
+                Some(1u8)
+            } else {
+                ts.next_number(false).and_then(|n| u8::try_from(n).ok())
+            };
+            if let Some(count) = count
+                && count >= 1
+                && let Some(sides) = eat_die_sides(ts)
+            {
+                return Ok(Cost::RollDie { sides, count });
+            }
+        }
+        ts.restore(rcp);
+    }
+
+    // `Choose <characteristic>` OR `Choose <keywords>` OR `Choose <colors>` OR `Choose <subj1> [or <subj2>]`
+    if ts.eat_word("choose") || ts.eat_word("choosing") {
+        if let Some(kind) = try_eat_characteristic_kind(ts) {
+            return Ok(Cost::ChooseCharacteristic(kind));
+        }
+        if let Ok((kws, is_or)) = try_parse(ts, parse_filter_keyword_list) {
             let flt = ObjectFilter {
                 required_keywords: kws.into_iter().map(|k| k.kind).collect(),
                 keywords_match_any: is_or,
                 ..Default::default()
             };
             return Ok(Cost::ChooseObject(SubjectRef::Group(Box::new(flt))));
+        }
+        {
+            let col_cp = ts.checkpoint();
+            let mut col_count = 0usize;
+            let mut mask = crate::ast::ColorMask::EMPTY;
+            while let Some(w) = ts.peek_word() {
+                let Some(c) = crate::vocab::lookup_color(&w.to_ascii_lowercase()) else {
+                    break;
+                };
+                ts.next_word();
+                mask = mask.union(c);
+                col_count += 1;
+                let sep_cp = ts.checkpoint();
+                let had_comma = ts.eat_comma();
+                let had_or = ts.eat_word("or");
+                let next_is_color = ts.peek_word().is_some_and(|nw| {
+                    crate::vocab::lookup_color(&nw.to_ascii_lowercase()).is_some()
+                });
+                if (!had_comma && !had_or) || !next_is_color {
+                    ts.restore(sep_cp);
+                    break;
+                }
+            }
+            let followed_by_noun = ts.peek_word().is_some_and(|w| {
+                let low = w.to_ascii_lowercase();
+                crate::vocab::lookup_card_type(&low).is_some()
+                    || ts.vocab.lookup_subtype(&low).is_some()
+                    || matches!(
+                        low.as_str(),
+                        "permanent"
+                            | "permanents"
+                            | "card"
+                            | "cards"
+                            | "spell"
+                            | "spells"
+                            | "source"
+                            | "sources"
+                            | "token"
+                            | "tokens"
+                            | "object"
+                            | "objects"
+                    )
+            });
+            if col_count >= 2 && !followed_by_noun {
+                return Ok(Cost::ChooseColorFrom(mask));
+            }
+            ts.restore(col_cp);
         }
         let first = parse_subject_ref(ts)?;
         let cp = ts.checkpoint();

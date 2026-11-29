@@ -857,10 +857,18 @@ mod tests {
             },
         ];
         let mut ctx_b5 = LowerCtx::new(&vocab, "Inverted Split", "Inverted Split");
-        assert!(
+        let b5_body =
             crate::v2_lowering::effect::lower_effect_body(&inverted_split_effects, &mut ctx_b5)
-                .is_err(),
-            "B5: inverted (Hand, Battlefield tapped) split search must fail closed"
+                .expect("B5: inverted split search lowers via BindOnly without mis-fusing");
+        assert!(
+            matches!(
+                b5_body.instructions.first(),
+                Some(spellwake_engine::program::Instruction::SearchLibrary { filter })
+                    if filter.destination == spellwake_engine::program::SearchDestination::BindOnly
+                        && !filter.shuffle
+            ),
+            "B5: inverted (Hand, Battlefield tapped) split search must NOT fuse into SplitBattlefieldTappedAndHand, got {:?}",
+            b5_body.instructions
         );
 
         // B6: exile_if_dies fusion must NOT strip extra ObjectFilter qualifiers (e.g. color).
@@ -1030,6 +1038,7 @@ mod tests {
             },
             effect: Box::new(v2::StaticAbility::CostModifier {
                 subject: v2::ObjectFilter::default(),
+                self_spell: false,
                 delta: v2::ManaCost {
                     symbols: vec![v2::ManaSymbol::Generic(1)],
                 },
