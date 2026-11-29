@@ -487,12 +487,22 @@ pub(super) fn try_parse_extended_post_modifier(
             && !ts.peek_phrase(&["the", "cards"])
             && !ts.peek_phrase(&["cards", "revealed"])
             && !ts.peek_phrase(&["cards", "exiled"])
+            && !ts.peek_phrase(&["cards", "you", "exiled"])
             && !ts.peek_phrase(&["cards", "you", "own", "outside", "the", "game"])
             && !ts.peek_phrase(&["cards", "outside", "the", "game"])
             && !ts.peek_phrase(&["them"])
             && let Ok(src_flt) = try_parse(ts, parse_object_filter)
         {
             flt.zones.extend(src_flt.zones);
+            flt.flags = flt.flags.union(src_flt.flags);
+            flt.forbidden_types = flt.forbidden_types.union(src_flt.forbidden_types);
+            if flt.controller.is_none() {
+                flt.controller = src_flt.controller;
+            }
+            if flt.owner.is_none() {
+                flt.owner = src_flt.owner;
+            }
+            flt.predicates.extend(src_flt.predicates);
             flt.predicates.push(FilterPredicate::AmongPriorCards);
             return Ok(true);
         }

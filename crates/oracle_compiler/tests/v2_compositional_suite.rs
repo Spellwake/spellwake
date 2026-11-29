@@ -7336,6 +7336,69 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         karazikar.faces[0].abilities
     );
 
+    // 22. Sixth-remediation deep-IR checks: Haldan (HasCounterKind(fetch) + scoped SpendManaAsAnyColor) & Dragonspark Reactor (exact amount.clone())
+    let haldan = compile_v2_strict(
+        "Haldan, Avid Arcanist",
+        "Legendary Creature — Human Wizard",
+        "Partner with Pako, Arcane Retriever\nYou may play lands and cast noncreature spells from among cards you exiled that have fetch counters on them, and you may spend mana as though it were mana of any color to cast those spells.",
+        &vocab,
+    );
+    assert!(
+        haldan.faces[0].statics.iter().any(|s| matches!(
+            s,
+            StaticAbility::Compound(parts)
+                if parts.len() == 2
+                    && matches!(
+                        &parts[0],
+                        StaticAbility::ZoneCastPermission {
+                            player: PlayerRef::You,
+                            filter: Some(f),
+                            zone: Some(z),
+                            ..
+                        } if z.zone == ZoneKind::Exile
+                            && f.predicates.iter().any(|p| matches!(
+                                p,
+                                FilterPredicate::HasCounterKind(CounterKind::Named(n)) if n == "fetch"
+                            ))
+                    )
+                    && matches!(
+                        &parts[1],
+                        StaticAbility::FilterRule {
+                            filter: sf,
+                            kind: FilterStaticKind::SpendManaAsAnyColor,
+                        } if sf.zones.iter().any(|z| z.zone == ZoneKind::Exile)
+                            && sf.predicates.iter().any(|p| matches!(
+                                p,
+                                FilterPredicate::HasCounterKind(CounterKind::Named(n)) if n == "fetch"
+                            ))
+                    )
+        )),
+        "Haldan must preserve HasCounterKind(fetch) on BOTH ZoneCastPermission and SpendManaAsAnyColor, got: {:#?}",
+        haldan.faces[0].statics
+    );
+
+    let reactor = compile_v2_strict(
+        "Dragonspark Reactor",
+        "Artifact",
+        "Whenever this artifact or another artifact you control enters, put a charge counter on this artifact.\n{4}, Sacrifice this artifact: It deals damage equal to the number of charge counters on it to target player and that much damage to up to one target creature.",
+        &vocab,
+    );
+    assert!(
+        matches!(
+            &reactor.faces[0].abilities[1],
+            Ability::Activated { body, .. }
+                if matches!(
+                    body.as_slice(),
+                    [
+                        Effect::DealDamage { amount: ValueExpr::CounterCount { kind: CounterKind::Charge, .. }, .. },
+                        Effect::DealDamage { amount: ValueExpr::CounterCount { kind: CounterKind::Charge, .. }, .. },
+                    ]
+                )
+        ),
+        "Dragonspark Reactor must deal CounterCount(Charge) to BOTH targets (not PriorActionCount), got: {:#?}",
+        reactor.faces[0].abilities
+    );
+
     // --- PART B: Explicit fail-closed guards for ALL purged / IR-blocked cards ---
     let must_fail_closed: &[(&str, &str, &str)] = &[
         (
@@ -7672,6 +7735,11 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Legerdemain",
             "Sorcery",
             "Exchange control of target artifact or creature and another target permanent that shares one of those types with it.",
+        ),
+        (
+            "Faramir, Prince of Ithilien",
+            "Legendary Creature — Human Noble",
+            "At the beginning of your end step, choose an opponent. At the beginning of that player's next end step, you draw a card if they didn't attack you that turn. Otherwise, create three 1/1 white Human Soldier creature tokens.",
         ),
     ];
 

@@ -824,6 +824,39 @@ fn try_fold_delayed_copy_retarget(
     }
 }
 
+/// Fold a standalone `Otherwise, <else_body>` sentence (`Effect::IfPrevious { succeeded: false, .. }`)
+/// into the `else_body` of an immediately preceding `DelayedTrigger`'s trailing `BranchCondition`.
+fn try_fold_delayed_otherwise(prev: &mut [Effect], effs: Vec<Effect>) -> Result<(), Vec<Effect>> {
+    let is_otherwise = matches!(
+        effs.as_slice(),
+        [Effect::IfPrevious {
+            succeeded: false,
+            body,
+        }] if !body.is_empty()
+    );
+    if !is_otherwise {
+        return Err(effs);
+    }
+    let Some(Effect::DelayedTrigger {
+        body: trig_body, ..
+    }) = prev.last_mut()
+    else {
+        return Err(effs);
+    };
+    let Some(Effect::BranchCondition { else_body, .. }) = trig_body.last_mut() else {
+        return Err(effs);
+    };
+    if !else_body.is_empty() {
+        return Err(effs);
+    }
+    if let [Effect::IfPrevious { body, .. }] = effs.as_slice() {
+        *else_body = body.clone();
+        Ok(())
+    } else {
+        Err(effs)
+    }
+}
+
 /// Refine `OneOfThem(cnt)` subjects in follow-up cast/move sentences after `ExileUntilReveal`
 /// so they inherit the exact stopped-card filter and prior-action predicate (`Invasion of Alara`).
 fn refine_exile_until_one_of_them(
@@ -1119,6 +1152,10 @@ pub fn parse_effect_body_str(
                             Ok(()) => return,
                             Err(e) => e,
                         };
+                    effs = match try_fold_delayed_otherwise(&mut out[prev_sentence_start..], effs) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
                     effs = match try_fold_branch_chosen_player_followup(
                         &mut out[prev_sentence_start..],
                         slice,

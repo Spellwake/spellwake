@@ -561,41 +561,6 @@ pub(super) fn parse_player_or_subject_condition(
                 }
                 ts.restore(acp);
             }
-            if ts.eat_phrase(&["didn't", "attack"])
-                && let Ok(defender) = try_parse(ts, parse_player_ref)
-            {
-                let _ =
-                    ts.eat_any_phrase(&[&["this", "turn"], &["that", "turn"], &["this", "combat"]]);
-                return Ok(not_cond(ConditionExpr::Controls {
-                    player,
-                    filter: Box::new(ObjectFilter {
-                        any_types: CardTypeMask::CREATURE,
-                        flags: FilterFlags::ATTACKED_THIS_TURN,
-                        predicates: vec![FilterPredicate::AttackedPlayerThisTurn(defender)],
-                        ..Default::default()
-                    }),
-                    min_count: 1,
-                }));
-            }
-            if ts.eat_word("attacked")
-                && let Ok(defender) = try_parse(ts, parse_player_ref)
-                && !ts.peek_word().is_some_and(|w| {
-                    w.eq_ignore_ascii_case("and/or") || w.eq_ignore_ascii_case("or")
-                })
-            {
-                let flt = ObjectFilter {
-                    any_types: CardTypeMask::CREATURE,
-                    flags: FilterFlags::ATTACKED_THIS_TURN,
-                    predicates: vec![FilterPredicate::AttackedPlayerThisTurn(defender)],
-                    ..Default::default()
-                };
-                let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
-                return Ok(ConditionExpr::Controls {
-                    player,
-                    filter: Box::new(flt),
-                    min_count: 1,
-                });
-            }
             // `<player> (was|were) attacked [this turn|this combat] by [<N> or more] <flt> [this turn|this combat]`
             if ts.eat_any_phrase(&[&["was", "attacked"], &["were", "attacked"]]) {
                 let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);

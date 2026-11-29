@@ -653,16 +653,14 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                 let mut out = vec![Effect::DealDamage {
                     source: subject.clone(),
                     target,
-                    amount,
+                    amount: amount.clone(),
                     divided_by: None,
                 }];
                 let acp = ts.checkpoint();
                 if ts.eat_word("and") {
                     let _ = ts.eat_phrase(&["an", "additional"]);
                     let amt2_opt = if ts.eat_phrase(&["that", "much"]) {
-                        Some(ValueExpr::PriorActionCount(
-                            crate::v2::ir::PriorActionKind::DealtDamageThisWay,
-                        ))
+                        Some(amount)
                     } else {
                         try_parse(ts, parse_value_expr).ok()
                     };

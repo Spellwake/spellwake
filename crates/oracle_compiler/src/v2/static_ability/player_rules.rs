@@ -1253,7 +1253,14 @@ pub(super) fn parse_player_static_ability(
                             } else {
                                 ts.restore(hcp);
                             }
-                            return Ok(play_from_zone(
+                            let mut spend_flt = final_flt.clone().unwrap_or_else(|| ObjectFilter {
+                                any_spell: true,
+                                ..Default::default()
+                            });
+                            if spend_flt.zones.is_empty() {
+                                spend_flt.zones.push(exile_zone());
+                            }
+                            let base = play_from_zone(
                                 player,
                                 final_flt,
                                 exile_zone(),
@@ -1261,7 +1268,45 @@ pub(super) fn parse_player_static_ability(
                                 true,
                                 true,
                                 condition,
-                            ));
+                            );
+                            let sc_cp = ts.checkpoint();
+                            if ts.eat_comma()
+                                && ts.eat_word("and")
+                                && let Ok(spend_player) = try_parse(ts, parse_player_ref)
+                                && ts.eat_phrase(&["may", "spend", "mana", "as", "though"])
+                                && ts.eat_any_phrase(&[
+                                    &["it", "were", "mana", "of", "any", "color"],
+                                    &["it", "were", "mana", "of", "any", "type"],
+                                ])
+                                && ts.eat_phrase(&["to", "cast"])
+                                && ts.eat_any_phrase(&[
+                                    &["that", "spell"],
+                                    &["those", "spells"],
+                                    &["them"],
+                                ])
+                            {
+                                spend_flt.controller = match (player, spend_player) {
+                                    (PlayerRef::You, _) | (_, PlayerRef::You) => {
+                                        Some(crate::ast::ControllerRelation::You)
+                                    }
+                                    (PlayerRef::ActivePlayer, _) | (_, PlayerRef::ActivePlayer) => {
+                                        Some(crate::ast::ControllerRelation::ActivePlayer)
+                                    }
+                                    (PlayerRef::ThatPlayer, _) | (_, PlayerRef::ThatPlayer) => {
+                                        Some(crate::ast::ControllerRelation::ThatPlayer)
+                                    }
+                                    _ => None,
+                                };
+                                return Ok(StaticAbility::Compound(vec![
+                                    base,
+                                    StaticAbility::FilterRule {
+                                        filter: spend_flt,
+                                        kind: FilterStaticKind::SpendManaAsAnyColor,
+                                    },
+                                ]));
+                            }
+                            ts.restore(sc_cp);
+                            return Ok(base);
                         }
                         if ts.eat_word("among")
                             && let Ok(mut among_flt) = try_parse(ts, parse_object_filter)
