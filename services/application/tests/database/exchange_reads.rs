@@ -1,7 +1,7 @@
 //! Actual caller projections over guarded synthetic economy fixtures.
 use super::{
-    TestResult, connection, economy_commands::execute_for_actor, pricing::buyer, set_auth_claims,
-    social::friend,
+    TestResult, connection, economy_commands::execute_for_actor, pricing::mature_buyer as buyer,
+    set_auth_claims, social::friend,
 };
 use serde_json::{Value, json};
 use tokio_postgres::{Client, types::ToSql};
@@ -35,8 +35,8 @@ async fn trade_reads_are_participant_only_paged_and_anonymous_after_retirement()
     let (right, right_subject) = buyer(&client).await?;
     let (_, outsider) = buyer(&client).await?;
     friend(&client, left, right).await?;
-    let a = resource(super::trades::offer(&client, left, right, 100, 110, Uuid::new_v4()).await?);
-    let b = resource(super::trades::offer(&client, left, right, 100, 110, Uuid::new_v4()).await?);
+    let a = resource(super::trades::offer(&client, left, right, 100, 0, Uuid::new_v4()).await?);
+    let b = resource(super::trades::offer(&client, left, right, 100, 0, Uuid::new_v4()).await?);
     let old_name: String = client
         .query_one("SELECT username FROM app.account WHERE id=$1", &[&left])
         .await?

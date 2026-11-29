@@ -498,6 +498,20 @@ fn sync_commander_brackets(
     Ok(Some(source_digest))
 }
 
+fn decode_common_html_entities(input: &str) -> String {
+    input
+        .replace("&amp;", "&")
+        .replace("&#39;", "'")
+        .replace("&#x27;", "'")
+        .replace("&#8217;", "'")
+        .replace("&rsquo;", "'")
+        .replace("&apos;", "'")
+        .replace("&quot;", "\"")
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+}
+
 fn strip_html_preserving_lines(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut chars = raw.chars().peekable();
@@ -531,7 +545,7 @@ fn strip_html_preserving_lines(raw: &str) -> String {
             out.push(ch);
         }
     }
-    out
+    decode_common_html_entities(&out)
 }
 
 fn sync_canlander_points(
@@ -596,4 +610,48 @@ fn sync_ai_system_pool(client: &reqwest::blocking::Client) -> Result<Option<Stri
         return Err("ai_system_pool_upstream_empty".to_owned());
     }
     Ok(Some(format!("ai-pool:decks-{deck_count}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strip_html_decodes_entities_and_feeds_canlander_parser() {
+        let html = r#"
+            <div class="entry-content">
+                <ul>
+                    <li>Black Lotus - 7</li>
+                    <li>Ancestral Recall - 7</li>
+                    <li>Time Walk - 7</li>
+                    <li>Sol Ring - 4</li>
+                    <li>Demonic Tutor - 4</li>
+                    <li>Thassa&#8217;s Oracle - 2</li>
+                    <li>Minsc &amp; Boo, Timeless Heroes - 1</li>
+                </ul>
+            </div>
+        "#;
+        let plain = strip_html_preserving_lines(html);
+        let parsed = parse_canlander_points_text(&plain).expect("must parse stripped HTML");
+        assert!(
+            parsed
+                .iter()
+                .any(|e| e.card_name == "Thassa's Oracle" && e.points == 2),
+            "decoded apostrophe entry missing: {parsed:?}"
+        );
+        assert!(
+            parsed
+                .iter()
+                .any(|e| e.card_name == "Minsc & Boo, Timeless Heroes" && e.points == 1),
+            "decoded ampersand entry missing: {parsed:?}"
+        );
+        let manifest = build_validated_canlander_manifest(
+            &parsed,
+            DEFAULT_CANLANDER_POINTS_SOURCE_URL,
+            "2026-11-29T12:00:00Z",
+            true,
+        )
+        .expect("sanity anchors must validate");
+        assert_eq!(manifest.entries.len(), 7);
+    }
 }

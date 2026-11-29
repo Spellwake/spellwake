@@ -46,46 +46,158 @@ pub(super) async fn room_with_capacity(
         .await?;
     let format: Uuid = meta.get(0);
     let legality = meta.get(1);
-    let created: Value = c
-        .query_one(
-            "SELECT app.create_room($1,$2,$3,'collection',$5,'public',$4)",
-            &[&f.actor, &format, &f.profile, &Uuid::new_v4(), &competitive],
-        )
-        .await?
-        .get(0);
-    let id = resource(&created);
-    c.query_one(
-        "SELECT app.select_room_deck($1,$2,0,$3,$4)",
-        &[&f.actor, &id, &f.revision, &Uuid::new_v4()],
-    )
-    .await?;
-    let (other, other_revision) = if humans {
+    let (id, other, other_revision) = if competitive {
+        assert!(
+            humans,
+            "competitive rooms require all-human matchmaking claims"
+        );
         let (peer, _, deck, _, _) = decks::library(c).await?;
         c.execute(
             "UPDATE app.deck SET format_id=$1 WHERE id=$2",
             &[&format, &deck],
         )
         .await?;
-        let saved:Value=c.query_one("SELECT app.save_deck_contents($1,$2,NULL,$3,$4)", &[&peer,&deck,&json!([{"definitionId":f.definition,"printingId":f.printing,"section":"main","quantity":"2"}]),&Uuid::new_v4()]).await?.get(0);
+        let saved: Value = c
+            .query_one(
+                "SELECT app.save_deck_contents($1,$2,NULL,$3,$4)",
+                &[
+                    &peer,
+                    &deck,
+                    &json!([{"definitionId":f.definition,"printingId":f.printing,"section":"main","quantity":"2"}]),
+                    &Uuid::new_v4(),
+                ],
+            )
+            .await?
+            .get(0);
         let revision = resource(&saved);
-        c.query_one(
-            "SELECT app.join_room($1,$2,NULL,$3)",
-            &[&peer, &id, &Uuid::new_v4()],
+        let mm_config = json!({
+            "version": "matchmaking-profile-v1",
+            "influence": "none",
+            "planechase": false,
+            "qualificationRef": format!("sha256:{}", "3".repeat(64)),
+            "configurations": [
+                {
+                    "key": "duel",
+                    "formatId": format,
+                    "seatCount": capacity.to_string(),
+                    "structure": "bo1",
+                    "teams": [null, null]
+                }
+            ]
+        });
+        c.execute(
+            "UPDATE app.table_profile_revision SET matchmaking_config=$1 WHERE id=$2",
+            &[&mm_config, &f.profile],
         )
         .await?;
-        let current = basis(c, id).await?;
-        c.query_one(
-            "SELECT app.select_room_deck($1,$2,$3::text::numeric,$4,$5)",
-            &[&peer, &id, &current, &revision, &Uuid::new_v4()],
+        let a_alt = super::queue_intent_integrity::alternatives(f.profile, f.revision, "duel", "0");
+        let b_alt = super::queue_intent_integrity::alternatives(f.profile, revision, "duel", "0");
+        let a_enq: Value = c
+            .query_one(
+                "SELECT app.enqueue_matchmaking_intent($1,'collection',true,$2,$3)",
+                &[&f.actor, &a_alt, &Uuid::new_v4()],
+            )
+            .await?
+            .get(0);
+        let a_entry = resource(&a_enq);
+        let b_enq: Value = c
+            .query_one(
+                "SELECT app.enqueue_matchmaking_intent($1,'collection',true,$2,$3)",
+                &[&peer, &b_alt, &Uuid::new_v4()],
+            )
+            .await?
+            .get(0);
+        let b_entry = resource(&b_enq);
+        let selection = json!({
+            "profileId": f.profile,
+            "configurationKey": "duel",
+            "hostEntryId": a_entry,
+            "humanSeats": [
+                {"queueEntryId": a_entry, "seatIndex": "0"},
+                {"queueEntryId": b_entry, "seatIndex": "1"}
+            ],
+            "aiSeats": []
+        });
+        let claimed: Value = c
+            .query_one(
+                "SELECT app.claim_matchmaking($1,$2)",
+                &[&selection, &Uuid::new_v4()],
+            )
+            .await?
+            .get(0);
+        let room_id = resource(&claimed);
+        c.execute(
+            "UPDATE app.room_slot SET ready=true WHERE room_id=$1 AND retired_at IS NULL",
+            &[&room_id],
         )
         .await?;
-        (peer, revision)
+        (room_id, peer, revision)
     } else {
-        let slot:Uuid=c.query_one("INSERT INTO app.room_slot(room_id,sponsor_id,deck_revision_id,seat_index,controller_kind,ready) VALUES($1,$2,$3,1,'ai',false) RETURNING id", &[&id,&f.actor,&f.revision]).await?.get(0);
-        let grant = bootstrap_ai(c, slot, f.actor, f.revision).await?;
-        let confirmed:Value=c.query_one("SELECT app.commit_ai_ready_confirmation($1,1,$2,'fixture:deck-qualified','fixture:authenticated-browser',(SELECT configuration_id FROM app.room WHERE id=$4),$3)", &[&grant,&f.revision,&Uuid::new_v4(),&id]).await?.get(0);
-        assert_eq!(confirmed["status"], "success");
-        (f.actor, f.revision)
+        let created: Value = c
+            .query_one(
+                "SELECT app.create_room($1,$2,$3,'collection',false,'public',$4)",
+                &[&f.actor, &format, &f.profile, &Uuid::new_v4()],
+            )
+            .await?
+            .get(0);
+        let id = resource(&created);
+        c.query_one(
+            "SELECT app.select_room_deck($1,$2,0,$3,$4)",
+            &[&f.actor, &id, &f.revision, &Uuid::new_v4()],
+        )
+        .await?;
+        let (other, other_revision) = if humans {
+            let (peer, _, deck, _, _) = decks::library(c).await?;
+            c.execute(
+                "UPDATE app.deck SET format_id=$1 WHERE id=$2",
+                &[&format, &deck],
+            )
+            .await?;
+            let saved: Value = c
+                .query_one(
+                    "SELECT app.save_deck_contents($1,$2,NULL,$3,$4)",
+                    &[
+                        &peer,
+                        &deck,
+                        &json!([{"definitionId":f.definition,"printingId":f.printing,"section":"main","quantity":"2"}]),
+                        &Uuid::new_v4(),
+                    ],
+                )
+                .await?
+                .get(0);
+            let revision = resource(&saved);
+            c.query_one(
+                "SELECT app.join_room($1,$2,NULL,$3)",
+                &[&peer, &id, &Uuid::new_v4()],
+            )
+            .await?;
+            let current = basis(c, id).await?;
+            c.query_one(
+                "SELECT app.select_room_deck($1,$2,$3::text::numeric,$4,$5)",
+                &[&peer, &id, &current, &revision, &Uuid::new_v4()],
+            )
+            .await?;
+            (peer, revision)
+        } else {
+            let slot: Uuid = c
+                .query_one(
+                    "INSERT INTO app.room_slot(room_id,sponsor_id,deck_revision_id,seat_index,controller_kind,ready) VALUES($1,$2,$3,1,'ai',false) RETURNING id",
+                    &[&id, &f.actor, &f.revision],
+                )
+                .await?
+                .get(0);
+            let grant = bootstrap_ai(c, slot, f.actor, f.revision).await?;
+            let confirmed: Value = c
+                .query_one(
+                    "SELECT app.commit_ai_ready_confirmation($1,1,$2,'fixture:deck-qualified','fixture:authenticated-browser',(SELECT configuration_id FROM app.room WHERE id=$4),$3)",
+                    &[&grant, &f.revision, &Uuid::new_v4(), &id],
+                )
+                .await?
+                .get(0);
+            assert_eq!(confirmed["status"], "success");
+            (f.actor, f.revision)
+        };
+        (id, other, other_revision)
     };
     Ok(Room {
         source: f,
