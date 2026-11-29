@@ -15918,3 +15918,331 @@ fn stage4b_mega_wave_b6_pillar5_lockstep_live_gameplay() {
         );
     }
 }
+
+#[test]
+fn stage4b_adversarial_audit_remediation_live_gameplay() {
+    let vocab = test_vocab();
+
+    // 1. A2-BLOCKER #1 + A2-HIGH #4: Unemitted triggers and `ability that targets` fail closed.
+    for (name, type_line, oracle) in [
+        (
+            "Collect Evidence Trigger Guard",
+            "Enchantment",
+            "Whenever you collect evidence, draw a card.",
+        ),
+        (
+            "Exhaust Trigger Guard",
+            "Enchantment",
+            "Whenever you activate an exhaust ability, draw a card.",
+        ),
+        (
+            "Scry To Bottom Trigger Guard",
+            "Enchantment",
+            "Whenever you put a card on the bottom of your library while scrying, draw a card.",
+        ),
+        (
+            "Ability Targeting Creature Guard",
+            "Instant",
+            "Counter target ability that targets a creature.",
+        ),
+    ] {
+        assert!(
+            try_compile_card(&vocab, name, type_line, Some("{1}{U}"), None, oracle).is_err(),
+            "Audit guard `{name}` must fail closed honestly"
+        );
+    }
+
+    // 2. A3-BLOCKER #1: `third from the top` (1-based ordinal -> 0-based index 2).
+    let tuck_third = compile_card(
+        &vocab,
+        "Tuck Third Test",
+        "Sorcery",
+        Some("{1}{U}"),
+        None,
+        "Put target creature into its owner's library third from the top.",
+    );
+
+    // 3. A3-HIGH #5 + A2-HIGH #4: `FromSource` + LKI fallback after source sacrifices itself.
+    let green_slime_spell = compile_card(
+        &vocab,
+        "Artifact Ability Counter Test",
+        "Instant",
+        Some("{1}{G}"),
+        None,
+        "Counter target activated or triggered ability from an artifact or enchantment source.",
+    );
+    let sac_artifact = compile_card(
+        &vocab,
+        "Sacrifice Draw Relic Test",
+        "Artifact",
+        Some("{1}"),
+        None,
+        "{T}, Sacrifice this artifact: Draw a card.",
+    );
+
+    // 4. A3-HIGH #3: CR 603.3d trigger with `targets_must_differ_in_controller` does not softlock
+    //    when only one player controls creatures.
+    let diff_ctrl_trigger = compile_card(
+        &vocab,
+        "Swap Entry Test",
+        "Creature \u{2014} Shapeshifter",
+        Some("{2}{U}"),
+        Some(("2", "2")),
+        "When this creature enters, exchange control of two target creatures controlled by different players.",
+    );
+
+    // 5. A1-M4: `"You may play cards from the top of your library."` allows casting spells (not just lands)
+    //    AND rejects non-top library cards.
+    let future_sight_test = compile_card(
+        &vocab,
+        "Play Cards Top Test",
+        "Enchantment",
+        Some("{2}{U}{U}{U}"),
+        None,
+        "Play with the top card of your library revealed.\nYou may play cards from the top of your library.",
+    );
+
+    let bear = compile_card(
+        &vocab,
+        "Grizzly Bears",
+        "Creature \u{2014} Bear",
+        Some("{1}{G}"),
+        Some(("2", "2")),
+        "",
+    );
+    let forest = compile_card(
+        &vocab,
+        "Forest",
+        "Basic Land \u{2014} Forest",
+        None,
+        None,
+        "{T}: Add {G}.",
+    );
+
+    let mut game = start_game(
+        Arc::clone(&vocab),
+        vec![
+            SeedCard {
+                card: CardId(1),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: tuck_third,
+            },
+            SeedCard {
+                card: CardId(2),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: bear.clone(),
+            },
+            // Bob library top-to-bottom: [12, 13, 14, ...]
+            SeedCard {
+                card: CardId(14),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(13),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            SeedCard {
+                card: CardId(12),
+                owner: BOB,
+                destination: ObjectDestination::LibraryTop,
+                program: forest.clone(),
+            },
+            // LKI artifact ability counter test
+            SeedCard {
+                card: CardId(3),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: green_slime_spell,
+            },
+            SeedCard {
+                card: CardId(4),
+                owner: BOB,
+                destination: ObjectDestination::Battlefield { controller: BOB },
+                program: sac_artifact,
+            },
+            // Trigger softlock test: Alice will cast Swap Entry Test after Bob's Bear is tucked (Bob has 0 creatures).
+            SeedCard {
+                card: CardId(5),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(6),
+                owner: ALICE,
+                destination: ObjectDestination::Hand,
+                program: diff_ctrl_trigger,
+            },
+            // Future Sight `play cards from the top of your library` (spells: true!)
+            SeedCard {
+                card: CardId(7),
+                owner: ALICE,
+                destination: ObjectDestination::Battlefield { controller: ALICE },
+                program: future_sight_test,
+            },
+            // Alice library top-to-bottom: [9 (Bear on top), 8 (Bear buried)]
+            SeedCard {
+                card: CardId(8),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear.clone(),
+            },
+            SeedCard {
+                card: CardId(9),
+                owner: ALICE,
+                destination: ObjectDestination::LibraryTop,
+                program: bear,
+            },
+        ],
+        &[
+            (ALICE, ManaType::Blue, 6),
+            (ALICE, ManaType::Green, 6),
+            (ALICE, ManaType::Colourless, 8),
+        ],
+    );
+
+    // (a) `third from the top` places CardId(2) at exact 0-based index 2: [12, 13, 2, 14]
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 1).id(),
+            target: Some(TargetRef::Object(object(&game, 2).id())),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    let bob_lib: Vec<CardId> = game
+        .execution()
+        .window()
+        .cards()
+        .library(BOB)
+        .iter()
+        .filter_map(|id| game.execution().window().cards().get(*id)?.card_id())
+        .collect();
+    assert_eq!(
+        &bob_lib[..4],
+        &[CardId(12), CardId(13), CardId(2), CardId(14)],
+        "`third from the top` must place CardId(2) at 0-based index 2 (not index 3)"
+    );
+
+    // (b) CR 603.3d ExchangeControl trigger with 0 opponent creatures resolves cleanly without softlock.
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 6).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Blue, 1), (ManaType::Colourless, 2)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 6).zone(),
+        ObjectZone::Battlefield,
+        "Swap Entry creature must enter cleanly without softlocking when no legal pair exists"
+    );
+    assert!(
+        game.pending_decision().is_none(),
+        "CR 603.3d must remove unfulfillable 2-target trigger without prompting"
+    );
+
+    // (c) `You may play cards from the top of your library`: rejects buried CardId(8), casts top Bear CardId(9).
+    assert!(
+        game.advance(GameInput {
+            basis: game.basis().clone(),
+            actor: ALICE,
+            command: GameCommand::CastWithResources {
+                spell: object(&game, 8).id(),
+                target: None,
+                payment: CastingPayment {
+                    mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                    ..Default::default()
+                },
+            },
+        })
+        .is_err(),
+        "`play cards from the top of your library` must reject casting a buried library card"
+    );
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 9).id(),
+            target: None,
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        object(&game, 9).zone(),
+        ObjectZone::Battlefield,
+        "`play cards from the top of your library` must allow casting a creature spell from top of library"
+    );
+
+    // (d) StackTargetKind::FilteredAbility LKI fallback: Bob activates `{T}, Sacrifice ~: Draw a card`
+    //     on his artifact (artifact moves to graveyard as cost!), then Alice counters it with Green Slime spell.
+    let bob_hand_before = hand_count(&game, BOB);
+    let sac_ab = first_activated_id(&game, 4);
+    game = advance(&game, ALICE, GameCommand::Pass).into_state();
+    game = advance(
+        &game,
+        BOB,
+        GameCommand::ActivateUntargetedAbility {
+            source: object(&game, 4).id(),
+            ability: sac_ab,
+            payment: None,
+        },
+    )
+    .into_state();
+    assert_eq!(
+        object(&game, 4).zone(),
+        ObjectZone::Graveyard(BOB),
+        "Artifact must already be in graveyard after paying sacrifice cost"
+    );
+    let ability_entry_id = game
+        .execution()
+        .window()
+        .entries()
+        .last()
+        .expect("activated ability on stack")
+        .id();
+    game = advance(&game, BOB, GameCommand::Pass).into_state();
+    game = advance(
+        &game,
+        ALICE,
+        GameCommand::CastWithResources {
+            spell: object(&game, 3).id(),
+            target: Some(TargetRef::Stack(ability_entry_id)),
+            payment: CastingPayment {
+                mana: pay_mana(&[(ManaType::Green, 1), (ManaType::Colourless, 1)]),
+                ..Default::default()
+            },
+        },
+    )
+    .into_state();
+    game = resolve_top(&game);
+    assert_eq!(
+        hand_count(&game, BOB),
+        bob_hand_before,
+        "Artifact ability counter must counter the sacrificed artifact's ability via LKI (Bob draws 0)"
+    );
+}

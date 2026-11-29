@@ -1232,7 +1232,8 @@ impl EffectWindow {
                             .to_usize()
                             .unwrap_or(0);
                         nth_offset = Some(offset);
-                        let offset_u8 = u8::try_from(offset).unwrap_or(u8::MAX);
+                        // NthFromTop is 1-based (1 = top); LibraryFromTop / FromTop are 0-based.
+                        let offset_u8 = u8::try_from(offset.saturating_sub(1)).unwrap_or(u8::MAX);
                         (
                             ObjectDestination::LibraryFromTop(offset_u8),
                             LibraryPlacement::FromTop(offset_u8),

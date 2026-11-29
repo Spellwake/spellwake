@@ -5588,10 +5588,38 @@ impl EffectWindow {
                         .and_then(|c| self.execution_bindings(c.entry))
                         .and_then(|b| b.trigger.as_ref())
                         && let [member] = binding.causes.members()
-                        && let crate::occurrence::TriggerRelated::ZoneChange { before, .. } =
-                            &member.related
                     {
-                        return Ok(before.spell_x.clone().unwrap_or_else(|| 0.into()));
+                        match &member.related {
+                            crate::occurrence::TriggerRelated::ZoneChange { before, .. } => {
+                                return Ok(before.spell_x.clone().unwrap_or_else(|| 0.into()));
+                            }
+                            crate::occurrence::TriggerRelated::SpellCast(cast) => {
+                                let x = cast
+                                    .spell()
+                                    .spell_x
+                                    .clone()
+                                    .or_else(|| {
+                                        self.characteristics
+                                            .cast_summaries
+                                            .get(&cast.spell().object.id())
+                                            .and_then(|s| s.chosen_x.clone())
+                                    })
+                                    .or_else(|| {
+                                        self.window
+                                            .entries()
+                                            .iter()
+                                            .find(|e| e.id() == cast.entry())
+                                            .and_then(|e| e.chosen_x().cloned())
+                                    });
+                                return Ok(x.unwrap_or_else(|| 0.into()));
+                            }
+                            crate::occurrence::TriggerRelated::ReflexiveTrigger {
+                                chosen_x: Some(x),
+                            } => {
+                                return Ok(x.clone());
+                            }
+                            _ => {}
+                        }
                     }
                     Ok(0.into())
                 }

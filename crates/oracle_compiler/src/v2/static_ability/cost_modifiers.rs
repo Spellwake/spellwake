@@ -172,7 +172,7 @@ pub(super) fn parse_cost_modifier(
                 any_spell: true,
                 ..Default::default()
             },
-            nth_spell.is_none(),
+            self_only && nth_spell.is_none(),
         )
     } else if ts.eat_phrase(&["those", "spells"]) {
         (

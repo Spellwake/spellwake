@@ -4473,7 +4473,7 @@ pub(crate) fn selector_matches_attacking_chosen_player(
 pub(crate) fn apply_granted_static_to_object(
     object: &mut ObjectCharacteristics,
     ability: &super::StaticContinuousAbility,
-) {
+) -> super::StaticAbilityId {
     let seq = u64::try_from(object.printed_text.additional_battlefield_abilities.len())
         .unwrap_or(u64::MAX - 1)
         .saturating_add(1);
@@ -4483,6 +4483,7 @@ pub(crate) fn apply_granted_static_to_object(
         .additional_battlefield_abilities
         .push(ability.clone().with_component_id(gid));
     object.abilities.additional_battlefield_abilities.push(gid);
+    gid
 }
 
 // Wired by evaluation.rs during parent integration.

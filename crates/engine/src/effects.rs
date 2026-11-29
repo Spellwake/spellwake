@@ -1703,6 +1703,8 @@ struct SacrificedManaSource {
     was_treasure: bool,
     was_creature: bool,
     names: spellwake_contracts::names::ObjectNames,
+    spend_effect: Option<crate::mana::ManaSpendEffect>,
+    source_appearance: Option<Box<crate::occurrence::SupportedAppearance>>,
 }
 
 /// One payload owner for instruction bodies and ordinary original permanent
@@ -1734,6 +1736,8 @@ struct InstructionPayload {
     granting_damage_source: Option<Box<DamageSource>>,
     sacrificed_creature_subtypes: BTreeSet<CreatureTypeId>,
     sacrificed_lki: Option<Box<crate::characteristics::ObjectCharacteristics>>,
+    /// Last-known characteristics of an activated ability's source at activation time (CR 113.7a).
+    source_lki: Option<Box<crate::characteristics::ObjectCharacteristics>>,
     paid_creature_taps: usize,
     paid_named_counters: Option<RulesInteger>,
     paid_energy: Option<RulesInteger>,
@@ -1843,6 +1847,7 @@ impl StackPayload {
             granting_damage_source: None,
             sacrificed_creature_subtypes: BTreeSet::new(),
             sacrificed_lki: None,
+            source_lki: None,
             paid_creature_taps: 0,
             paid_named_counters: None,
             paid_energy: None,
@@ -3524,6 +3529,7 @@ impl EffectWindow {
                     granting_damage_source: None,
                     sacrificed_creature_subtypes: BTreeSet::new(),
                     sacrificed_lki: None,
+                    source_lki: None,
                     paid_creature_taps: 0,
                     paid_named_counters: None,
                     paid_energy: None,
@@ -6919,7 +6925,8 @@ impl EffectWindow {
             .or_else(|| {
                 self.floating_mana
                     .spell_entry_riot
-                    .contains_key(&object)
+                    .get(&object)
+                    .is_some_and(|&count| count > 0)
                     .then_some(EntryTap::Riot)
             })
         else {
@@ -7460,6 +7467,29 @@ impl EffectWindow {
                 target: choice.id,
                 legal,
             });
+        }
+        if let Some(body) = self.payloads.get(&entry.id()).and_then(StackPayload::body)
+            && (body.targets_must_differ_in_controller || body.targets_must_share_card_type)
+        {
+            let chosen: Vec<TargetRef> = entry
+                .targets()
+                .targets()
+                .iter()
+                .map(|bound| bound.choice().target)
+                .collect();
+            // CR 608.2b: if all targets remain individually legal but their relational
+            // constraint (shared card type or differing controllers) is now violated,
+            // both targets are illegal so the spell or ability fails to resolve cleanly.
+            if chosen.len() >= 2
+                && checks.iter().all(|check| check.legal)
+                && self
+                    .validate_multi_target_constraints(body, &chosen, &current)
+                    .is_err()
+            {
+                for check in &mut checks {
+                    check.legal = false;
+                }
+            }
         }
         next.window =
             next.window
@@ -8169,7 +8199,7 @@ impl EffectWindow {
             .ok_or(EffectError::InconsistentProgram)?;
         Ok(())
     }
-    fn copy_resolution_frame(&self) -> Result<CopyResolution, EffectError> {
+    pub(in crate::effects) fn copy_resolution_frame(&self) -> Result<CopyResolution, EffectError> {
         let entry = self.window.resolving().ok_or(EffectError::WrongPhase)?;
         let original = if matches!(
             self.current_instruction()?,
@@ -8180,8 +8210,17 @@ impl EffectWindow {
         } else if matches!(
             self.current_instruction()?,
             Instruction::StackOp(spec)
-                if matches!(spec.op, crate::toolbox::StackOpKind::CopyOnCast(_))
-        ) {
+                if matches!(
+                    spec.op,
+                    crate::toolbox::StackOpKind::CopyOnCast(_)
+                        | crate::toolbox::StackOpKind::Copy {
+                            interactive_retarget: true,
+                            ability_mode: false,
+                            ..
+                        }
+                )
+        ) && self.copying_original(entry.id()).is_some()
+        {
             self.copying_original(entry.id())
                 .ok_or(EffectError::WrongResolutionFrame)?
         } else if matches!(
@@ -11401,15 +11440,12 @@ impl EffectWindow {
                         if ability.id() != id {
                             return false;
                         }
-                        let source_id = match ability.kind() {
-                            StackKind::ActivatedAbility { source } if !triggered_only => {
-                                source.id()
-                            }
-                            StackKind::TriggeredAbility { source } if !activated_only => {
-                                source.id()
-                            }
+                        let source_obj = match ability.kind() {
+                            StackKind::ActivatedAbility { source } if !triggered_only => source,
+                            StackKind::TriggeredAbility { source } if !activated_only => source,
                             _ => return false,
                         };
+                        let source_id = source_obj.id();
                         if single_target_only && ability.targets().targets().len() != 1 {
                             return false;
                         }
@@ -11432,11 +11468,43 @@ impl EffectWindow {
                         }
                         if let Some(src_filter) = source_filter {
                             let excluded = BTreeSet::new();
-                            if !evaluated.get(source_id).is_some_and(|obj| {
+                            // CR 113.7a / CR 400.7: if the ability's source already left its zone
+                            // (e.g. sacrificed as activation cost or destroyed in response), match
+                            // against last-known information instead of failing.
+                            let source_matches = if let Some(obj) = evaluated.get(source_id) {
                                 self.matches_object_filter_with_source(
                                     src_filter, obj, controller, source, &excluded, evaluated,
                                 )
-                            }) {
+                            } else if let Some(appearance) = self
+                                .departed_reflexive_sources
+                                .get(&source_id)
+                                .or_else(|| {
+                                    self.execution_bindings(ability.id())
+                                        .and_then(|b| b.trigger.as_ref())
+                                        .map(|t| &t.source)
+                                })
+                            {
+                                let snap = self.snapshot_from_appearance(appearance);
+                                self.snapshot_matches_filter(&snap, src_filter, controller, source.id)
+                            } else if let Some(StackPayload::Instructions(payload)) =
+                                self.payloads.get(&ability.id())
+                                && let Some(lki) = payload.source_lki.as_deref()
+                            {
+                                self.matches_object_filter_with_source(
+                                    src_filter, lki, controller, source, &excluded, evaluated,
+                                )
+                            } else if let Some(program) = source_obj
+                                .card_id()
+                                .and_then(|cid| self.programs.get(&cid))
+                            {
+                                let snap = Self::snapshot_from_program(source_obj, program);
+                                self.snapshot_matches_filter(
+                                    &snap, src_filter, controller, source.id,
+                                )
+                            } else {
+                                false
+                            };
+                            if !source_matches {
                                 return false;
                             }
                         }

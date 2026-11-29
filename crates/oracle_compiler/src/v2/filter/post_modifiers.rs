@@ -1085,9 +1085,7 @@ pub(super) fn parse_filter_post_modifiers(
                     || src_flt.color_arity.is_some())
             {
                 flt.predicates
-                    .push(FilterPredicate::TargetsSubject(Box::new(
-                        SubjectRef::Group(Box::new(src_flt)),
-                    )));
+                    .push(FilterPredicate::FromSource(Box::new(src_flt)));
                 continue;
             }
             ts.restore(fcp);

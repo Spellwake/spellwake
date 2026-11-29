@@ -2685,34 +2685,20 @@ fn parse_static_core_inner(
                     && filter.zones.len() <= 1
                 {
                     let f1_end = ts.pos;
-                    let mut zones: Vec<(crate::v2::ir::ZoneRef, bool)> = filter
-                        .zones
-                        .drain(..)
-                        .map(|z| {
-                            (
-                                z,
-                                player_rules::zone_slice_is_top_of_library(
-                                    z,
-                                    &ts.tokens[f1_start..f1_end],
-                                ),
-                            )
-                        })
-                        .collect();
+                    let mut zones =
+                        player_rules::drain_zones_with_top(ts, &mut filter, f1_start, f1_end);
+                    let mut zones_conflict = false;
                     let or_cp = ts.checkpoint();
                     if ts.eat_phrase(&["or", "cast"]) || ts.eat_phrase(&["and", "cast"]) {
                         let f2_start = ts.pos;
                         if let Ok(mut f2) = try_parse(ts, parse_object_filter) {
                             let f2_end = ts.pos;
+                            let f2_zones =
+                                player_rules::drain_zones_with_top(ts, &mut f2, f2_start, f2_end);
                             if zones.is_empty() {
-                                zones.extend(f2.zones.drain(..).map(|z| {
-                                    (
-                                        z,
-                                        player_rules::zone_slice_is_top_of_library(
-                                            z,
-                                            &ts.tokens[f2_start..f2_end],
-                                        ),
-                                    )
-                                }));
+                                zones = f2_zones;
+                            } else if !f2_zones.is_empty() && f2_zones != zones {
+                                zones_conflict = true;
                             }
                             filter = ObjectFilter {
                                 predicates: vec![FilterPredicate::AnyOf(vec![filter, f2])],
@@ -2722,76 +2708,92 @@ fn parse_static_core_inner(
                             ts.restore(or_cp);
                         }
                     }
-                    if zones.is_empty() && ts.eat_word("from") {
-                        if ts.eat_word("among") {
-                            let _ = ts.eat_word("the");
-                            if let Ok(mut among_flt) = try_parse(ts, parse_object_filter) {
-                                let z = among_flt.zones.pop().unwrap_or(crate::v2::ir::ZoneRef {
-                                    zone: crate::v2::ir::ZoneKind::Exile,
-                                    owner: crate::v2::ir::ZoneOwner::Default,
-                                });
-                                if filter.owner.is_none() {
-                                    filter.owner = among_flt.owner;
+                    if !zones_conflict {
+                        if zones.is_empty() && ts.eat_word("from") {
+                            if ts.eat_word("among") {
+                                let _ = ts.eat_word("the");
+                                let a_start = ts.pos;
+                                if let Ok(mut among_flt) = try_parse(ts, parse_object_filter) {
+                                    let a_end = ts.pos;
+                                    let among_zones = if among_flt.zones.is_empty() {
+                                        vec![(
+                                            crate::v2::ir::ZoneRef {
+                                                zone: crate::v2::ir::ZoneKind::Exile,
+                                                owner: crate::v2::ir::ZoneOwner::Default,
+                                            },
+                                            false,
+                                        )]
+                                    } else {
+                                        player_rules::drain_zones_with_top(
+                                            ts,
+                                            &mut among_flt,
+                                            a_start,
+                                            a_end,
+                                        )
+                                    };
+                                    if filter.owner.is_none() {
+                                        filter.owner = among_flt.owner;
+                                    }
+                                    if filter.controller.is_none() {
+                                        filter.controller = among_flt.controller;
+                                    }
+                                    filter.flags = filter.flags.union(among_flt.flags);
+                                    filter.predicates.extend(among_flt.predicates);
+                                    zones.extend(among_zones);
                                 }
-                                if filter.controller.is_none() {
-                                    filter.controller = among_flt.controller;
+                            } else if let Ok(zlist) =
+                                try_parse(ts, player_rules::parse_zone_list_with_top)
+                            {
+                                zones.extend(zlist);
+                            }
+                        }
+                        if !zones.is_empty() {
+                            while ts.eat_word("or") {
+                                let oz_cp = ts.checkpoint();
+                                let _ = ts.eat_word("from");
+                                let top_only = ts.eat_phrase(&["the", "top", "of"]);
+                                if let Ok(z2) = try_parse(ts, parse_zone_ref) {
+                                    zones.push((z2, top_only));
+                                } else {
+                                    ts.restore(oz_cp);
+                                    break;
                                 }
-                                filter.flags = filter.flags.union(among_flt.flags);
-                                filter.predicates.extend(among_flt.predicates);
-                                zones.push((z, false));
-                            }
-                        } else if let Ok(zlist) =
-                            try_parse(ts, player_rules::parse_zone_list_with_top)
-                        {
-                            zones.extend(zlist);
-                        }
-                    }
-                    if !zones.is_empty() {
-                        while ts.eat_word("or") {
-                            let oz_cp = ts.checkpoint();
-                            let _ = ts.eat_word("from");
-                            let top_only = ts.eat_phrase(&["the", "top", "of"]);
-                            if let Ok(z2) = try_parse(ts, parse_zone_ref) {
-                                zones.push((z2, top_only));
-                            } else {
-                                ts.restore(oz_cp);
-                                break;
                             }
                         }
+                        let _ = ts.eat_phrase(&["this", "turn"]);
+                        let free = ts.eat_phrase(&["without", "paying", "its", "mana", "cost"])
+                            || ts.eat_phrase(&["without", "paying", "their", "mana", "costs"]);
+                        let alt_cost = if !free && ts.eat_word("by") {
+                            let costs = opt(ts, parse_cost_list);
+                            let _ = ts.eat_in_addition_to_other_costs()
+                                || ts.eat_any_phrase(&[
+                                    &["rather", "than", "paying", "its", "mana", "cost"],
+                                    &["rather", "than", "paying", "their", "mana", "costs"],
+                                ]);
+                            costs
+                        } else {
+                            None
+                        };
+                        let _ = ts.eat_phrase(&["rather", "than", "paying", "its", "mana", "cost"]);
+                        let extra_cond = if ts.eat_word("if") {
+                            opt(ts, parse_static_condition)
+                        } else {
+                            None
+                        };
+                        let merged = merge_cond(condition, extra_cond);
+                        let spend_as_any_color = eat_spend_any_color_to_cast_tail(ts);
+                        let mode = CastPermissionMode::OncePerTurn { free, alt_cost };
+                        return Ok(StaticAbility::ZoneCastPermissionExt {
+                            player: PlayerRef::You,
+                            filter: Some(filter),
+                            zones,
+                            mode,
+                            spend_as_any_color,
+                            mana_source_filter: None,
+                            on_cast_rider: None,
+                            condition: merged,
+                        });
                     }
-                    let _ = ts.eat_phrase(&["this", "turn"]);
-                    let free = ts.eat_phrase(&["without", "paying", "its", "mana", "cost"])
-                        || ts.eat_phrase(&["without", "paying", "their", "mana", "costs"]);
-                    let alt_cost = if !free && ts.eat_word("by") {
-                        let costs = opt(ts, parse_cost_list);
-                        let _ = ts.eat_in_addition_to_other_costs()
-                            || ts.eat_any_phrase(&[
-                                &["rather", "than", "paying", "its", "mana", "cost"],
-                                &["rather", "than", "paying", "their", "mana", "costs"],
-                            ]);
-                        costs
-                    } else {
-                        None
-                    };
-                    let _ = ts.eat_phrase(&["rather", "than", "paying", "its", "mana", "cost"]);
-                    let extra_cond = if ts.eat_word("if") {
-                        opt(ts, parse_static_condition)
-                    } else {
-                        None
-                    };
-                    let merged = merge_cond(condition, extra_cond);
-                    let spend_as_any_color = eat_spend_any_color_to_cast_tail(ts);
-                    let mode = CastPermissionMode::OncePerTurn { free, alt_cost };
-                    return Ok(StaticAbility::ZoneCastPermissionExt {
-                        player: PlayerRef::You,
-                        filter: Some(filter),
-                        zones,
-                        mode,
-                        spend_as_any_color,
-                        mana_source_filter: None,
-                        on_cast_rider: None,
-                        condition: merged,
-                    });
                 }
             }
         }

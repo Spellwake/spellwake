@@ -146,7 +146,7 @@ impl LibraryOrderPos {
             LibraryPlacement::Bottom => Self::Bottom,
             LibraryPlacement::BottomRandom => Self::BottomRandom,
             LibraryPlacement::FromTop(offset) => Self::NthFromTop(Box::new(ValueExpr::literal(
-                spellwake_contracts::RulesInteger::from_usize(usize::from(offset)),
+                RulesInteger::from(i64::from(offset) + 1),
             ))),
             LibraryPlacement::ChoiceTopOrBottom { chooser } => Self::ChoiceTopOrBottom {
                 chooser: Box::new(PlayerSelector::Resolving(chooser)),

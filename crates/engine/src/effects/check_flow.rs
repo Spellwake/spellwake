@@ -1069,6 +1069,27 @@ impl EffectWindow {
         {
             return Ok(None);
         }
+        if (body.targets_must_differ_in_controller || body.targets_must_share_card_type)
+            && per_clause.len() == 2
+        {
+            let evaluated = self.evaluated_characteristics()?;
+            let mut found_pair = false;
+            'pair_check: for &a in &per_clause[0] {
+                for &b in &per_clause[1] {
+                    if a != b
+                        && self
+                            .validate_multi_target_constraints(body, &[a, b], &evaluated)
+                            .is_ok()
+                    {
+                        found_pair = true;
+                        break 'pair_check;
+                    }
+                }
+            }
+            if !found_pair {
+                return Ok(None);
+            }
+        }
         let union: Vec<TargetRef> = per_clause
             .into_iter()
             .flatten()
@@ -1168,7 +1189,11 @@ impl EffectWindow {
             } else {
                 Vec::new()
             };
-            if !target_required || targets.len() >= bounds.map_or(1, |(minimum, _)| minimum) {
+            let min_targets = bounds.map_or(1, |(minimum, _)| minimum);
+            let pair_ok = !target_required
+                || min_targets < 2
+                || self.has_legal_multi_target_pair(body, &targets)?;
+            if (!target_required || targets.len() >= min_targets) && pair_ok {
                 modes.push(crate::occurrence::TriggerModeOption {
                     index: mode_idx,
                     multiple: bounds
@@ -1233,6 +1258,29 @@ impl EffectWindow {
             .or_else(|| body.ordered_any_target_bounds())
     }
 
+    fn has_legal_multi_target_pair(
+        &self,
+        body: &ExecutableBody,
+        domain: &[TargetRef],
+    ) -> Result<bool, EffectError> {
+        if !body.targets_must_differ_in_controller && !body.targets_must_share_card_type {
+            return Ok(true);
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        for (i, &a) in domain.iter().enumerate() {
+            for &b in &domain[i + 1..] {
+                if a != b
+                    && self
+                        .validate_multi_target_constraints(body, &[a, b], &evaluated)
+                        .is_ok()
+                {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     fn current_trigger_target(&self) -> Result<TriggerTargetChoice, EffectError> {
         let placement = self
             .pending_trigger_placement()?
@@ -1281,7 +1329,11 @@ impl EffectWindow {
         } else {
             let domain = self.trigger_target_domain(body, placement.controller, source)?;
             let bounds = self.trigger_effective_target_bounds(body, placement.instance);
-            if domain.len() < bounds.map_or(1, |(min, _)| min) || body.target == BodyTarget::None {
+            let min_targets = bounds.map_or(1, |(min, _)| min);
+            if domain.len() < min_targets
+                || body.target == BodyTarget::None
+                || (min_targets >= 2 && !self.has_legal_multi_target_pair(body, &domain)?)
+            {
                 return Ok(None);
             }
             (domain, bounds)
@@ -1868,13 +1920,15 @@ impl EffectWindow {
                 self.trigger_fixed_clause_domains(&waiting.body, waiting.controller, None)?
                     .is_some()
             } else {
-                self.trigger_target_domain(&waiting.body, waiting.controller, None)?
-                    .len()
-                    >= waiting
-                        .body
-                        .permanent_target_bounds()
-                        .or_else(|| waiting.body.ordered_any_target_bounds())
-                        .map_or(1, |(min, _)| min)
+                let domain = self.trigger_target_domain(&waiting.body, waiting.controller, None)?;
+                let min_targets = waiting
+                    .body
+                    .permanent_target_bounds()
+                    .or_else(|| waiting.body.ordered_any_target_bounds())
+                    .map_or(1, |(min, _)| min);
+                domain.len() >= min_targets
+                    && (min_targets < 2
+                        || self.has_legal_multi_target_pair(&waiting.body, &domain)?)
             };
             if !emblem_has_legal_choice {
                 self.window = self
@@ -2001,11 +2055,16 @@ impl EffectWindow {
         } else if waiting.body.target == BodyTarget::None {
             return self.finish_trigger_placement(placement, None, append);
         } else {
-            self.trigger_target_domain(&waiting.body, placement.controller, Some(&waiting.source))?
-                .len()
-                >= self
-                    .trigger_effective_target_bounds(&waiting.body, placement.instance)
-                    .map_or(1, |(min, _)| min)
+            let domain = self.trigger_target_domain(
+                &waiting.body,
+                placement.controller,
+                Some(&waiting.source),
+            )?;
+            let min_targets = self
+                .trigger_effective_target_bounds(&waiting.body, placement.instance)
+                .map_or(1, |(min, _)| min);
+            domain.len() >= min_targets
+                && (min_targets < 2 || self.has_legal_multi_target_pair(&waiting.body, &domain)?)
         };
         if !has_legal_choice {
             self.window = self

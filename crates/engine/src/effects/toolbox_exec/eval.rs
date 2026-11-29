@@ -167,14 +167,122 @@ impl EffectWindow {
                 .map(|c| c.defined.mana_value.clone())
                 .unwrap_or_else(|| RulesInteger::from(0)),
             card_types: chars.map(|c| c.current_types.clone()).unwrap_or_default(),
+            supertypes: chars
+                .map(|c| c.current_supertypes.clone())
+                .unwrap_or_default(),
             colors: chars
                 .map(|c| colors_to_mask(&c.current_colors))
                 .unwrap_or(ColorMask::EMPTY),
             subtypes: chars
                 .map(|c| c.current_creature_subtypes.clone())
                 .unwrap_or_default(),
+            land_subtypes: chars
+                .map(|c| c.current_land_subtypes.clone())
+                .unwrap_or_default(),
+            artifact_subtypes: chars
+                .map(|c| c.current_artifact_subtypes.clone())
+                .unwrap_or_default(),
+            enchantment_subtypes: chars
+                .map(|c| c.current_enchantment_subtypes.clone())
+                .unwrap_or_default(),
+            planeswalker_subtypes: chars
+                .map(|c| c.current_planeswalker_subtypes.clone())
+                .unwrap_or_default(),
+            spell_subtypes: chars
+                .map(|c| c.current_spell_subtypes.clone())
+                .unwrap_or_default(),
+            keywords: chars.map(|c| c.keywords.clone()).unwrap_or_default(),
+            tapped: obj.tapped(),
             counters,
         })
+    }
+
+    /// Build an LKI [`ObjectSnapshot`] from a retained [`crate::occurrence::SupportedAppearance`].
+    pub(in crate::effects) fn snapshot_from_appearance(
+        &self,
+        appearance: &crate::occurrence::SupportedAppearance,
+    ) -> ObjectSnapshot {
+        let mana_value = appearance
+            .object
+            .card_id()
+            .and_then(|cid| self.programs.get(&cid))
+            .map(crate::program::Program::mana_value)
+            .unwrap_or_else(|| RulesInteger::from(0));
+        ObjectSnapshot {
+            object: appearance.object.id(),
+            card: appearance.object.card_id(),
+            owner: appearance.object.owner(),
+            controller: appearance
+                .object
+                .controller()
+                .unwrap_or_else(|| appearance.object.owner()),
+            zone: appearance.object.zone(),
+            power: appearance
+                .current_power_toughness
+                .as_ref()
+                .map(|pt| pt.power.clone()),
+            toughness: appearance
+                .current_power_toughness
+                .as_ref()
+                .map(|pt| pt.toughness.clone()),
+            mana_value,
+            card_types: appearance.types.clone(),
+            supertypes: appearance.current_supertypes.clone(),
+            colors: colors_to_mask(&appearance.colors),
+            subtypes: appearance.creature_subtypes.clone(),
+            land_subtypes: appearance.land_subtypes.clone(),
+            artifact_subtypes: appearance.artifact_subtypes.clone(),
+            enchantment_subtypes: appearance.enchantment_subtypes.clone(),
+            planeswalker_subtypes: appearance.planeswalker_subtypes.clone(),
+            spell_subtypes: appearance.spell_subtypes.clone(),
+            keywords: appearance.keywords.clone(),
+            tapped: appearance.object.tapped(),
+            counters: appearance
+                .battlefield_all_counters
+                .clone()
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Build a printed-characteristics fallback [`ObjectSnapshot`] from a `GameObject` and its `Program`.
+    pub(in crate::effects) fn snapshot_from_program(
+        obj: &crate::object_identity::GameObject,
+        program: &crate::program::Program,
+    ) -> ObjectSnapshot {
+        let baseline_pt = program
+            .permanent()
+            .and_then(|p| p.printed_pt.as_ref())
+            .map(crate::characteristics::PrintedPowerToughness::baseline);
+        let colors = if program
+            .printed_keywords
+            .contains(&crate::characteristics::KeywordAbility::Devoid)
+        {
+            ColorMask::EMPTY
+        } else {
+            colors_to_mask(&program.defined_colors())
+        };
+        ObjectSnapshot {
+            object: obj.id(),
+            card: obj.card_id(),
+            owner: obj.owner(),
+            controller: obj.controller().unwrap_or_else(|| obj.owner()),
+            zone: obj.zone(),
+            power: baseline_pt.as_ref().map(|pt| pt.power.clone()),
+            toughness: baseline_pt.as_ref().map(|pt| pt.toughness.clone()),
+            mana_value: program.mana_value(),
+            card_types: program.card_types.clone(),
+            supertypes: program.supertypes.clone(),
+            colors,
+            subtypes: program.creature_subtypes.clone(),
+            land_subtypes: program.land_subtypes.clone(),
+            artifact_subtypes: program.artifact_subtypes.clone(),
+            enchantment_subtypes: program.enchantment_subtypes.clone(),
+            planeswalker_subtypes: program.planeswalker_subtypes.clone(),
+            spell_subtypes: program.spell_subtypes.clone(),
+            keywords: program.printed_keywords.clone(),
+            tapped: obj.tapped(),
+            counters: BTreeMap::new(),
+        }
     }
 
     /// Match an LKI [`ObjectSnapshot`] against an [`ObjectFilter`] when the object is no
@@ -191,11 +299,6 @@ impl EffectWindow {
             SubtypeFilter, ToughnessFilter,
         };
         let colors = mask_to_colors(snap.colors);
-        let empty_lands = BTreeSet::new();
-        let empty_artifacts = BTreeSet::new();
-        let empty_enchantments = BTreeSet::new();
-        let empty_planeswalkers = BTreeSet::new();
-        let empty_spells = BTreeSet::new();
         let has_any_counter = snap.counters.values().any(RulesInteger::is_positive);
         let is_even = |v: &RulesInteger| v.to_usize().is_some_and(|n| n.is_multiple_of(2));
 
@@ -203,6 +306,41 @@ impl EffectWindow {
             if !c.any_types.matches_any(&snap.card_types)
                 || !c.required_types.matches_all(&snap.card_types)
                 || !c.forbidden_types.matches_none(&snap.card_types)
+            {
+                return false;
+            }
+            if !c.required_supertypes.matches_all(&snap.supertypes)
+                || !c.forbidden_supertypes.matches_none(&snap.supertypes)
+            {
+                return false;
+            }
+            let is_historic = snap
+                .card_types
+                .contains(&crate::characteristics::CardType::Artifact)
+                || snap
+                    .supertypes
+                    .contains(&crate::program::Supertype::Legendary)
+                || snap
+                    .enchantment_subtypes
+                    .contains(&crate::program::EnchantmentSubtype::Saga);
+            if c.flags.contains(ObjectFilterFlags::HISTORIC) && !is_historic {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::NON_HISTORIC) && is_historic {
+                return false;
+            }
+            if let Some(expected_tapped) = c.tapped
+                && snap.tapped != Some(expected_tapped)
+            {
+                return false;
+            }
+            if let Some(keyword) = c.keyword
+                && !snap.keywords.contains(&keyword)
+            {
+                return false;
+            }
+            if let Some(keyword) = c.forbidden_keyword
+                && snap.keywords.contains(&keyword)
             {
                 return false;
             }
@@ -240,11 +378,11 @@ impl EffectWindow {
                 other => {
                     if let Some(matched) = other.matches_sets(
                         &snap.subtypes,
-                        &empty_lands,
-                        &empty_artifacts,
-                        &empty_enchantments,
-                        &empty_planeswalkers,
-                        &empty_spells,
+                        &snap.land_subtypes,
+                        &snap.artifact_subtypes,
+                        &snap.enchantment_subtypes,
+                        &snap.planeswalker_subtypes,
+                        &snap.spell_subtypes,
                         false,
                     ) && !matched
                     {

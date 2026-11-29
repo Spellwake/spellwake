@@ -11445,25 +11445,19 @@ fn extract_hexproof_qualities_from_branch(
     let mut effective_colors = flt.any_colors;
     let matching_color_source_pred = match flt.predicates.as_slice() {
         [] => false,
-        [v2::FilterPredicate::TargetsSubject(subj)]
+        [v2::FilterPredicate::FromSource(src)]
             if flt.all_types.is_empty()
                 && flt.any_types.is_empty()
                 && flt.subtypes.is_empty()
                 && flt.color_arity.is_none()
                 && !flt.any_permanent
-                && !flt.any_card =>
+                && !flt.any_card
+                && !src.any_colors.is_empty()
+                && (flt.any_colors.is_empty() || flt.any_colors == src.any_colors)
+                && is_plain_color_source_filter(src, src.any_colors) =>
         {
-            match subj.as_ref() {
-                v2::SubjectRef::Group(src)
-                    if !src.any_colors.is_empty()
-                        && (flt.any_colors.is_empty() || flt.any_colors == src.any_colors)
-                        && is_plain_color_source_filter(src, src.any_colors) =>
-                {
-                    effective_colors = src.any_colors;
-                    true
-                }
-                _ => return None,
-            }
+            effective_colors = src.any_colors;
+            true
         }
         _ => return None,
     };
@@ -11603,16 +11597,14 @@ fn extract_plain_colored_spell_or_ability_branch(
     }
     let colors = match flt.predicates.as_slice() {
         [] if !flt.any_colors.is_empty() => flt.any_colors,
-        [v2::FilterPredicate::TargetsSubject(subj)] if flt.is_ability => match subj.as_ref() {
-            v2::SubjectRef::Group(src)
-                if !src.any_colors.is_empty()
-                    && (flt.any_colors.is_empty() || flt.any_colors == src.any_colors)
-                    && is_plain_color_source_filter(src, src.any_colors) =>
-            {
-                src.any_colors
-            }
-            _ => return None,
-        },
+        [v2::FilterPredicate::FromSource(src)]
+            if flt.is_ability
+                && !src.any_colors.is_empty()
+                && (flt.any_colors.is_empty() || flt.any_colors == src.any_colors)
+                && is_plain_color_source_filter(src, src.any_colors) =>
+        {
+            src.any_colors
+        }
         _ => return None,
     };
     Some((flt.any_spell, flt.is_ability, colors))
@@ -11684,17 +11676,15 @@ fn extract_plain_noncolored_spell_or_ability_branch(
     }
     let colors = match flt.predicates.as_slice() {
         [] if !flt.forbidden_colors.is_empty() => flt.forbidden_colors,
-        [v2::FilterPredicate::TargetsSubject(subj)] if flt.is_ability => match subj.as_ref() {
-            v2::SubjectRef::Group(src)
-                if !src.forbidden_colors.is_empty()
-                    && (flt.forbidden_colors.is_empty()
-                        || flt.forbidden_colors == src.forbidden_colors)
-                    && is_plain_noncolor_source_filter(src, src.forbidden_colors) =>
-            {
-                src.forbidden_colors
-            }
-            _ => return None,
-        },
+        [v2::FilterPredicate::FromSource(src)]
+            if flt.is_ability
+                && !src.forbidden_colors.is_empty()
+                && (flt.forbidden_colors.is_empty()
+                    || flt.forbidden_colors == src.forbidden_colors)
+                && is_plain_noncolor_source_filter(src, src.forbidden_colors) =>
+        {
+            src.forbidden_colors
+        }
         _ => return None,
     };
     Some((flt.any_spell, flt.is_ability, colors))
@@ -11900,11 +11890,9 @@ fn lower_cant_be_targeted_by_spec(flt: &v2::ObjectFilter) -> LowerResult<CantBeT
         && flt.flags.is_empty()
         && match flt.predicates.as_slice() {
             [] => true,
-            [v2::FilterPredicate::TargetsSubject(subj)] => matches!(
-                subj.as_ref(),
-                v2::SubjectRef::Group(src)
-                    if is_plain_noncolor_source_filter(src, flt.forbidden_colors)
-            ),
+            [v2::FilterPredicate::FromSource(src)] => {
+                is_plain_noncolor_source_filter(src, flt.forbidden_colors)
+            }
             _ => false,
         }
     {
@@ -11917,7 +11905,7 @@ fn lower_cant_be_targeted_by_spec(flt: &v2::ObjectFilter) -> LowerResult<CantBeT
     let has_other_subtypes = !auras_only && !flt.subtypes.is_empty();
     let matching_color_source_pred = match flt.predicates.as_slice() {
         [] => false,
-        [v2::FilterPredicate::TargetsSubject(subj)]
+        [v2::FilterPredicate::FromSource(src)]
             if !auras_only
                 && flt.any_spell
                 && flt.is_ability
@@ -11926,10 +11914,7 @@ fn lower_cant_be_targeted_by_spec(flt: &v2::ObjectFilter) -> LowerResult<CantBeT
                 && flt.any_types.is_empty()
                 && !flt.any_permanent
                 && !flt.any_card
-                && matches!(
-                    subj.as_ref(),
-                    v2::SubjectRef::Group(src) if is_plain_color_source_filter(src, flt.any_colors)
-                ) =>
+                && is_plain_color_source_filter(src, flt.any_colors) =>
         {
             true
         }

@@ -530,7 +530,9 @@ impl EffectWindow {
                     *entry_riot = entry_riot.saturating_add(1);
                 }
                 ManaSpendEffect::EntryPlusOneCounters { amount, .. } if filter_matches => {
-                    let added = RulesInteger::from(i64::from(amount)).times(&count);
+                    // Each ManaLot represents one mana ability activation; apply once per lot
+                    // even if a mana doubler increased the lot's unit count.
+                    let added = RulesInteger::from(i64::from(amount));
                     let slot = self
                         .floating_mana
                         .spell_entry_plus_one
@@ -544,7 +546,7 @@ impl EffectWindow {
                         .spell_entry_plus_one
                         .entry(object)
                         .or_insert_with(|| 0.into());
-                    *slot = slot.plus(&count);
+                    *slot = slot.plus(&1.into());
                     self.floating_mana
                         .spell_entry_keywords
                         .entry(object)
@@ -570,7 +572,7 @@ impl EffectWindow {
                             ))],
                         )),
                         stack_subject: None,
-                        units: count,
+                        units: 1.into(),
                     });
                 }
                 ManaSpendEffect::CastGainLife { amount, .. } if filter_matches => {
@@ -589,7 +591,7 @@ impl EffectWindow {
                             ))],
                         )),
                         stack_subject: None,
-                        units: count,
+                        units: 1.into(),
                     });
                 }
                 ManaSpendEffect::CastScry { amount, .. } if filter_matches => {
@@ -606,7 +608,7 @@ impl EffectWindow {
                             ))],
                         )),
                         stack_subject: None,
-                        units: count,
+                        units: 1.into(),
                     });
                 }
                 ManaSpendEffect::CastCopySpell(_) if filter_matches => {
@@ -616,15 +618,22 @@ impl EffectWindow {
                         body: Box::new(ExecutableBody::new(
                             crate::program::BodyTarget::None,
                             vec![crate::program::Instruction::StackOp(Box::new(
-                                crate::toolbox::StackOpSpec::copy_stack(
-                                    crate::program::StackCopyTarget::TriggeringSpell,
-                                    crate::program::ValueExpr::Literal(1.into()),
-                                    true,
-                                ),
+                                crate::toolbox::StackOpSpec {
+                                    target: crate::toolbox::StackTargetSelector::CopyTarget(
+                                        crate::program::StackCopyTarget::TriggeringSpell,
+                                    ),
+                                    op: crate::toolbox::StackOpKind::Copy {
+                                        count: crate::program::ValueExpr::Literal(1.into()),
+                                        may_choose_new_targets: true,
+                                        interactive_retarget: true,
+                                        ability_mode: false,
+                                        copy_controller: None,
+                                    },
+                                },
                             ))],
                         )),
                         stack_subject: Some(entry),
-                        units: count,
+                        units: 1.into(),
                     });
                 }
                 ManaSpendEffect::ExileOnResolveLinked(_) if filter_matches => {

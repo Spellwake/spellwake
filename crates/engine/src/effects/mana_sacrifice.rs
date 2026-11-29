@@ -96,6 +96,14 @@ impl EffectWindow {
         let source_view = next
             .current_characteristics(source.id())?
             .ok_or(EffectError::InconsistentProgram)?;
+        let spend_effect = source_view
+            .mana_output(ability)
+            .as_deref()
+            .and_then(crate::mana::ManaOutput::spend_effect_rule)
+            .or_else(|| output.spend_effect_rule());
+        let source_appearance = spend_effect
+            .and_then(|_| before.view().appearance(source.id()))
+            .map(Box::new);
         let was_artifact = source_view.has_type(CardType::Artifact);
         let was_snow = source_view
             .current_supertypes
@@ -113,6 +121,8 @@ impl EffectWindow {
             was_treasure,
             was_creature,
             names,
+            spend_effect,
+            source_appearance,
         };
         let source = next
             .window
@@ -220,16 +230,31 @@ impl EffectWindow {
                 }])
             },
         )?;
-        let (inner, restriction) = match work.output {
-            ManaOutput::Modified {
-                modifier:
-                    crate::mana::ManaOutputModifier::Restrict(
-                        crate::mana::ManaOutputRestriction::Fixed(rule),
-                    ),
-                output,
-            } => (*output, Some(rule)),
-            other => (other, None),
-        };
+        let mut inner = work.output;
+        let mut restriction = None;
+        while let ManaOutput::Modified { modifier, output } = inner {
+            match modifier {
+                crate::mana::ManaOutputModifier::Restrict(
+                    crate::mana::ManaOutputRestriction::Fixed(rule),
+                ) => {
+                    restriction = Some(rule);
+                    inner = *output;
+                }
+                crate::mana::ManaOutputModifier::SpendEffect(effect) => {
+                    if work.source_tap.spend_effect.is_none() {
+                        work.source_tap.spend_effect = Some(effect);
+                    }
+                    inner = *output;
+                }
+                other => {
+                    inner = ManaOutput::Modified {
+                        modifier: other,
+                        output,
+                    };
+                    break;
+                }
+            }
+        }
         match inner {
             ManaOutput::ChooseColor { amount, colors } => {
                 let frame = ManaColorChoice {

@@ -2856,6 +2856,10 @@ pub(crate) fn lower_zone_dest(
                 },
                 (Some(v2::LibraryPosition::Shuffled), None) => LibraryOrderPos::ShuffleInto,
                 (
+                    Some(v2::LibraryPosition::FromTop(0)),
+                    None | Some(v2::LibraryOrder::AnyOrder),
+                ) => LibraryOrderPos::Top,
+                (
                     Some(v2::LibraryPosition::FromTop(offset)),
                     None | Some(v2::LibraryOrder::AnyOrder),
                 ) => LibraryOrderPos::NthFromTop(Box::new(EngineValueExpr::literal(
@@ -3202,8 +3206,7 @@ fn lower_target_object_filter(
             && filter.all_types.is_empty()
             && filter.any_types.is_empty()
             && filter.color_arity.is_none()
-            && let [v2::FilterPredicate::TargetsSubject(subj)] = extra_preds.as_slice()
-            && let v2::SubjectRef::Group(src_flt) = subj.as_ref()
+            && let [v2::FilterPredicate::FromSource(src_flt)] = extra_preds.as_slice()
             && src_flt.zones.is_empty()
             && src_flt.controller.is_none()
             && src_flt.owner.is_none()

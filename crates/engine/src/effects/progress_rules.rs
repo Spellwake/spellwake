@@ -1676,15 +1676,22 @@ impl EffectWindow {
                 })
                 .ok_or(EffectError::InconsistentProgram)?;
             let resolved_step_owner = match step_owner {
-                Some(player) => self
-                    .eval_player_selector_at(
-                        entry.controller(),
-                        Some(entry),
-                        &crate::toolbox::PlayerSelector::Resolving(player),
-                        self.resolution_cursor(),
-                    )?
-                    .into_iter()
-                    .next(),
+                Some(player) => {
+                    let Some(seat) = self
+                        .eval_player_selector_at(
+                            entry.controller(),
+                            Some(entry),
+                            &crate::toolbox::PlayerSelector::Resolving(player),
+                            self.resolution_cursor(),
+                        )?
+                        .into_iter()
+                        .next()
+                    else {
+                        self.advance_instruction()?;
+                        return Ok(StepOutcome::Continue);
+                    };
+                    Some(seat)
+                }
                 None => None,
             };
             let min_turn = skip_current_turn.then(|| self.current_turn_number.saturating_add(1));

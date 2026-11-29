@@ -2366,11 +2366,13 @@ impl StackWindow {
         id: StackEntryId,
         x: RulesInteger,
     ) -> Result<(), StackWindowError> {
-        self.stack
+        let entry = self
+            .stack
             .last_mut()
             .filter(|entry| entry.id == id)
-            .ok_or(StackWindowError::InconsistentStack)?
-            .chosen_x = Some(x);
+            .ok_or(StackWindowError::InconsistentStack)?;
+        entry.cast_summary.chosen_x = Some(x.clone());
+        entry.chosen_x = Some(x);
         Ok(())
     }
     /// Bind X on the currently resolving stack entry (for `Instruction::BindResolutionX`).

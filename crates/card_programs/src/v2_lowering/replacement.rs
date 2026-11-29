@@ -2269,6 +2269,7 @@ fn lower_enter_as_copy(
                     .extend(lower_supertype_set(*supertypes));
             }
             v2::CopyException::SetColor(mask) => {
+                spec.extra_colors.clear();
                 spec.override_colors = Some(lower_color_set(*mask));
             }
             v2::CopyException::SetBasePTAndTypes {
@@ -2323,10 +2324,16 @@ fn lower_enter_as_copy(
                 colors,
                 keep_existing,
             } => {
+                let lowered = lower_color_set(*colors);
                 if *keep_existing {
-                    spec.extra_colors.extend(lower_color_set(*colors));
+                    if let Some(override_set) = &mut spec.override_colors {
+                        override_set.extend(lowered);
+                    } else {
+                        spec.extra_colors.extend(lowered);
+                    }
                 } else {
-                    spec.override_colors = Some(lower_color_set(*colors));
+                    spec.extra_colors.clear();
+                    spec.override_colors = Some(lowered);
                 }
             }
             v2::CopyException::SetBasePTColorsAndTypes {
@@ -2350,10 +2357,16 @@ fn lower_enter_as_copy(
                         return Err(LoweringError::Unsupported("v2:entry-copy-partial-pt"));
                     }
                 }
+                let lowered_colors = lower_color_set(*colors);
                 if *keep_existing_colors {
-                    spec.extra_colors.extend(lower_color_set(*colors));
+                    if let Some(override_set) = &mut spec.override_colors {
+                        override_set.extend(lowered_colors);
+                    } else {
+                        spec.extra_colors.extend(lowered_colors);
+                    }
                 } else {
-                    spec.override_colors = Some(lower_color_set(*colors));
+                    spec.extra_colors.clear();
+                    spec.override_colors = Some(lowered_colors);
                 }
                 if !*keep_existing_types && (!types.is_empty() || !subtypes.is_empty()) {
                     return Err(LoweringError::Unsupported("v2:entry-copy-replace-types"));

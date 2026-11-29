@@ -340,32 +340,51 @@ impl EffectWindow {
                     )?;
                 }
             }
-            if self
+            if let Some(riot_count) = self
                 .floating_mana
                 .spell_entry_riot
                 .remove(&movement.before.id())
-                .is_some()
+                && riot_count > 0
             {
-                match self.entry_choices.get(&movement.after.id()).copied() {
-                    Some(crate::land::EntryChoice::OptionIndex(0)) => {
-                        extra.plus_one = extra.plus_one.plus(&1.into());
+                let printed_entry_tap = self
+                    .copiable_program(movement.after.id())
+                    .and_then(|p| p.permanent())
+                    .and_then(|p| p.entry_tap);
+                match printed_entry_tap {
+                    None => match self.entry_choices.get(&movement.after.id()).copied() {
+                        Some(crate::land::EntryChoice::OptionIndex(0)) => {
+                            extra.plus_one =
+                                extra.plus_one.plus(&RulesInteger::from_usize(riot_count));
+                        }
+                        Some(crate::land::EntryChoice::OptionIndex(1)) => {
+                            let parts = crate::characteristics::ResolvedParts(vec![
+                                crate::characteristics::ResolvedPart::Abilities(
+                                    crate::characteristics::AbilityChange::grant_keywords([
+                                        KeywordAbility::Haste,
+                                    ]),
+                                ),
+                            ]);
+                            self.characteristics.add_effect(
+                                entry.id(),
+                                movement.after.id(),
+                                parts,
+                                crate::characteristics::ResolvedDuration::NoStatedDuration,
+                            )?;
+                            if riot_count > 1 {
+                                extra.plus_one = extra
+                                    .plus_one
+                                    .plus(&RulesInteger::from_usize(riot_count - 1));
+                            }
+                        }
+                        _ => {}
+                    },
+                    Some(_) => {
+                        // Printed entry_tap owns entry_choices (including printed Riot already
+                        // applied in entry_counters.rs, or ChooseOptions / Unleash / Always).
+                        // Never misinterpret its choice as mana-granted Riot; apply +1/+1
+                        // counters for each mana-granted Riot instance (CR 702.136b).
+                        extra.plus_one = extra.plus_one.plus(&RulesInteger::from_usize(riot_count));
                     }
-                    Some(crate::land::EntryChoice::OptionIndex(1)) => {
-                        let parts = crate::characteristics::ResolvedParts(vec![
-                            crate::characteristics::ResolvedPart::Abilities(
-                                crate::characteristics::AbilityChange::grant_keywords([
-                                    KeywordAbility::Haste,
-                                ]),
-                            ),
-                        ]);
-                        self.characteristics.add_effect(
-                            entry.id(),
-                            movement.after.id(),
-                            parts,
-                            crate::characteristics::ResolvedDuration::NoStatedDuration,
-                        )?;
-                    }
-                    _ => {}
                 }
             }
             if let Some((controller, _)) = self
@@ -622,14 +641,19 @@ impl EffectWindow {
                     object.zone == ObjectZone::Battlefield && object.has_type(CardType::Artifact)
                 })
             });
-        if !triggered
-            && let Some(effect) = output
-                .as_deref()
-                .and_then(crate::mana::ManaOutput::spend_effect_rule)
-        {
+        let spend_effect = output
+            .as_deref()
+            .and_then(crate::mana::ManaOutput::spend_effect_rule)
+            .or_else(|| sacrificed_source.as_ref().and_then(|s| s.spend_effect));
+        if !triggered && let Some(effect) = spend_effect {
             let appearance = before
                 .view()
                 .appearance(source)
+                .or_else(|| {
+                    sacrificed_source
+                        .as_ref()
+                        .and_then(|s| s.source_appearance.as_deref().cloned())
+                })
                 .ok_or(EffectError::InconsistentProgram)?;
             self.record_mana_lots(appearance, recipient, &produced, effect)?;
         }

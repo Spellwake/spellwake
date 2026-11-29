@@ -11902,12 +11902,42 @@ impl Program {
                 }
             }
         }
-        if self
-            .face_up_abilities
-            .iter()
-            .any(|ability| !ability.cost().valid())
-        {
-            return Err(DefinitionError::CastingCost);
+        for ability in &self.face_up_abilities {
+            if !ability.cost().valid() {
+                return Err(DefinitionError::CastingCost);
+            }
+            if let crate::face_down::FaceUpAbility::MorphWithExtra { extra_costs, .. } = ability {
+                for cost in extra_costs {
+                    let non_object_cost = matches!(
+                        cost,
+                        crate::activated::ExtraActivationCost::PayLife(
+                            crate::activated::LifeCostAmount::Fixed(_)
+                        ) | crate::activated::ExtraActivationCost::PayHalfLife
+                            | crate::activated::ExtraActivationCost::PayEnergy(_)
+                            | crate::activated::ExtraActivationCost::Mill(_)
+                            | crate::activated::ExtraActivationCost::ExileTopLibrary {
+                                count: Some(_),
+                                ..
+                            }
+                            | crate::activated::ExtraActivationCost::DiscardCards {
+                                whole_hand: true,
+                                ..
+                            }
+                            | crate::activated::ExtraActivationCost::DiscardCards {
+                                random: true,
+                                count: Some(_),
+                                ..
+                            }
+                    );
+                    if !non_object_cost {
+                        return Err(DefinitionError::InvalidInstruction);
+                    }
+                    if let crate::activated::ExtraActivationCost::DiscardCards { filter, .. } = cost
+                    {
+                        filter.validate_vocabulary(vocabulary)?;
+                    }
+                }
+            }
         }
         for ability in &self.activated {
             use crate::activated::{

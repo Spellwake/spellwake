@@ -15,7 +15,7 @@ use spellwake_engine::{
         AbilityChange, BlockingRestriction, CastPermissionRule, DamagePreventFollowup,
         DamagePreventMode, LibraryTopPermission, ResolvedDuration, ResolvedPartSpec,
         ResolvedPartsSpec, StaticAbilityId, StaticContinuousAbility, StaticDamageKind,
-        StaticDamageOp, StaticDamageRecipient, StaticDamageRule,
+        StaticDamageOp, StaticDamageRecipient, StaticDamageRule, StaticModifierRule,
     },
     damage::{
         DamageSourceChoiceFilter, PreventionRecipientSpec, PreventionSourceSpec, TurnPreventionSpec,
@@ -1219,15 +1219,59 @@ pub(crate) fn register_value_expr_player_targets(
         | v2::ValueExpr::AggregateStat { filter: f, .. }
         | v2::ValueExpr::ManaSpentFromFilter(f)
         | v2::ValueExpr::DistinctCounterKinds(f)
-        | v2::ValueExpr::DistinctCardTypesAmong(f) => register_filter_player_targets(f, acc, ctx),
+        | v2::ValueExpr::DistinctCardTypesAmong(f)
+        | v2::ValueExpr::MaxPlayerCount { filter: f, .. }
+        | v2::ValueExpr::MinPlayerCount { filter: f, .. } => {
+            register_filter_player_targets(f, acc, ctx)
+        }
         v2::ValueExpr::PlayerCounterCount { player, .. }
         | v2::ValueExpr::DomainCount(player)
         | v2::ValueExpr::PartySize(player)
         | v2::ValueExpr::PlayerStat { player, .. }
         | v2::ValueExpr::Speed(player)
         | v2::ValueExpr::CommanderCastCount(player)
-        | v2::ValueExpr::DamageDealtToPlayerThisTurn(player) => {
+        | v2::ValueExpr::DamageDealtToPlayerThisTurn(player)
+        | v2::ValueExpr::StartingLifeTotal(player)
+        | v2::ValueExpr::HalfStartingLifeTotal { player, .. }
+        | v2::ValueExpr::DungeonsCompleted { player, .. } => {
             register_player_ref_target(*player, acc, ctx)
+        }
+        v2::ValueExpr::TokensCreatedThisTurn { player, filter } => {
+            register_player_ref_target(*player, acc, ctx)?;
+            if let Some(f) = filter {
+                register_filter_player_targets(f, acc, ctx)?;
+            }
+            Ok(())
+        }
+        v2::ValueExpr::SpellsCastByPlayerThisTurn { player, filter }
+        | v2::ValueExpr::PermanentsSacrificedThisTurn { player, filter } => {
+            register_player_ref_target(*player, acc, ctx)?;
+            register_filter_player_targets(filter, acc, ctx)
+        }
+        v2::ValueExpr::ExcessOverYourCount {
+            player,
+            filter,
+            your_filter,
+        } => {
+            register_player_ref_target(*player, acc, ctx)?;
+            register_filter_player_targets(filter, acc, ctx)?;
+            register_filter_player_targets(your_filter, acc, ctx)
+        }
+        v2::ValueExpr::CardsPutIntoGraveyardThisTurn { zone_owner, .. } => {
+            register_zone_owner_target(*zone_owner, acc, ctx)
+        }
+        v2::ValueExpr::DamageDealtToSubjectThisTurn { target, source } => {
+            if matches!(target.as_ref(), v2::SubjectRef::TargetObject { .. }) {
+                let (bt, tc) = atoms::lower_subject_to_target(target, ctx)?;
+                acc.register_target(bt, tc)?;
+                sync_ctx_target_flags(acc, ctx);
+            } else {
+                register_subject_filter_player_targets(target, acc, ctx)?;
+            }
+            if let Some(src) = source {
+                register_filter_player_targets(src, acc, ctx)?;
+            }
+            Ok(())
         }
         v2::ValueExpr::EventCountThisTurn {
             player: Some(p), ..
@@ -1290,6 +1334,15 @@ pub(crate) fn register_filter_player_targets(
             v2::FilterPredicate::Exclude(subj) => {
                 register_subject_filter_player_targets(subj, acc, ctx)?;
             }
+            v2::FilterPredicate::ControlledByPlayerRef(player)
+            | v2::FilterPredicate::DealtDamageToPlayer { player, .. } => {
+                register_player_ref_target(*player, acc, ctx)?;
+            }
+            v2::FilterPredicate::GreatestStat { scope, .. }
+            | v2::FilterPredicate::LeastStat { scope, .. }
+            | v2::FilterPredicate::FromSource(scope) => {
+                register_filter_player_targets(scope, acc, ctx)?;
+            }
             _ => {}
         }
     }
@@ -1310,6 +1363,7 @@ pub(crate) fn register_subject_filter_player_targets(
         v2::SubjectRef::Player(p) | v2::SubjectRef::HandOf(p) => {
             register_player_ref_target(*p, acc, ctx)
         }
+        v2::SubjectRef::TopCardOf(z) => register_zone_owner_target(z.owner, acc, ctx),
         v2::SubjectRef::Compound(parts) => {
             for part in parts {
                 if !matches!(
@@ -7352,12 +7406,23 @@ fn lower_one_effect(
                     "v2:effect-activate-loyalty-twice-scoped-subject",
                 ));
             }
-            let extra_count = if *additional { 2 } else { 1 };
-            for _ in 0..extra_count {
-                acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
-                    PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                    EnginePlayerMutation::TurnFlow(TurnFlowOp::AdditionalLoyaltyActivation),
-                ))));
+            if *additional {
+                for _ in 0..2 {
+                    acc.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                        EnginePlayerMutation::TurnFlow(TurnFlowOp::AdditionalLoyaltyActivation),
+                    ))));
+                }
+            } else {
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::temporary_static(StaticContinuousAbility::Modifier {
+                            id: ctx.alloc_static_id(),
+                            rule: StaticModifierRule::TwiceLoyaltyPerTurn,
+                        }),
+                        ResolvedDuration::UntilEndOfTurn,
+                    ),
+                )));
             }
             Ok(())
         }
@@ -7402,13 +7467,22 @@ fn lower_one_effect(
             count,
         } => {
             if let Some(k) = value::lower_value_const(depth) {
-                let k_u16 = u16::try_from(k).map_err(|_| {
-                    LoweringError::Unsupported("v2:effect-put-card-under-library-top-depth")
-                })?;
+                let library_position = if k < 0 {
+                    return Err(LoweringError::Unsupported(
+                        "v2:effect-put-card-under-library-top-depth",
+                    ));
+                } else if k == 0 {
+                    v2::LibraryPosition::Top
+                } else {
+                    let one_based = k.checked_add(1).and_then(|v| u16::try_from(v).ok()).ok_or(
+                        LoweringError::Unsupported("v2:effect-put-card-under-library-top-depth"),
+                    )?;
+                    v2::LibraryPosition::FromTop(one_based)
+                };
                 let dest = v2::ZoneDest {
                     owner: *owner,
                     zone: v2::ZoneKind::Library,
-                    library_position: Some(v2::LibraryPosition::FromTop(k_u16)),
+                    library_position: Some(library_position),
                     library_order: None,
                     under_control: None,
                 };
@@ -7427,10 +7501,14 @@ fn lower_one_effect(
             } else {
                 register_value_expr_player_targets(depth, acc, ctx)?;
                 let depth_expr = value::lower_value_expr(depth, ctx)?;
+                let one_based_depth = EngineValueExpr::Add(
+                    Box::new(depth_expr),
+                    Box::new(EngineValueExpr::literal(1)),
+                );
                 let dest = v2::ZoneDest {
                     owner: *owner,
                     zone: v2::ZoneKind::Library,
-                    library_position: Some(v2::LibraryPosition::FromTop(0)),
+                    library_position: Some(v2::LibraryPosition::FromTop(1)),
                     library_order: None,
                     under_control: None,
                 };
@@ -7454,7 +7532,7 @@ fn lower_one_effect(
                             position: LibraryOrderPos::NthFromTop(pos),
                         } = &mut spec.destination
                     {
-                        **pos = depth_expr.clone();
+                        **pos = one_based_depth.clone();
                         patched = true;
                     }
                 }
@@ -9525,7 +9603,81 @@ fn lower_prompt_choice(
                     "v2:choose-counter-from-list-count",
                 ));
             }
-            let query = atoms::lower_subject_to_query(subject, acc, ctx)?;
+            let query = if let v2::SubjectRef::Counted { filter, count } = subject {
+                let is_battlefield = filter.zones.is_empty()
+                    || matches!(
+                        filter.zones.as_slice(),
+                        [v2::ZoneRef {
+                            zone: v2::ZoneKind::Battlefield,
+                            ..
+                        }]
+                    );
+                if !is_battlefield
+                    || filter.any_spell
+                    || filter.is_ability
+                    || (filter.any_card
+                        && filter.all_types.is_empty()
+                        && filter.any_types.is_empty())
+                {
+                    return Err(LoweringError::Unsupported(
+                        "v2:choose-counter-from-list-non-battlefield",
+                    ));
+                }
+                if filter.flags.contains(v2::FilterFlags::AT_RANDOM) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:choose-counter-from-list-random",
+                    ));
+                }
+                let mut f_clean = (**filter).clone();
+                let constraint = if f_clean.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+                    f_clean.flags.0 &= !v2::FilterFlags::DIFFERENT_NAMES.0;
+                    Some(SelectionConstraint::DistinctNames)
+                } else if f_clean.flags.contains(v2::FilterFlags::DIFFERENT_POWERS) {
+                    f_clean.flags.0 &= !v2::FilterFlags::DIFFERENT_POWERS.0;
+                    Some(SelectionConstraint::DistinctPowers)
+                } else {
+                    None
+                };
+                register_filter_player_targets(&f_clean, acc, ctx)?;
+                let ef = atoms::lower_object_filter_resolving_attached_target(&f_clean, acc, ctx)?;
+                let (min_e, max_e) = if count.any_number {
+                    (
+                        EngineValueExpr::literal(0),
+                        EngineValueExpr::literal(i64::from(u16::MAX)),
+                    )
+                } else {
+                    register_value_expr_player_targets(&count.count, acc, ctx)?;
+                    let max_v = value::lower_value_expr(&count.count, ctx)?;
+                    let min_v = if count.up_to {
+                        EngineValueExpr::literal(0)
+                    } else {
+                        max_v.clone()
+                    };
+                    (min_v, max_v)
+                };
+                let chosen_slot = ctx.alloc_binding()?;
+                acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                    chooser: chooser_sel.clone(),
+                    domain: PromptDomain::Objects {
+                        query: ObjectQuery::zone(QueryZone::Battlefield, ef),
+                        min: Box::new(min_e),
+                        max: Box::new(max_e),
+                        constraint,
+                        max_total_power: None,
+                        hidden: false,
+                        append_bindings: false,
+                    },
+                    category: ChoiceCategory::Generic,
+                    bind_to: chosen_slot,
+                    bind_unchosen: None,
+                    tag_partition: None,
+                    auto_resolve_trivial: true,
+                    option_branches: Vec::new(),
+                })));
+                ObjectQuery::Bound(chosen_slot)
+            } else {
+                atoms::lower_subject_to_query(subject, acc, ctx)?
+            };
             if kinds.len() == 1 {
                 let engine_kind = atoms::lower_counter_kind(&kinds[0])?;
                 acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
@@ -15451,15 +15603,40 @@ fn register_condition_player_targets(
             register_player_ref_target_if_direct(*controller, acc, ctx)?;
             register_filter_player_targets(filter, acc, ctx)?;
         }
-        v2::ConditionExpr::SacrificedPermanentThisTurn { player, filter } => {
+        v2::ConditionExpr::SacrificedPermanentThisTurn { player, filter }
+        | v2::ConditionExpr::AttackedWithFilterThisTurn { player, filter, .. }
+        | v2::ConditionExpr::SacrificedCountThisTurn { player, filter, .. } => {
             register_player_ref_target_if_direct(*player, acc, ctx)?;
             register_filter_player_targets(filter, acc, ctx)?;
         }
-        v2::ConditionExpr::SubjectMatches { filter, .. }
-        | v2::ConditionExpr::ZoneHasCount { filter, .. }
-        | v2::ConditionExpr::TopCardMatches { filter, .. }
-        | v2::ConditionExpr::FilterCheck { filter, .. } => {
+        v2::ConditionExpr::ZoneHasCount { filter, zone, .. }
+        | v2::ConditionExpr::TopCardMatches { filter, zone }
+        | v2::ConditionExpr::CardsPutIntoGraveyardExcludingBattlefield { filter, zone, .. } => {
+            register_zone_owner_target(zone.owner, acc, ctx)?;
             register_filter_player_targets(filter, acc, ctx)?;
+        }
+        v2::ConditionExpr::SubjectMatches { filter, .. }
+        | v2::ConditionExpr::FilterCheck { filter, .. }
+        | v2::ConditionExpr::CardsPutIntoGraveyardsThisTurn { filter, .. }
+        | v2::ConditionExpr::SubjectEntersThisWay(filter) => {
+            register_filter_player_targets(filter, acc, ctx)?;
+        }
+        v2::ConditionExpr::ValueParity { expr, .. } => {
+            register_value_expr_player_targets(expr, acc, ctx)?;
+        }
+        v2::ConditionExpr::HasNegativePower(subject) => {
+            if matches!(subject.as_ref(), v2::SubjectRef::TargetObject { .. }) {
+                let (bt, tc) = atoms::lower_subject_to_target(subject, ctx)?;
+                acc.register_target(bt, tc)?;
+                sync_ctx_target_flags(acc, ctx);
+            } else {
+                register_subject_filter_player_targets(subject, acc, ctx)?;
+            }
+        }
+        v2::ConditionExpr::CardsLeftGraveyardThisTurn { player, .. }
+        | v2::ConditionExpr::RingTemptedAtLeast { player, .. }
+        | v2::ConditionExpr::OpponentsOfPlayerDealtDamageThisTurn { player, .. } => {
+            register_player_ref_target_if_direct(*player, acc, ctx)?;
         }
         v2::ConditionExpr::Not(inner) => {
             register_condition_player_targets(inner, acc, ctx)?;
@@ -18020,8 +18197,8 @@ fn extract_max_total_power_bound(
             v2::ValueExpr::AggregateStat {
                 op: v2::AggregateOp::Sum,
                 stat: ast::StatKind::Power,
-                ..
-            }
+                filter,
+            } if filter.is_empty()
         )
     };
     let idx = stat_bounds.iter().position(|sb| {

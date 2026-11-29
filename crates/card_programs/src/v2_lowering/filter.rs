@@ -69,7 +69,8 @@ pub(crate) fn scan_filter_player_target(flt: &v2::ObjectFilter) -> Option<BodyTa
                 }
             }
             v2::FilterPredicate::GreatestStat { scope, .. }
-            | v2::FilterPredicate::LeastStat { scope, .. } => {
+            | v2::FilterPredicate::LeastStat { scope, .. }
+            | v2::FilterPredicate::FromSource(scope) => {
                 if let Some(target) = scan_filter_player_target(scope) {
                     return Some(target);
                 }
@@ -2035,6 +2036,9 @@ fn apply_predicates_to_clause(
             }
             v2::FilterPredicate::TargetsSubject(subj) => {
                 apply_combat_targets_subject(clause, pending_blocking_or_blocked_by, subj, ctx)?;
+            }
+            v2::FilterPredicate::FromSource(_) => {
+                return Err(LoweringError::Unsupported("v2:filter:pred:from-source"));
             }
             v2::FilterPredicate::AttackedPlayerThisTurn(player) => {
                 if clause.combat != CombatFilter::Attacking {

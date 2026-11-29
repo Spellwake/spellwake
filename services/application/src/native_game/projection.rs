@@ -852,6 +852,7 @@ impl Projection<'_, '_> {
                                 Some(project_mana_predicate(
                                     pred,
                                     source.execution().creature_vocabulary(),
+                                    |seat| self.app_seat(seat),
                                 )?)
                             }
                             _ => None,
@@ -2196,76 +2197,213 @@ fn project_card_type_to_wire(kind: spellwake_engine::program::CardType) -> Playe
     }
 }
 
-fn project_mana_predicate(
+fn project_spell_mana_clause(
+    c: &spellwake_engine::mana::SpellManaClause,
+    vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+) -> Result<crate::player_wire::PlayerSpellManaClause, NativeProjectionError> {
+    use crate::player_wire::{
+        PlayerManaSpellKeyword, PlayerSpellCastMode, PlayerSpellColorRule, PlayerSpellManaClause,
+    };
+    use spellwake_engine::mana::{ManaSpellKeyword, SpellCastMode, SpellColorRule};
+    Ok(PlayerSpellManaClause {
+        card_type: c.card_type.map(project_card_type_to_wire),
+        exclude_card_type: c.exclude_card_type.map(project_card_type_to_wire),
+        supertype: c.supertype.map(|s| s.wire_label().to_owned()),
+        creature_type: c
+            .creature_type
+            .map(|k| {
+                let label = vocabulary
+                    .label(k)
+                    .ok_or(NativeProjectionError::MissingNativeValue)?;
+                PlayerCreatureTypeLabel::try_from(label.to_owned())
+                    .map_err(|_| NativeProjectionError::InvalidSnapshot)
+            })
+            .transpose()?,
+        artifact_subtype: c.artifact_subtype.map(|s| s.wire_label().to_owned()),
+        enchantment_subtype: c.enchantment_subtype.map(|s| s.wire_label().to_owned()),
+        is_aura: c.is_aura,
+        spell_subtype: c.spell_subtype.map(|s| s.wire_label().to_owned()),
+        planeswalker_subtype: c.planeswalker_subtype.map(|s| s.label().to_owned()),
+        color_rule: c.color_rule.map(|r| match r {
+            SpellColorRule::Colorless => PlayerSpellColorRule::Colorless,
+            SpellColorRule::Colored => PlayerSpellColorRule::Colored,
+            SpellColorRule::ExactColor(col) => PlayerSpellColorRule::ExactColor {
+                color: project_color_to_mana(col),
+            },
+            SpellColorRule::MonocoloredOf(col) => PlayerSpellColorRule::MonocoloredOf {
+                color: project_color_to_mana(col),
+            },
+            SpellColorRule::Multicolored => PlayerSpellColorRule::Multicolored,
+            SpellColorRule::ExactColorCount(count) => {
+                PlayerSpellColorRule::ExactColorCount { count }
+            }
+        }),
+        keyword: c.keyword.map(|k| match k {
+            ManaSpellKeyword::Devoid => PlayerManaSpellKeyword::Devoid,
+            ManaSpellKeyword::Freerunning => PlayerManaSpellKeyword::Freerunning,
+            ManaSpellKeyword::Foretell => PlayerManaSpellKeyword::Foretell,
+            ManaSpellKeyword::Flashback => PlayerManaSpellKeyword::Flashback,
+            ManaSpellKeyword::Disturb => PlayerManaSpellKeyword::Disturb,
+        }),
+        cast_mode: c.cast_mode.map(|m| match m {
+            SpellCastMode::FaceDown => PlayerSpellCastMode::FaceDown,
+            SpellCastMode::Kicked => PlayerSpellCastMode::Kicked,
+            SpellCastMode::Disturb => PlayerSpellCastMode::Disturb,
+            SpellCastMode::FromGraveyard => PlayerSpellCastMode::FromGraveyard,
+            SpellCastMode::FromExile => PlayerSpellCastMode::FromExile,
+            SpellCastMode::NotFromHand => PlayerSpellCastMode::NotFromHand,
+            SpellCastMode::NotOwned => PlayerSpellCastMode::NotOwned,
+            SpellCastMode::SecondSpellThisTurn => PlayerSpellCastMode::SecondSpellThisTurn,
+        }),
+        no_abilities: c.no_abilities,
+        min_mana_value: c.min_mana_value,
+        max_mana_value: c.max_mana_value,
+    })
+}
+
+fn project_mana_keyword(
+    kw: spellwake_engine::characteristics::KeywordAbility,
+    vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+    resolve_seat: &impl Fn(SeatId) -> Result<Uuid, NativeProjectionError>,
+) -> Result<crate::player_wire::PlayerManaKeyword, NativeProjectionError> {
+    use crate::player_wire::{PlayerHexproofQuality, PlayerManaKeyword, PlayerProtectionQuality};
+    use spellwake_engine::characteristics::{
+        HexproofQuality, KeywordAbility, ProtectionFromQuality,
+    };
+    let subtype_label = |id: spellwake_contracts::creature_types::CreatureTypeId| {
+        let label = vocabulary
+            .label(id)
+            .ok_or(NativeProjectionError::MissingNativeValue)?;
+        PlayerCreatureTypeLabel::try_from(label.to_owned())
+            .map_err(|_| NativeProjectionError::InvalidSnapshot)
+    };
+    match kw {
+        KeywordAbility::ProtectionFromSubtype(sub) => {
+            Ok(PlayerManaKeyword::ProtectionFromSubtype {
+                subtype: subtype_label(sub.subtype)?,
+                creatures_only: sub.creatures_only,
+                exclude_subtype: sub.exclude_subtype,
+            })
+        }
+        KeywordAbility::ProtectionFrom(quality) => Ok(PlayerManaKeyword::ProtectionFrom {
+            quality: match quality {
+                ProtectionFromQuality::Colorless => PlayerProtectionQuality::Colorless,
+                ProtectionFromQuality::Monocolored => PlayerProtectionQuality::Monocolored,
+                ProtectionFromQuality::CardType(ct) => PlayerProtectionQuality::CardType {
+                    card_type: project_card_type_to_wire(ct),
+                },
+                ProtectionFromQuality::Everything => PlayerProtectionQuality::Everything,
+                ProtectionFromQuality::Player(seat) => PlayerProtectionQuality::Player {
+                    seat_id: resolve_seat(seat)?,
+                },
+                ProtectionFromQuality::ManaValueAtMost(mana_value) => {
+                    PlayerProtectionQuality::ManaValueAtMost { mana_value }
+                }
+                ProtectionFromQuality::ManaValueAtLeast(mana_value) => {
+                    PlayerProtectionQuality::ManaValueAtLeast { mana_value }
+                }
+                ProtectionFromQuality::Snow => PlayerProtectionQuality::Snow,
+                ProtectionFromQuality::LegendaryCreatures => {
+                    PlayerProtectionQuality::LegendaryCreatures
+                }
+                ProtectionFromQuality::Opponents => PlayerProtectionQuality::Opponents,
+                ProtectionFromQuality::OpponentCreatures => {
+                    PlayerProtectionQuality::OpponentCreatures
+                }
+            },
+        }),
+        KeywordAbility::HexproofFrom(quality) => Ok(PlayerManaKeyword::HexproofFrom {
+            quality: match quality {
+                HexproofQuality::Color(col) => PlayerHexproofQuality::Color {
+                    color: project_color_to_mana(col),
+                },
+                HexproofQuality::Monocolored => PlayerHexproofQuality::Monocolored,
+                HexproofQuality::Multicolored => PlayerHexproofQuality::Multicolored,
+                HexproofQuality::CardType(ct) => PlayerHexproofQuality::CardType {
+                    card_type: project_card_type_to_wire(ct),
+                },
+                HexproofQuality::Subtype(sub) => PlayerHexproofQuality::Subtype {
+                    subtype: subtype_label(sub)?,
+                },
+                HexproofQuality::ActivatedOrTriggeredAbility => {
+                    PlayerHexproofQuality::ActivatedOrTriggeredAbility
+                }
+            },
+        }),
+        KeywordAbility::EscapeEqualToManaCost { exile } => {
+            Ok(PlayerManaKeyword::EscapeEqualToManaCost { exile })
+        }
+        KeywordAbility::ForetellReduced { generic_discount } => {
+            Ok(PlayerManaKeyword::ForetellReduced { generic_discount })
+        }
+        other => Ok(PlayerManaKeyword::Simple {
+            keyword: keyword(other),
+        }),
+    }
+}
+
+fn project_mana_spend_rider(
+    rider: &spellwake_engine::mana::ManaSpendRider,
+    vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+    resolve_seat: &impl Fn(SeatId) -> Result<Uuid, NativeProjectionError>,
+) -> Result<crate::player_wire::PlayerManaSpendRider, NativeProjectionError> {
+    use crate::player_wire::{PlayerManaSpendRider, PlayerManaSpendRiderKind};
+    use spellwake_engine::mana::ManaSpendRiderKind;
+    let spell_clauses = rider
+        .spell_clauses
+        .iter()
+        .map(|c| project_spell_mana_clause(c, vocabulary))
+        .collect::<Result<Vec<_>, NativeProjectionError>>()?;
+    let kind = match rider.kind {
+        ManaSpendRiderKind::CommanderEntryCounters => {
+            PlayerManaSpendRiderKind::CommanderEntryCounters
+        }
+        ManaSpendRiderKind::SharedCommanderTypeScry => {
+            PlayerManaSpendRiderKind::SharedCommanderTypeScry
+        }
+        ManaSpendRiderKind::CantBeCountered => PlayerManaSpendRiderKind::CantBeCountered,
+        ManaSpendRiderKind::GrantKeyword {
+            keyword,
+            until_end_of_turn,
+        } => PlayerManaSpendRiderKind::GrantKeyword {
+            keyword: project_mana_keyword(keyword, vocabulary, resolve_seat)?,
+            until_end_of_turn,
+        },
+        ManaSpendRiderKind::GrantRiot => PlayerManaSpendRiderKind::GrantRiot,
+        ManaSpendRiderKind::EntryPlusOneCounters { amount } => {
+            PlayerManaSpendRiderKind::EntryPlusOneCounters { amount }
+        }
+        ManaSpendRiderKind::EntryPlusOneAndHexproofUntilNextTurn => {
+            PlayerManaSpendRiderKind::EntryPlusOneAndHexproofUntilNextTurn
+        }
+        ManaSpendRiderKind::CastDraw { amount } => PlayerManaSpendRiderKind::CastDraw { amount },
+        ManaSpendRiderKind::CastGainLife { amount } => {
+            PlayerManaSpendRiderKind::CastGainLife { amount }
+        }
+        ManaSpendRiderKind::CastScry { amount } => PlayerManaSpendRiderKind::CastScry { amount },
+        ManaSpendRiderKind::CastCopySpell => PlayerManaSpendRiderKind::CastCopySpell,
+        ManaSpendRiderKind::ExileOnResolveLinked => PlayerManaSpendRiderKind::ExileOnResolveLinked,
+    };
+    Ok(PlayerManaSpendRider {
+        spell_clauses,
+        kind,
+    })
+}
+
+pub(super) fn project_mana_predicate(
     pred: &spellwake_engine::mana::ManaSpendPredicate,
     vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+    resolve_seat: impl Fn(SeatId) -> Result<Uuid, NativeProjectionError>,
 ) -> Result<crate::player_wire::PlayerManaPredicate, NativeProjectionError> {
     use crate::player_wire::{
         PlayerAbilityManaClause, PlayerAbilitySpendKind, PlayerManaPredicate,
-        PlayerManaSpecialAction, PlayerManaSpellKeyword, PlayerSpellCastMode, PlayerSpellColorRule,
-        PlayerSpellManaClause,
+        PlayerManaSpecialAction,
     };
-    use spellwake_engine::mana::{
-        AbilitySpendKind, ManaSpecialAction, ManaSpellKeyword, SpellCastMode, SpellColorRule,
-    };
+    use spellwake_engine::mana::{AbilitySpendKind, ManaSpecialAction};
     let spell_clauses = pred
         .spell_clauses
         .iter()
-        .map(|c| {
-            Ok(PlayerSpellManaClause {
-                card_type: c.card_type.map(project_card_type_to_wire),
-                exclude_card_type: c.exclude_card_type.map(project_card_type_to_wire),
-                supertype: c.supertype.map(|s| s.wire_label().to_owned()),
-                creature_type: c
-                    .creature_type
-                    .map(|k| {
-                        let label = vocabulary
-                            .label(k)
-                            .ok_or(NativeProjectionError::MissingNativeValue)?;
-                        PlayerCreatureTypeLabel::try_from(label.to_owned())
-                            .map_err(|_| NativeProjectionError::InvalidSnapshot)
-                    })
-                    .transpose()?,
-                artifact_subtype: c.artifact_subtype.map(|s| s.wire_label().to_owned()),
-                enchantment_subtype: c.enchantment_subtype.map(|s| s.wire_label().to_owned()),
-                is_aura: c.is_aura,
-                spell_subtype: c.spell_subtype.map(|s| s.wire_label().to_owned()),
-                planeswalker_subtype: c.planeswalker_subtype.map(|s| s.label().to_owned()),
-                color_rule: c.color_rule.map(|r| match r {
-                    SpellColorRule::Colorless => PlayerSpellColorRule::Colorless,
-                    SpellColorRule::Colored => PlayerSpellColorRule::Colored,
-                    SpellColorRule::ExactColor(col) => PlayerSpellColorRule::ExactColor {
-                        color: project_color_to_mana(col),
-                    },
-                    SpellColorRule::MonocoloredOf(col) => PlayerSpellColorRule::MonocoloredOf {
-                        color: project_color_to_mana(col),
-                    },
-                    SpellColorRule::Multicolored => PlayerSpellColorRule::Multicolored,
-                    SpellColorRule::ExactColorCount(count) => {
-                        PlayerSpellColorRule::ExactColorCount { count }
-                    }
-                }),
-                keyword: c.keyword.map(|k| match k {
-                    ManaSpellKeyword::Devoid => PlayerManaSpellKeyword::Devoid,
-                    ManaSpellKeyword::Freerunning => PlayerManaSpellKeyword::Freerunning,
-                    ManaSpellKeyword::Foretell => PlayerManaSpellKeyword::Foretell,
-                    ManaSpellKeyword::Flashback => PlayerManaSpellKeyword::Flashback,
-                    ManaSpellKeyword::Disturb => PlayerManaSpellKeyword::Disturb,
-                }),
-                cast_mode: c.cast_mode.map(|m| match m {
-                    SpellCastMode::FaceDown => PlayerSpellCastMode::FaceDown,
-                    SpellCastMode::Kicked => PlayerSpellCastMode::Kicked,
-                    SpellCastMode::Disturb => PlayerSpellCastMode::Disturb,
-                    SpellCastMode::FromGraveyard => PlayerSpellCastMode::FromGraveyard,
-                    SpellCastMode::FromExile => PlayerSpellCastMode::FromExile,
-                    SpellCastMode::NotFromHand => PlayerSpellCastMode::NotFromHand,
-                    SpellCastMode::NotOwned => PlayerSpellCastMode::NotOwned,
-                    SpellCastMode::SecondSpellThisTurn => PlayerSpellCastMode::SecondSpellThisTurn,
-                }),
-                no_abilities: c.no_abilities,
-                min_mana_value: c.min_mana_value,
-            })
-        })
+        .map(|c| project_spell_mana_clause(c, vocabulary))
         .collect::<Result<Vec<_>, NativeProjectionError>>()?;
     let ability_clauses = pred
         .ability_clauses
@@ -2303,6 +2441,11 @@ fn project_mana_predicate(
             ManaSpecialAction::CumulativeUpkeep => PlayerManaSpecialAction::CumulativeUpkeep,
         })
         .collect();
+    let spend_rider = pred
+        .spend_rider
+        .as_ref()
+        .map(|rider| project_mana_spend_rider(rider, vocabulary, &resolve_seat))
+        .transpose()?;
     Ok(PlayerManaPredicate {
         allow_any_spell: pred.allow_any_spell,
         spell_clauses,
@@ -2313,5 +2456,6 @@ fn project_mana_predicate(
         disallow_generic: pred.disallow_generic,
         allow_cost_containing_colorless: pred.allow_cost_containing_colorless,
         allow_cost_containing_x: pred.allow_cost_containing_x,
+        spend_rider,
     })
 }

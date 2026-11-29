@@ -596,6 +596,10 @@ pub(crate) fn evaluate(
         CharacteristicTimestamp,
         StaticContinuousAbility,
     )> = Vec::new();
+    let mut granted_static_timestamps: BTreeMap<
+        (ObjectId, StaticAbilityId),
+        CharacteristicTimestamp,
+    > = BTreeMap::new();
     for bucket in CharacteristicBucket::ALL {
         if matches!(
             bucket,
@@ -655,7 +659,13 @@ pub(crate) fn evaluate(
                         .keys()
                         .filter_map(|id| objects.get(id).cloned().map(|prev| (*id, prev)))
                         .collect();
-                    apply(b_comp, &mut objects, &world.state.speed);
+                    apply(
+                        b_comp,
+                        &mut objects,
+                        &world.state.speed,
+                        CharacteristicTimestamp(0),
+                        None,
+                    );
                     let mut err = None;
                     for (a_key, a) in &remaining {
                         if a_key == b_key {
@@ -716,7 +726,13 @@ pub(crate) fn evaluate(
                 {
                     *binding = PassBinding::Processed(component.affected.clone());
                 }
-                apply(component, &mut objects, &world.state.speed);
+                apply(
+                    component,
+                    &mut objects,
+                    &world.state.speed,
+                    timestamps[&selection.chosen],
+                    Some(&mut granted_static_timestamps),
+                );
                 trace.applied.push(AppliedComponent {
                     key: component.key,
                     bucket,
@@ -731,7 +747,7 @@ pub(crate) fn evaluate(
                 let Some(obj) = objects.get(&id) else {
                     continue;
                 };
-                let timestamp = world
+                let host_ts = world
                     .state
                     .object_timestamp(id)
                     .unwrap_or(CharacteristicTimestamp(0));
@@ -743,6 +759,13 @@ pub(crate) fn evaluate(
                             .contains(&ability.id())
                         && matches!(ability, StaticContinuousAbility::Battlefield { .. })
                     {
+                        // CR 613.7b: a granted static ability's timestamp is the later of the
+                        // host permanent's timestamp and the granting effect's timestamp.
+                        let granter_ts = granted_static_timestamps
+                            .get(&(id, ability.id()))
+                            .copied()
+                            .unwrap_or(CharacteristicTimestamp(0));
+                        let effective_ts = host_ts.max(granter_ts);
                         let key = EffectInstanceKey::Static {
                             source: id,
                             ability: ability.id(),
@@ -751,7 +774,7 @@ pub(crate) fn evaluate(
                             .bindings
                             .entry(key)
                             .or_insert(PassBinding::NotProcessed);
-                        granted_static_storage.push((id, timestamp, ability.clone()));
+                        granted_static_storage.push((id, effective_ts, ability.clone()));
                     }
                 }
             }
@@ -774,7 +797,7 @@ pub(crate) fn evaluate(
                         .then_some(inst)
                 })
                 .collect();
-            granted_abilities.sort_by_key(|inst| inst.timestamp);
+            granted_abilities.sort_by_key(|inst| (inst.timestamp, inst.key));
             for inst in granted_abilities {
                 let component = generate(
                     world,
@@ -791,7 +814,13 @@ pub(crate) fn evaluate(
                     {
                         *binding = PassBinding::Processed(component.affected.clone());
                     }
-                    apply(&component, &mut objects, &world.state.speed);
+                    apply(
+                        &component,
+                        &mut objects,
+                        &world.state.speed,
+                        inst.timestamp,
+                        None,
+                    );
                     trace.applied.push(AppliedComponent {
                         key: component.key,
                         bucket: CharacteristicBucket::Abilities,
@@ -1332,7 +1361,13 @@ fn apply_definitions(
             component.key,
             PassBinding::Processed(component.affected.clone()),
         );
-        apply(&component, objects, &world.state.speed);
+        apply(
+            &component,
+            objects,
+            &world.state.speed,
+            CharacteristicTimestamp(0),
+            None,
+        );
         trace.applied.push(AppliedComponent {
             key: component.key,
             bucket,
@@ -3959,12 +3994,21 @@ fn apply(
     component: &GeneratedComponent,
     objects: &mut BTreeMap<ObjectId, ObjectCharacteristics>,
     speeds: &BTreeMap<SeatId, u8>,
+    granter_ts: CharacteristicTimestamp,
+    mut granted_ts: Option<&mut BTreeMap<(ObjectId, StaticAbilityId), CharacteristicTimestamp>>,
 ) {
     for (object, operation) in &component.generated {
         let Some(object) = objects.get_mut(object) else {
             continue;
         };
-        apply_part(component.key, operation, object, speeds);
+        apply_part(
+            component.key,
+            operation,
+            object,
+            speeds,
+            granter_ts,
+            granted_ts.as_deref_mut(),
+        );
     }
 }
 
@@ -3973,6 +4017,8 @@ fn apply_part(
     operation: &ResolvedPart,
     object: &mut ObjectCharacteristics,
     speeds: &BTreeMap<SeatId, u8>,
+    granter_ts: CharacteristicTimestamp,
+    mut granted_ts: Option<&mut BTreeMap<(ObjectId, StaticAbilityId), CharacteristicTimestamp>>,
 ) {
     match operation {
         // Fixed copy snapshots initialize the entire definition before
@@ -3980,7 +4026,14 @@ fn apply_part(
         ResolvedPart::Copy(_) => unreachable!("copy part reached a later characteristic layer"),
         ResolvedPart::CompoundAbilities(parts) => {
             for part in parts {
-                apply_part(key, part, object, speeds);
+                apply_part(
+                    key,
+                    part,
+                    object,
+                    speeds,
+                    granter_ts,
+                    granted_ts.as_deref_mut(),
+                );
             }
         }
         ResolvedPart::Control(controller) => {
@@ -4071,7 +4124,10 @@ fn apply_part(
             object.granted_restrictions.push((**restriction).clone());
         }
         ResolvedPart::GrantStatic(ability) => {
-            super::world_eval::apply_granted_static_to_object(object, ability);
+            let gid = super::world_eval::apply_granted_static_to_object(object, ability);
+            if let Some(map) = granted_ts {
+                map.insert((object.object, gid), granter_ts);
+            }
         }
         ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
             object.protection_exempt_attachments.insert(*source_id);

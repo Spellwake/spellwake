@@ -4967,7 +4967,8 @@ fn substitute_you_in_filter(flt: &mut ObjectFilter, target_player: PlayerRef) ->
             | Fp::DealtDamageBy { source: f, .. }
             | Fp::CardsAboveInGraveyard { filter: f, .. }
             | Fp::NotBlockedByOther { blocker: f, .. }
-            | Fp::DealtCombatDamageByCount { filter: f, .. } => {
+            | Fp::DealtCombatDamageByCount { filter: f, .. }
+            | Fp::FromSource(f) => {
                 if !substitute_you_in_filter(f, target_player) {
                     return false;
                 }

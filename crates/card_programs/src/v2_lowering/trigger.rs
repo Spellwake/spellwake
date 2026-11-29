@@ -832,6 +832,7 @@ fn filter_references_that_player(filter: &v2::ObjectFilter) -> bool {
     }
     filter.predicates.iter().any(|p| match p {
         v2::FilterPredicate::AnyOf(sub) => sub.iter().any(filter_references_that_player),
+        v2::FilterPredicate::FromSource(f) => filter_references_that_player(f),
         v2::FilterPredicate::AttachedTo(s)
         | v2::FilterPredicate::Exclude(s)
         | v2::FilterPredicate::TargetsSubject(s) => subject_references_that_player(s),
@@ -2373,7 +2374,11 @@ fn lower_single_trigger_event(
             }
             let scope = lower_trigger_player_scope(*player, is_attachment)?;
             let action = match category {
-                v2::ActivationAbilityCategory::Exhaust => PlayerTriggerAction::Exhausted,
+                v2::ActivationAbilityCategory::Exhaust => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:trigger-activate-keyword-exhaust",
+                    ));
+                }
                 v2::ActivationAbilityCategory::Cycling => {
                     PlayerTriggerAction::Cycled { self_only: false }
                 }
@@ -2422,26 +2427,8 @@ fn lower_single_trigger_event(
                 ))
             }
         }
-        v2::TriggerEvent::ScryToBottom {
-            player,
-            batch,
-            filter,
-        } => {
-            if filter.is_some() {
-                return Err(LoweringError::Unsupported(
-                    "v2:trigger-scry-to-bottom-filtered",
-                ));
-            }
-            let scope = lower_trigger_player_scope(*player, is_attachment)?;
-            let grouping = if *batch {
-                TriggerGrouping::OneOrMoreByPlayer
-            } else {
-                TriggerGrouping::EachOccurrence
-            };
-            Ok((
-                vec![player_action_spec(scope, PlayerTriggerAction::ScryToBottom)],
-                grouping,
-            ))
+        v2::TriggerEvent::ScryToBottom { .. } => {
+            Err(LoweringError::Unsupported("v2:trigger-scry-to-bottom"))
         }
         v2::TriggerEvent::ActivateLoyaltyAbilityOf { .. } => Err(LoweringError::Unsupported(
             "v2:trigger-activate-loyalty-ability-of",
@@ -3619,9 +3606,13 @@ fn lower_player_action_trigger(
         v2::PlayerTriggerKind::ManifestDread => {
             player_action_spec(scope, PlayerTriggerAction::ManifestedDread)
         }
-        v2::PlayerTriggerKind::GiveGift => player_action_spec(scope, PlayerTriggerAction::GaveGift),
+        v2::PlayerTriggerKind::GiveGift => {
+            return Err(LoweringError::Unsupported("v2:trigger-player-give-gift"));
+        }
         v2::PlayerTriggerKind::CollectEvidence => {
-            player_action_spec(scope, PlayerTriggerAction::CollectedEvidence)
+            return Err(LoweringError::Unsupported(
+                "v2:trigger-player-collect-evidence",
+            ));
         }
         v2::PlayerTriggerKind::SolveCase => {
             let filter = match player {
@@ -3638,10 +3629,10 @@ fn lower_player_action_trigger(
             player_action_spec(scope, PlayerTriggerAction::FlippedCoin { won: Some(false) })
         }
         v2::PlayerTriggerKind::Waterbend => {
-            player_action_spec(scope, PlayerTriggerAction::Waterbended)
+            return Err(LoweringError::Unsupported("v2:trigger-player-waterbend"));
         }
         v2::PlayerTriggerKind::Earthbend => {
-            player_action_spec(scope, PlayerTriggerAction::Earthbent)
+            return Err(LoweringError::Unsupported("v2:trigger-player-earthbend"));
         }
         v2::PlayerTriggerKind::ChooseRingBearer => {
             return Err(LoweringError::Unsupported("v2:trigger-choose-ring-bearer"));

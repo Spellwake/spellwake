@@ -802,6 +802,21 @@ impl EffectWindow {
                 {
                     let before = self.rules_snapshot(None)?;
                     let current = &before.view().evaluated;
+                    let pairwise_ok = self
+                        .payloads
+                        .get(&entry.id())
+                        .and_then(|p| match p {
+                            crate::effects::StackPayload::Instructions(inner) => Some(&inner.body),
+                            crate::effects::StackPayload::Permanent => None,
+                        })
+                        .is_none_or(|body| {
+                            self.validate_multi_target_constraints(
+                                body,
+                                &[TargetRef::Object(a), TargetRef::Object(b)],
+                                current,
+                            )
+                            .is_ok()
+                        });
                     let ctrl_a = current
                         .get(a)
                         .filter(|o| o.zone == ObjectZone::Battlefield)
@@ -810,7 +825,8 @@ impl EffectWindow {
                         .get(b)
                         .filter(|o| o.zone == ObjectZone::Battlefield)
                         .and_then(|o| o.controller);
-                    if let (Some(ca), Some(cb)) = (ctrl_a, ctrl_b)
+                    if pairwise_ok
+                        && let (Some(ca), Some(cb)) = (ctrl_a, ctrl_b)
                         && ca != cb
                     {
                         let eff_a = self.characteristics.add_effect(

@@ -5,11 +5,16 @@
 //! reflexive triggers, and delayed triggers.
 
 use crate::{
+    characteristics::KeywordAbility,
     effects::CounterKind,
+    land::LandType,
     mana::ManaType,
     object_identity::{CardId, ObjectId, ObjectZone},
     priority::SeatId,
-    program::{CardType, ColorMask},
+    program::{
+        ArtifactSubtype, CardType, ColorMask, EnchantmentSubtype, PlaneswalkerSubtype,
+        SpellSubtype, Supertype,
+    },
 };
 use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,8 +42,16 @@ pub struct ObjectSnapshot {
     pub toughness: Option<RulesInteger>,
     pub mana_value: RulesInteger,
     pub card_types: BTreeSet<CardType>,
+    pub supertypes: BTreeSet<Supertype>,
     pub colors: ColorMask,
     pub subtypes: BTreeSet<CreatureTypeId>,
+    pub land_subtypes: BTreeSet<LandType>,
+    pub artifact_subtypes: BTreeSet<ArtifactSubtype>,
+    pub enchantment_subtypes: BTreeSet<EnchantmentSubtype>,
+    pub planeswalker_subtypes: BTreeSet<PlaneswalkerSubtype>,
+    pub spell_subtypes: BTreeSet<SpellSubtype>,
+    pub keywords: BTreeSet<KeywordAbility>,
+    pub tapped: Option<bool>,
     pub counters: BTreeMap<CounterKind, RulesInteger>,
 }
 

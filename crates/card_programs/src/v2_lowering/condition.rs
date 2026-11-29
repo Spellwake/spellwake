@@ -30,7 +30,7 @@ use crate::v2_lowering::{
     error::{LowerResult, LoweringError},
     filter::{lower_object_filter, lower_permanent_selector, scan_filter_player_target},
     value::{
-        lookup_party_roles, lower_value_expr, lower_value_object_ref,
+        lookup_party_roles, lower_value_expr, lower_value_object_ref, scan_subject_player_target,
         scan_value_expr_player_target, simplify_any_of_predicates,
         try_lower_graveyard_arrivals_count,
     },
@@ -115,6 +115,7 @@ pub(crate) fn scan_condition_player_target(cond: &v2::ConditionExpr) -> Option<B
         | v2::ConditionExpr::OpponentsOfPlayerDealtDamageThisTurn { player, .. } => {
             scan_cond_player_target(*player)
         }
+        v2::ConditionExpr::HasNegativePower(subject) => scan_subject_player_target(subject),
         _ => None,
     }
 }

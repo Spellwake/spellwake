@@ -91,9 +91,10 @@ fn plain_payment(value: &PlayerPayment) -> Result<ManaPayment, NativeBridgeError
     }
     Ok(payment(value))
 }
-fn restricted_payment(
+fn translate_restricted_payment(
     value: &PlayerPayment,
     vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+    resolve_seat: impl Fn(Uuid) -> Result<SeatId, NativeBridgeError>,
 ) -> Result<Vec<spellwake_engine::mana::RestrictedManaSpend>, NativeBridgeError> {
     value
         .restricted_mana
@@ -265,7 +266,7 @@ fn restricted_payment(
                             .as_ref()
                             .ok_or(NativeBridgeError::InvalidIntent)?;
                         spellwake_engine::mana::ManaRestriction::Predicate(
-                            translate_mana_predicate(pred, vocabulary)?,
+                            translate_mana_predicate(pred, vocabulary, &resolve_seat)?,
                         )
                     }
                 },
@@ -312,114 +313,387 @@ fn translate_card_type_from_wire(
     }
 }
 
-fn translate_mana_predicate(
+fn translate_spell_mana_clause(
+    c: &crate::player_wire::PlayerSpellManaClause,
+    vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+) -> Result<spellwake_engine::mana::SpellManaClause, NativeBridgeError> {
+    use crate::player_wire::{PlayerManaSpellKeyword, PlayerSpellCastMode, PlayerSpellColorRule};
+    use spellwake_engine::mana::{
+        ManaSpellKeyword, SpellCastMode, SpellColorRule, SpellManaClause,
+    };
+    Ok(SpellManaClause {
+        card_type: c.card_type.map(translate_card_type_from_wire),
+        exclude_card_type: c.exclude_card_type.map(translate_card_type_from_wire),
+        supertype: c
+            .supertype
+            .as_deref()
+            .map(|s| {
+                spellwake_engine::program::Supertype::from_wire_label(s)
+                    .ok_or(NativeBridgeError::InvalidIntent)
+            })
+            .transpose()?,
+        creature_type: c
+            .creature_type
+            .as_ref()
+            .map(|l| {
+                vocabulary
+                    .resolve_label(l.as_str())
+                    .ok_or(NativeBridgeError::InvalidIntent)
+            })
+            .transpose()?,
+        artifact_subtype: c
+            .artifact_subtype
+            .as_deref()
+            .map(|s| {
+                spellwake_engine::program::ArtifactSubtype::from_wire_label(s)
+                    .ok_or(NativeBridgeError::InvalidIntent)
+            })
+            .transpose()?,
+        enchantment_subtype: c
+            .enchantment_subtype
+            .as_deref()
+            .map(|s| {
+                spellwake_engine::program::EnchantmentSubtype::from_wire_label(s)
+                    .ok_or(NativeBridgeError::InvalidIntent)
+            })
+            .transpose()?,
+        is_aura: c.is_aura,
+        spell_subtype: c
+            .spell_subtype
+            .as_deref()
+            .map(|s| {
+                spellwake_engine::program::SpellSubtype::from_wire_label(s)
+                    .ok_or(NativeBridgeError::InvalidIntent)
+            })
+            .transpose()?,
+        planeswalker_subtype: c
+            .planeswalker_subtype
+            .as_deref()
+            .map(|s| {
+                spellwake_engine::program::PlaneswalkerSubtype::from_label(s)
+                    .ok_or(NativeBridgeError::InvalidIntent)
+            })
+            .transpose()?,
+        color_rule: c
+            .color_rule
+            .map(|r| match r {
+                PlayerSpellColorRule::Colorless => Ok(SpellColorRule::Colorless),
+                PlayerSpellColorRule::Colored => Ok(SpellColorRule::Colored),
+                PlayerSpellColorRule::ExactColor { color } => Ok(SpellColorRule::ExactColor(
+                    translate_mana_color_from_wire(color)?,
+                )),
+                PlayerSpellColorRule::MonocoloredOf { color } => Ok(SpellColorRule::MonocoloredOf(
+                    translate_mana_color_from_wire(color)?,
+                )),
+                PlayerSpellColorRule::Multicolored => Ok(SpellColorRule::Multicolored),
+                PlayerSpellColorRule::ExactColorCount { count } => {
+                    Ok(SpellColorRule::ExactColorCount(count))
+                }
+            })
+            .transpose()?,
+        keyword: c.keyword.map(|k| match k {
+            PlayerManaSpellKeyword::Devoid => ManaSpellKeyword::Devoid,
+            PlayerManaSpellKeyword::Freerunning => ManaSpellKeyword::Freerunning,
+            PlayerManaSpellKeyword::Foretell => ManaSpellKeyword::Foretell,
+            PlayerManaSpellKeyword::Flashback => ManaSpellKeyword::Flashback,
+            PlayerManaSpellKeyword::Disturb => ManaSpellKeyword::Disturb,
+        }),
+        cast_mode: c.cast_mode.map(|m| match m {
+            PlayerSpellCastMode::FaceDown => SpellCastMode::FaceDown,
+            PlayerSpellCastMode::Kicked => SpellCastMode::Kicked,
+            PlayerSpellCastMode::Disturb => SpellCastMode::Disturb,
+            PlayerSpellCastMode::FromGraveyard => SpellCastMode::FromGraveyard,
+            PlayerSpellCastMode::FromExile => SpellCastMode::FromExile,
+            PlayerSpellCastMode::NotFromHand => SpellCastMode::NotFromHand,
+            PlayerSpellCastMode::NotOwned => SpellCastMode::NotOwned,
+            PlayerSpellCastMode::SecondSpellThisTurn => SpellCastMode::SecondSpellThisTurn,
+        }),
+        no_abilities: c.no_abilities,
+        min_mana_value: c.min_mana_value,
+        max_mana_value: c.max_mana_value,
+    })
+}
+
+fn translate_mana_keyword(
+    kw: &crate::player_wire::PlayerManaKeyword,
+    vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+    resolve_seat: &impl Fn(Uuid) -> Result<SeatId, NativeBridgeError>,
+) -> Result<spellwake_engine::characteristics::KeywordAbility, NativeBridgeError> {
+    use crate::player_wire::{
+        PlayerHexproofQuality, PlayerKeyword, PlayerManaKeyword, PlayerProtectionQuality,
+    };
+    use spellwake_engine::{
+        characteristics::{
+            HexproofQuality, KeywordAbility, ProtectionFromQuality, SubtypeProtection,
+        },
+        combat::BandQuality,
+    };
+    match kw {
+        PlayerManaKeyword::Simple { keyword } => match keyword {
+            PlayerKeyword::Haste => Ok(KeywordAbility::Haste),
+            PlayerKeyword::Partner => Ok(KeywordAbility::Partner),
+            PlayerKeyword::ChooseABackground => Ok(KeywordAbility::ChooseABackground),
+            PlayerKeyword::DoctorsCompanion => Ok(KeywordAbility::DoctorsCompanion),
+            PlayerKeyword::Bargain => Ok(KeywordAbility::Bargain),
+            PlayerKeyword::Banding => Ok(KeywordAbility::Banding),
+            PlayerKeyword::BandsWithOtherLegendaryCreatures => Ok(KeywordAbility::BandsWithOther(
+                BandQuality::LegendaryCreatures,
+            )),
+            PlayerKeyword::BandsWithOtherCreaturesNamedWolvesOfTheHunt => Ok(
+                KeywordAbility::BandsWithOther(BandQuality::CreaturesNamedWolvesOfTheHunt),
+            ),
+            PlayerKeyword::Vigilance => Ok(KeywordAbility::Vigilance),
+            PlayerKeyword::Flying => Ok(KeywordAbility::Flying),
+            PlayerKeyword::Reach => Ok(KeywordAbility::Reach),
+            PlayerKeyword::Decayed => Ok(KeywordAbility::Decayed),
+            PlayerKeyword::Daybound => Ok(KeywordAbility::Daybound),
+            PlayerKeyword::Nightbound => Ok(KeywordAbility::Nightbound),
+            PlayerKeyword::Phasing => Ok(KeywordAbility::Phasing),
+            PlayerKeyword::Defender => Ok(KeywordAbility::Defender),
+            PlayerKeyword::Menace => Ok(KeywordAbility::Menace),
+            PlayerKeyword::Shadow => Ok(KeywordAbility::Shadow),
+            PlayerKeyword::Horsemanship => Ok(KeywordAbility::Horsemanship),
+            PlayerKeyword::Fear => Ok(KeywordAbility::Fear),
+            PlayerKeyword::Intimidate => Ok(KeywordAbility::Intimidate),
+            PlayerKeyword::Skulk => Ok(KeywordAbility::Skulk),
+            PlayerKeyword::Plainswalk => Ok(KeywordAbility::Plainswalk),
+            PlayerKeyword::Islandwalk => Ok(KeywordAbility::Islandwalk),
+            PlayerKeyword::Swampwalk => Ok(KeywordAbility::Swampwalk),
+            PlayerKeyword::Mountainwalk => Ok(KeywordAbility::Mountainwalk),
+            PlayerKeyword::Forestwalk => Ok(KeywordAbility::Forestwalk),
+            PlayerKeyword::Desertwalk => Ok(KeywordAbility::Desertwalk),
+            PlayerKeyword::NonbasicLandwalk => Ok(KeywordAbility::NonbasicLandwalk),
+            PlayerKeyword::LegendaryLandwalk => Ok(KeywordAbility::LegendaryLandwalk),
+            PlayerKeyword::SnowLandwalk => Ok(KeywordAbility::SnowLandwalk),
+            PlayerKeyword::SnowForestwalk => Ok(KeywordAbility::SnowForestwalk),
+            PlayerKeyword::SnowSwampwalk => Ok(KeywordAbility::SnowSwampwalk),
+            PlayerKeyword::ArtifactLandwalk => Ok(KeywordAbility::ArtifactLandwalk),
+            PlayerKeyword::Trample => Ok(KeywordAbility::Trample),
+            PlayerKeyword::Deathtouch => Ok(KeywordAbility::Deathtouch),
+            PlayerKeyword::Convoke => Ok(KeywordAbility::Convoke),
+            PlayerKeyword::Improvise => Ok(KeywordAbility::Improvise),
+            PlayerKeyword::ProtectionFromWhite => Ok(KeywordAbility::ProtectionFromWhite),
+            PlayerKeyword::ProtectionFromBlue => Ok(KeywordAbility::ProtectionFromBlue),
+            PlayerKeyword::ProtectionFromBlack => Ok(KeywordAbility::ProtectionFromBlack),
+            PlayerKeyword::ProtectionFromRed => Ok(KeywordAbility::ProtectionFromRed),
+            PlayerKeyword::ProtectionFromGreen => Ok(KeywordAbility::ProtectionFromGreen),
+            PlayerKeyword::ProtectionFromMulticolored => {
+                Ok(KeywordAbility::ProtectionFromMulticolored)
+            }
+            PlayerKeyword::DamageCannotBePrevented => Ok(KeywordAbility::DamageCannotBePrevented),
+            PlayerKeyword::Retrace => Ok(KeywordAbility::Retrace),
+            PlayerKeyword::JumpStart => Ok(KeywordAbility::JumpStart),
+            PlayerKeyword::Flashback => Ok(KeywordAbility::FlashbackEqualToManaCost),
+            PlayerKeyword::Rebound => Ok(KeywordAbility::Rebound),
+            PlayerKeyword::Delve => Ok(KeywordAbility::Delve),
+            PlayerKeyword::Lifelink => Ok(KeywordAbility::Lifelink),
+            PlayerKeyword::Indestructible => Ok(KeywordAbility::Indestructible),
+            PlayerKeyword::FirstStrike => Ok(KeywordAbility::FirstStrike),
+            PlayerKeyword::DoubleStrike => Ok(KeywordAbility::DoubleStrike),
+            PlayerKeyword::Shroud => Ok(KeywordAbility::Shroud),
+            PlayerKeyword::Hexproof => Ok(KeywordAbility::Hexproof),
+            PlayerKeyword::UmbraArmor => Ok(KeywordAbility::UmbraArmor),
+            PlayerKeyword::Flash => Ok(KeywordAbility::Flash),
+            PlayerKeyword::SplitSecond => Ok(KeywordAbility::SplitSecond),
+            PlayerKeyword::Changeling => Ok(KeywordAbility::Changeling),
+            PlayerKeyword::Devoid => Ok(KeywordAbility::Devoid),
+            PlayerKeyword::StartYourEngines => Ok(KeywordAbility::StartYourEngines),
+            PlayerKeyword::Wither => Ok(KeywordAbility::Wither),
+            PlayerKeyword::Infect => Ok(KeywordAbility::Infect),
+            PlayerKeyword::ProtectionFromCreatureSubtype
+            | PlayerKeyword::Escape
+            | PlayerKeyword::Foretell
+            | PlayerKeyword::HexproofFrom
+            | PlayerKeyword::Exalted
+            | PlayerKeyword::Poisonous
+            | PlayerKeyword::Toxic
+            | PlayerKeyword::Echo
+            | PlayerKeyword::CumulativeUpkeep
+            | PlayerKeyword::Fading
+            | PlayerKeyword::Vanishing
+            | PlayerKeyword::Mentor
+            | PlayerKeyword::Evolve
+            | PlayerKeyword::Backup
+            | PlayerKeyword::Extort
+            | PlayerKeyword::Increment
+            | PlayerKeyword::Mobilize
+            | PlayerKeyword::PowerUp
+            | PlayerKeyword::Ingest
+            | PlayerKeyword::Annihilator
+            | PlayerKeyword::Myriad
+            | PlayerKeyword::Modular
+            | PlayerKeyword::Soulshift
+            | PlayerKeyword::Graft
+            | PlayerKeyword::Persist
+            | PlayerKeyword::Undying
+            | PlayerKeyword::Afterlife
+            | PlayerKeyword::Fabricate
+            | PlayerKeyword::Afflict
+            | PlayerKeyword::Dethrone
+            | PlayerKeyword::Melee
+            | PlayerKeyword::Renown
+            | PlayerKeyword::Training
+            | PlayerKeyword::Prowess
+            | PlayerKeyword::BattleCry
+            | PlayerKeyword::Bushido
+            | PlayerKeyword::Flanking
+            | PlayerKeyword::Frenzy
+            | PlayerKeyword::Rampage => Err(NativeBridgeError::InvalidIntent),
+        },
+        PlayerManaKeyword::ProtectionFromSubtype {
+            subtype,
+            creatures_only,
+            exclude_subtype,
+        } => Ok(KeywordAbility::ProtectionFromSubtype(SubtypeProtection {
+            subtype: vocabulary
+                .resolve_label(subtype.as_str())
+                .ok_or(NativeBridgeError::InvalidIntent)?,
+            creatures_only: *creatures_only,
+            exclude_subtype: *exclude_subtype,
+        })),
+        PlayerManaKeyword::ProtectionFrom { quality } => {
+            Ok(KeywordAbility::ProtectionFrom(match quality {
+                PlayerProtectionQuality::Colorless => ProtectionFromQuality::Colorless,
+                PlayerProtectionQuality::Monocolored => ProtectionFromQuality::Monocolored,
+                PlayerProtectionQuality::CardType { card_type } => {
+                    ProtectionFromQuality::CardType(translate_card_type_from_wire(*card_type))
+                }
+                PlayerProtectionQuality::Everything => ProtectionFromQuality::Everything,
+                PlayerProtectionQuality::Player { seat_id } => {
+                    ProtectionFromQuality::Player(resolve_seat(*seat_id)?)
+                }
+                PlayerProtectionQuality::ManaValueAtMost { mana_value } => {
+                    ProtectionFromQuality::ManaValueAtMost(*mana_value)
+                }
+                PlayerProtectionQuality::ManaValueAtLeast { mana_value } => {
+                    ProtectionFromQuality::ManaValueAtLeast(*mana_value)
+                }
+                PlayerProtectionQuality::Snow => ProtectionFromQuality::Snow,
+                PlayerProtectionQuality::LegendaryCreatures => {
+                    ProtectionFromQuality::LegendaryCreatures
+                }
+                PlayerProtectionQuality::Opponents => ProtectionFromQuality::Opponents,
+                PlayerProtectionQuality::OpponentCreatures => {
+                    ProtectionFromQuality::OpponentCreatures
+                }
+            }))
+        }
+        PlayerManaKeyword::HexproofFrom { quality } => {
+            Ok(KeywordAbility::HexproofFrom(match quality {
+                PlayerHexproofQuality::Color { color } => {
+                    HexproofQuality::Color(translate_mana_color_from_wire(*color)?)
+                }
+                PlayerHexproofQuality::Monocolored => HexproofQuality::Monocolored,
+                PlayerHexproofQuality::Multicolored => HexproofQuality::Multicolored,
+                PlayerHexproofQuality::CardType { card_type } => {
+                    HexproofQuality::CardType(translate_card_type_from_wire(*card_type))
+                }
+                PlayerHexproofQuality::Subtype { subtype } => HexproofQuality::Subtype(
+                    vocabulary
+                        .resolve_label(subtype.as_str())
+                        .ok_or(NativeBridgeError::InvalidIntent)?,
+                ),
+                PlayerHexproofQuality::ActivatedOrTriggeredAbility => {
+                    HexproofQuality::ActivatedOrTriggeredAbility
+                }
+            }))
+        }
+        PlayerManaKeyword::EscapeEqualToManaCost { exile } => {
+            Ok(KeywordAbility::EscapeEqualToManaCost { exile: *exile })
+        }
+        PlayerManaKeyword::ForetellReduced { generic_discount } => {
+            Ok(KeywordAbility::ForetellReduced {
+                generic_discount: *generic_discount,
+            })
+        }
+    }
+}
+
+fn translate_mana_spend_rider(
+    rider: &crate::player_wire::PlayerManaSpendRider,
+    vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+    resolve_seat: &impl Fn(Uuid) -> Result<SeatId, NativeBridgeError>,
+) -> Result<spellwake_engine::mana::ManaSpendRider, NativeBridgeError> {
+    use crate::player_wire::PlayerManaSpendRiderKind;
+    use spellwake_engine::mana::{ManaSpendRider, ManaSpendRiderKind};
+    let spell_clauses = rider
+        .spell_clauses
+        .iter()
+        .map(|c| translate_spell_mana_clause(c, vocabulary))
+        .collect::<Result<Vec<_>, NativeBridgeError>>()?;
+    let kind = match &rider.kind {
+        PlayerManaSpendRiderKind::CommanderEntryCounters => {
+            if !spell_clauses.is_empty() {
+                return Err(NativeBridgeError::InvalidIntent);
+            }
+            ManaSpendRiderKind::CommanderEntryCounters
+        }
+        PlayerManaSpendRiderKind::SharedCommanderTypeScry => {
+            if !spell_clauses.is_empty() {
+                return Err(NativeBridgeError::InvalidIntent);
+            }
+            ManaSpendRiderKind::SharedCommanderTypeScry
+        }
+        PlayerManaSpendRiderKind::CantBeCountered => ManaSpendRiderKind::CantBeCountered,
+        PlayerManaSpendRiderKind::GrantKeyword {
+            keyword,
+            until_end_of_turn,
+        } => ManaSpendRiderKind::GrantKeyword {
+            keyword: translate_mana_keyword(keyword, vocabulary, resolve_seat)?,
+            until_end_of_turn: *until_end_of_turn,
+        },
+        PlayerManaSpendRiderKind::GrantRiot => ManaSpendRiderKind::GrantRiot,
+        PlayerManaSpendRiderKind::EntryPlusOneCounters { amount } => {
+            if *amount == 0 {
+                return Err(NativeBridgeError::InvalidIntent);
+            }
+            ManaSpendRiderKind::EntryPlusOneCounters { amount: *amount }
+        }
+        PlayerManaSpendRiderKind::EntryPlusOneAndHexproofUntilNextTurn => {
+            ManaSpendRiderKind::EntryPlusOneAndHexproofUntilNextTurn
+        }
+        PlayerManaSpendRiderKind::CastDraw { amount } => {
+            if *amount == 0 {
+                return Err(NativeBridgeError::InvalidIntent);
+            }
+            ManaSpendRiderKind::CastDraw { amount: *amount }
+        }
+        PlayerManaSpendRiderKind::CastGainLife { amount } => {
+            if *amount == 0 {
+                return Err(NativeBridgeError::InvalidIntent);
+            }
+            ManaSpendRiderKind::CastGainLife { amount: *amount }
+        }
+        PlayerManaSpendRiderKind::CastScry { amount } => {
+            if *amount == 0 {
+                return Err(NativeBridgeError::InvalidIntent);
+            }
+            ManaSpendRiderKind::CastScry { amount: *amount }
+        }
+        PlayerManaSpendRiderKind::CastCopySpell => ManaSpendRiderKind::CastCopySpell,
+        PlayerManaSpendRiderKind::ExileOnResolveLinked => ManaSpendRiderKind::ExileOnResolveLinked,
+    };
+    let mut out = ManaSpendRider {
+        spell_clauses,
+        kind,
+    };
+    out.canonicalize();
+    Ok(out)
+}
+
+pub(super) fn translate_mana_predicate(
     pred: &crate::player_wire::PlayerManaPredicate,
     vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+    resolve_seat: impl Fn(Uuid) -> Result<SeatId, NativeBridgeError>,
 ) -> Result<spellwake_engine::mana::ManaSpendPredicate, NativeBridgeError> {
-    use crate::player_wire::{
-        PlayerAbilitySpendKind, PlayerManaSpecialAction, PlayerManaSpellKeyword,
-        PlayerSpellCastMode, PlayerSpellColorRule,
-    };
+    use crate::player_wire::{PlayerAbilitySpendKind, PlayerManaSpecialAction};
     use spellwake_engine::mana::{
-        AbilityManaClause, AbilitySpendKind, ManaSpecialAction, ManaSpellKeyword,
-        ManaSpendPredicate, SpellCastMode, SpellColorRule, SpellManaClause,
+        AbilityManaClause, AbilitySpendKind, ManaSpecialAction, ManaSpendPredicate,
     };
     let spell_clauses = pred
         .spell_clauses
         .iter()
-        .map(|c| {
-            Ok(SpellManaClause {
-                card_type: c.card_type.map(translate_card_type_from_wire),
-                exclude_card_type: c.exclude_card_type.map(translate_card_type_from_wire),
-                supertype: c
-                    .supertype
-                    .as_deref()
-                    .map(|s| {
-                        spellwake_engine::program::Supertype::from_wire_label(s)
-                            .ok_or(NativeBridgeError::InvalidIntent)
-                    })
-                    .transpose()?,
-                creature_type: c
-                    .creature_type
-                    .as_ref()
-                    .map(|l| {
-                        vocabulary
-                            .resolve_label(l.as_str())
-                            .ok_or(NativeBridgeError::InvalidIntent)
-                    })
-                    .transpose()?,
-                artifact_subtype: c
-                    .artifact_subtype
-                    .as_deref()
-                    .map(|s| {
-                        spellwake_engine::program::ArtifactSubtype::from_wire_label(s)
-                            .ok_or(NativeBridgeError::InvalidIntent)
-                    })
-                    .transpose()?,
-                enchantment_subtype: c
-                    .enchantment_subtype
-                    .as_deref()
-                    .map(|s| {
-                        spellwake_engine::program::EnchantmentSubtype::from_wire_label(s)
-                            .ok_or(NativeBridgeError::InvalidIntent)
-                    })
-                    .transpose()?,
-                is_aura: c.is_aura,
-                spell_subtype: c
-                    .spell_subtype
-                    .as_deref()
-                    .map(|s| {
-                        spellwake_engine::program::SpellSubtype::from_wire_label(s)
-                            .ok_or(NativeBridgeError::InvalidIntent)
-                    })
-                    .transpose()?,
-                planeswalker_subtype: c
-                    .planeswalker_subtype
-                    .as_deref()
-                    .map(|s| {
-                        spellwake_engine::program::PlaneswalkerSubtype::from_label(s)
-                            .ok_or(NativeBridgeError::InvalidIntent)
-                    })
-                    .transpose()?,
-                color_rule: c
-                    .color_rule
-                    .map(|r| match r {
-                        PlayerSpellColorRule::Colorless => Ok(SpellColorRule::Colorless),
-                        PlayerSpellColorRule::Colored => Ok(SpellColorRule::Colored),
-                        PlayerSpellColorRule::ExactColor { color } => Ok(
-                            SpellColorRule::ExactColor(translate_mana_color_from_wire(color)?),
-                        ),
-                        PlayerSpellColorRule::MonocoloredOf { color } => Ok(
-                            SpellColorRule::MonocoloredOf(translate_mana_color_from_wire(color)?),
-                        ),
-                        PlayerSpellColorRule::Multicolored => Ok(SpellColorRule::Multicolored),
-                        PlayerSpellColorRule::ExactColorCount { count } => {
-                            Ok(SpellColorRule::ExactColorCount(count))
-                        }
-                    })
-                    .transpose()?,
-                keyword: c.keyword.map(|k| match k {
-                    PlayerManaSpellKeyword::Devoid => ManaSpellKeyword::Devoid,
-                    PlayerManaSpellKeyword::Freerunning => ManaSpellKeyword::Freerunning,
-                    PlayerManaSpellKeyword::Foretell => ManaSpellKeyword::Foretell,
-                    PlayerManaSpellKeyword::Flashback => ManaSpellKeyword::Flashback,
-                    PlayerManaSpellKeyword::Disturb => ManaSpellKeyword::Disturb,
-                }),
-                cast_mode: c.cast_mode.map(|m| match m {
-                    PlayerSpellCastMode::FaceDown => SpellCastMode::FaceDown,
-                    PlayerSpellCastMode::Kicked => SpellCastMode::Kicked,
-                    PlayerSpellCastMode::Disturb => SpellCastMode::Disturb,
-                    PlayerSpellCastMode::FromGraveyard => SpellCastMode::FromGraveyard,
-                    PlayerSpellCastMode::FromExile => SpellCastMode::FromExile,
-                    PlayerSpellCastMode::NotFromHand => SpellCastMode::NotFromHand,
-                    PlayerSpellCastMode::NotOwned => SpellCastMode::NotOwned,
-                    PlayerSpellCastMode::SecondSpellThisTurn => SpellCastMode::SecondSpellThisTurn,
-                }),
-                no_abilities: c.no_abilities,
-                min_mana_value: c.min_mana_value,
-                max_mana_value: None,
-            })
-        })
+        .map(|c| translate_spell_mana_clause(c, vocabulary))
         .collect::<Result<Vec<_>, NativeBridgeError>>()?;
     let ability_clauses = pred
         .ability_clauses
@@ -456,6 +730,11 @@ fn translate_mana_predicate(
             PlayerManaSpecialAction::CumulativeUpkeep => ManaSpecialAction::CumulativeUpkeep,
         })
         .collect();
+    let spend_rider = pred
+        .spend_rider
+        .as_ref()
+        .map(|rider| translate_mana_spend_rider(rider, vocabulary, &resolve_seat))
+        .transpose()?;
     let mut out = ManaSpendPredicate {
         allow_any_spell: pred.allow_any_spell,
         spell_clauses,
@@ -466,7 +745,7 @@ fn translate_mana_predicate(
         disallow_generic: pred.disallow_generic,
         allow_cost_containing_colorless: pred.allow_cost_containing_colorless,
         allow_cost_containing_x: pred.allow_cost_containing_x,
-        spend_rider: None,
+        spend_rider,
     };
     out.canonicalize();
     Ok(out)
@@ -492,6 +771,16 @@ fn bundle(
     Ok(values)
 }
 impl NativeScope<'_> {
+    fn restricted_payment(
+        &self,
+        value: &PlayerPayment,
+    ) -> Result<Vec<spellwake_engine::mana::RestrictedManaSpend>, NativeBridgeError> {
+        translate_restricted_payment(
+            value,
+            self.source.execution().creature_vocabulary(),
+            |seat_id| self.seat(seat_id),
+        )
+    }
     fn granted_activation(
         &self,
         source: &PlayerHandle,
@@ -526,7 +815,7 @@ impl NativeScope<'_> {
             chosen_x,
             payment: allocation.map(payment),
             restricted_mana: allocation
-                .map(|p| restricted_payment(p, self.source.execution().creature_vocabulary()))
+                .map(|p| self.restricted_payment(p))
                 .transpose()?
                 .unwrap_or_default(),
         }))
@@ -579,10 +868,7 @@ impl NativeScope<'_> {
             origin,
             chosen_x,
             payment: Some(payment(allocation)),
-            restricted_mana: restricted_payment(
-                allocation,
-                self.source.execution().creature_vocabulary(),
-            )?,
+            restricted_mana: self.restricted_payment(allocation)?,
         })
     }
     fn restricted_special_ability(
@@ -1216,10 +1502,7 @@ impl NativeScope<'_> {
                         source,
                         ability,
                         payment: payment(price),
-                        restricted_mana: restricted_payment(
-                            price,
-                            self.source.execution().creature_vocabulary(),
-                        )?,
+                        restricted_mana: self.restricted_payment(price)?,
                         bundle: None,
                     });
                 }
@@ -1247,10 +1530,7 @@ impl NativeScope<'_> {
                         source,
                         ability,
                         payment: payment(price),
-                        restricted_mana: restricted_payment(
-                            price,
-                            self.source.execution().creature_vocabulary(),
-                        )?,
+                        restricted_mana: self.restricted_payment(price)?,
                         bundle: Some(bundle(output)?),
                     });
                 }
@@ -1417,9 +1697,7 @@ impl NativeScope<'_> {
             use_granted_flashback: allocation.is_some_and(|value| value.use_granted_flashback),
             mana: allocation.map(payment),
             restricted_mana: allocation
-                .map(|value| {
-                    restricted_payment(value, self.source.execution().creature_vocabulary())
-                })
+                .map(|value| self.restricted_payment(value))
                 .transpose()?
                 .unwrap_or_default(),
             objects,
@@ -1739,12 +2017,7 @@ impl NativeScope<'_> {
                                 restricted_mana: a
                                     .payment
                                     .as_ref()
-                                    .map(|value| {
-                                        restricted_payment(
-                                            value,
-                                            self.source.execution().creature_vocabulary(),
-                                        )
-                                    })
+                                    .map(|value| self.restricted_payment(value))
                                     .transpose()?
                                     .unwrap_or_default(),
                                 bundle: a.bundle.as_ref().map(bundle).transpose()?,
@@ -1851,12 +2124,7 @@ impl NativeScope<'_> {
                                 restricted_mana: a
                                     .payment
                                     .as_ref()
-                                    .map(|value| {
-                                        restricted_payment(
-                                            value,
-                                            self.source.execution().creature_vocabulary(),
-                                        )
-                                    })
+                                    .map(|value| self.restricted_payment(value))
                                     .transpose()?
                                     .unwrap_or_default(),
                                 bundle: a.bundle.as_ref().map(bundle).transpose()?,
@@ -2223,10 +2491,7 @@ impl NativeScope<'_> {
                 DecisionReply::CastRecovery(
                     spellwake_engine::effects::CastRecoveryChoice::RetryRestricted {
                         payment: Some(payment(value)),
-                        restricted_mana: restricted_payment(
-                            value,
-                            self.source.execution().creature_vocabulary(),
-                        )?,
+                        restricted_mana: self.restricted_payment(value)?,
                     },
                 )
             }

@@ -255,10 +255,8 @@ impl EffectWindow {
                 ExtraActivationCost::PayLife(LifeCostAmount::Fixed(n)) => {
                     let life = RulesInteger::from(i64::from(*n));
                     if life.is_positive() {
-                        let evaluated = self.evaluated_characteristics()?;
-                        if evaluated.life_and_creature_costs_prohibited() {
-                            return Err(EffectError::InvalidCastResource);
-                        }
+                        // CR 116.2b / CR 702.37e: turning a face-down creature face up is a
+                        // special action, not casting a spell or activating an ability.
                         self.pay_life_at_cut(actor, life, cause.clone(), turn, append)?;
                     }
                 }
@@ -274,10 +272,8 @@ impl EffectWindow {
                         0.into()
                     };
                     if half.is_positive() {
-                        let evaluated = self.evaluated_characteristics()?;
-                        if evaluated.life_and_creature_costs_prohibited() {
-                            return Err(EffectError::InvalidCastResource);
-                        }
+                        // CR 116.2b / CR 702.37e: turning a face-down creature face up is a
+                        // special action, not casting a spell or activating an ability.
                         self.pay_life_at_cut(actor, half, cause.clone(), turn, append)?;
                     }
                 }

@@ -1968,6 +1968,7 @@ impl EffectWindow {
                     .clone_from(&current.current_planeswalker_subtypes);
             }
             value.spell_target_mana_value = spell_target_mana_value;
+            value.source_lki = Some(Box::new(current.clone()));
         }
         if let StackPayload::Instructions(value) = &mut payload
             && matches!(

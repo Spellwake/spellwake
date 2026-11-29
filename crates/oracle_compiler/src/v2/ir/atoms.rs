@@ -779,6 +779,7 @@ pub enum FilterPredicate {
     },
     ExactlyThoseColors,
     IsTheCopy,
+    FromSource(Box<ObjectFilter>),
 }
 
 /// Strictly-typed orthogonal object filter with explicit AND (`all_types`) vs OR (`any_types`).

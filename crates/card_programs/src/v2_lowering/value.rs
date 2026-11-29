@@ -41,9 +41,10 @@ fn scan_zone_owner_target(owner: v2::ZoneOwner) -> Option<BodyTarget> {
     }
 }
 
-fn scan_subject_player_target(subject: &v2::SubjectRef) -> Option<BodyTarget> {
+pub(crate) fn scan_subject_player_target(subject: &v2::SubjectRef) -> Option<BodyTarget> {
     match subject {
         v2::SubjectRef::Player(p) | v2::SubjectRef::HandOf(p) => scan_player_ref_target(*p),
+        v2::SubjectRef::TopCardOf(z) => scan_zone_owner_target(z.owner),
         v2::SubjectRef::TargetPlayer { opponent_only, .. } => Some(if *opponent_only {
             BodyTarget::SINGLE_OPPONENT
         } else {
@@ -110,7 +111,10 @@ pub(crate) fn scan_value_expr_player_target(expr: &v2::ValueExpr) -> Option<Body
         v2::ValueExpr::DistinctCardTypes(zone) | v2::ValueExpr::DistinctManaValues(zone) => {
             scan_zone_owner_target(zone.owner)
         }
-        v2::ValueExpr::Add(a, b) | v2::ValueExpr::Sub(a, b) | v2::ValueExpr::Mul(a, b) => {
+        v2::ValueExpr::Add(a, b)
+        | v2::ValueExpr::Sub(a, b)
+        | v2::ValueExpr::Mul(a, b)
+        | v2::ValueExpr::DifferenceBetween(a, b) => {
             scan_value_expr_player_target(a).or_else(|| scan_value_expr_player_target(b))
         }
         v2::ValueExpr::Div { expr: inner, .. } => scan_value_expr_player_target(inner),
