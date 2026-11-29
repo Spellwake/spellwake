@@ -522,7 +522,19 @@ pub(super) fn parse_player_verb_frame(
                         super::subject_combat::parse_subject_cant(s, SubjectRef::Player(actor))
                     })
                 {
-                    out.extend(more);
+                    let icp2 = ts.checkpoint();
+                    if ts.eat_word("if")
+                        && let Ok(cond2) = try_parse(ts, crate::v2::condition::parse_condition)
+                    {
+                        out.push(Effect::BranchCondition {
+                            condition: cond2,
+                            then_body: more,
+                            else_body: Vec::new(),
+                        });
+                    } else {
+                        ts.restore(icp2);
+                        out.extend(more);
+                    }
                 } else {
                     ts.restore(acp);
                 }

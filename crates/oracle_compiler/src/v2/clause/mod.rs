@@ -2728,6 +2728,10 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             let mut body_ts = ts.sub_stream(body_slice, ParseStage::Effect);
             if let Ok(body) = parse_sentence_top(&mut body_ts)
                 && body_ts.is_eof()
+                && !(body.len() > 1
+                    && body
+                        .iter()
+                        .any(|e| matches!(e, Effect::BranchCondition { .. })))
             {
                 ts.commit_substream_eof(ts.tokens.len(), &body_ts);
                 return Ok(vec![Effect::BranchCondition {

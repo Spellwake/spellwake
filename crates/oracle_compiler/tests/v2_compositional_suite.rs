@@ -7399,6 +7399,97 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         reactor.faces[0].abilities
     );
 
+    // 23. Seventh-remediation deep-IR checks: Firespout, Moonhold, Forge of Heroes (two SIBLING BranchConditions, never nested!) & Tempt with Mayhem (spell copies, not permanents)
+    let firespout = compile_v2_strict(
+        "Firespout",
+        "Sorcery",
+        "Firespout deals 3 damage to each creature without flying if {R} was spent to cast this spell and 3 damage to each creature with flying if {G} was spent to cast this spell.",
+        &vocab,
+    );
+    assert!(
+        matches!(
+            firespout.faces[0].spell_effects.as_slice(),
+            [
+                Effect::BranchCondition { then_body: b1, .. },
+                Effect::BranchCondition { then_body: b2, .. }
+            ] if matches!(b1.as_slice(), [Effect::DealDamage { .. }])
+                && matches!(b2.as_slice(), [Effect::DealDamage { .. }])
+        ),
+        "Firespout must emit TWO sibling BranchConditions (not nested!), got: {:#?}",
+        firespout.faces[0].spell_effects
+    );
+
+    let moonhold = compile_v2_strict(
+        "Moonhold",
+        "Instant",
+        "Target player can't play lands this turn if {R} was spent to cast this spell and can't cast creature spells this turn if {W} was spent to cast this spell.",
+        &vocab,
+    );
+    assert!(
+        matches!(
+            moonhold.faces[0].spell_effects.as_slice(),
+            [
+                Effect::BranchCondition { then_body: b1, .. },
+                Effect::BranchCondition { then_body: b2, .. }
+            ] if !b1.is_empty() && !b2.is_empty()
+        ),
+        "Moonhold must emit TWO sibling BranchConditions (not nested!), got: {:#?}",
+        moonhold.faces[0].spell_effects
+    );
+
+    let forge = compile_v2_strict(
+        "Forge of Heroes",
+        "Land",
+        "{T}: Add {C}.\n{T}: Choose target commander that entered this turn. Put a +1/+1 counter on it if it's a creature and a loyalty counter on it if it's a planeswalker.",
+        &vocab,
+    );
+    assert!(
+        matches!(
+            &forge.faces[0].abilities[1],
+            Ability::Activated { body, .. }
+                if matches!(
+                    body.as_slice(),
+                    [
+                        Effect::PromptChoice { .. },
+                        Effect::BranchCondition { then_body: b1, .. },
+                        Effect::BranchCondition { then_body: b2, .. }
+                    ] if matches!(b1.as_slice(), [Effect::MutateObject { .. }])
+                        && matches!(b2.as_slice(), [Effect::MutateObject { .. }])
+                )
+        ),
+        "Forge of Heroes must emit TWO sibling BranchConditions (not nested!), got: {:#?}",
+        forge.faces[0].abilities
+    );
+
+    let tempt_mayhem = compile_v2_strict(
+        "Tempt with Mayhem",
+        "Instant",
+        "Tempting offer — Choose target instant or sorcery spell. Each opponent may copy that spell and may choose new targets for the copy they control. You copy that spell once plus an additional time for each opponent who copied the spell this way. You may choose new targets for the copies you control.",
+        &vocab,
+    );
+    assert!(
+        matches!(
+            tempt_mayhem.faces[0].spell_effects.last(),
+            Some(Effect::Optional { body, .. })
+                if matches!(
+                    body.as_slice(),
+                    [Effect::MutatePlayer {
+                        mutation: PlayerMutation::Retarget { subject, .. },
+                        ..
+                    }] if matches!(
+                        subject.as_ref(),
+                        SubjectRef::Group(f)
+                            if f.any_spell
+                                && !f.any_permanent
+                                && f.controller == Some(ControllerRelation::You)
+                                && f.predicates.contains(&FilterPredicate::AffectedByPriorAction(PriorActionKind::CreatedThisWay))
+                    )
+                )
+        ),
+        "Tempt with Mayhem must retarget spell copies CreatedThisWay (not any_permanent!), got: {:#?}",
+        tempt_mayhem.faces[0].spell_effects
+    );
+
     // --- PART B: Explicit fail-closed guards for ALL purged / IR-blocked cards ---
     let must_fail_closed: &[(&str, &str, &str)] = &[
         (

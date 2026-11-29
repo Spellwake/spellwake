@@ -831,6 +831,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             } else {
                 amount
             };
+            let last_amt = scaled_amt.clone();
             let dmg_eff = Effect::DealDamage {
                 source: subject.clone(),
                 target,
@@ -871,9 +872,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             if has_sep {
                 let _ = ts.eat_phrase(&["an", "additional"]);
                 let amt_opt = if ts.eat_phrase(&["that", "much"]) {
-                    Some(ValueExpr::PriorActionCount(
-                        crate::v2::ir::PriorActionKind::DealtDamageThisWay,
-                    ))
+                    Some(last_amt)
                 } else {
                     try_parse(ts, parse_value_expr).ok()
                 };

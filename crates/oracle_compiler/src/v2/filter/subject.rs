@@ -1081,6 +1081,7 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             SubjectRef::Player(PlayerRef::AnyPlayer),
         ]));
     }
+    let is_copies_word = ts.peek_phrase(&["the", "copies"]) || ts.peek_phrase(&["those", "copies"]);
     if let Some(an) = parse_anaphora(ts) {
         if ts.eat_phrase(&["and/or", "players"]) || ts.eat_phrase(&["or", "players"]) {
             return Ok(SubjectRef::Compound(vec![
@@ -1089,7 +1090,7 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             ]));
         }
         // Anaphora with trailing restrictive filter modifier (`those creatures with flying`,
-        // `the chosen permanents you control`, `the copy they control`, `the chosen creatures that didn't attack this turn`)
+        // `the chosen permanents you control`, `the copy they control`, `the copies you control`)
         if matches!(
             an,
             AnaphoraRef::ThoseCreatures
@@ -1112,6 +1113,21 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                 },
                 AnaphoraRef::TheCopy => ObjectFilter {
                     any_spell: true,
+                    predicates: vec![FilterPredicate::AffectedByPriorAction(
+                        PriorActionKind::CreatedThisWay,
+                    )],
+                    ..Default::default()
+                },
+                AnaphoraRef::TheCopies if is_copies_word => ObjectFilter {
+                    any_spell: true,
+                    predicates: vec![FilterPredicate::AffectedByPriorAction(
+                        PriorActionKind::CreatedThisWay,
+                    )],
+                    ..Default::default()
+                },
+                AnaphoraRef::TheCopies => ObjectFilter {
+                    any_permanent: true,
+                    token: Some(true),
                     predicates: vec![FilterPredicate::AffectedByPriorAction(
                         PriorActionKind::CreatedThisWay,
                     )],
