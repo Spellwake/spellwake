@@ -689,6 +689,37 @@ fn parse_zone_verb_frame_inner(
                 }
             }
             ts.restore(ecp);
+            // `exile(s) cards from the top of <lib> until <cond>` (after `until <player> reveals/exiles <flt>`)
+            if ts.eat_phrase(&["cards", "from", "the", "top", "of"])
+                && let Ok(zref) = try_parse(ts, parse_zone_ref)
+                && zref.zone == ZoneKind::Library
+                && ts.eat_word("until")
+                && let Ok(condition) = try_parse(ts, crate::v2::condition::parse_condition)
+            {
+                let player_opt = match zref.owner {
+                    ZoneOwner::You => Some(PlayerRef::You),
+                    ZoneOwner::TargetPlayer => Some(PlayerRef::TargetPlayer),
+                    ZoneOwner::TargetOpponent => Some(PlayerRef::TargetOpponent),
+                    ZoneOwner::ThatPlayer => Some(PlayerRef::ThatPlayer),
+                    ZoneOwner::Opponent => Some(PlayerRef::AnyOpponent),
+                    ZoneOwner::Opponents => Some(PlayerRef::EachOpponent),
+                    ZoneOwner::DefendingPlayer => Some(PlayerRef::DefendingPlayer),
+                    ZoneOwner::EachPlayer => Some(PlayerRef::EachPlayer),
+                    ZoneOwner::ItsOwner => Some(PlayerRef::ItsOwner),
+                    ZoneOwner::Default
+                    | ZoneOwner::Any
+                    | ZoneOwner::All
+                    | ZoneOwner::TheirOwners
+                    | ZoneOwner::ThatCreatureOwner => None,
+                };
+                if let Some(player) = player_opt {
+                    return Ok((
+                        vec![Effect::ExileTopUntilCondition { player, condition }],
+                        (),
+                    ));
+                }
+            }
+            ts.restore(ecp);
         }
         {
             let ttop_cp = ts.checkpoint();
@@ -1046,6 +1077,7 @@ fn parse_zone_verb_frame_inner(
         };
         let (mut dest, mut modifiers) = parse_zone_dest(ts)?;
         super::zone_ext::parse_trailing_under_control(ts, &mut dest);
+        let mut is_flipped = false;
         if ts.eat_phrase(&["face", "down"]) {
             modifiers.face_down = true;
             if ts.eat_phrase(&["and", "tapped"]) {
@@ -1054,8 +1086,16 @@ fn parse_zone_verb_frame_inner(
         } else if ts.eat_word("converted") {
             modifiers.transformed = true;
             super::zone_ext::parse_trailing_under_control(ts, &mut dest);
+        } else if dest.zone == ZoneKind::Battlefield && ts.eat_word("flipped") {
+            is_flipped = true;
+            super::zone_ext::parse_trailing_under_control(ts, &mut dest);
         }
-        super::zone_ext::parse_trailing_with_counters(ts, &mut modifiers);
+        let bf_mods = super::zone_ext::parse_trailing_battlefield_mods(
+            ts,
+            &subject,
+            &mut dest,
+            &mut modifiers,
+        );
         if ts.eat_word("from") {
             from.push(parse_zone_ref(ts)?);
         }
@@ -1106,16 +1146,50 @@ fn parse_zone_verb_frame_inner(
                 (),
             ));
         }
-        let mut out = vec![Effect::ZoneOp {
-            actor,
-            op: ZoneOpKind::Move,
-            subject,
-            from,
-            to: Some(dest),
-            modifiers,
-            except,
-            count: return_count,
-        }];
+        let first_ret = if dest.zone == ZoneKind::Battlefield && is_flipped {
+            Effect::EntersFlipped {
+                actor,
+                subject,
+                from,
+                to: dest,
+                modifiers,
+            }
+        } else if dest.zone == ZoneKind::Battlefield && modifiers.tapped && modifiers.attacking {
+            Effect::EntersTappedAndAttacking {
+                actor,
+                subject,
+                from,
+                to: dest,
+                defending: bf_mods.defending,
+                or_planeswalker_or_battle: bf_mods.or_planeswalker_or_battle,
+                modifiers,
+                except,
+                count: return_count,
+            }
+        } else if dest.zone == ZoneKind::Battlefield
+            && let Some(blocked) = bf_mods.blocked
+        {
+            Effect::EntersBlocking {
+                actor,
+                subject,
+                blocked,
+                from,
+                to: dest,
+            }
+        } else {
+            Effect::ZoneOp {
+                actor,
+                op: ZoneOpKind::Move,
+                subject,
+                from,
+                to: Some(dest),
+                modifiers,
+                except,
+                count: return_count,
+            }
+        };
+        let mut out = vec![first_ret];
+        out.extend(bf_mods.extra);
         // Optional chained `and [up to <val>] <subj2> <dest2>` (`Avatar Destiny`)
         {
             let r2_cp = ts.checkpoint();
@@ -1676,11 +1750,53 @@ fn parse_zone_verb_frame_inner(
             }
         }
         let mut from = parse_from_zone_list(ts)?;
+        // `put <subj> into <library> just beneath the top <val> card(s) of that library`
+        {
+            let ucp = ts.checkpoint();
+            if ts.eat_word("into")
+                && let Ok(zr) = try_parse(ts, parse_zone_ref)
+                && zr.zone == ZoneKind::Library
+                && ts.eat_phrase(&["just", "beneath", "the", "top"])
+            {
+                let depth_opt = if ts.eat_word("card") {
+                    Some(ValueExpr::Const(1))
+                } else if let Ok(d) = try_parse(ts, parse_value_expr)
+                    && ts.eat_any_word(&["cards", "card"])
+                {
+                    Some(d)
+                } else {
+                    None
+                };
+                let tail_ok = ts.eat_any_phrase(&[&["of", "that", "library"], &["of", "it"]])
+                    || (ts.eat_word("of")
+                        && match try_parse(ts, parse_zone_ref) {
+                            Ok(z) => z.zone == ZoneKind::Library,
+                            Err(_) => false,
+                        });
+                if let Some(depth) = depth_opt
+                    && tail_ok
+                {
+                    return Ok((
+                        vec![Effect::PutCardUnderLibraryTop {
+                            actor,
+                            subject,
+                            from,
+                            owner: zr.owner,
+                            depth,
+                            count: put_count,
+                        }],
+                        (),
+                    ));
+                }
+            }
+            ts.restore(ucp);
+        }
         if ts.peek_phrase(&["both", "on"]) {
             let _ = ts.eat_word("both");
         }
         let (mut dest, mut modifiers) = parse_zone_dest(ts)?;
         super::zone_ext::parse_trailing_under_control(ts, &mut dest);
+        let mut is_flipped = false;
         if ts.eat_phrase(&["face", "down"]) {
             modifiers.face_down = true;
             if ts.eat_phrase(&["and", "tapped"]) {
@@ -1689,23 +1805,64 @@ fn parse_zone_verb_frame_inner(
         } else if ts.eat_word("converted") {
             modifiers.transformed = true;
             super::zone_ext::parse_trailing_under_control(ts, &mut dest);
+        } else if dest.zone == ZoneKind::Battlefield && ts.eat_word("flipped") {
+            is_flipped = true;
+            super::zone_ext::parse_trailing_under_control(ts, &mut dest);
         }
-        super::zone_ext::parse_trailing_with_counters(ts, &mut modifiers);
+        let bf_mods = super::zone_ext::parse_trailing_battlefield_mods(
+            ts,
+            &subject,
+            &mut dest,
+            &mut modifiers,
+        );
         if ts.eat_word("from") {
             from.push(parse_zone_ref(ts)?);
         }
         let _ = ts.eat_any_phrase(INSTEAD_OF_GY);
-        let first_put = move_zone_op(
-            actor,
-            subject.clone(),
-            from.clone(),
-            dest,
-            modifiers,
-            put_count.clone(),
-        );
+        let first_put = if dest.zone == ZoneKind::Battlefield && is_flipped {
+            Effect::EntersFlipped {
+                actor,
+                subject: subject.clone(),
+                from: from.clone(),
+                to: dest,
+                modifiers,
+            }
+        } else if dest.zone == ZoneKind::Battlefield && modifiers.tapped && modifiers.attacking {
+            Effect::EntersTappedAndAttacking {
+                actor,
+                subject: subject.clone(),
+                from: from.clone(),
+                to: dest,
+                defending: bf_mods.defending,
+                or_planeswalker_or_battle: bf_mods.or_planeswalker_or_battle,
+                modifiers,
+                except: None,
+                count: put_count.clone(),
+            }
+        } else if dest.zone == ZoneKind::Battlefield
+            && let Some(blocked) = bf_mods.blocked
+        {
+            Effect::EntersBlocking {
+                actor,
+                subject: subject.clone(),
+                blocked,
+                from: from.clone(),
+                to: dest,
+            }
+        } else {
+            move_zone_op(
+                actor,
+                subject.clone(),
+                from.clone(),
+                dest,
+                modifiers,
+                put_count.clone(),
+            )
+        };
         let mut out = super::zone_ext::maybe_wrap_put_or_dest(
             ts, actor, first_put, &subject, &from, &put_count,
         );
+        out.extend(bf_mods.extra);
         let cp = ts.checkpoint();
         if ts.eat_word("and")
             && let Ok(s2) = try_parse(ts, parse_subject_ref)
@@ -1765,6 +1922,11 @@ fn parse_zone_verb_frame_inner(
 
     // 16. `distribute [a number of | <val>] <kind> counters [equal to <val>] among <subj>`
     if ts.eat_any_word(&["distribute", "distributes"]) {
+        if ts.eat_phrase(&["up", "to"]) {
+            return Err(ts.err(
+                "`distribute up to` is not representable without `up_to` on DistributeCounters",
+            ));
+        }
         let count_first = if ts.eat_phrase(&["a", "number", "of"]) {
             None
         } else if ts.eat_phrase(&["that", "many"]) {
@@ -2639,6 +2801,19 @@ fn parse_zone_verb_frame_inner(
             ts.restore(zcp);
         }
         if let Ok(subject) = try_parse(ts, parse_subject_ref) {
+            if ts.eat_phrase(&["any", "time"]) {
+                let dur = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
+                return Ok((
+                    vec![super::apply_continuous(
+                        crate::v2::ir::StaticAbility::LookAtSubjectAnyTime {
+                            player: actor,
+                            subject,
+                        },
+                        dur,
+                    )],
+                    (),
+                ));
+            }
             let eff = simple_zone_op(actor, ZoneOpKind::LookAt, subject, Vec::new(), None);
             if let Some(dur) = parse_trailing_duration(ts) {
                 return Ok((

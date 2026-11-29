@@ -9,8 +9,8 @@ use crate::v2::ir::{
     AnaphoraRef, ConditionExpr, ConditionFlag, CountSpec, CounterTriggerKind, EventCheckKind,
     FilterConditionKind, FilterFlags, FilterPredicate, ObjectFilter, ObjectStateKind,
     PlayerConditionKind, PlayerObjectTriggerKind, PlayerRef, PlayerTriggerKind, PriorActionKind,
-    SubjectConditionKind, SubjectRef, SubjectTriggerKind, TriggerEvent, ValueExpr, ZoneKind,
-    ZoneOwner, ZoneRef,
+    SubjectConditionKind, SubjectRef, SubjectTriggerKind, TriggerCauseKind, TriggerEvent,
+    ValueExpr, ZoneKind, ZoneOwner, ZoneRef,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
@@ -115,9 +115,115 @@ fn eat_dealt_damage_by_source(
                 .push(FilterPredicate::DealtDamageBySelfThisTurn);
             return true;
         }
+        ts.restore(cp);
+        return false;
+    }
+    let src_opt = if ts.eat_phrase(&["equipped", "creature"]) {
+        Some(ObjectFilter {
+            any_types: CardTypeMask::CREATURE,
+            flags: FilterFlags::EQUIPPED,
+            ..Default::default()
+        })
+    } else if ts.eat_phrase(&["enchanted", "creature"]) {
+        Some(ObjectFilter {
+            any_types: CardTypeMask::CREATURE,
+            flags: FilterFlags::ENCHANTED,
+            ..Default::default()
+        })
+    } else if let Ok(mut src) = try_parse(ts, parse_object_filter) {
+        if src.controller.is_none() && ts.eat_phrase(&["you", "controlled"]) {
+            src.controller = Some(ControllerRelation::You);
+            src.flags = src.flags.union(FilterFlags::LKI_PAST_TENSE);
+        }
+        Some(src)
+    } else {
+        None
+    };
+    if let Some(source) = src_opt {
+        let saw_turn_after = ts.eat_phrase(&["this", "turn"]);
+        if saw_turn_already || saw_turn_after {
+            flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
+            flt.predicates.push(FilterPredicate::DealtDamageBy {
+                source: Box::new(source),
+                combat_only: false,
+                this_turn: true,
+            });
+            return true;
+        }
     }
     ts.restore(cp);
     false
+}
+
+fn subject_to_object_filter(subject: &SubjectRef) -> Option<ObjectFilter> {
+    match subject {
+        SubjectRef::Group(flt)
+        | SubjectRef::All(flt)
+        | SubjectRef::Each(flt)
+        | SubjectRef::Counted { filter: flt, .. } => Some((**flt).clone()),
+        SubjectRef::SelfObject => Some(ObjectFilter {
+            predicates: vec![FilterPredicate::NamedSelf],
+            ..Default::default()
+        }),
+        SubjectRef::Anaphora(AnaphoraRef::EquippedCreature) => Some(ObjectFilter {
+            any_types: CardTypeMask::CREATURE,
+            flags: FilterFlags::EQUIPPED,
+            ..Default::default()
+        }),
+        SubjectRef::Anaphora(AnaphoraRef::EnchantedCreature) => Some(ObjectFilter {
+            any_types: CardTypeMask::CREATURE,
+            flags: FilterFlags::ENCHANTED,
+            ..Default::default()
+        }),
+        _ => None,
+    }
+}
+
+fn try_parse_triggered_ability_caused_by(
+    ts: &mut TokenStream<'_>,
+    subject: &SubjectRef,
+) -> Option<TriggerEvent> {
+    let cp = ts.checkpoint();
+    let cause = if ts.eat_word("entering") {
+        let _ = ts.eat_phrase(&["the", "battlefield"]);
+        TriggerCauseKind::Entering
+    } else if ts.eat_word("attacking") {
+        TriggerCauseKind::Attacking
+    } else if ts.eat_phrase(&["turning", "face", "up"])
+        || ts.eat_phrase(&["being", "turned", "face", "up"])
+    {
+        TriggerCauseKind::TurningFaceUp
+    } else {
+        return None;
+    };
+    let Some(mut permanent_filter) = subject_to_object_filter(subject) else {
+        ts.restore(cp);
+        return None;
+    };
+    if permanent_filter.controller.is_none() {
+        if ts.eat_phrase(&["under", "your", "control"]) {
+            permanent_filter.controller = Some(ControllerRelation::You);
+        } else if ts.eat_phrase(&["under", "an", "opponent's", "control"]) {
+            permanent_filter.controller = Some(ControllerRelation::Opponent);
+        } else if ts.eat_phrase(&["under", "their", "control"]) {
+            permanent_filter.controller = Some(ControllerRelation::ThatPlayer);
+        }
+    }
+    if !ts.eat_phrase(&["causes", "a", "triggered", "ability"]) {
+        ts.restore(cp);
+        return None;
+    }
+    let self_ability_only =
+        ts.eat_any_phrase(&[&["of", "that", "creature"], &["of", "that", "permanent"]]);
+    if !ts.eat_phrase(&["to", "trigger"]) {
+        ts.restore(cp);
+        return None;
+    }
+    Some(TriggerEvent::TriggeredAbilityCausedBy {
+        cause,
+        permanent_filter,
+        self_ability_only,
+    })
 }
 
 fn eat_bare_zone_kind(ts: &mut TokenStream<'_>) -> Option<ZoneKind> {
@@ -139,25 +245,40 @@ fn eat_bare_zone_kind(ts: &mut TokenStream<'_>) -> Option<ZoneKind> {
 fn eat_optional_from_zones(
     ts: &mut TokenStream<'_>,
     allow_bare_anywhere: bool,
-) -> (Vec<ZoneKind>, Option<ZoneKind>) {
+) -> (Vec<ZoneKind>, Vec<ZoneKind>) {
     {
         let cp = ts.checkpoint();
         if ts.eat_phrase(&["from", "anywhere", "other", "than"])
             && let Ok(z) = try_parse(ts, parse_zone_ref)
         {
-            // Refuse to silently drop a second excluded zone (e.g. `a graveyard or exile`).
-            let or_cp = ts.checkpoint();
-            if ts.eat_word("or") && try_parse(ts, parse_zone_ref).is_ok() {
-                ts.restore(cp);
-            } else {
-                ts.restore(or_cp);
-                return (Vec::new(), Some(z.zone));
+            let mut exclude_from = vec![z.zone];
+            loop {
+                let or_cp = ts.checkpoint();
+                let had_sep = if ts.eat_comma() {
+                    let _ = ts.eat_word("or");
+                    true
+                } else {
+                    ts.eat_word("or")
+                };
+                if !had_sep {
+                    ts.restore(or_cp);
+                    break;
+                }
+                if let Ok(z2) = try_parse(ts, parse_zone_ref) {
+                    exclude_from.push(z2.zone);
+                } else if let Some(z2_kind) = eat_bare_zone_kind(ts) {
+                    exclude_from.push(z2_kind);
+                } else {
+                    ts.restore(or_cp);
+                    break;
+                }
             }
+            return (Vec::new(), exclude_from);
         }
         ts.restore(cp);
     }
     if allow_bare_anywhere && ts.eat_phrase(&["from", "anywhere"]) {
-        return (Vec::new(), None);
+        return (Vec::new(), Vec::new());
     }
     let cp = ts.checkpoint();
     if ts.eat_word("from")
@@ -174,48 +295,70 @@ fn eat_optional_from_zones(
                 ts.restore(ocp);
             }
         }
-        return (zones, None);
+        return (zones, Vec::new());
     }
     ts.restore(cp);
-    (Vec::new(), None)
+    (Vec::new(), Vec::new())
 }
 
 fn eat_optional_from_zone(
     ts: &mut TokenStream<'_>,
     allow_bare_anywhere: bool,
-) -> (Option<ZoneKind>, Option<ZoneKind>) {
+) -> (Option<ZoneKind>, Vec<ZoneKind>) {
     let cp = ts.checkpoint();
     let (zones, excl) = eat_optional_from_zones(ts, allow_bare_anywhere);
     if zones.len() > 1 {
         ts.restore(cp);
-        return (None, None);
+        return (None, Vec::new());
     }
     (zones.into_iter().next(), excl)
 }
 
 fn build_zone_change_events(
     from_zones: Vec<ZoneKind>,
-    exclude_from: Option<ZoneKind>,
+    exclude_from: Vec<ZoneKind>,
     to: Option<ZoneKind>,
     subject: SubjectRef,
 ) -> Vec<TriggerEvent> {
-    if from_zones.is_empty() {
-        vec![TriggerEvent::ZoneChange {
-            from: None,
-            exclude_from,
-            to,
-            subject,
-        }]
-    } else {
-        from_zones
-            .into_iter()
-            .map(|from| TriggerEvent::ZoneChange {
-                from: Some(from),
+    if exclude_from.len() >= 2 {
+        if from_zones.is_empty() {
+            vec![TriggerEvent::ZoneChangeExcluding {
+                subject,
+                from: None,
                 exclude_from,
                 to,
-                subject: subject.clone(),
-            })
-            .collect()
+            }]
+        } else {
+            from_zones
+                .into_iter()
+                .map(|from| TriggerEvent::ZoneChangeExcluding {
+                    subject: subject.clone(),
+                    from: Some(from),
+                    exclude_from: exclude_from.clone(),
+                    to,
+                })
+                .collect()
+        }
+    } else {
+        let single_excl = exclude_from.into_iter().next();
+        if from_zones.is_empty() {
+            vec![TriggerEvent::ZoneChange {
+                from: None,
+                exclude_from: single_excl,
+                to,
+                subject,
+            }]
+        } else {
+            from_zones
+                .into_iter()
+                .map(|from| TriggerEvent::ZoneChange {
+                    from: Some(from),
+                    exclude_from: single_excl,
+                    to,
+                    subject: subject.clone(),
+                })
+                .collect()
+        }
     }
 }
 
@@ -358,15 +501,19 @@ pub(super) fn parse_subject_trigger_verb(
             }));
             entry_cond = Some(super::merge_cond(entry_cond, not_played));
         }
+        let from_zones = from.into_iter().collect();
         return Ok((
-            vec![TriggerEvent::ZoneChange {
-                from,
+            build_zone_change_events(
+                from_zones,
                 exclude_from,
-                to: Some(ZoneKind::Battlefield),
+                Some(ZoneKind::Battlefield),
                 subject,
-            }],
+            ),
             entry_cond,
         ));
+    }
+    if let Some(ev) = try_parse_triggered_ability_caused_by(ts, &subject) {
+        return Ok((vec![ev], None));
     }
     if ts.eat_any_word(&["leaves", "leave"]) {
         if ts.eat_phrase(&["the", "battlefield"]) {
@@ -455,6 +602,20 @@ pub(super) fn parse_subject_trigger_verb(
         (&["train"], SubjectTriggerKind::Trains),
         (&["is", "milled"], SubjectTriggerKind::IsMilled),
         (&["are", "milled"], SubjectTriggerKind::IsMilled),
+        (&["fights"], SubjectTriggerKind::Fights),
+        (&["fight"], SubjectTriggerKind::Fights),
+        (&["is", "countered"], SubjectTriggerKind::IsCountered),
+        (&["are", "countered"], SubjectTriggerKind::IsCountered),
+        (&["mentors", "a", "creature"], SubjectTriggerKind::Mentors),
+        (&["mentor", "a", "creature"], SubjectTriggerKind::Mentors),
+        (
+            &["mentors", "another", "creature"],
+            SubjectTriggerKind::Mentors,
+        ),
+        (
+            &["mentor", "another", "creature"],
+            SubjectTriggerKind::Mentors,
+        ),
         (
             &["is", "sacrificed", "or", "destroyed"],
             SubjectTriggerKind::IsSacrificedOrDestroyed,
@@ -544,6 +705,42 @@ pub(super) fn parse_subject_trigger_verb(
         ));
     }
     {
+        let ccp = ts.checkpoint();
+        if ts.eat_any_phrase(&[&["is", "championed"], &["are", "championed"]]) {
+            let wcp = ts.checkpoint();
+            if ts.eat_word("with") && !ts.eat_tilde() {
+                ts.restore(wcp);
+            }
+            return Ok((
+                vec![TriggerEvent::SubjectState {
+                    subject,
+                    event: SubjectTriggerKind::IsChampioned,
+                }],
+                None,
+            ));
+        }
+        ts.restore(ccp);
+    }
+    {
+        let dcp = ts.checkpoint();
+        if ts.eat_any_word(&["destroys", "destroy"]) {
+            let batch = ts.eat_phrase(&["one", "or", "more"]);
+            if let Some(source) = subject_to_object_filter(&subject)
+                && let Ok(target) = try_parse(ts, parse_object_filter)
+            {
+                return Ok((
+                    vec![TriggerEvent::Destroys {
+                        source,
+                        target,
+                        batch,
+                    }],
+                    None,
+                ));
+            }
+        }
+        ts.restore(dcp);
+    }
+    {
         let hcp = ts.checkpoint();
         if ts.eat_any_phrase(&[&["has", "no"], &["have", "no"]])
             && let Ok(kind) = try_parse(ts, parse_counter_kind)
@@ -599,6 +796,8 @@ pub(super) fn parse_subject_trigger_verb(
             SubjectTriggerKind::BecomesSaddledFirstTime,
         ),
         (&["becomes", "crewed"], SubjectTriggerKind::BecomesCrewed),
+        (&["becomes", "plotted"], SubjectTriggerKind::BecomesPlotted),
+        (&["become", "plotted"], SubjectTriggerKind::BecomesPlotted),
         (
             &["becomes", "monstrous"],
             SubjectTriggerKind::BecomesMonstrous,
@@ -749,7 +948,28 @@ pub(super) fn parse_subject_trigger_verb(
             })
         {
             let pcp = ts.checkpoint();
-            if ts.eat_phrase(&["the", "monarch"]) {
+            if let Some(same_target) = super::eat_multi_attack_same_target(ts) {
+                if let SubjectRef::Counted {
+                    filter,
+                    count:
+                        crate::v2::ir::CountSpec {
+                            count: ValueExpr::Const(n),
+                            ..
+                        },
+                } = &subject
+                    && *n >= 2
+                {
+                    return Ok((
+                        vec![TriggerEvent::MultiAttackTargetRelation {
+                            filter: filter.as_ref().clone(),
+                            min_count: u8::try_from(*n).unwrap_or(u8::MAX),
+                            same_target,
+                        }],
+                        None,
+                    ));
+                }
+                ts.restore(pcp);
+            } else if ts.eat_phrase(&["the", "monarch"]) {
                 who_cond = Some(ConditionExpr::PlayerCheck {
                     player: PlayerRef::DefendingPlayer,
                     kind: PlayerConditionKind::IsMonarch,
