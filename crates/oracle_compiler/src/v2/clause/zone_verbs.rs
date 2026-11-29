@@ -1336,8 +1336,6 @@ fn parse_zone_verb_frame_inner(
                         &["either", "of", "those", "permanents"],
                     ]) {
                         SubjectRef::OneOfThem(ValueExpr::Const(1))
-                    } else if ts.eat_phrase(&["the", "first", "creature"]) {
-                        SubjectRef::Anaphora(AnaphoraRef::EnchantedCreature)
                     } else {
                         let full_cp = ts.checkpoint();
                         if ts.eat_tilde()

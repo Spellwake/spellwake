@@ -319,52 +319,6 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                             }
                         }
                     }
-                    // `~'s power becomes <val_p> and its toughness becomes <val_t>`
-                    {
-                        let mut dts = ts.sub_stream(sl, crate::v2::ir::ParseStage::Effect);
-                        if dts.eat_tilde()
-                            && dts.eat_phrase(&["'s", "power", "becomes"])
-                            && let Ok(p_val) = try_parse(&mut dts, parse_value_expr)
-                            && dts.eat_phrase(&["and", "its", "toughness", "becomes"])
-                        {
-                            let sac_flt = ObjectFilter {
-                                any_types: crate::ast::CardTypeMask::CREATURE,
-                                predicates: vec![
-                                    crate::v2::ir::FilterPredicate::AffectedByPriorAction(
-                                        crate::v2::ir::PriorActionKind::SacrificedThisWay,
-                                    ),
-                                ],
-                                ..Default::default()
-                            };
-                            let t_val = if dts.eat_phrase(&["their", "total", "toughness"]) {
-                                Some(ValueExpr::AggregateStat {
-                                    op: crate::v2::ir::AggregateOp::Sum,
-                                    stat: crate::ast::StatKind::Toughness,
-                                    filter: Box::new(sac_flt),
-                                })
-                            } else {
-                                try_parse(&mut dts, parse_value_expr).ok()
-                            };
-                            if let Some(toughness) = t_val
-                                && dts.is_eof()
-                            {
-                                body.push(crate::v2::ir::Effect::MutateObject {
-                                    subject: SubjectRef::SelfObject,
-                                    mutation: crate::v2::ir::ObjectMutation::SetDynamicBasePT {
-                                        power: p_val,
-                                        toughness,
-                                        add_types: crate::ast::CardTypeMask::EMPTY,
-                                        keep_existing_types: true,
-                                    },
-                                    duration: crate::v2::ir::Duration::Permanent,
-                                });
-                                ts.commit_substream_eof(end, &dts);
-                                let _ = ts.eat_period();
-                                s_idx += 1;
-                                continue;
-                            }
-                        }
-                    }
                     // `If (the coin | it) comes up (heads | tails), ~ enters as a P/T <types> [with <kws>]` (`Molten Sentry`)
                     {
                         let mut mts = ts.sub_stream(sl, crate::v2::ir::ParseStage::Effect);

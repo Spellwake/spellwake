@@ -7194,6 +7194,73 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         kang_dynasty.faces[0].abilities
     );
 
+    // 20. Fourth-remediation deep-IR checks: Dracoplasm (Permanent + AmongPriorCards on power & toughness) & Riptide Mangler (Permanent + power-only keeps toughness)
+    let dracoplasm = compile_v2_strict(
+        "Dracoplasm",
+        "Creature — Shapeshifter",
+        "Flying\nAs this creature enters, sacrifice any number of creatures. This creature's power becomes the total power of those creatures and its toughness becomes their total toughness.\n{R}: This creature gets +1/+0 until end of turn.",
+        &vocab,
+    );
+    assert!(
+        dracoplasm.faces[0].replacements.iter().any(|r| matches!(
+            r,
+            Replacement::AsEnters(body)
+                if body.iter().any(|e| matches!(
+                    e,
+                    Effect::MutateObject {
+                        subject: SubjectRef::SelfObject,
+                        mutation: ObjectMutation::SetDynamicBasePT {
+                            power: ValueExpr::AggregateStat {
+                                op: AggregateOp::Sum,
+                                stat: StatKind::Power,
+                                filter: pf,
+                            },
+                            toughness: ValueExpr::AggregateStat {
+                                op: AggregateOp::Sum,
+                                stat: StatKind::Toughness,
+                                filter: tf,
+                            },
+                            ..
+                        },
+                        duration: Duration::Permanent,
+                    } if pf.predicates.contains(&FilterPredicate::AmongPriorCards)
+                        && tf.predicates.contains(&FilterPredicate::AmongPriorCards)
+                ))
+        )),
+        "Dracoplasm must emit Permanent SetDynamicBasePT with Sum(Power, AmongPriorCards) and Sum(Toughness, AmongPriorCards), got: {:#?}",
+        dracoplasm.faces[0].replacements
+    );
+
+    let mangler = compile_v2_strict(
+        "Riptide Mangler",
+        "Creature — Beast",
+        "{1}{U}: This creature's base power becomes equal to target creature's power.",
+        &vocab,
+    );
+    assert!(
+        matches!(
+            mangler.faces[0].abilities.as_slice(),
+            [Ability::Activated { body, .. }]
+                if matches!(
+                    body.as_slice(),
+                    [Effect::MutateObject {
+                        subject: SubjectRef::SelfObject,
+                        mutation: ObjectMutation::SetDynamicBasePT {
+                            power: ValueExpr::ObjectStat { stat: StatKind::Power, .. },
+                            toughness: ValueExpr::ObjectStat {
+                                subject: t_subj,
+                                stat: StatKind::Toughness,
+                            },
+                            ..
+                        },
+                        duration: Duration::Permanent,
+                    }] if matches!(t_subj.as_ref(), SubjectRef::Anaphora(AnaphoraRef::It))
+                )
+        ),
+        "Riptide Mangler must emit Permanent power-only SetDynamicBasePT keeping It.Toughness, got: {:#?}",
+        mangler.faces[0].abilities
+    );
+
     // --- PART B: Explicit fail-closed guards for ALL purged / IR-blocked cards ---
     let must_fail_closed: &[(&str, &str, &str)] = &[
         (
@@ -7485,6 +7552,26 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Goblin Researcher",
             "Creature — Goblin Wizard",
             "When this creature enters, exile the top card of your library. During any turn you attacked with this creature, you may play that card.",
+        ),
+        (
+            "Apothecary White",
+            "Legendary Creature — Human Cleric",
+            "Vigilance\nWhenever you attack, you create a Food token for each player being attacked.\n{W}, {T}, Tap X untapped Foods you control: Create X 1/1 white Human creature tokens.",
+        ),
+        (
+            "Dimir Strandcatcher",
+            "Creature — Faerie Rogue",
+            "Flying\nWhenever you attack, surveil X, where X is the number of opponents being attacked.\nAt the beginning of each end step, if three or more cards were put into your graveyard from anywhere other than the battlefield this turn, draw a card.",
+        ),
+        (
+            "Synthetic First Creature Anaphora",
+            "Sorcery",
+            "Target creature fights another target creature. Put a +1/+1 counter on the first creature.",
+        ),
+        (
+            "Synthetic Static Unparseable Quote",
+            "Enchantment — Aura",
+            "Enchant creature\nEnchanted creature is a green Beast creature with \"Completely unparseable gibberish xyzzy.\"",
         ),
     ];
 

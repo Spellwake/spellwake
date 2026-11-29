@@ -622,24 +622,9 @@ pub(super) fn parse_graveyard_with_condition(ts: &mut TokenStream<'_>) -> PResul
 }
 
 /// Parse combat-attacked relative tail on `(player|opponent)(s)`:
-/// `being attacked`, `you're attacking`, `you attacked [this turn | this combat]`.
+/// `you attacked this turn`.
 pub(super) fn parse_attacked_player_condition(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
     let cp = ts.checkpoint();
-    if ts.eat_any_phrase(&[
-        &["being", "attacked"],
-        &["you're", "attacking"],
-        &["you", "are", "attacking"],
-    ]) {
-        return Some(ConditionExpr::Controls {
-            player: PlayerRef::You,
-            filter: Box::new(ObjectFilter {
-                any_types: CardTypeMask::CREATURE,
-                combat: Some(crate::ast::CombatState::Attacking),
-                ..Default::default()
-            }),
-            min_count: 1,
-        });
-    }
     if ts.eat_phrase(&["you", "attacked", "this", "turn"]) {
         return Some(ConditionExpr::Controls {
             player: PlayerRef::You,
@@ -1273,7 +1258,10 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                     }
                     ts.restore(best_cp);
                 }
-                let _ = ts.eat_any_word(&["all", "the", "those"]);
+                let is_those = ts.eat_word("those");
+                if !is_those {
+                    let _ = ts.eat_any_word(&["all", "the"]);
+                }
                 if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
                     if flt.flags.contains(FilterFlags::GOADED) && ts.eat_phrase(&["this", "way"]) {
                         flt.predicates.push(FilterPredicate::AffectedByPriorAction(
@@ -1297,6 +1285,19 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                             .push(FilterPredicate::TargetsSubject(Box::new(
                                 SubjectRef::SelfObject,
                             )));
+                    }
+                    if is_those
+                        && flt.zones.is_empty()
+                        && flt.controller.is_none()
+                        && !flt.predicates.iter().any(|p| {
+                            matches!(
+                                p,
+                                FilterPredicate::AmongPriorCards
+                                    | FilterPredicate::AffectedByPriorAction(_)
+                            )
+                        })
+                    {
+                        flt.predicates.push(FilterPredicate::AmongPriorCards);
                     }
                     return Ok(ValueExpr::AggregateStat {
                         op: AggregateOp::Sum,
@@ -1690,6 +1691,25 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         ts.restore(cp);
     }
 
+    // `their total power/toughness/mana value` (anaphoric sum over prior-action objects)
+    {
+        let tot_cp = ts.checkpoint();
+        if ts.eat_phrase(&["their", "total"])
+            && let Some(stat) = parse_stat_word(ts)
+        {
+            return Ok(ValueExpr::AggregateStat {
+                op: AggregateOp::Sum,
+                stat,
+                filter: Box::new(ObjectFilter {
+                    any_permanent: true,
+                    predicates: vec![FilterPredicate::AmongPriorCards],
+                    ..Default::default()
+                }),
+            });
+        }
+        ts.restore(tot_cp);
+    }
+
     // `the total power/toughness/mana value of [all | the | those] [sacrificed/discarded/exiled/milled/revealed/destroyed] <filter>`
     {
         let tot_cp = ts.checkpoint();
@@ -1697,7 +1717,10 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             && let Some(stat) = parse_stat_word(ts)
             && ts.eat_word("of")
         {
-            let _ = ts.eat_any_word(&["all", "the", "those"]);
+            let is_those = ts.eat_word("those");
+            if !is_those {
+                let _ = ts.eat_any_word(&["all", "the"]);
+            }
             const TOTAL_PRIOR_ADJ: &[(&str, PriorActionKind)] = &[
                 ("sacrificed", PriorActionKind::SacrificedThisWay),
                 ("discarded", PriorActionKind::DiscardedThisWay),
@@ -1713,6 +1736,18 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                 if let Some(kind) = prior_adj {
                     flt.predicates
                         .push(FilterPredicate::AffectedByPriorAction(kind));
+                } else if is_those
+                    && flt.zones.is_empty()
+                    && flt.controller.is_none()
+                    && !flt.predicates.iter().any(|p| {
+                        matches!(
+                            p,
+                            FilterPredicate::AmongPriorCards
+                                | FilterPredicate::AffectedByPriorAction(_)
+                        )
+                    })
+                {
+                    flt.predicates.push(FilterPredicate::AmongPriorCards);
                 }
                 return Ok(ValueExpr::AggregateStat {
                     op: AggregateOp::Sum,

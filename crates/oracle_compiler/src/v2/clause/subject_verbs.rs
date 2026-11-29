@@ -511,7 +511,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                 && ts.eat_any_word(&["becomes", "become"])
                 && let Ok(val1) = try_parse(ts, parse_value_expr)
             {
-                let dur1 = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+                let dur1 = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
                 let tcp = ts.checkpoint();
                 let _ = ts.eat_comma();
                 if ts.eat_any_phrase(&[
@@ -552,7 +552,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                 && ts.eat_any_word(&["becomes", "become"])
                 && let Ok(val2) = try_parse(ts, parse_value_expr)
             {
-                let dur = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+                let dur = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
                 return Ok(vec![mutate_obj(
                     subject,
                     ObjectMutation::SetDynamicBasePT {

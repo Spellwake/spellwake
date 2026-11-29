@@ -1142,21 +1142,28 @@ pub(super) fn parse_subject_static_ability(
                         toughness: Some(val),
                     });
                 }
-                if ts.eat_word("with") {
-                    if let Some(quoted) = ts.next_quoted() {
-                        if let Some(st) =
-                            try_compile_quoted_grant(ts, quoted, &subject, &condition, false)
-                        {
+                {
+                    let wcp = ts.checkpoint();
+                    if ts.eat_word("with") {
+                        if let Some(quoted) = ts.next_quoted() {
+                            if let Some(st) =
+                                try_compile_quoted_grant(ts, quoted, &subject, &condition, false)
+                            {
+                                has_rich_tail = true;
+                                parts.push(st);
+                            } else {
+                                ts.restore(wcp);
+                            }
+                        } else if let Ok((kws, _)) = try_parse(ts, parse_keyword_list) {
                             has_rich_tail = true;
-                            parts.push(st);
+                            parts.push(StaticAbility::GrantKeywords {
+                                subject: subject.clone(),
+                                keywords: kws,
+                                condition: condition.clone(),
+                            });
+                        } else {
+                            ts.restore(wcp);
                         }
-                    } else if let Ok((kws, _)) = try_parse(ts, parse_keyword_list) {
-                        has_rich_tail = true;
-                        parts.push(StaticAbility::GrantKeywords {
-                            subject: subject.clone(),
-                            keywords: kws,
-                            condition: condition.clone(),
-                        });
                     }
                 }
                 let keep_existing = ts.eat_in_addition_to_other_types();

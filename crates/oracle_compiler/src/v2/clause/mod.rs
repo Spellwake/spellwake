@@ -2352,24 +2352,36 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
     // 7b1c. `(Its | <subj>'s) base power [and toughness] become(s) equal to (<other>'s power and toughness | <val>) [dur]` OR `the base power and toughness of <subj> become equal to <val> [dur]`
     {
         let bcp = ts.checkpoint();
+        let mut power_only = false;
         let base_pt_subj = if ts.eat_phrase(&["the", "base", "power", "and", "toughness", "of"]) {
             try_parse(ts, parse_subject_ref).ok()
-        } else if ts.eat_phrase(&["its", "base"])
-            && (ts.eat_phrase(&["power", "and", "toughness"]) || ts.eat_word("power"))
-        {
-            Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It))
+        } else if ts.eat_phrase(&["its", "base"]) {
+            if ts.eat_phrase(&["power", "and", "toughness"]) {
+                Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It))
+            } else if ts.eat_word("power") {
+                power_only = true;
+                Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It))
+            } else {
+                None
+            }
         } else if let Ok(subject) = try_parse(ts, parse_subject_ref)
             && ts.eat_word("'s")
             && ts.eat_word("base")
-            && (ts.eat_phrase(&["power", "and", "toughness"]) || ts.eat_word("power"))
         {
-            Some(subject)
+            if ts.eat_phrase(&["power", "and", "toughness"]) {
+                Some(subject)
+            } else if ts.eat_word("power") {
+                power_only = true;
+                Some(subject)
+            } else {
+                None
+            }
         } else {
             None
         };
         if let Some(subject) = base_pt_subj {
             let b_pt_cp = ts.checkpoint();
-            if ts.eat_any_word(&["become", "becomes"]) {
+            if !power_only && ts.eat_any_word(&["become", "becomes"]) {
                 if let Some((power, toughness)) = ts.next_base_pt() {
                     let duration = crate::v2::clause::subject_verbs::parse_trailing_duration(ts)
                         .unwrap_or(Duration::Permanent);
@@ -2393,7 +2405,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                     ts.next_tok();
                     ts.next_tok();
                     let duration = crate::v2::clause::subject_verbs::parse_trailing_duration(ts)
-                        .unwrap_or(Duration::UntilEndOfTurn);
+                        .unwrap_or(Duration::Permanent);
                     return Ok(vec![mutate_obj(
                         subject,
                         ObjectMutation::SetDynamicBasePT {
@@ -2433,7 +2445,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                         };
                         let duration =
                             crate::v2::clause::subject_verbs::parse_trailing_duration(ts)
-                                .unwrap_or(Duration::UntilEndOfTurn);
+                                .unwrap_or(Duration::Permanent);
                         return Ok(vec![mutate_obj(
                             subject,
                             ObjectMutation::SetDynamicBasePT {
@@ -2450,9 +2462,10 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             ts.restore(b_pt_cp);
             if ts.eat_any_phrase(&[&["become", "equal", "to"], &["becomes", "equal", "to"]]) {
                 let other_cp = ts.checkpoint();
-                if let Some(other) = player_verbs::try_parse_possessive_pt_owner(ts) {
+                if !power_only && let Some(other) = player_verbs::try_parse_possessive_pt_owner(ts)
+                {
                     let duration = crate::v2::clause::subject_verbs::parse_trailing_duration(ts)
-                        .unwrap_or(Duration::UntilEndOfTurn);
+                        .unwrap_or(Duration::Permanent);
                     return Ok(vec![mutate_obj(
                         subject,
                         ObjectMutation::SetDynamicBasePT {
@@ -2473,12 +2486,20 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
                 ts.restore(other_cp);
                 if let Ok(val) = try_parse(ts, parse_value_expr) {
                     let duration = crate::v2::clause::subject_verbs::parse_trailing_duration(ts)
-                        .unwrap_or(Duration::UntilEndOfTurn);
+                        .unwrap_or(Duration::Permanent);
+                    let toughness = if power_only {
+                        crate::v2::ir::ValueExpr::ObjectStat {
+                            subject: Box::new(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It)),
+                            stat: crate::ast::StatKind::Toughness,
+                        }
+                    } else {
+                        val.clone()
+                    };
                     return Ok(vec![mutate_obj(
                         subject,
                         ObjectMutation::SetDynamicBasePT {
-                            power: val.clone(),
-                            toughness: val,
+                            power: val,
+                            toughness,
                             add_types: CardTypeMask::EMPTY,
                             keep_existing_types: true,
                         },

@@ -1975,32 +1975,6 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
         ts.eat_phrase(&["the", "first", "card"]);
         return Some(AnaphoraRef::ThatCard);
     }
-    if ts.peek_phrase(&["the", "first", "creature"])
-        && !ts.peek_n(3).is_some_and(|t| {
-            matches!(
-                t.kind,
-                TokenKind::Word(w)
-                    if matches!(
-                        w.to_ascii_lowercase().as_str(),
-                        "spell"
-                            | "spells"
-                            | "card"
-                            | "cards"
-                            | "you"
-                            | "you've"
-                            | "they"
-                            | "that"
-                            | "with"
-                            | "in"
-                            | "from"
-                            | "of"
-                    )
-            )
-        })
-    {
-        ts.eat_phrase(&["the", "first", "creature"]);
-        return Some(AnaphoraRef::EnchantedCreature);
-    }
     if ts.peek_phrase(&["the", "card"]) && !ts.peek_n(2).is_some_and(|t| {
         matches!(
             t.kind,
