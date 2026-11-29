@@ -851,7 +851,26 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
         voters.push(f.account);
     }
 
+    // Exercise live `replace_supply_ballot` on the open upcoming season (triggers active), then
+    // seed historical `2012 Q1` ballot rows under replica role since `guard_ballot_history` freezes
+    // past quarters; `finalize_quarterly_supply` below still runs under normal `origin` enforcement.
+    let live_vote: Value = c
+        .query_one(
+            "SELECT app.replace_supply_ballot($1,$2,$3,$4)",
+            &[
+                &voters[0],
+                &upcoming_season,
+                &vec![sets[0]],
+                &Uuid::new_v4(),
+            ],
+        )
+        .await?
+        .get(0);
+    assert_eq!(live_vote["status"], "success", "{live_vote}");
+
     // Voter 0 approves only sets[0] (weight = 2520/1 = 2520); Voter 1 approves 7 sets (weight = 2520/7 = 360 each).
+    c.batch_execute("BEGIN; SET LOCAL session_replication_role = 'replica';")
+        .await?;
     c.execute(
         "INSERT INTO app.set_ballot(season_id,account_id,set_id) VALUES($1,$2,$3)",
         &[&season, &voters[0], &sets[0]],
@@ -866,6 +885,7 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
         )
         .await?;
     }
+    c.batch_execute("COMMIT").await?;
 
     let finalized: Value = c
         .query_one("SELECT app.finalize_quarterly_supply($1)", &[&season])
