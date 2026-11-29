@@ -101,10 +101,7 @@ pub(super) async fn reconcile(State(state): State<ApiState>, request: Request) -
     let raw_domains: Vec<String> = parsed
         .domains
         .unwrap_or_else(|| vec!["stripe".into(), "patreon".into(), "deletion".into()]);
-    if raw_domains.is_empty()
-        || raw_domains.len() > 12
-        || raw_domains.iter().any(|d| !is_valid_domain(d))
-    {
+    if raw_domains.len() > 12 || raw_domains.iter().any(|d| !is_valid_domain(d)) {
         return fail(StatusCode::BAD_REQUEST, "domains", "invalid");
     }
 
