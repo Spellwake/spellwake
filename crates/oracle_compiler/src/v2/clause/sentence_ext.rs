@@ -2189,11 +2189,10 @@ pub(super) fn parse_leading_sentence_ext(ts: &mut TokenStream<'_>) -> PResult<Ve
         ts.restore(cp);
     }
 
-    // 20. `Any number of target players/opponents [other than that player] [may] each <verb>` AND `You may then <verb>`
+    // 20. `Any number of target players/opponents [may] each <verb>` AND `You may then <verb>`
     {
         let cp = ts.checkpoint();
         let target_group = if ts.eat_phrase(&["any", "number", "of", "target", "players"]) {
-            let _ = ts.eat_phrase(&["other", "than", "that", "player"]);
             Some(PlayerRef::TargetPlayer)
         } else if ts.eat_phrase(&["any", "number", "of", "target", "opponents"]) {
             Some(PlayerRef::TargetOpponent)
@@ -3162,95 +3161,25 @@ pub(super) fn parse_player_relative_clause(
     }
     ts.restore(cp);
 
-    // 7. `<player> who discarded a card that shares a card type with the card you discarded <verb>` (`Creeping Dread`)
-    let discarded_card = ts.eat_phrase(&["who", "discarded", "a", "card"]);
-    let shares_type =
-        discarded_card && ts.eat_phrase(&["that", "shares", "a", "card", "type", "with"]);
-    if shares_type
-        && ts.eat_phrase(&["the", "card", "you", "discarded"])
+    // 7. `<player> who discarded <flt> <player_verb_frame>` (e.g. `Creeping Dread`)
+    if ts.eat_phrase(&["who", "discarded"])
+        && let Ok(mut cond_flt) = try_parse(ts, parse_object_filter)
+        && !cond_flt
+            .predicates
+            .iter()
+            .any(|p| matches!(p, crate::v2::ir::FilterPredicate::GreatestStat { .. }))
         && let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
     {
-        return Ok((
-            vec![Effect::ForEach {
-                over: ForEachDomain::EachOpponentWithCondition(ConditionExpr::PriorActionMatched {
-                    action: PriorActionKind::DiscardedThisWay,
-                    filter: Box::new(ObjectFilter {
-                        any_card: true,
-                        owner: Some(crate::ast::ControllerRelation::ThatPlayer),
-                        predicates: vec![crate::v2::ir::FilterPredicate::SharesPropertyWith {
-                            property: crate::v2::ir::SharedProperty::CardType,
-                            reference: Box::new(SubjectRef::Anaphora(AnaphoraRef::DiscardedObject)),
-                            negated: false,
-                        }],
-                        ..Default::default()
-                    }),
-                }),
-                body,
-            }],
-            Some(player),
-        ));
-    }
-    ts.restore(cp);
-
-    // 8. `<player> who cast a spell this turn with the same name as <subj> <verb>` (`Grim Reminder`)
-    let cast_spell_turn = ts.eat_phrase(&["who", "cast", "a", "spell", "this", "turn"]);
-    if cast_spell_turn
-        && ts.eat_phrase(&["with", "the", "same", "name", "as"])
-        && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
-        && let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
-    {
-        return Ok((
-            vec![Effect::ForEach {
-                over: ForEachDomain::EachOpponentWithCondition(ConditionExpr::PlayerTurnEvent {
-                    player: PlayerRef::ThatPlayer,
-                    event: crate::v2::ir::TurnEventKind::SpellCast,
-                    filter: Some(Box::new(ObjectFilter {
-                        any_spell: true,
-                        predicates: vec![crate::v2::ir::FilterPredicate::SharesPropertyWith {
-                            property: crate::v2::ir::SharedProperty::Name,
-                            reference: Box::new(ref_subj),
-                            negated: false,
-                        }],
-                        ..Default::default()
-                    })),
-                    min_count: 1,
-                }),
-                body,
-            }],
-            Some(player),
-        ));
-    }
-    ts.restore(cp);
-
-    // 9. `<player> who owns a spell you cast this way loses life equal to its mana value` (`Kefka, Dancing Mad`)
-    let owns_cast_spell =
-        ts.eat_phrase(&["who", "owns", "a", "spell", "you", "cast", "this", "way"]);
-    if owns_cast_spell && ts.eat_phrase(&["loses", "life", "equal", "to", "its", "mana", "value"]) {
-        let spell_flt = ObjectFilter {
-            any_spell: true,
-            owner: Some(crate::ast::ControllerRelation::ThatPlayer),
-            predicates: vec![crate::v2::ir::FilterPredicate::AffectedByPriorAction(
-                PriorActionKind::CastThisWay,
-            )],
-            ..Default::default()
-        };
+        cond_flt.owner = Some(crate::ast::ControllerRelation::ThatPlayer);
         return Ok((
             vec![Effect::ForEach {
                 over: ForEachDomain::Player(player),
                 body: vec![Effect::BranchCondition {
                     condition: ConditionExpr::PriorActionMatched {
-                        action: PriorActionKind::CastThisWay,
-                        filter: Box::new(spell_flt.clone()),
+                        action: PriorActionKind::DiscardedThisWay,
+                        filter: Box::new(cond_flt),
                     },
-                    then_body: vec![Effect::AdjustLife {
-                        player: PlayerRef::ThatPlayer,
-                        amount: ValueExpr::AggregateStat {
-                            op: crate::v2::ir::AggregateOp::Sum,
-                            stat: crate::ast::StatKind::ManaValue,
-                            filter: Box::new(spell_flt),
-                        },
-                        op: LifeOp::Lose,
-                    }],
+                    then_body: body,
                     else_body: Vec::new(),
                 }],
             }],
@@ -3259,36 +3188,123 @@ pub(super) fn parse_player_relative_clause(
     }
     ts.restore(cp);
 
-    // 10. `<player> who discarded a card with the greatest mana value among cards discarded this way loses life equal to that mana value` (`Scythe Specter`)
-    let disc_greatest =
-        ts.eat_phrase(&["who", "discarded", "a", "card", "with", "the", "greatest"]);
-    let disc_scope = disc_greatest
-        && ts.eat_phrase(&[
-            "mana",
-            "value",
-            "among",
-            "cards",
-            "discarded",
-            "this",
-            "way",
-        ]);
-    if disc_scope && ts.eat_phrase(&["loses", "life", "equal", "to", "that", "mana", "value"]) {
-        let scope = ObjectFilter {
-            any_card: true,
-            predicates: vec![crate::v2::ir::FilterPredicate::AffectedByPriorAction(
-                PriorActionKind::DiscardedThisWay,
-            )],
-            ..Default::default()
-        };
-        let cond_flt = ObjectFilter {
-            any_card: true,
-            owner: Some(crate::ast::ControllerRelation::ThatPlayer),
-            predicates: vec![crate::v2::ir::FilterPredicate::GreatestStat {
-                stat: crate::ast::StatKind::ManaValue,
-                scope: Box::new(scope.clone()),
-            }],
-            ..Default::default()
-        };
+    // 8. `<player> who cast <spell_flt> this turn [with the same name as <subj>] <player_verb_frame>` (`Grim Reminder`)
+    if ts.eat_phrase(&["who", "cast"])
+        && let Ok(mut spell_flt) = try_parse(ts, parse_object_filter)
+        && spell_flt.any_spell
+        && ts.eat_phrase(&["this", "turn"])
+    {
+        let mut valid = true;
+        if ts.eat_phrase(&["with", "the", "same", "name", "as"]) {
+            if let Ok(ref_subj) = try_parse(ts, parse_subject_ref) {
+                spell_flt
+                    .predicates
+                    .push(crate::v2::ir::FilterPredicate::SharesPropertyWith {
+                        property: crate::v2::ir::SharedProperty::Name,
+                        reference: Box::new(ref_subj),
+                        negated: false,
+                    });
+            } else {
+                valid = false;
+            }
+        }
+        if valid
+            && let Ok((body, ())) =
+                try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
+        {
+            return Ok((
+                vec![Effect::ForEach {
+                    over: ForEachDomain::Player(player),
+                    body: vec![Effect::BranchCondition {
+                        condition: ConditionExpr::PlayerTurnEvent {
+                            player: PlayerRef::ThatPlayer,
+                            event: crate::v2::ir::TurnEventKind::SpellCast,
+                            filter: Some(Box::new(spell_flt)),
+                            min_count: 1,
+                        },
+                        then_body: body,
+                        else_body: Vec::new(),
+                    }],
+                }],
+                Some(player),
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 9. `<player> who owns <prior-action flt> <player_verb_frame>` (`Kefka, Dancing Mad`)
+    if ts.eat_phrase(&["who", "owns"])
+        && let Ok(mut owned_flt) = try_parse(ts, parse_object_filter)
+    {
+        if ts.eat_phrase(&["this", "way"])
+            && owned_flt.any_spell
+            && owned_flt.controller == Some(crate::ast::ControllerRelation::You)
+        {
+            owned_flt.controller = None;
+            owned_flt
+                .predicates
+                .push(crate::v2::ir::FilterPredicate::AffectedByPriorAction(
+                    PriorActionKind::CastThisWay,
+                ));
+        }
+        if let Some(action) = owned_flt.predicates.iter().find_map(|p| match p {
+            crate::v2::ir::FilterPredicate::AffectedByPriorAction(a) => Some(*a),
+            _ => None,
+        }) && let Ok((mut body, ())) =
+            try_parse(ts, |s| parse_player_verb_frame(s, PlayerRef::ThatPlayer))
+        {
+            owned_flt.owner = Some(crate::ast::ControllerRelation::ThatPlayer);
+            for eff in &mut body {
+                if let Effect::AdjustLife { amount, .. } = eff
+                    && let ValueExpr::ObjectStat { subject, stat } = amount
+                    && matches!(
+                        subject.as_ref(),
+                        SubjectRef::Anaphora(
+                            crate::v2::ir::AnaphoraRef::It
+                                | crate::v2::ir::AnaphoraRef::ThatSpell
+                                | crate::v2::ir::AnaphoraRef::ThatCard
+                        )
+                    )
+                {
+                    let stat = *stat;
+                    *amount = ValueExpr::AggregateStat {
+                        op: crate::v2::ir::AggregateOp::Sum,
+                        stat,
+                        filter: Box::new(owned_flt.clone()),
+                    };
+                }
+            }
+            return Ok((
+                vec![Effect::ForEach {
+                    over: ForEachDomain::Player(player),
+                    body: vec![Effect::BranchCondition {
+                        condition: ConditionExpr::PriorActionMatched {
+                            action,
+                            filter: Box::new(owned_flt),
+                        },
+                        then_body: body,
+                        else_body: Vec::new(),
+                    }],
+                }],
+                Some(player),
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    // 10. `<player> who discarded <flt with GreatestStat> loses life equal to that mana value` (`Scythe Specter`)
+    if ts.eat_phrase(&["who", "discarded"])
+        && let Ok(mut cond_flt) = try_parse(ts, parse_object_filter)
+        && let Some((stat, scope)) = cond_flt.predicates.iter().find_map(|p| match p {
+            crate::v2::ir::FilterPredicate::GreatestStat { stat, scope } => {
+                Some((*stat, scope.as_ref().clone()))
+            }
+            _ => None,
+        })
+        && ts.eat_phrase(&["loses", "life", "equal", "to", "that", "mana", "value"])
+        && stat == crate::ast::StatKind::ManaValue
+    {
+        cond_flt.owner = Some(crate::ast::ControllerRelation::ThatPlayer);
         return Ok((
             vec![Effect::ForEach {
                 over: ForEachDomain::Player(player),
@@ -3301,65 +3317,12 @@ pub(super) fn parse_player_relative_clause(
                         player: PlayerRef::ThatPlayer,
                         amount: ValueExpr::AggregateStat {
                             op: crate::v2::ir::AggregateOp::Max,
-                            stat: crate::ast::StatKind::ManaValue,
+                            stat,
                             filter: Box::new(scope),
                         },
                         op: LifeOp::Lose,
                     }],
                     else_body: Vec::new(),
-                }],
-            }],
-            Some(player),
-        ));
-    }
-    ts.restore(cp);
-
-    // 11. `<player> with fewer cards in hand than the player with the most cards in hand draws cards equal to the difference` (`Tales of the Ancestors`)
-    let fewer_hand = ts.eat_phrase(&["with", "fewer", "cards", "in", "hand", "than"]);
-    let than_most = fewer_hand
-        && ts.eat_phrase(&[
-            "the", "player", "with", "the", "most", "cards", "in", "hand",
-        ]);
-    if than_most && ts.eat_phrase(&["draws", "cards", "equal", "to", "the", "difference"]) {
-        let their_hand = ValueExpr::PlayerStat {
-            player: PlayerRef::ThatPlayer,
-            stat: crate::ast::PlayerStatKind::CardsInHand,
-        };
-        let max_hand = ValueExpr::PlayerStat {
-            player: PlayerRef::MostObjectsPlayer,
-            stat: crate::ast::PlayerStatKind::CardsInHand,
-        };
-        return Ok((
-            vec![Effect::BindVariable {
-                var: crate::v2::ir::VarName::X,
-                expr: max_hand,
-                body: vec![Effect::ForEach {
-                    over: ForEachDomain::Player(player),
-                    body: vec![Effect::BranchCondition {
-                        condition: ConditionExpr::Compare {
-                            lhs: Box::new(their_hand.clone()),
-                            op: crate::ast::CompareOp::Lt,
-                            rhs: Box::new(ValueExpr::Var(crate::v2::ir::VarName::X)),
-                        },
-                        then_body: vec![super::counted_zone_op(
-                            PlayerRef::ThatPlayer,
-                            crate::v2::ir::ZoneOpKind::Draw,
-                            SubjectRef::Player(PlayerRef::ThatPlayer),
-                            vec![crate::v2::ir::ZoneRef {
-                                zone: crate::v2::ir::ZoneKind::Library,
-                                owner: crate::v2::ir::ZoneOwner::Default,
-                            }],
-                            Some(super::simple_zone_dest(
-                                crate::v2::ir::ZoneKind::Hand,
-                                crate::v2::ir::ZoneOwner::Default,
-                            )),
-                            Some(super::exact_count(ValueExpr::Sub(
-                                Box::new(ValueExpr::Var(crate::v2::ir::VarName::X)),
-                                Box::new(their_hand),
-                            ))),
-                        )],
-                        else_body: Vec::new(),
-                    }],
                 }],
             }],
             Some(player),
@@ -4052,30 +4015,21 @@ pub(super) fn try_expand_do_all_of_the_above(
         return false;
     }
     let mut combined = Vec::new();
-    let mut saw_branch = false;
     for eff in out.iter() {
-        match eff {
-            Effect::BranchCondition {
-                then_body,
-                else_body,
-                ..
-            } if else_body.is_empty() => {
-                if effects_have_targets(then_body) {
-                    return false;
-                }
-                saw_branch = true;
-                combined.extend(then_body.iter().cloned());
-            }
-            other if saw_branch => {
-                if effects_have_targets(std::slice::from_ref(other)) {
-                    return false;
-                }
-                combined.push(other.clone());
-            }
-            _ => return false,
+        let Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } = eff
+        else {
+            return false;
+        };
+        if !else_body.is_empty() || effects_have_targets(then_body) {
+            return false;
         }
+        combined.extend(then_body.iter().cloned());
     }
-    if !saw_branch || combined.is_empty() {
+    if combined.is_empty() {
         return false;
     }
     out.push(Effect::BranchCondition {
@@ -4086,7 +4040,21 @@ pub(super) fn try_expand_do_all_of_the_above(
     true
 }
 
-/// `If <cond>, this effect doesn't affect combat damage that would be dealt by <flt>` (`Undergrowth`).
+/// Compositional helper for `[combat] damage [that would be] dealt by <flt>`.
+fn parse_damage_dealt_by_source(ts: &mut TokenStream<'_>) -> Option<(bool, ObjectFilter)> {
+    let cp = ts.checkpoint();
+    let combat_only = ts.eat_word("combat");
+    if ts.eat_word("damage")
+        && ts.eat_any_phrase(&[&["that", "would", "be", "dealt", "by"], &["dealt", "by"]])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+    {
+        return Some((combat_only, flt));
+    }
+    ts.restore(cp);
+    None
+}
+
+/// `If <cond>, this effect doesn't affect [combat] damage [that would be] dealt by <flt>` (`Undergrowth`).
 pub(super) fn try_merge_undergrowth_exception(
     out: &mut Vec<Effect>,
     prev_start: usize,
@@ -4099,7 +4067,7 @@ pub(super) fn try_merge_undergrowth_exception(
     }
     let Some(Effect::PreventDamage {
         amount: None,
-        combat_only: true,
+        combat_only,
         source: None,
         target,
         duration,
@@ -4119,23 +4087,19 @@ pub(super) fn try_merge_undergrowth_exception(
     let Ok(condition) = try_parse(&mut ts, crate::v2::condition::parse_condition) else {
         return false;
     };
-    if !ts.eat_comma() {
+    if !ts.eat_comma() || !ts.eat_phrase(&["this", "effect", "doesn't", "affect"]) {
         return false;
     }
-    let head = ts.eat_phrase(&["this", "effect", "doesn't", "affect", "combat", "damage"]);
-    if !head || !ts.eat_phrase(&["that", "would", "be", "dealt", "by"]) {
-        return false;
-    }
-    let Ok(flt) = try_parse(&mut ts, parse_object_filter) else {
+    let Some((exc_combat_only, flt)) = parse_damage_dealt_by_source(&mut ts) else {
         return false;
     };
-    if !ts.is_eof() {
+    if exc_combat_only != combat_only || !ts.is_eof() {
         return false;
     }
     let orig = out.pop().expect("checked length above");
     let excluded_prevent = Effect::PreventDamage {
         amount: None,
-        combat_only: true,
+        combat_only,
         source: Some(SubjectRef::Group(Box::new(ObjectFilter {
             any_permanent: true,
             predicates: vec![crate::v2::ir::FilterPredicate::Exclude(Box::new(

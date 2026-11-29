@@ -1754,9 +1754,8 @@ fn parse_zone_verb_frame_inner(
         ));
     }
 
-    // 16. `distribute [up to] [a number of | <val>] <kind> counters [equal to <val>] among <subj>`
+    // 16. `distribute [a number of | <val>] <kind> counters [equal to <val>] among <subj>`
     if ts.eat_any_word(&["distribute", "distributes"]) {
-        let _ = ts.eat_phrase(&["up", "to"]);
         let count_first = if ts.eat_phrase(&["a", "number", "of"]) {
             None
         } else if ts.eat_phrase(&["that", "many"]) {

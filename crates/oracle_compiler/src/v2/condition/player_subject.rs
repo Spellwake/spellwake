@@ -1965,20 +1965,32 @@ fn parse_subject_copula_tail(
 ) -> Option<ConditionExpr> {
     let bcp = ts.checkpoint();
 
-    // 1. Prior-action passive event (`destroyed this way`, `returned to its owner's hand this way`, `dealt excess damage this way`, etc.)
-    if ts.eat_phrase(&["dealt", "excess", "damage", "this", "way"]) {
-        let base = ConditionExpr::DealtExcessDamageThisWay;
-        return Some(if negated { not_cond(base) } else { base });
+    // 1. Prior-action passive event (`destroyed this way`, `dealt excess damage this way`, etc.)
+    //    Only valid when `subj` is a single self/anaphoric reference and no destination zone is dropped.
+    if matches!(
+        subj,
+        SubjectRef::SelfObject
+            | SubjectRef::Anaphora(
+                AnaphoraRef::It
+                    | AnaphoraRef::ThatCard
+                    | AnaphoraRef::ThatCreature
+                    | AnaphoraRef::ThatPermanent
+            )
+    ) {
+        if ts.eat_phrase(&["dealt", "excess", "damage", "this", "way"]) {
+            let base = ConditionExpr::DealtExcessDamageThisWay;
+            return Some(if negated { not_cond(base) } else { base });
+        }
+        if ts.eat_phrase(&["dealt", "damage", "this", "way"]) {
+            let base = super::prior_event(PriorActionKind::DealtDamageThisWay);
+            return Some(if negated { not_cond(base) } else { base });
+        }
+        if let Some((action, None)) = super::extended_extra::eat_passive_prior_action_this_way(ts) {
+            let base = super::prior_event(action);
+            return Some(if negated { not_cond(base) } else { base });
+        }
+        ts.restore(bcp);
     }
-    if ts.eat_phrase(&["dealt", "damage", "this", "way"]) {
-        let base = super::prior_event(PriorActionKind::DealtDamageThisWay);
-        return Some(if negated { not_cond(base) } else { base });
-    }
-    if let Some((action, _)) = super::extended_extra::eat_passive_prior_action_this_way(ts) {
-        let base = super::prior_event(action);
-        return Some(if negated { not_cond(base) } else { base });
-    }
-    ts.restore(bcp);
 
     // 2. Nth spell cast this turn (`the second [creature] spell you cast this turn`, Oxford list)
     if let Some(cond) = super::extended_extra::parse_nth_spell_tail(ts, subj.clone(), negated) {

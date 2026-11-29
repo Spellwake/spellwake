@@ -31,7 +31,7 @@ use crate::v2::ir::{
     ActivationRestriction, ChoiceKind, Cost, DelayedTriggerKind, Duration, Effect, ForEachDomain,
     LevelMarker, ManaRuleKind, ManaSpendRule, ObjectFilter, ObjectMutation, ParseError, ParseStage,
     PlayerActionKind, PlayerMutation, PlayerRef, RuleRestrictionKind, StaticAbility, SubjectRef,
-    SubjectStaticRule, VarName,
+    SubjectStaticRule, ValueExpr, VarName, ZoneDest, ZoneKind, ZoneOpKind,
 };
 use crate::v2::lexer::{Token, TokenKind, tokenize};
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
@@ -693,6 +693,270 @@ pub(crate) fn try_expand_do_all_of_the_above_str(
     sentence_ext::try_expand_do_all_of_the_above(out, &toks, line, vocab)
 }
 
+fn starts_with_they_or_that_player(slice: &[Token<'_>]) -> bool {
+    match (
+        slice.first().map(|t| &t.kind),
+        slice.get(1).map(|t| &t.kind),
+    ) {
+        (Some(TokenKind::Word(w)), _) if w.eq_ignore_ascii_case("they") => true,
+        (Some(TokenKind::Word(w1)), Some(TokenKind::Word(w2)))
+            if w1.eq_ignore_ascii_case("that") && w2.eq_ignore_ascii_case("player") =>
+        {
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Fold a `They ...` / `That player ...` follow-up sentence inside the immediately preceding
+/// `BranchCondition` when that branch ended in `[you may] choose a player` (`Multiple Choice`).
+fn try_fold_branch_chosen_player_followup(
+    prev: &mut [Effect],
+    slice: &[Token<'_>],
+    effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    if !starts_with_they_or_that_player(slice)
+        || !matches!(
+            effs.first(),
+            Some(
+                Effect::ZoneOp {
+                    actor: PlayerRef::ThatPlayer,
+                    ..
+                } | Effect::AdjustLife {
+                    player: PlayerRef::ThatPlayer,
+                    ..
+                } | Effect::MutatePlayer {
+                    player: PlayerRef::ThatPlayer,
+                    ..
+                }
+            )
+        )
+    {
+        return Err(effs);
+    }
+    let [
+        Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        },
+    ] = prev
+    else {
+        return Err(effs);
+    };
+    if !else_body.is_empty() {
+        return Err(effs);
+    }
+    match then_body.last() {
+        Some(Effect::Optional { body, .. })
+            if matches!(
+                body.as_slice(),
+                [Effect::PromptChoice {
+                    kind: ChoiceKind::ChooseObject(SubjectRef::Player(_)),
+                    ..
+                }]
+            ) =>
+        {
+            then_body.push(Effect::IfPrevious {
+                succeeded: true,
+                body: effs,
+            });
+            Ok(())
+        }
+        Some(Effect::PromptChoice {
+            kind: ChoiceKind::ChooseObject(SubjectRef::Player(_)),
+            ..
+        }) => {
+            then_body.extend(effs);
+            Ok(())
+        }
+        _ => Err(effs),
+    }
+}
+
+/// Fold `You may choose new targets for the copy/copies.` inside the immediately preceding
+/// delayed copy trigger (`Repeated Reverberation`, etc.).
+fn try_fold_delayed_copy_retarget(
+    prev: &mut [Effect],
+    effs: Vec<Effect>,
+) -> Result<(), Vec<Effect>> {
+    let is_copy_retarget = matches!(
+        effs.as_slice(),
+        [Effect::Optional { body, .. }]
+            if matches!(
+                body.as_slice(),
+                [Effect::MutatePlayer {
+                    mutation: PlayerMutation::Retarget { subject, .. },
+                    ..
+                }] if matches!(
+                    subject.as_ref(),
+                    SubjectRef::Anaphora(
+                        crate::v2::ir::AnaphoraRef::TheCopy
+                            | crate::v2::ir::AnaphoraRef::TheCopies
+                    )
+                )
+            )
+    );
+    if !is_copy_retarget {
+        return Err(effs);
+    }
+    let target_body = match prev {
+        [Effect::DelayedTrigger { body, .. }]
+            if body.iter().any(|e| matches!(e, Effect::CopyObject { .. })) =>
+        {
+            Some(body)
+        }
+        [Effect::ScopedDuration { body: scoped, .. }] => match scoped.as_mut_slice() {
+            [Effect::DelayedTrigger { body, .. }]
+                if body.iter().any(|e| matches!(e, Effect::CopyObject { .. })) =>
+            {
+                Some(body)
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(body) = target_body {
+        body.extend(effs);
+        Ok(())
+    } else {
+        Err(effs)
+    }
+}
+
+/// Refine `OneOfThem(cnt)` subjects in follow-up cast/move sentences after `ExileUntilReveal`
+/// so they inherit the exact stopped-card filter and prior-action predicate (`Invasion of Alara`).
+fn refine_exile_until_one_of_them(
+    effects: &mut [Effect],
+    prior_filter: &ObjectFilter,
+    prior_action: crate::v2::ir::PriorActionKind,
+) {
+    let make_counted = |cnt: ValueExpr| {
+        let mut refined = prior_filter.clone();
+        let pred = crate::v2::ir::FilterPredicate::AffectedByPriorAction(prior_action);
+        if !refined.predicates.contains(&pred) {
+            refined.predicates.push(pred);
+        }
+        SubjectRef::Counted {
+            filter: Box::new(refined),
+            count: exact_count(cnt),
+        }
+    };
+    for eff in effects {
+        match eff {
+            Effect::MutatePlayer {
+                mutation: PlayerMutation::GrantPlayPermission { subject, .. },
+                ..
+            } => {
+                if let SubjectRef::OneOfThem(cnt) = subject.as_ref() {
+                    **subject = make_counted(cnt.clone());
+                }
+            }
+            Effect::ZoneOp {
+                op: ZoneOpKind::Move,
+                subject,
+                ..
+            } => {
+                if let SubjectRef::OneOfThem(cnt) = subject {
+                    *subject = make_counted(cnt.clone());
+                }
+            }
+            Effect::Optional { body, .. } | Effect::IfPrevious { body, .. } => {
+                refine_exile_until_one_of_them(body, prior_filter, prior_action);
+            }
+            Effect::BranchCondition {
+                then_body,
+                else_body,
+                ..
+            } => {
+                refine_exile_until_one_of_them(then_body, prior_filter, prior_action);
+                refine_exile_until_one_of_them(else_body, prior_filter, prior_action);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn tokens_have_explicit_eot(tokens: &[Token<'_>]) -> bool {
+    let words: Vec<&str> = tokens
+        .iter()
+        .filter_map(|t| match t.kind {
+            TokenKind::Word(w) => Some(w),
+            _ => None,
+        })
+        .collect();
+    let has_until_eot = words.windows(4).any(|w| {
+        w[0].eq_ignore_ascii_case("until")
+            && w[1].eq_ignore_ascii_case("end")
+            && w[2].eq_ignore_ascii_case("of")
+            && w[3].eq_ignore_ascii_case("turn")
+    });
+    let has_this_turn = words
+        .windows(2)
+        .any(|w| w[0].eq_ignore_ascii_case("this") && w[1].eq_ignore_ascii_case("turn"));
+    has_until_eot || has_this_turn
+}
+
+fn propagate_scoped_duration(effects: &mut [Effect], duration: &Duration) {
+    for eff in effects {
+        match eff {
+            Effect::MutateObject {
+                duration: inner_dur,
+                ..
+            }
+            | Effect::ApplyContinuous {
+                duration: inner_dur,
+                ..
+            } if *inner_dur == Duration::UntilEndOfTurn => {
+                *inner_dur = duration.clone();
+            }
+            Effect::Optional { body, .. }
+            | Effect::IfPrevious { body, .. }
+            | Effect::ForEach { body, .. }
+            | Effect::BindVariable { body, .. } => {
+                propagate_scoped_duration(body, duration);
+            }
+            Effect::BranchCondition {
+                then_body,
+                else_body,
+                ..
+            } => {
+                propagate_scoped_duration(then_body, duration);
+                propagate_scoped_duration(else_body, duration);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn find_last_exile_until_filter(
+    effects: &[Effect],
+) -> Option<(ObjectFilter, crate::v2::ir::PriorActionKind)> {
+    let mut found = None;
+    for eff in effects {
+        if let Effect::ZoneOp {
+            op: ZoneOpKind::ExileUntilReveal { filter },
+            to,
+            ..
+        } = eff
+        {
+            let action = if matches!(
+                to,
+                Some(ZoneDest {
+                    zone: ZoneKind::Exile,
+                    ..
+                })
+            ) {
+                crate::v2::ir::PriorActionKind::ExiledThisWay
+            } else {
+                crate::v2::ir::PriorActionKind::RevealedThisWay
+            };
+            found = Some((filter.as_ref().clone(), action));
+        }
+    }
+    found
+}
+
 /// Parse a multi-sentence effect body into strictly-typed `Vec<Effect>` (fail-closed).
 pub fn parse_effect_body_str(
     body: &str,
@@ -709,6 +973,7 @@ pub fn parse_effect_body_str(
     let mut pending_count_x: Option<(crate::v2::ir::ValueExpr, crate::v2::ir::Span)> = None;
     let mut pending_repeat_domain: Option<(ForEachDomain, usize, crate::v2::ir::Span)> = None;
     let mut pending_type_order: Option<([crate::ast::CardTypeMask; 3], crate::v2::ir::Span)> = None;
+    let mut prior_exile_until: Option<(ObjectFilter, crate::v2::ir::PriorActionKind)> = None;
     let mut parse_slice = |slice: &[Token<'_>]| {
         let slice_span = || match (slice.first(), slice.last()) {
             (Some(f), Some(l)) => crate::v2::ir::Span {
@@ -840,7 +1105,29 @@ pub fn parse_effect_body_str(
             ts.expect_eof()?;
             Ok(res)
         }) {
-            Ok(effs) => {
+            Ok(mut effs) => {
+                if let Some((ref flt, action)) = prior_exile_until {
+                    refine_exile_until_one_of_them(&mut effs, flt, action);
+                }
+                if let Some(found) = find_last_exile_until_filter(&effs) {
+                    prior_exile_until = Some(found);
+                }
+                if pending_count_x.is_none() && prev_sentence_start < out.len() {
+                    effs =
+                        match try_fold_delayed_copy_retarget(&mut out[prev_sentence_start..], effs)
+                        {
+                            Ok(()) => return,
+                            Err(e) => e,
+                        };
+                    effs = match try_fold_branch_chosen_player_followup(
+                        &mut out[prev_sentence_start..],
+                        slice,
+                        effs,
+                    ) {
+                        Ok(()) => return,
+                        Err(e) => e,
+                    };
+                }
                 prev_prev_sentence_start = prev_sentence_start;
                 prev_sentence_start = out.len();
                 if let Some((expr, _)) = pending_count_x.take() {
@@ -1628,7 +1915,13 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
     for (phrase, duration) in SCOPED_DURATIONS {
         let scp = ts.checkpoint();
         if ts.eat_phrase(phrase) && ts.eat_comma() {
-            let body = parse_sentence_top(ts)?;
+            let body_start = ts.pos;
+            let mut body = parse_sentence_top(ts)?;
+            if *duration != Duration::UntilEndOfTurn
+                && !tokens_have_explicit_eot(&ts.tokens[body_start..ts.pos])
+            {
+                propagate_scoped_duration(&mut body, duration);
+            }
             return Ok(vec![Effect::ScopedDuration {
                 duration: duration.clone(),
                 body,

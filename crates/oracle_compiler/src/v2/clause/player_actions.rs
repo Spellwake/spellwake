@@ -549,7 +549,7 @@ pub(super) fn parse_keyword_action_verb(
             PlayerActionKind::RepeatProcessOnce,
         ),
         (
-            &["repeat", "this", "process"],
+            &["repeats", "this", "process", "once"],
             PlayerActionKind::RepeatProcessOnce,
         ),
         (&["win", "the", "game"], PlayerActionKind::WinGame),

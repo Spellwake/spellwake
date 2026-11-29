@@ -431,23 +431,21 @@ pub(super) fn parse_trigger_doubler(ts: &mut TokenStream<'_>) -> PResult<StaticA
     }
     ts.restore(cp);
 
-    // `If you casting [or copying] <flt> causes a triggered ability of <perm_flt> to trigger, ...`
-    if ts.eat_phrase(&["if", "you", "casting"]) {
-        let _ = ts.eat_phrase(&["or", "copying"]);
-        if let Ok(mut event_filter) = try_parse(ts, parse_object_filter)
-            && ts.eat_phrase(&["causes", "a", "triggered", "ability", "of"])
-            && let Some(permanent_filter) = parse_doubler_tail(ts)
-        {
-            if event_filter.controller.is_none() {
-                event_filter.controller = Some(crate::ast::ControllerRelation::You);
-            }
-            return Ok(StaticAbility::TriggerModifier {
-                kind: TriggerModifierKind::AdditionalTriggers,
-                filter: event_filter,
-                permanent_filter: Some(permanent_filter),
-                extra_count: 1,
-            });
+    // `If you casting <flt> causes a triggered ability of <perm_flt> to trigger, ...`
+    if ts.eat_phrase(&["if", "you", "casting"])
+        && let Ok(mut event_filter) = try_parse(ts, parse_object_filter)
+        && ts.eat_phrase(&["causes", "a", "triggered", "ability", "of"])
+        && let Some(permanent_filter) = parse_doubler_tail(ts)
+    {
+        if event_filter.controller.is_none() {
+            event_filter.controller = Some(crate::ast::ControllerRelation::You);
         }
+        return Ok(StaticAbility::TriggerModifier {
+            kind: TriggerModifierKind::AdditionalTriggers,
+            filter: event_filter,
+            permanent_filter: Some(permanent_filter),
+            extra_count: 1,
+        });
     }
     ts.restore(cp);
 

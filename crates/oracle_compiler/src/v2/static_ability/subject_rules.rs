@@ -501,7 +501,7 @@ pub(super) fn parse_subject_static_ability(
                     || ts.eat_any_word(&["is", "are"])))
             {
                 let (colors, subtypes, card_types, _) =
-                    eat_colors_subtypes_types_comma_and(ts, true);
+                    eat_colors_subtypes_types_comma_and(ts, false);
                 if !subtypes.is_empty() || !colors.is_empty() || !card_types.is_empty() {
                     let keep_existing = ts.eat_in_addition_to_other_types()
                         || ts.eat_phrase(&["in", "addition", "to", "its", "other", "colors"]);
@@ -2066,11 +2066,16 @@ pub(super) fn parse_subject_static_ability(
     // `<subj> can't attack [or block] unless <payer> <cost> [for each <expr>]`
     {
         let ucp = ts.checkpoint();
-        if ts.eat_any_phrase(&[
-            &["can't", "attack", "or", "block", "unless"],
-            &["can't", "attack", "unless"],
-            &["can't", "block", "unless"],
-        ]) {
+        let attack_only = if ts.eat_phrase(&["can't", "attack", "or", "block", "unless"]) {
+            Some(false)
+        } else if ts.eat_phrase(&["can't", "attack", "unless"]) {
+            Some(true)
+        } else if ts.eat_phrase(&["can't", "block", "unless"]) {
+            Some(false)
+        } else {
+            None
+        };
+        if let Some(attack_only) = attack_only {
             let mut parsed_cost: Option<crate::v2::ir::Cost> = None;
             let pcp = ts.checkpoint();
             if ts.eat_any_phrase(&[
@@ -2079,16 +2084,20 @@ pub(super) fn parse_subject_static_ability(
                 &["you", "pay"],
             ]) || ts.eat_word("you")
             {
-                let lcp = ts.checkpoint();
-                if let Ok(amt) = try_parse(ts, parse_value_expr)
-                    && ts.eat_word("life")
-                {
-                    parsed_cost = Some(crate::v2::ir::Cost::PayLife(amt));
+                if attack_only {
+                    let lcp = ts.checkpoint();
+                    if let Ok(amt) = try_parse(ts, parse_value_expr)
+                        && ts.eat_word("life")
+                    {
+                        parsed_cost = Some(crate::v2::ir::Cost::PayLife(amt));
+                    } else {
+                        ts.restore(lcp);
+                        parsed_cost = try_parse(ts, crate::v2::cost::parse_cost_atom).ok();
+                    }
                 } else {
-                    ts.restore(lcp);
                     parsed_cost = try_parse(ts, crate::v2::cost::parse_cost_atom).ok();
                 }
-            } else {
+            } else if attack_only {
                 ts.restore(pcp);
                 if ts.eat_any_phrase(&[
                     &["their", "controller", "sacrifices"],

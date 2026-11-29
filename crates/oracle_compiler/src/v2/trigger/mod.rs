@@ -1669,32 +1669,6 @@ fn parse_trigger_event_list_with_cond(
     Ok((events, cond))
 }
 
-fn eat_activation_cost_symbol_cond(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
-    let cp = ts.checkpoint();
-    let negated = if ts.eat_word("without") {
-        true
-    } else if ts.eat_word("with") {
-        false
-    } else {
-        return None;
-    };
-    if let Some(symbol) = ts.next_mana()
-        && ts.eat_phrase(&["in", "its", "activation", "cost"])
-    {
-        let inner = ConditionExpr::ManaCostContains {
-            subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatSource)),
-            symbol,
-        };
-        return Some(if negated {
-            ConditionExpr::Not(Box::new(inner))
-        } else {
-            inner
-        });
-    }
-    ts.restore(cp);
-    None
-}
-
 fn try_parse_player_trigger_event_with_cond(
     ts: &mut TokenStream<'_>,
     player: PlayerRef,
@@ -1928,8 +1902,8 @@ fn try_parse_player_trigger_event_with_cond(
 
     // `<player> activate(s) a loyalty ability [of <flt>]`
     // or `activate(s) (~'s | a/an) <kw> [or <kw2>] ability`
-    // or `activate(s) an ability [of <flt>] [that isn't a mana ability] [without/with {sym} in its activation cost]`
-    // or `activate(s) (a/an) <type>'s ability [without/with {sym} in its activation cost]`
+    // or `activate(s) an ability [of <flt>] [that isn't a mana ability]`
+    // or `activate(s) (a/an) <type>'s ability`
     {
         let acp = ts.checkpoint();
         if ts.eat_any_word(&["activate", "activates"]) {
@@ -2015,7 +1989,7 @@ fn try_parse_player_trigger_event_with_cond(
                     source_cond,
                 )));
             }
-            // Possessive `<a/an> <type>'s ability [without/with {sym} in its activation cost]`
+            // Possessive `<a/an> <type>'s ability`
             {
                 let pcp = ts.checkpoint();
                 if ts.eat_any_word(&["a", "an"])
@@ -2042,13 +2016,10 @@ fn try_parse_player_trigger_event_with_cond(
                     if let Some(flt) = flt_opt {
                         ts.next_word();
                         if ts.eat_word("ability") {
-                            let mut source_cond = Some(ConditionExpr::SubjectMatches {
+                            let source_cond = Some(ConditionExpr::SubjectMatches {
                                 subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatPermanent)),
                                 filter: Box::new(flt),
                             });
-                            if let Some(sym_cond) = eat_activation_cost_symbol_cond(ts) {
-                                source_cond = Some(merge_cond(source_cond, sym_cond));
-                            }
                             return Ok(Some((
                                 vec![TriggerEvent::AbilityActivated {
                                     player,
@@ -2111,9 +2082,6 @@ fn try_parse_player_trigger_event_with_cond(
                     }
                 }
                 let non_mana_only = ts.eat_phrase(&["that", "isn't", "a", "mana", "ability"]);
-                if let Some(sym_cond) = eat_activation_cost_symbol_cond(ts) {
-                    source_cond = Some(merge_cond(source_cond, sym_cond));
-                }
                 let ctrl_rel = match player {
                     PlayerRef::You => Some(ControllerRelation::You),
                     PlayerRef::AnyOpponent | PlayerRef::EachOpponent => {

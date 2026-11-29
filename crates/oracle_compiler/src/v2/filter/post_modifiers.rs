@@ -673,15 +673,33 @@ pub(super) fn parse_filter_post_modifiers(
             ));
             continue;
         }
-        if ts.eat_any_phrase(&[
-            &["blocking", "or", "being", "blocked", "by"],
-            &["blocking", "or", "blocked", "by"],
-        ]) && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
         {
-            flt.combat = Some(CombatState::Blocking);
-            flt.predicates
-                .push(FilterPredicate::TargetsSubject(Box::new(ref_subj)));
-            continue;
+            let bcp = ts.checkpoint();
+            if ts.eat_any_phrase(&[
+                &["blocking", "or", "being", "blocked", "by"],
+                &["blocking", "or", "blocked", "by"],
+            ]) && (ts.eat_tilde() || ts.eat_word("it"))
+            {
+                flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
+                continue;
+            }
+            ts.restore(bcp);
+        }
+        {
+            let bcp = ts.checkpoint();
+            if let Some(combat) = eat_phrase_table(
+                ts,
+                &[
+                    (&["blocking"], CombatState::BlockingSelf),
+                    (&["being", "blocked", "by"], CombatState::BlockedBySelf),
+                    (&["blocked", "by"], CombatState::BlockedBySelf),
+                ],
+            ) && ts.eat_tilde()
+            {
+                flt.combat = Some(combat);
+                continue;
+            }
+            ts.restore(bcp);
         }
         {
             let bcp = ts.checkpoint();
@@ -830,13 +848,19 @@ pub(super) fn parse_filter_post_modifiers(
             if ts.eat_any_phrase(&[
                 &["that", "blocked", "or", "was", "blocked", "by"],
                 &["that", "blocked", "or", "were", "blocked", "by"],
-            ]) && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
-            {
-                let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
-                flt.combat = Some(CombatState::Blocking);
-                flt.predicates
-                    .push(FilterPredicate::TargetsSubject(Box::new(ref_subj)));
-                continue;
+            ]) {
+                if ts.eat_tilde() || ts.eat_word("it") {
+                    let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
+                    flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
+                    continue;
+                }
+                if let Ok(ref_subj) = try_parse(ts, parse_subject_ref) {
+                    let _ = ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]]);
+                    flt.combat = Some(CombatState::Blocking);
+                    flt.predicates
+                        .push(FilterPredicate::TargetsSubject(Box::new(ref_subj)));
+                    continue;
+                }
             }
             ts.restore(bcp);
         }
@@ -2116,10 +2140,6 @@ pub(super) fn parse_filter_post_modifiers(
                 ts,
                 &[
                     (&["share", "a", "card", "type"], SharedProperty::CardType),
-                    (
-                        &["share", "all", "their", "card", "types"],
-                        SharedProperty::CardType,
-                    ),
                     (
                         &["share", "a", "permanent", "type"],
                         SharedProperty::PermanentType,

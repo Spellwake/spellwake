@@ -23,6 +23,21 @@ use super::{
     zone_cards_subject,
 };
 
+/// Mark a `"those <flt>"` or `"<flt> from among them"` filter as drawn from the prior
+/// action's card set whenever it does not already carry a prior-action predicate or
+/// explicit zone/controller anchor.
+fn mark_among_prior_cards(flt: &mut ObjectFilter) {
+    let has_prior = flt.predicates.iter().any(|p| {
+        matches!(
+            p,
+            FilterPredicate::AmongPriorCards | FilterPredicate::AffectedByPriorAction(_)
+        )
+    });
+    if !has_prior && flt.zones.is_empty() && flt.controller.is_none() {
+        flt.predicates.push(FilterPredicate::AmongPriorCards);
+    }
+}
+
 /// Parse trailing `under <owner> control` qualifiers that `parse_zone_dest` may leave unconsumed.
 pub(super) fn parse_trailing_under_control(ts: &mut TokenStream<'_>, dest: &mut ZoneDest) {
     const TABLE: &[(&[&str], ZoneOwner)] = &[
@@ -232,9 +247,10 @@ pub(super) fn try_parse_put_ext(
     }
 
     // 3. `put(s) the rest of [the [exiled|revealed] | those [exiled|revealed]] cards [revealed/exiled this way] <dest>`
+    //    and `put(s) the other cards (exiled|revealed) this way <dest>`
     {
         let cp = ts.checkpoint();
-        if ts.eat_phrase(&["the", "rest", "of"])
+        let matched_rest = (ts.eat_phrase(&["the", "rest", "of"])
             && ts.eat_any_phrase(&[
                 &["the", "cards", "revealed", "this", "way"],
                 &["the", "cards", "exiled", "this", "way"],
@@ -243,9 +259,12 @@ pub(super) fn try_parse_put_ext(
                 &["those", "revealed", "cards"],
                 &["those", "exiled", "cards"],
                 &["those", "cards"],
-            ])
-            && let Ok((mut dest, modifiers)) = try_parse(ts, parse_zone_dest)
-        {
+            ]))
+            || ts.eat_any_phrase(&[
+                &["the", "other", "cards", "exiled", "this", "way"],
+                &["the", "other", "cards", "revealed", "this", "way"],
+            ]);
+        if matched_rest && let Ok((mut dest, modifiers)) = try_parse(ts, parse_zone_dest) {
             parse_trailing_under_control(ts, &mut dest);
             return Some(Ok((
                 vec![move_zone_op(
@@ -356,7 +375,7 @@ pub(super) fn try_parse_put_ext(
     {
         let cp = ts.checkpoint();
         if ts.eat_word("those")
-            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
             && let Ok((mut dest, modifiers)) = try_parse(ts, parse_zone_dest)
         {
             parse_trailing_under_control(ts, &mut dest);
@@ -381,6 +400,7 @@ pub(super) fn try_parse_put_ext(
             {
                 SubjectRef::Anaphora(AnaphoraRef::ThosePermanents)
             } else {
+                mark_among_prior_cards(&mut flt);
                 SubjectRef::Group(Box::new(flt))
             };
             let mut out = vec![move_zone_op(actor, subj, Vec::new(), dest, modifiers, None)];
@@ -837,11 +857,14 @@ pub(super) fn try_parse_put_ext(
             let subj_opt = if ts.eat_word("them") {
                 Some(SubjectRef::Anaphora(AnaphoraRef::Them))
             } else if ts.eat_word("those")
-                && let Ok(flt) = try_parse(ts, parse_object_filter)
+                && let Ok(mut flt) = try_parse(ts, parse_object_filter)
             {
+                mark_among_prior_cards(&mut flt);
                 Some(SubjectRef::Group(Box::new(flt)))
-            } else if let Ok(flt) = try_parse(ts, parse_object_filter) {
-                let _ = ts.eat_phrase(&["from", "among", "them"]);
+            } else if let Ok(mut flt) = try_parse(ts, parse_object_filter) {
+                if ts.eat_phrase(&["from", "among", "them"]) {
+                    mark_among_prior_cards(&mut flt);
+                }
                 Some(SubjectRef::Group(Box::new(flt)))
             } else {
                 None
@@ -879,8 +902,9 @@ pub(super) fn try_parse_put_ext(
             let subj_opt = if ts.eat_word("them") {
                 Some(SubjectRef::Anaphora(AnaphoraRef::Them))
             } else if ts.eat_word("those")
-                && let Ok(flt) = try_parse(ts, parse_object_filter)
+                && let Ok(mut flt) = try_parse(ts, parse_object_filter)
             {
+                mark_among_prior_cards(&mut flt);
                 Some(SubjectRef::Group(Box::new(flt)))
             } else {
                 None

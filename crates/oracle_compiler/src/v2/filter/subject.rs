@@ -1136,6 +1136,23 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             if super::post_modifiers::parse_filter_post_modifiers(ts, &mut post_flt).is_ok()
                 && ts.pos > before_pos
             {
+                if matches!(
+                    an,
+                    AnaphoraRef::ThoseCreatures
+                        | AnaphoraRef::ThosePermanents
+                        | AnaphoraRef::ThoseCards
+                        | AnaphoraRef::TheCopies
+                ) && !post_flt.predicates.iter().any(|p| {
+                    matches!(
+                        p,
+                        FilterPredicate::AffectedByPriorAction(_)
+                            | FilterPredicate::AmongPriorCards
+                    )
+                }) && post_flt.zones.is_empty()
+                    && post_flt.controller.is_none()
+                {
+                    post_flt.predicates.push(FilterPredicate::AmongPriorCards);
+                }
                 return Ok(SubjectRef::Group(Box::new(post_flt)));
             }
             ts.restore(pcp);

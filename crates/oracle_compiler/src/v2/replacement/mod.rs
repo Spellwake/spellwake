@@ -198,91 +198,6 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                 }
                 ts.restore(bcp);
             }
-            // `As ~ enters, choose <flt> it could be attached to. If you do, it enters attached to <subj>.`
-            {
-                let gcp = ts.checkpoint();
-                if ts.eat_word("choose")
-                    && let Ok(flt) = try_parse(ts, parse_object_filter)
-                    && ts.eat_phrase(&["it", "could", "be", "attached", "to"])
-                    && ts.eat_period()
-                    && ts.eat_phrase(&["if", "you", "do"])
-                    && ts.eat_comma()
-                    && ts.eat_phrase(&["it", "enters", "attached", "to"])
-                    && let Ok(tgt_subj) = try_parse(ts, parse_subject_ref)
-                    && eat_period_eof(ts)
-                {
-                    return Ok(Replacement::AsEnters(vec![
-                        crate::v2::ir::Effect::PromptChoice {
-                            chooser: PlayerRef::You,
-                            kind: crate::v2::ir::ChoiceKind::ChooseObject(SubjectRef::Group(
-                                Box::new(flt),
-                            )),
-                        },
-                        crate::v2::ir::Effect::IfPrevious {
-                            succeeded: true,
-                            body: vec![crate::v2::ir::Effect::MutateObject {
-                                subject: SubjectRef::SelfObject,
-                                mutation: crate::v2::ir::ObjectMutation::AttachTo(Box::new(
-                                    tgt_subj,
-                                )),
-                                duration: crate::v2::ir::Duration::Instant,
-                            }],
-                        },
-                    ]));
-                }
-                ts.restore(gcp);
-            }
-            // `As ~ enters or is turned face up, you may choose <flt>. If you do, until ~ is turned face down, it becomes a copy of that creature[, except ...]` (`Vesuvan Shapeshifter`)
-            {
-                let vcp = ts.checkpoint();
-                if ts.eat_phrase(&["you", "may", "choose"])
-                    && let Ok(flt) = try_parse(ts, parse_object_filter)
-                    && ts.eat_period()
-                    && ts.eat_phrase(&["if", "you", "do"])
-                    && ts.eat_comma()
-                    && ts.eat_word("until")
-                    && (ts.eat_tilde() || ts.eat_word("it"))
-                    && ts.eat_phrase(&["is", "turned", "face", "down"])
-                    && ts.eat_comma()
-                    && ts.eat_phrase(&["it", "becomes", "a", "copy", "of", "that", "creature"])
-                {
-                    let exceptions = crate::v2::clause::tokens::parse_copy_exceptions(ts);
-                    if eat_period_eof(ts) {
-                        return Ok(Replacement::AsEnters(vec![
-                            crate::v2::ir::Effect::Optional {
-                                actor: PlayerRef::You,
-                                body: vec![crate::v2::ir::Effect::PromptChoice {
-                                    chooser: PlayerRef::You,
-                                    kind: crate::v2::ir::ChoiceKind::ChooseObject(
-                                        SubjectRef::Group(Box::new(flt)),
-                                    ),
-                                }],
-                            },
-                            crate::v2::ir::Effect::IfPrevious {
-                                succeeded: true,
-                                body: vec![crate::v2::ir::Effect::MutateObject {
-                                    subject: SubjectRef::SelfObject,
-                                    mutation: crate::v2::ir::ObjectMutation::BecomeCopy {
-                                        source: Box::new(SubjectRef::Anaphora(
-                                            crate::v2::ir::AnaphoraRef::ThatCreature,
-                                        )),
-                                        exceptions,
-                                    },
-                                    duration: crate::v2::ir::Duration::ForAsLongAs(Box::new(
-                                        crate::v2::ir::ConditionExpr::Not(Box::new(
-                                            crate::v2::ir::ConditionExpr::SubjectState {
-                                                subject: Box::new(SubjectRef::SelfObject),
-                                                state: crate::v2::ir::ObjectStateKind::FaceDown,
-                                            },
-                                        )),
-                                    )),
-                                }],
-                            },
-                        ]));
-                    }
-                }
-                ts.restore(vcp);
-            }
             // `As ~ enters, choose <choice1> [and <choice2>]`
             {
                 let ch_cp = ts.checkpoint();
@@ -1901,7 +1816,6 @@ fn parse_as_enters_characteristic_choice(
         also_opponent = true;
     } else {
         ts.restore(lead_cp);
-        let _ = ts.eat_word("secretly");
         if !ts.eat_word("choose") {
             return None;
         }

@@ -1029,13 +1029,23 @@ fn parse_object_filter_opts(
         flt.flags = flt.flags.union(FilterFlags::DIFFERENT_NAMES);
     }
 
-    // Track card types + subtypes with explicit AND vs OR conjunction semantics
+    // Track card types + subtypes per disjunctive branch so mixed type+subtype disjunctions
+    // (e.g. `instant, sorcery, and/or Tamiyo planeswalker cards`) never AND-require a branch-local
+    // subtype across sibling branches.
+    #[derive(Default)]
+    struct TypeSubtypeBranch {
+        card_types: Vec<CardTypeMask>,
+        subtypes: Vec<String>,
+    }
     let mut card_types_seen: Vec<CardTypeMask> = Vec::new();
-    let mut saw_or_between_types = false;
-    let mut pending_or_type = false;
     let mut saw_subtype = false;
-    let mut saw_or_between_subtypes = false;
-    let mut pending_or_subtype = false;
+    let mut ts_branches: Vec<TypeSubtypeBranch> = Vec::new();
+    let mut cur_branch = TypeSubtypeBranch::default();
+    let flush_branch = |branches: &mut Vec<TypeSubtypeBranch>, cur: &mut TypeSubtypeBranch| {
+        if !cur.card_types.is_empty() || !cur.subtypes.is_empty() {
+            branches.push(std::mem::take(cur));
+        }
+    };
 
     let loop_start = ts.pos;
     loop {
@@ -1087,7 +1097,7 @@ fn parse_object_filter_opts(
                     })
                 })))
             {
-                pending_or_type = true;
+                flush_branch(&mut ts_branches, &mut cur_branch);
                 continue;
             }
             // Allow Oxford comma inside card-type + subtype lists (`artifact, creature, or enchantment`, `artifacts, enchantments, and/or tokens`)
@@ -1116,7 +1126,7 @@ fn parse_object_filter_opts(
                             )
                     })
                 }) {
-                    pending_or_type = true;
+                    flush_branch(&mut ts_branches, &mut cur_branch);
                     continue;
                 }
                 if ts
@@ -1131,7 +1141,7 @@ fn parse_object_filter_opts(
                         })
                     })
                 {
-                    pending_or_type = true;
+                    flush_branch(&mut ts_branches, &mut cur_branch);
                     continue;
                 }
                 if ts.peek_word().is_some_and(|w| {
@@ -1139,7 +1149,7 @@ fn parse_object_filter_opts(
                         || ts.vocab.lookup_subtype(&w.to_ascii_lowercase()).is_some()
                 }) && matches!(ts.peek_n(1).map(|t| &t.kind), Some(TokenKind::Comma))
                 {
-                    pending_or_type = true;
+                    flush_branch(&mut ts_branches, &mut cur_branch);
                     continue;
                 }
             }
@@ -1164,7 +1174,7 @@ fn parse_object_filter_opts(
                             )
                     })
                 }) {
-                    pending_or_subtype = true;
+                    flush_branch(&mut ts_branches, &mut cur_branch);
                     continue;
                 }
                 if ts
@@ -1179,7 +1189,7 @@ fn parse_object_filter_opts(
                         })
                     })
                 {
-                    pending_or_subtype = true;
+                    flush_branch(&mut ts_branches, &mut cur_branch);
                     continue;
                 }
                 if ts
@@ -1192,7 +1202,7 @@ fn parse_object_filter_opts(
                             | Some(TokenKind::Word("or"))
                     )
                 {
-                    pending_or_type = true;
+                    flush_branch(&mut ts_branches, &mut cur_branch);
                     continue;
                 }
                 if ts
@@ -1200,7 +1210,7 @@ fn parse_object_filter_opts(
                     .is_some_and(|w| ts.vocab.lookup_subtype(&w.to_ascii_lowercase()).is_some())
                     && matches!(ts.peek_n(1).map(|t| &t.kind), Some(TokenKind::Comma))
                 {
-                    pending_or_subtype = true;
+                    flush_branch(&mut ts_branches, &mut cur_branch);
                     continue;
                 }
             }
@@ -1319,12 +1329,7 @@ fn parse_object_filter_opts(
                 }
                 ts.next_word();
                 let _ = ts.eat_any_word(&["a", "an"]);
-                if !card_types_seen.is_empty() {
-                    pending_or_type = true;
-                }
-                if saw_subtype {
-                    pending_or_subtype = true;
-                }
+                flush_branch(&mut ts_branches, &mut cur_branch);
                 continue;
             }
             break;
@@ -1367,12 +1372,7 @@ fn parse_object_filter_opts(
                 flt.any_permanent || flt.any_card || flt.any_spell || flt.is_ability;
             if next_ok && !already_has_head {
                 ts.next_word();
-                if !card_types_seen.is_empty() {
-                    pending_or_type = true;
-                }
-                if saw_subtype {
-                    pending_or_subtype = true;
-                }
+                flush_branch(&mut ts_branches, &mut cur_branch);
                 continue;
             }
             break;
@@ -1583,11 +1583,8 @@ fn parse_object_filter_opts(
                     flt.required_supertypes = flt.required_supertypes.union(st);
                 } else if let Some(ct) = lookup_card_type(&low) {
                     ts.next_word();
-                    if pending_or_type {
-                        saw_or_between_types = true;
-                        pending_or_type = false;
-                    }
                     card_types_seen.push(ct);
+                    cur_branch.card_types.push(ct);
                 } else if let Some(rest) = low.strip_prefix("non-")
                     && let Some(sub) = lookup_non_subtype_at(ts, rest)
                 {
@@ -1597,12 +1594,8 @@ fn parse_object_filter_opts(
                     }
                     flt.forbidden_subtypes.push(sub);
                 } else if let Some(sub) = try_eat_subtype(ts) {
-                    if pending_or_subtype {
-                        saw_or_between_subtypes = true;
-                        pending_or_subtype = false;
-                    }
                     saw_subtype = true;
-                    flt.subtypes.push(sub);
+                    cur_branch.subtypes.push(sub);
                 } else {
                     break;
                 }
@@ -1610,18 +1603,78 @@ fn parse_object_filter_opts(
         }
     }
 
-    // Finalize explicit `all_types` (AND) vs `any_types` (OR)
-    if card_types_seen.len() >= 2 && !saw_or_between_types {
-        for ct in card_types_seen {
-            flt.all_types = flt.all_types.union(ct);
+    flush_branch(&mut ts_branches, &mut cur_branch);
+
+    // Finalize explicit `all_types` (AND) vs `any_types` (OR), keeping mixed type+subtype
+    // disjunctions (e.g. `instant, sorcery, and/or Tamiyo planeswalker cards`) scoped to
+    // their own `AnyOf` branches rather than AND-requiring branch-local subtypes across all types.
+    match ts_branches.as_slice() {
+        [] => {}
+        [single] => {
+            if single.card_types.len() >= 2 {
+                for &ct in &single.card_types {
+                    flt.all_types = flt.all_types.union(ct);
+                }
+            } else {
+                for &ct in &single.card_types {
+                    flt.any_types = flt.any_types.union(ct);
+                }
+            }
+            flt.subtypes.extend(single.subtypes.iter().cloned());
         }
-    } else {
-        for ct in card_types_seen {
-            flt.any_types = flt.any_types.union(ct);
+        many => {
+            let all_pure_single_types = many
+                .iter()
+                .all(|b| b.subtypes.is_empty() && b.card_types.len() <= 1);
+            let shared_head_subtypes = many.iter().all(|b| b.subtypes.len() == 1)
+                && many[..many.len() - 1]
+                    .iter()
+                    .all(|b| b.card_types.is_empty());
+            if all_pure_single_types {
+                for b in many {
+                    for &ct in &b.card_types {
+                        flt.any_types = flt.any_types.union(ct);
+                    }
+                }
+            } else if shared_head_subtypes {
+                for b in many {
+                    flt.subtypes.extend(b.subtypes.iter().cloned());
+                }
+                if flt.subtypes.len() >= 2 {
+                    flt.subtypes_match_any = true;
+                }
+                if let Some(last) = many.last() {
+                    if last.card_types.len() >= 2 {
+                        for &ct in &last.card_types {
+                            flt.all_types = flt.all_types.union(ct);
+                        }
+                    } else {
+                        for &ct in &last.card_types {
+                            flt.any_types = flt.any_types.union(ct);
+                        }
+                    }
+                }
+            } else {
+                let branch_filters = ts_branches
+                    .into_iter()
+                    .map(|b| {
+                        let mut bf = ObjectFilter::default();
+                        if b.card_types.len() >= 2 {
+                            for ct in b.card_types {
+                                bf.all_types = bf.all_types.union(ct);
+                            }
+                        } else {
+                            for ct in b.card_types {
+                                bf.any_types = bf.any_types.union(ct);
+                            }
+                        }
+                        bf.subtypes = b.subtypes;
+                        bf
+                    })
+                    .collect();
+                flt.predicates.push(FilterPredicate::AnyOf(branch_filters));
+            }
         }
-    }
-    if saw_or_between_subtypes && flt.subtypes.len() >= 2 {
-        flt.subtypes_match_any = true;
     }
 
     if flt.is_empty() {

@@ -45,6 +45,7 @@ fn anti_gaming_integrity_gate() {
     let mut violations = Vec::new();
     let mut let_discard_sites = Vec::new();
     let mut bool_discard_sites = Vec::new();
+    let mut bridged_phrase_sites = Vec::new();
 
     for path in &files {
         let rel = path
@@ -183,6 +184,12 @@ fn anti_gaming_integrity_gate() {
                         "{rel}:{line_no}: banned verbatim `eat_phrase(&[...])` matcher ({word_count} literal words >= 10): `{snippet}`"
                     ));
                 }
+                for (line_no, word_count, snippet) in
+                    find_bridged_or_split_phrase_chains(&content, 10)
+                {
+                    bridged_phrase_sites
+                        .push(format!("{rel}:{line_no} ({word_count}w): `{snippet}`"));
+                }
                 for (line_no, kind) in find_empty_effect_container_bodies(&content) {
                     violations.push(format!(
                         "{rel}:{line_no}: banned empty `body: Vec::new()` inside `Effect::{kind}`"
@@ -192,9 +199,10 @@ fn anti_gaming_integrity_gate() {
         }
     }
 
-    // Strict zero-growth ratchet on legacy silent parse discards in `v2/` (must never grow).
+    // Strict zero-growth ratchets on legacy `575bb0f` sites in `v2/` (must never grow).
     const MAX_LEGACY_LET_DISCARDS: usize = 19;
     const MAX_LEGACY_BOOL_DISCARDS: usize = 57;
+    const MAX_LEGACY_BRIDGED_PHRASE_CHAINS: usize = 25;
     if let_discard_sites.len() > MAX_LEGACY_LET_DISCARDS {
         violations.push(format!(
             "silent `let _ = try_parse/opt/parse_*/eat_rounded_modifier` discard count grew to {} (ratchet ceiling {MAX_LEGACY_LET_DISCARDS}):\n  {}",
@@ -207,6 +215,13 @@ fn anti_gaming_integrity_gate() {
             "silent `try_parse/opt(...).is_ok()/.is_some()` discard count grew to {} (ratchet ceiling {MAX_LEGACY_BOOL_DISCARDS}):\n  {}",
             bool_discard_sites.len(),
             bool_discard_sites.join("\n  ")
+        ));
+    }
+    if bridged_phrase_sites.len() > MAX_LEGACY_BRIDGED_PHRASE_CHAINS {
+        violations.push(format!(
+            "bridged/split-let verbatim `eat_phrase` chain count (>= 10 words) grew to {} (ratchet ceiling {MAX_LEGACY_BRIDGED_PHRASE_CHAINS}):\n  {}",
+            bridged_phrase_sites.len(),
+            bridged_phrase_sites.join("\n  ")
         ));
     }
 
@@ -390,6 +405,199 @@ fn find_long_eat_phrase_calls(content: &str, min_words: usize) -> Vec<(usize, us
     out
 }
 
+/// Detect punctuation/single-word-bridged `.eat_phrase(...)` chains and split-`let` boolean-binding
+/// evasion chains totaling >= `min_words` literal words (ratcheted at zero growth over `575bb0f`).
+fn find_bridged_or_split_phrase_chains(
+    content: &str,
+    min_words: usize,
+) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    let bytes = content.as_bytes();
+    let mut pos = 0;
+
+    // A. Punctuation/single-word-bridged `.eat_phrase(&[...])` chains.
+    while pos < bytes.len() {
+        let Some(rel_idx) = content[pos..].find(".eat_phrase(") else {
+            break;
+        };
+        let call_start = pos + rel_idx;
+        let line_no = content[..call_start]
+            .bytes()
+            .filter(|&b| b == b'\n')
+            .count()
+            + 1;
+        let line_start = content[..call_start].rfind('\n').map_or(0, |i| i + 1);
+        if content[line_start..call_start]
+            .trim_start()
+            .starts_with("//")
+        {
+            pos = call_start + ".eat_phrase(".len();
+            continue;
+        }
+        let mut cursor = call_start;
+        let mut total_words: Vec<&str> = Vec::new();
+        let mut used_bridge = false;
+        loop {
+            let after_open = cursor + ".eat_phrase(".len();
+            let Some(close_rel) = content[after_open..].find(')') else {
+                cursor = after_open;
+                break;
+            };
+            let arg = &content[after_open..after_open + close_rel];
+            if let (Some(lb), Some(rb)) = (arg.find('['), arg.rfind(']'))
+                && rb > lb
+            {
+                extract_quoted_words(&arg[lb + 1..rb], &mut total_words);
+            }
+            cursor = after_open + close_rel + 1;
+
+            let mut next_phrase_cursor = None;
+            let mut scan = cursor;
+            loop {
+                let trimmed = content[scan..].trim_start();
+                let Some(after_and) = trimmed.strip_prefix("&&") else {
+                    break;
+                };
+                let after_and_ws = after_and.trim_start();
+                let ident_len = after_and_ws
+                    .bytes()
+                    .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+                    .count();
+                if ident_len == 0 {
+                    break;
+                }
+                let method_part = &after_and_ws[ident_len..];
+                let offset = (after_and_ws.as_ptr() as usize) - (content.as_ptr() as usize);
+                if method_part.starts_with(".eat_phrase(") {
+                    next_phrase_cursor = Some(offset + ident_len);
+                    break;
+                }
+                let bridge = [
+                    (".eat_comma(", 0usize),
+                    (".eat_period(", 0usize),
+                    (".eat_tilde(", 1usize),
+                    (".eat_word(", 1usize),
+                    (".eat_any_word(", 1usize),
+                ]
+                .into_iter()
+                .find(|(prefix, _)| method_part.starts_with(prefix));
+                let Some((prefix, word_weight)) = bridge else {
+                    break;
+                };
+                let bridge_open = offset + ident_len + prefix.len();
+                let Some(bridge_close) = content[bridge_open..].find(')') else {
+                    break;
+                };
+                used_bridge = true;
+                if word_weight > 0 {
+                    let bridge_arg = &content[bridge_open..bridge_open + bridge_close];
+                    if prefix == ".eat_tilde(" {
+                        total_words.push("~");
+                    } else if prefix == ".eat_word(" {
+                        extract_quoted_words(bridge_arg, &mut total_words);
+                    } else {
+                        let mut sample = Vec::new();
+                        extract_quoted_words(bridge_arg, &mut sample);
+                        if let Some(first) = sample.first() {
+                            total_words.push(first);
+                        }
+                    }
+                }
+                scan = bridge_open + bridge_close + 1;
+            }
+            if let Some(next_pos) = next_phrase_cursor {
+                cursor = next_pos;
+                continue;
+            }
+            break;
+        }
+        if used_bridge && total_words.len() >= min_words {
+            let snippet = total_words.join(" ").chars().take(72).collect();
+            out.push((line_no, total_words.len(), snippet));
+        }
+        pos = cursor;
+    }
+
+    // B. Split-`let` boolean-binding evasion chains:
+    //    `let <var> = <ts>.eat_phrase(&[...]);` followed by `<var> && <ts>.eat_phrase(&[...])`.
+    let lines: Vec<&str> = content.lines().collect();
+    for (idx, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("//")
+            || !trimmed.starts_with("let ")
+            || !trimmed.contains(".eat_phrase(")
+            || trimmed.contains("else")
+        {
+            continue;
+        }
+        let after_let = trimmed.strip_prefix("let ").unwrap_or("").trim_start();
+        let var_len = after_let
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
+            .count();
+        if var_len == 0 {
+            continue;
+        }
+        let var_name = &after_let[..var_len];
+        if var_name == "_" {
+            continue;
+        }
+        let mut stmt_end = idx;
+        while stmt_end + 1 < lines.len() && !lines[stmt_end].contains(';') && stmt_end < idx + 6 {
+            stmt_end += 1;
+        }
+        let let_block = lines[idx..=stmt_end]
+            .iter()
+            .map(|l| l.trim())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if let_block.contains(" else ") {
+            continue;
+        }
+        let mut words = Vec::new();
+        extract_eat_phrase_words_in_snippet(&let_block, &mut words);
+        if words.is_empty() {
+            continue;
+        }
+        let look_end = (stmt_end + 8).min(lines.len());
+        let follow_block = lines[stmt_end + 1..look_end]
+            .iter()
+            .map(|l| l.trim())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let needle_and = format!("{var_name} &&");
+        if let Some(pos_and) = follow_block.find(&needle_and) {
+            let tail = &follow_block[pos_and + needle_and.len()..];
+            let tail = tail.split('{').next().unwrap_or(tail);
+            let mut follow_words = Vec::new();
+            extract_eat_phrase_words_in_snippet(tail, &mut follow_words);
+            if !follow_words.is_empty() {
+                words.extend(follow_words);
+                if words.len() >= min_words {
+                    let snippet = words.join(" ").chars().take(72).collect();
+                    out.push((idx + 1, words.len(), snippet));
+                }
+            }
+        }
+    }
+
+    out
+}
+
+fn extract_eat_phrase_words_in_snippet<'a>(mut rest: &'a str, out: &mut Vec<&'a str>) {
+    while let Some(idx) = rest.find(".eat_phrase(") {
+        let after = &rest[idx + ".eat_phrase(".len()..];
+        let Some(close) = after.find(')') else { break };
+        let arg = &after[..close];
+        if let (Some(lb), Some(rb)) = (arg.find('['), arg.rfind(']'))
+            && rb > lb
+        {
+            extract_quoted_words(&arg[lb + 1..rb], out);
+        }
+        rest = &after[close + 1..];
+    }
+}
+
 fn extract_quoted_words<'a>(mut rest: &'a str, out: &mut Vec<&'a str>) {
     while let Some(q1) = rest.find('"') {
         let s = &rest[q1 + 1..];
@@ -524,4 +732,29 @@ fn gate_detects_silent_parse_discard_patterns() {
     assert!(!has_bool_parse_discard(
         "if let Ok(p) = try_parse(ts, parse_player_ref) {"
     ));
+}
+
+#[test]
+fn gate_detects_bridged_and_split_let_phrase_evasions() {
+    let bridged = r#"
+        if ts.eat_phrase(&["an", "effect", "causes", "you", "to", "discard"])
+            && ts.eat_comma()
+            && ts.eat_phrase(&["discard", "it", "instead", "of", "exile"])
+        {}
+    "#;
+    let bridged_hits = find_bridged_or_split_phrase_chains(bridged, 10);
+    assert!(
+        !bridged_hits.is_empty(),
+        "expected comma-bridged 11-word phrase chain to be flagged"
+    );
+
+    let split_let = r#"
+        let is_prefix = ts.eat_phrase(&["who", "owns", "a", "spell", "you", "cast"]);
+        if is_prefix && ts.eat_phrase(&["this", "way", "loses", "life", "equal"]) {}
+    "#;
+    let split_hits = find_bridged_or_split_phrase_chains(split_let, 10);
+    assert!(
+        !split_hits.is_empty(),
+        "expected split-let 11-word phrase chain to be flagged"
+    );
 }

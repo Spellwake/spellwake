@@ -1165,7 +1165,6 @@ fn parse_if_you_cast_a_spell_this_way(
         if let Ok((keywords, _)) = try_parse(ts, parse_keyword_list)
             && !keywords.is_empty()
         {
-            let _ = ts.eat_phrase(&["until", "end", "of", "turn"]);
             return Some(StaticAbility::GrantKeywords {
                 subject: SubjectRef::Group(Box::new(flt)),
                 keywords,
@@ -2920,10 +2919,9 @@ fn parse_static_core_inner(
         return Ok(st);
     }
 
-    // 0d. `[Combat] damage [that would be dealt by <subj>] can't be prevented`
+    // 0d. `Damage [that would be dealt by <subj>] can't be prevented`
     {
         let dcp = ts.checkpoint();
-        let _ = ts.eat_word("combat");
         if ts.eat_word("damage") {
             let subj = if ts.eat_phrase(&["that", "would", "be", "dealt", "by"]) {
                 try_parse(ts, parse_subject_ref).ok()

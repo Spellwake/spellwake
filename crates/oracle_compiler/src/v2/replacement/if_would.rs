@@ -2450,21 +2450,67 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                 && let Ok(instead) = parse_instead_clause(ts)
                 && eat_period_eof(ts)
             {
-                return Ok(Replacement::Compound(vec![
-                    Replacement::EventInstead {
-                        event: TriggerEvent::Dies { subject: subj },
-                        instead: instead.clone(),
+                let owner_constraint = match z.owner {
+                    crate::v2::ir::ZoneOwner::Opponent | crate::v2::ir::ZoneOwner::Opponents => {
+                        Some(Some(crate::ast::ControllerRelation::Opponent))
+                    }
+                    crate::v2::ir::ZoneOwner::You => {
+                        Some(Some(crate::ast::ControllerRelation::OwnerYou))
+                    }
+                    crate::v2::ir::ZoneOwner::ThatPlayer => {
+                        Some(Some(crate::ast::ControllerRelation::OwnerThatPlayer))
+                    }
+                    crate::v2::ir::ZoneOwner::TargetOpponent => {
+                        Some(Some(crate::ast::ControllerRelation::TargetOpponent))
+                    }
+                    crate::v2::ir::ZoneOwner::TargetPlayer => {
+                        Some(Some(crate::ast::ControllerRelation::TargetPlayer))
+                    }
+                    crate::v2::ir::ZoneOwner::DefendingPlayer => {
+                        Some(Some(crate::ast::ControllerRelation::DefendingPlayer))
+                    }
+                    crate::v2::ir::ZoneOwner::Any
+                    | crate::v2::ir::ZoneOwner::All
+                    | crate::v2::ir::ZoneOwner::Default
+                    | crate::v2::ir::ZoneOwner::ItsOwner
+                    | crate::v2::ir::ZoneOwner::TheirOwners
+                    | crate::v2::ir::ZoneOwner::EachPlayer => Some(None),
+                    crate::v2::ir::ZoneOwner::ThatCreatureOwner => None,
+                };
+                let owner_applied = match owner_constraint {
+                    Some(None) => true,
+                    Some(Some(req_owner)) => match &mut subj2 {
+                        SubjectRef::Group(flt2)
+                        | SubjectRef::All(flt2)
+                        | SubjectRef::Each(flt2) => {
+                            if flt2.owner.is_none() {
+                                flt2.owner = Some(req_owner);
+                                true
+                            } else {
+                                flt2.owner == Some(req_owner)
+                            }
+                        }
+                        _ => false,
                     },
-                    Replacement::EventInstead {
-                        event: TriggerEvent::ZoneChange {
-                            from: None,
-                            exclude_from: None,
-                            to: Some(ZoneKind::Graveyard),
-                            subject: subj2,
+                    None => false,
+                };
+                if owner_applied {
+                    return Ok(Replacement::Compound(vec![
+                        Replacement::EventInstead {
+                            event: TriggerEvent::Dies { subject: subj },
+                            instead: instead.clone(),
                         },
-                        instead,
-                    },
-                ]));
+                        Replacement::EventInstead {
+                            event: TriggerEvent::ZoneChange {
+                                from: None,
+                                exclude_from: None,
+                                to: Some(ZoneKind::Graveyard),
+                                subject: subj2,
+                            },
+                            instead,
+                        },
+                    ]));
+                }
             }
         }
         ts.restore(ocp);

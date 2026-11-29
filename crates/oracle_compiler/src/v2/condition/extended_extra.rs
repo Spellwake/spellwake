@@ -936,52 +936,28 @@ pub(super) fn parse_extended_extra(ts: &mut TokenStream<'_>) -> PResult<Conditio
     Err(ts.err("expected boolean condition expression"))
 }
 
-/// Parse counted passive prior-action conditions (`two nonland cards that share a color were milled this way`,
-/// `eight or more cards were returned to your hand this way`, `two or more cards are exiled this way`)
+/// Parse counted passive prior-action conditions (`eight or more cards were returned to your hand this way`,
+/// `two or more cards are exiled this way`)
 /// and counted reveal conditions (`you reveal three cards with different names`).
 fn parse_counted_prior_action_condition(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
     let cp = ts.checkpoint();
     if let Some((op, n)) = parse_counted_prefix(ts)
         && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+        && ts.eat_any_word(&["was", "were", "is", "are"])
+        && let Some((action, dest_zone)) = eat_passive_prior_action_this_way(ts)
     {
-        const SHARE_MUTUAL: &[(&[&str], SharedProperty)] = &[
-            (&["that", "share", "a", "color"], SharedProperty::Color),
-            (
-                &["that", "share", "a", "card", "type"],
-                SharedProperty::CardType,
-            ),
-            (
-                &["that", "share", "a", "creature", "type"],
-                SharedProperty::CreatureType,
-            ),
-            (
-                &["that", "share", "a", "land", "type"],
-                SharedProperty::LandType,
-            ),
-        ];
-        if let Some(prop) = eat_table(ts, SHARE_MUTUAL) {
-            flt.predicates.push(FilterPredicate::SharesPropertyWith {
-                property: prop,
-                reference: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThoseCards)),
-                negated: false,
-            });
-        }
-        if ts.eat_any_word(&["was", "were", "is", "are"])
-            && let Some((action, dest_zone)) = eat_passive_prior_action_this_way(ts)
+        if let Some(z) = dest_zone
+            && flt.zones.is_empty()
         {
-            if let Some(z) = dest_zone
-                && flt.zones.is_empty()
-            {
-                flt.zones.push(z);
-            }
-            flt.predicates
-                .push(FilterPredicate::AffectedByPriorAction(action));
-            return Some(cmp_cond(
-                ValueExpr::Count(Box::new(flt)),
-                op,
-                ValueExpr::Const(n),
-            ));
+            flt.zones.push(z);
         }
+        flt.predicates
+            .push(FilterPredicate::AffectedByPriorAction(action));
+        return Some(cmp_cond(
+            ValueExpr::Count(Box::new(flt)),
+            op,
+            ValueExpr::Const(n),
+        ));
     }
     ts.restore(cp);
 

@@ -141,17 +141,40 @@ pub(super) fn try_parse_choose_ext(
     }
 
     // 3. `choose(s) one of (the|those) (exiled|revealed) cards [at random]` / `choose(s) one [of them] [at random]`
-    if ts.eat_any_phrase(&[
+    let prior_choice_pred = if ts.eat_any_phrase(&[
         &["one", "of", "the", "exiled", "cards"],
         &["one", "of", "those", "exiled", "cards"],
+    ]) {
+        Some(crate::v2::ir::FilterPredicate::AffectedByPriorAction(
+            crate::v2::ir::PriorActionKind::ExiledThisWay,
+        ))
+    } else if ts.eat_any_phrase(&[
         &["one", "of", "the", "revealed", "cards"],
         &["one", "of", "those", "revealed", "cards"],
-        &["one", "of", "them"],
     ]) {
-        let _ = ts.eat_phrase(&["at", "random"]);
-        return choose(ChoiceKind::ChooseObject(SubjectRef::OneOfThem(
-            ValueExpr::Const(1),
-        )));
+        Some(crate::v2::ir::FilterPredicate::AffectedByPriorAction(
+            crate::v2::ir::PriorActionKind::RevealedThisWay,
+        ))
+    } else if ts.eat_phrase(&["one", "of", "them"]) {
+        Some(crate::v2::ir::FilterPredicate::AmongPriorCards)
+    } else {
+        None
+    };
+    if let Some(pred) = prior_choice_pred {
+        let subj = if ts.eat_phrase(&["at", "random"]) {
+            SubjectRef::Counted {
+                filter: Box::new(ObjectFilter {
+                    any_card: true,
+                    flags: crate::v2::ir::FilterFlags::AT_RANDOM,
+                    predicates: vec![pred],
+                    ..Default::default()
+                }),
+                count: exact_count(ValueExpr::Const(1)),
+            }
+        } else {
+            SubjectRef::OneOfThem(ValueExpr::Const(1))
+        };
+        return choose(ChoiceKind::ChooseObject(subj));
     }
     {
         let ocp = ts.checkpoint();
@@ -788,29 +811,26 @@ pub(super) fn try_parse_player_verb_ext(
         ts.restore(cp);
     }
 
-    // 14. `repeat(s) this process [once]`
+    // 14. `repeat(s) this process once`
     {
         let cp = ts.checkpoint();
         if ts.eat_any_phrase(&[
-            &["repeat", "this", "process"],
-            &["repeats", "this", "process"],
-        ]) {
-            let _ = ts.eat_word("once");
-            if ts.is_eof()
-                || matches!(
-                    ts.peek().map(|t| &t.kind),
-                    Some(TokenKind::Period | TokenKind::Comma)
-                )
-            {
-                return Some(Ok((
-                    vec![player_action(
-                        actor,
-                        PlayerActionKind::RepeatProcessOnce,
-                        Duration::Instant,
-                    )],
-                    (),
-                )));
-            }
+            &["repeat", "this", "process", "once"],
+            &["repeats", "this", "process", "once"],
+        ]) && (ts.is_eof()
+            || matches!(
+                ts.peek().map(|t| &t.kind),
+                Some(TokenKind::Period | TokenKind::Comma)
+            ))
+        {
+            return Some(Ok((
+                vec![player_action(
+                    actor,
+                    PlayerActionKind::RepeatProcessOnce,
+                    Duration::Instant,
+                )],
+                (),
+            )));
         }
         ts.restore(cp);
     }

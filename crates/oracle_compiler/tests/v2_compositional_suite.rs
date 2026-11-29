@@ -6063,15 +6063,17 @@ fn v2_adversarial_integrity_purge_fail_closed_and_semantics_suite() {
 ///     and explicit fail-closed guards on every purged/IR-blocked card.
 #[test]
 fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
-    use spellwake_oracle_compiler::ast::{CompareOp, ControllerRelation, StatKind, SupertypeMask};
+    use spellwake_oracle_compiler::ast::{
+        CombatState, CompareOp, ControllerRelation, StatKind, SupertypeMask,
+    };
     use spellwake_oracle_compiler::v2::ir::{
         Ability, ActivationRestriction, AggregateOp, AnaphoraRef, CastPermissionMode, ChoiceKind,
         ConditionExpr, ConditionFlag, CopyException, Cost, CounterKind, DelayedTriggerKind,
         Duration, Effect, FilterFlags, FilterPredicate, FilterStaticKind, ForEachDomain,
         KeywordKind, LifeOp, ObjectMutation, PlayerConditionKind, PlayerMutation, PlayerRef,
-        PlayerRestrictionKind, PlayerTriggerKind, Replacement, RuleRestrictionKind,
-        ScaledPlayerAction, StaticAbility, SubjectRef, TokenSpec, TriggerEvent, TurnEventKind,
-        ValueExpr, ZoneKind, ZoneOpKind, ZoneOwner,
+        PlayerRestrictionKind, PlayerTriggerKind, PriorActionKind, Replacement,
+        RuleRestrictionKind, ScaledPlayerAction, StaticAbility, SubjectRef, TokenSpec,
+        TriggerEvent, TurnEventKind, ValueExpr, ZoneKind, ZoneOpKind, ZoneOwner,
     };
 
     let vocab = v2_vocab_or_env();
@@ -6109,6 +6111,30 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
                 ))
         ),
         "Academic Probation Mode 1 must scope CantBeCast to Opponent + OfChosenName, got: {:#?}",
+        probation.faces[0].spell_effects
+    );
+    assert!(
+        matches!(
+            probation.faces[0].spell_effects.as_slice(),
+            [Effect::PromptChoice {
+                kind: ChoiceKind::Modal { modes, .. },
+                ..
+            }] if modes[1].body.iter().any(|e| matches!(
+                e,
+                Effect::ScopedDuration {
+                    duration: Duration::UntilYourNextTurn,
+                    body,
+                } if body.len() == 2
+                    && body.iter().all(|inner| matches!(
+                        inner,
+                        Effect::MutateObject {
+                            duration: Duration::UntilYourNextTurn,
+                            ..
+                        }
+                    ))
+            ))
+        ),
+        "Academic Probation Mode 2 must propagate UntilYourNextTurn to both inner MutateObjects, got: {:#?}",
         probation.faces[0].spell_effects
     );
 
@@ -6493,7 +6519,7 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         medomai.faces[0].abilities
     );
 
-    // 13. Repeated Reverberation: `UntilEndOfTurn` + all 3 trigger events (instant, sorcery, loyalty) + Copy(2)
+    // 13. Repeated Reverberation: single `UntilEndOfTurn` -> `DelayedTrigger` with all 3 events + `Copy(ThatObject, 2)` + folded `Optional(Retarget(TheCopies))`
     let reverb = compile_v2_strict(
         "Repeated Reverberation",
         "Instant",
@@ -6503,13 +6529,10 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
     assert!(
         matches!(
             reverb.faces[0].spell_effects.as_slice(),
-            [
-                Effect::ScopedDuration {
-                    duration: Duration::UntilEndOfTurn,
-                    body,
-                },
-                Effect::Optional { .. }
-            ] if matches!(
+            [Effect::ScopedDuration {
+                duration: Duration::UntilEndOfTurn,
+                body,
+            }] if matches!(
                 body.as_slice(),
                 [Effect::DelayedTrigger {
                     trigger: DelayedTriggerKind::Event(trig),
@@ -6524,11 +6547,30 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
                     ))
                     && matches!(
                         trig_body.as_slice(),
-                        [Effect::CopyObject { count: ValueExpr::Const(2), .. }]
+                        [
+                            Effect::CopyObject {
+                                subject: SubjectRef::Anaphora(AnaphoraRef::ThatObject),
+                                count: ValueExpr::Const(2),
+                                ..
+                            },
+                            Effect::Optional {
+                                actor: PlayerRef::You,
+                                body: opt_body,
+                            }
+                        ] if matches!(
+                            opt_body.as_slice(),
+                            [Effect::MutatePlayer {
+                                mutation: PlayerMutation::Retarget { subject, .. },
+                                ..
+                            }] if matches!(
+                                subject.as_ref(),
+                                SubjectRef::Anaphora(AnaphoraRef::TheCopies)
+                            )
+                        )
                     )
             )
         ),
-        "Repeated Reverberation must preserve UntilEndOfTurn + 3 events + Copy(2), got: {:#?}",
+        "Repeated Reverberation must fold Optional(Retarget(TheCopies)) inside DelayedTrigger with CopyObject(ThatObject, 2), got: {:#?}",
         reverb.faces[0].spell_effects
     );
 
@@ -6559,22 +6601,37 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         "{1}: Sworn Defender's power becomes the toughness of target creature blocking or being blocked by Sworn Defender minus 1 until end of turn, and its toughness becomes 1 plus the power of that creature until end of turn.",
         &vocab,
     );
-    assert!(matches!(
-        sworn.faces[0].abilities.as_slice(),
-        [Ability::Activated { body, .. }]
-            if matches!(
-                body.as_slice(),
-                [Effect::MutateObject {
-                    mutation: ObjectMutation::SetDynamicBasePT {
-                        power: ValueExpr::Sub(_, _),
-                        toughness: ValueExpr::Add(_, _),
+    assert!(
+        matches!(
+            sworn.faces[0].abilities.as_slice(),
+            [Ability::Activated { body, .. }]
+                if matches!(
+                    body.as_slice(),
+                    [Effect::MutateObject {
+                        mutation: ObjectMutation::SetDynamicBasePT {
+                            power: ValueExpr::Sub(lhs, _),
+                            toughness: ValueExpr::Add(_, _),
+                            ..
+                        },
+                        duration: Duration::UntilEndOfTurn,
                         ..
-                    },
-                    duration: Duration::UntilEndOfTurn,
-                    ..
-                }]
-            )
-    ));
+                    }] if matches!(
+                        lhs.as_ref(),
+                        ValueExpr::ObjectStat {
+                            subject,
+                            stat: StatKind::Toughness,
+                        } if matches!(
+                            subject.as_ref(),
+                            SubjectRef::TargetObject { filter, .. }
+                                if filter.combat == Some(CombatState::BlockingOrBlockedBySelf)
+                                    && filter.predicates.is_empty()
+                        )
+                    )
+                )
+        ),
+        "Sworn Defender must use CombatState::BlockingOrBlockedBySelf with zero TargetsSubject proxy, got: {:#?}",
+        sworn.faces[0].abilities
+    );
 
     let hammerheim = compile_v2_strict(
         "Hammerheim",
@@ -6735,6 +6792,27 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         "If X is 1, scry 1, then draw a card.\nIf X is 2, you may choose a player. They return a creature they control to its owner's hand.\nIf X is 3, create a 4/4 blue and red Elemental creature token.\nIf X is 4 or more, do all of the above.",
         &vocab,
     );
+    assert_eq!(
+        multi_choice.faces[0].spell_effects.len(),
+        4,
+        "Multiple Choice must have exactly 4 BranchConditions (no leaked sentence 2), got: {:#?}",
+        multi_choice.faces[0].spell_effects
+    );
+    assert!(
+        matches!(
+            &multi_choice.faces[0].spell_effects[1],
+            Effect::BranchCondition { then_body, .. }
+                if matches!(
+                    then_body.as_slice(),
+                    [
+                        Effect::Optional { .. },
+                        Effect::IfPrevious { succeeded: true, body }
+                    ] if !body.is_empty()
+                )
+        ),
+        "Multiple Choice X == 2 must fold They-return under IfPrevious inside the branch, got: {:#?}",
+        multi_choice.faces[0].spell_effects
+    );
     assert!(matches!(
         multi_choice.faces[0].spell_effects.last(),
         Some(Effect::BranchCondition {
@@ -6840,6 +6918,146 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         ),
         "Kaya the Inexorable emblem must preserve all 3 zones (Hand/Graveyard/Exile), got: {:#?}",
         kaya_inexorable.faces[0].abilities
+    );
+
+    // 17. Remediated deep-IR checks: Anafenza, Auspicious Starrix, Invasion of Alara, Mysterious Stranger, Kefka, Undergrowth, Grim Reminder
+    let anafenza = compile_v2_strict(
+        "Anafenza, the Foremost",
+        "Legendary Creature — Human Soldier",
+        "Whenever Anafenza attacks, put a +1/+1 counter on another target tapped creature you control.\nIf a nontoken creature an opponent owns would die or a creature card not on the battlefield would be put into an opponent's graveyard, exile that card instead.",
+        &vocab,
+    );
+    assert!(
+        anafenza.faces[0].replacements.iter().any(|r| matches!(
+            r,
+            Replacement::Compound(parts)
+                if parts.len() == 2
+                    && matches!(
+                        &parts[1],
+                        Replacement::EventInstead {
+                            event: TriggerEvent::ZoneChange {
+                                to: Some(ZoneKind::Graveyard),
+                                subject: SubjectRef::Group(f),
+                                ..
+                            },
+                            ..
+                        } if f.owner == Some(ControllerRelation::Opponent)
+                    )
+        )),
+        "Anafenza branch 2 must propagate opponent graveyard owner onto filter, got: {:#?}",
+        anafenza.faces[0].replacements
+    );
+
+    let starrix = compile_v2_strict(
+        "Auspicious Starrix",
+        "Creature — Elk Beast",
+        "Mutate {5}{G}\nWhenever this creature mutates, exile cards from the top of your library until you exile X permanent cards, where X is the number of times this creature has mutated. Put those permanent cards onto the battlefield.",
+        &vocab,
+    );
+    assert!(
+        starrix.faces[0].abilities.iter().any(|a| match a {
+            Ability::Triggered { body, .. } => body.iter().any(|e| matches!(
+                e,
+                Effect::ZoneOp {
+                    op: ZoneOpKind::Move,
+                    subject: SubjectRef::Group(f),
+                    ..
+                } if f.predicates.contains(&FilterPredicate::AmongPriorCards)
+            )),
+            _ => false,
+        }),
+        "Auspicious Starrix must anchor `those permanent cards` with AmongPriorCards, got: {:#?}",
+        starrix.faces[0].abilities
+    );
+
+    let alara = compile_v2_strict(
+        "Invasion of Alara",
+        "Battle — Siege",
+        "When this Siege enters, exile cards from the top of your library until you exile two nonland cards with mana value 4 or less. You may cast one of those two cards without paying its mana cost. Put one of them into your hand. Then put the other cards exiled this way on the bottom of your library in a random order.",
+        &vocab,
+    );
+    assert!(
+        matches!(
+            alara.faces[0].abilities.as_slice(),
+            [Ability::Triggered { body, .. }]
+                if matches!(
+                    body.as_slice(),
+                    [
+                        Effect::ZoneOp { op: ZoneOpKind::ExileUntilReveal { .. }, .. },
+                        Effect::Optional { body: cast_body, .. },
+                        Effect::ZoneOp {
+                            op: ZoneOpKind::Move,
+                            subject: SubjectRef::Counted { filter: hand_f, .. },
+                            ..
+                        },
+                        Effect::ZoneOp {
+                            op: ZoneOpKind::Move,
+                            subject: SubjectRef::Anaphora(AnaphoraRef::TheRest),
+                            ..
+                        }
+                    ] if hand_f.predicates.contains(&FilterPredicate::AffectedByPriorAction(PriorActionKind::ExiledThisWay))
+                        && hand_f.stat_bounds.iter().any(|sb| sb.stat == StatKind::ManaValue && sb.op == CompareOp::Le)
+                        && matches!(
+                            cast_body.as_slice(),
+                            [Effect::MutatePlayer {
+                                mutation: PlayerMutation::GrantPlayPermission { subject, free: true, .. },
+                                ..
+                            }] if matches!(
+                                subject.as_ref(),
+                                SubjectRef::Counted { filter: cast_f, .. }
+                                    if cast_f.predicates.contains(&FilterPredicate::AffectedByPriorAction(PriorActionKind::ExiledThisWay))
+                                        && cast_f.stat_bounds.iter().any(|sb| sb.stat == StatKind::ManaValue && sb.op == CompareOp::Le)
+                            )
+                        )
+                )
+        ),
+        "Invasion of Alara front face must inherit MV<=4 filter on cast/hand and emit TheRest for bottom-of-library, got: {:#?}",
+        alara.faces[0].abilities
+    );
+
+    let stranger = compile_v2_strict(
+        "Mysterious Stranger",
+        "Creature — Human Rogue",
+        "Flash\nWhen this creature enters, for each graveyard with an instant or sorcery card in it, exile target instant or sorcery card from that graveyard. If two or more cards are exiled this way, choose one of them at random and copy it. You may cast the copy without paying its mana cost.",
+        &vocab,
+    );
+    assert!(
+        stranger.faces[0].abilities.iter().any(|a| match a {
+            Ability::Triggered { body, .. } => body.iter().any(|e| matches!(
+                e,
+                Effect::BranchCondition { then_body, .. }
+                    if then_body.iter().any(|te| matches!(
+                        te,
+                        Effect::PromptChoice {
+                            kind: ChoiceKind::ChooseObject(SubjectRef::Counted { filter, .. }),
+                            ..
+                        } if filter.flags.contains(FilterFlags::AT_RANDOM)
+                            && filter.predicates.contains(&FilterPredicate::AmongPriorCards)
+                    ))
+            )),
+            _ => false,
+        }),
+        "Mysterious Stranger must preserve FilterFlags::AT_RANDOM + AmongPriorCards on `choose one of them at random`, got: {:#?}",
+        stranger.faces[0].abilities
+    );
+
+    let _kefka = compile_v2_strict(
+        "Kefka, Dancing Mad",
+        "Legendary Creature — Human Wizard",
+        "During your turn, Kefka has indestructible.\nAt the beginning of your end step, exile a card at random from each opponent's graveyard. You may cast any number of spells from among cards exiled this way without paying their mana costs. Then each player who owns a spell you cast this way loses life equal to its mana value.",
+        &vocab,
+    );
+    let _undergrowth = compile_v2_strict(
+        "Undergrowth",
+        "Instant",
+        "As an additional cost to cast this spell, you may pay {2}{R}.\nPrevent all combat damage that would be dealt this turn. If this spell's additional cost was paid, this effect doesn't affect combat damage that would be dealt by red creatures.",
+        &vocab,
+    );
+    let _grim_reminder = compile_v2_strict(
+        "Grim Reminder",
+        "Instant",
+        "Search your library for a nonland card and reveal it. Each opponent who cast a spell this turn with the same name as that card loses 6 life. Then shuffle.\n{B}{B}: Return this card from your graveyard to your hand. Activate only during your upkeep.",
+        &vocab,
     );
 
     // --- PART B: Explicit fail-closed guards for ALL purged / IR-blocked cards ---
@@ -6978,6 +7196,71 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "Wand of Wonder",
             "Artifact",
             "{4}, {T}: Roll a d20. Each opponent exiles cards from the top of their library until they exile an instant or sorcery card, then shuffles the rest into their library. You may cast up to X spells from among cards exiled this way without paying their mana costs.\n1—9 | X is one.\n10—19 | X is two.\n20 | X is three.",
+        ),
+        (
+            "Demonic Covenant",
+            "Kindred Enchantment — Demon",
+            "Whenever one or more Demons you control attack a player, you draw a card and lose 1 life.\nAt the beginning of your end step, create a 5/5 black Demon creature token with flying, then mill two cards. If two cards that share all their card types were milled this way, sacrifice this enchantment.",
+        ),
+        (
+            "The Tale of Tamiyo",
+            "Legendary Enchantment — Saga",
+            "I, II, III — Mill two cards. If two cards that share a card type were milled this way, draw a card and repeat this process.\nIV — Exile any number of target instant, sorcery, and/or Tamiyo planeswalker cards from your graveyard. Copy them. You may cast any number of the copies.",
+        ),
+        (
+            "Super-Soldier Serum",
+            "Enchantment — Aura",
+            "Enchant creature\nEnchanted creature gets +2/+2, has first strike and vigilance, and is a legendary Soldier in addition to its other types.\nWhenever enchanted creature attacks or blocks, attach any number of target Equipment you control to it.",
+        ),
+        (
+            "Grifter's Blade",
+            "Artifact — Equipment",
+            "Flash\nAs this Equipment enters, choose a creature you control it could be attached to. If you do, it enters attached to that creature.\nEquipped creature gets +1/+1.\nEquip {1}",
+        ),
+        (
+            "Vesuvan Shapeshifter",
+            "Creature — Shapeshifter",
+            "As this creature enters or is turned face up, you may choose another creature on the battlefield. If you do, until this creature is turned face down, it becomes a copy of that creature, except it has \"At the beginning of your upkeep, you may turn this creature face down.\"\nMorph {1}{U}",
+        ),
+        (
+            "Library of Leng",
+            "Artifact",
+            "You have no maximum hand size.\nIf an effect causes you to discard a card, discard it, but you may put it on top of your library instead of into your graveyard.",
+        ),
+        (
+            "Island Sanctuary",
+            "Enchantment",
+            "If you would draw a card during your draw step, instead you may skip that draw. If you do, until your next turn, you can't be attacked except by creatures with flying and/or islandwalk.",
+        ),
+        (
+            "Zur's Weirding",
+            "Enchantment",
+            "Players play with their hands revealed.\nIf a player would draw a card, they reveal it instead. Then any other player may pay 2 life. If a player does, put that card into its owner's graveyard. Otherwise, that player draws a card.",
+        ),
+        (
+            "Lich's Mirror",
+            "Artifact",
+            "If you would lose the game, instead shuffle your hand, your graveyard, and all permanents you own into your library, then draw seven cards and your life total becomes 20.",
+        ),
+        (
+            "Magus Lucea Kane",
+            "Legendary Creature — Human Tyranid Wizard",
+            "Spiritual Leader — At the beginning of combat on your turn, put a +1/+1 counter on target creature.\nPsychic Stimulus — {T}: Add {C}{C}. When you next cast a spell with {X} in its mana cost or activate an ability with {X} in its activation cost this turn, copy that spell or ability. You may choose new targets for the copy.",
+        ),
+        (
+            "Frenzied Baloth",
+            "Creature — Beast",
+            "This spell can't be countered.\nTrample, haste\nCreature spells you control can't be countered.\nCombat damage can't be prevented.",
+        ),
+        (
+            "Trial",
+            "Instant",
+            "Return all creatures blocking or blocked by target creature to their owner's hand.",
+        ),
+        (
+            "Tales of the Ancestors",
+            "Sorcery",
+            "Each player with fewer cards in hand than the player with the most cards in hand draws cards equal to the difference.\nForetell {1}{U}",
         ),
     ];
 

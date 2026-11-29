@@ -1459,11 +1459,11 @@ pub(super) fn parse_player_verb_frame(
                 None
             }
         };
-        let subject = if each_of_those.is_some()
-            || ts.eat_any_phrase(&[
-                &["that", "spell", "or", "ability"],
-                &["the", "spell", "countered", "this", "way"],
-            ]) {
+        let subject = if ts.eat_phrase(&["that", "spell", "or", "ability"]) {
+            SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatObject)
+        } else if each_of_those.is_some()
+            || ts.eat_phrase(&["the", "spell", "countered", "this", "way"])
+        {
             SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatSpell)
         } else {
             parse_subject_ref(ts)?
@@ -2726,16 +2726,6 @@ pub(super) fn parse_player_verb_frame(
     if ts.eat_word("counter") {
         let subject = if ts.eat_phrase(&["the", "chosen", "spell"]) {
             SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatSpell)
-        } else if ts.eat_phrase(&["target", "loyalty", "ability"]) {
-            let _ = ts.eat_phrase(&["of", "a", "planeswalker"]);
-            SubjectRef::TargetObject {
-                filter: Box::new(ObjectFilter {
-                    is_ability: true,
-                    ..Default::default()
-                }),
-                count: crate::v2::ir::TargetCount::Exact(1),
-                another: false,
-            }
         } else {
             parse_subject_ref(ts)?
         };

@@ -450,12 +450,12 @@ pub(super) fn try_parse_extended_post_modifier(
     }
     {
         let bb_cp = ts.checkpoint();
-        if ts.eat_phrase(&["blocking", "or", "being", "blocked", "by"])
-            && let Ok(subj) = try_parse(ts, parse_subject_ref)
+        if ts.eat_any_phrase(&[
+            &["blocking", "or", "being", "blocked", "by"],
+            &["blocking", "or", "blocked", "by"],
+        ]) && (ts.eat_tilde() || ts.eat_word("it"))
         {
-            flt.combat = Some(CombatState::Blocking);
-            flt.predicates
-                .push(FilterPredicate::TargetsSubject(Box::new(subj)));
+            flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
             return Ok(true);
         }
         ts.restore(bb_cp);
