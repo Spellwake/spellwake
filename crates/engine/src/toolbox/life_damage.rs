@@ -499,9 +499,11 @@ pub enum PlayerGameOutcome {
 pub enum TurnFlowOp {
     TakeExtraTurn,
     EndTurn,
-    /// Schedule an additional combat phase after this phase (`untap` specifies which creatures untap).
+    /// Schedule an additional combat phase after this phase (`untap` specifies which creatures untap;
+    /// `followed_by_main` distinguishes combat+main from combat-only).
     AdditionalCombat {
         untap: CombatUntapGroup,
+        followed_by_main: bool,
     },
     /// Grant an additional loyalty ability activation this turn.
     AdditionalLoyaltyActivation,
@@ -571,7 +573,7 @@ pub enum PlayerKeywordAction {
     Amass {
         army: spellwake_contracts::creature_types::CreatureTypeId,
         subtype: spellwake_contracts::creature_types::CreatureTypeId,
-        amount: u16,
+        amount: ValueExpr,
     },
     /// Blight N (choose a controlled creature to get N -1/-1 counters).
     Blight { amount: ValueExpr },
@@ -694,12 +696,12 @@ impl PlayerMutation {
                 | PlayerKeywordAction::Clash
                 | PlayerKeywordAction::Bolster(_)
                 | PlayerKeywordAction::Populate
-                | PlayerKeywordAction::Amass { .. }
                 | PlayerKeywordAction::Demonstrate
                 | PlayerKeywordAction::Ripple(_)
                 | PlayerKeywordAction::ExtortDrain,
-            )
-            | Self::WatchNextSpellOrLoyalty { .. }
+            ) => false,
+            Self::KeywordAction(PlayerKeywordAction::Amass { amount, .. }) => amount.uses_target(),
+            Self::WatchNextSpellOrLoyalty { .. }
             | Self::SelectExtremeLife { .. }
             | Self::ChooseOneLastMoved
             | Self::Vote { .. }
@@ -783,11 +785,17 @@ impl PlayerMutation {
                 .validate_vocabulary(vocabulary)
                 .map_err(|_| DefinitionError::InvalidInstruction),
             Self::Behold { filter, .. } => filter.validate_vocabulary(vocabulary),
-            Self::KeywordAction(PlayerKeywordAction::Amass { army, subtype, .. }) => {
+            Self::KeywordAction(PlayerKeywordAction::Amass {
+                army,
+                subtype,
+                amount,
+            }) => {
                 if vocabulary.label(*army).is_none() || vocabulary.label(*subtype).is_none() {
                     return Err(DefinitionError::ForeignCreatureType);
                 }
-                Ok(())
+                amount
+                    .validate_vocabulary(vocabulary)
+                    .map_err(|_| DefinitionError::InvalidInstruction)
             }
             Self::AddMana(yield_kind) => yield_kind.validate_vocabulary(vocabulary),
             Self::RandomEvent(RandomEventOp::RollDie { count, .. })
@@ -982,7 +990,21 @@ impl MutatePlayerSpec {
     pub const fn additional_combat(untap: CombatUntapGroup) -> Self {
         Self::new(
             PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
-            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalCombat { untap }),
+            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalCombat {
+                untap,
+                followed_by_main: true,
+            }),
+        )
+    }
+
+    #[must_use]
+    pub const fn additional_combat_only(untap: CombatUntapGroup) -> Self {
+        Self::new(
+            PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalCombat {
+                untap,
+                followed_by_main: false,
+            }),
         )
     }
 
@@ -1129,13 +1151,30 @@ impl MutatePlayerSpec {
     }
 
     #[must_use]
-    pub const fn amass(
+    pub fn amass(
         army: spellwake_contracts::creature_types::CreatureTypeId,
         subtype: spellwake_contracts::creature_types::CreatureTypeId,
         amount: u16,
     ) -> Self {
         Self::new(
             PlayerSelector::Resolving(crate::program::ResolvingPlayer::Controller),
+            PlayerMutation::KeywordAction(PlayerKeywordAction::Amass {
+                army,
+                subtype,
+                amount: ValueExpr::Literal(i64::from(amount).into()),
+            }),
+        )
+    }
+
+    #[must_use]
+    pub fn amass_dynamic(
+        player: PlayerSelector,
+        army: spellwake_contracts::creature_types::CreatureTypeId,
+        subtype: spellwake_contracts::creature_types::CreatureTypeId,
+        amount: ValueExpr,
+    ) -> Self {
+        Self::new(
+            player,
             PlayerMutation::KeywordAction(PlayerKeywordAction::Amass {
                 army,
                 subtype,

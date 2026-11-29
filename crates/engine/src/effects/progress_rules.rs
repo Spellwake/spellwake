@@ -1439,9 +1439,22 @@ impl EffectWindow {
             body,
             expires,
             once,
+            bind_target,
         } = instruction
         {
             if let Some(resolved_expires) = self.resolve_duration(entry, expires)? {
+                let bound_target = if bind_target {
+                    match entry.targets().targets().first().map(|t| t.choice().target) {
+                        Some(crate::targets::TargetRef::Object(id)) => Some(id),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                if bind_target && bound_target.is_none() {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
                 let snapshot = self.rules_snapshot(None)?;
                 let source_id = match entry.kind() {
                     StackKind::CardSpell(id) => *id,
@@ -1466,6 +1479,7 @@ impl EffectWindow {
                     *body,
                     resolved_expires,
                     once,
+                    bound_target,
                 );
             }
             self.advance_instruction()?;
@@ -2432,7 +2446,7 @@ impl EffectWindow {
                     subject,
                     trigger: crate::program::TemporaryExileTrigger::Dies,
                     ..
-                } => {
+                } if resolved_dur == crate::characteristics::ResolvedDuration::UntilEndOfTurn => {
                     if let Some(subject) = subject {
                         let affected = self.effect_group(entry, *subject)?;
                         for id in affected {
@@ -2508,7 +2522,9 @@ impl EffectWindow {
                     let resolved_objects = match &other {
                         TemporaryRuleKind::ExileReplacement {
                             subject,
-                            trigger: crate::program::TemporaryExileTrigger::LeavesBattlefield,
+                            trigger:
+                                crate::program::TemporaryExileTrigger::LeavesBattlefield
+                                | crate::program::TemporaryExileTrigger::Dies,
                             ..
                         } => {
                             let affected: BTreeSet<ObjectId> = match subject.as_deref() {

@@ -3,11 +3,113 @@
 use crate::ast::{CardTypeMask, ControllerRelation};
 use crate::v2::filter::{eat_phrase_groups, parse_object_filter, parse_player_ref, parse_zone_ref};
 use crate::v2::ir::{
-    AnaphoraRef, CountSpec, FilterFlags, ObjectFilter, PlayerRef, SubjectRef, TargetCount,
-    ValueExpr,
+    AnaphoraRef, CountSpec, FilterFlags, FilterPredicate, ObjectFilter, PlayerRef, PriorActionKind,
+    SubjectRef, TargetCount, ValueExpr,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, try_parse};
+
+/// Parse shared player-relative clauses (`who controls ...`, `[who was/were] dealt [combat] damage ...`)
+/// for both targeted and untargeted player subjects.
+fn try_parse_player_relative_subject(ts: &mut TokenStream<'_>, p: PlayerRef) -> Option<SubjectRef> {
+    // `<player> who controls (the most|the fewest|<N> or more|a/an) <flt>`
+    {
+        let wcp = ts.checkpoint();
+        if ts.eat_phrase(&["who", "controls"]) || ts.eat_phrase(&["who", "control"]) {
+            if ts.eat_phrase(&["the", "most"]) || ts.eat_word("most") {
+                if !matches!(p, PlayerRef::TargetPlayer | PlayerRef::TargetOpponent)
+                    && let Ok(flt) = try_parse(ts, parse_object_filter)
+                {
+                    return Some(SubjectRef::PlayerWhoControls {
+                        player: PlayerRef::MostObjectsPlayer,
+                        filter: Box::new(flt),
+                        min_count: 0,
+                    });
+                }
+            } else if !ts.peek_phrase(&["the", "fewest"])
+                && !ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("fewest"))
+            {
+                let min_count = ts
+                    .next_number(false)
+                    .and_then(|n| u16::try_from(n).ok())
+                    .unwrap_or(1);
+                let _ = ts.eat_phrase(&["or", "more"]);
+                if let Ok(flt) = try_parse(ts, parse_object_filter) {
+                    return Some(SubjectRef::PlayerWhoControls {
+                        player: p,
+                        filter: Box::new(flt),
+                        min_count,
+                    });
+                }
+            }
+        }
+        ts.restore(wcp);
+    }
+    // `<player> [who was|who were] dealt combat damage [this turn|this game] by (~|<flt>) [this turn|this game]`
+    {
+        let dcp = ts.checkpoint();
+        let _ = ts.eat_any_phrase(&[&["who", "was"], &["who", "were"]]);
+        if ts.eat_phrase(&["dealt", "combat", "damage", "this", "game", "by"])
+            && let Ok(src) = try_parse(ts, parse_object_filter)
+        {
+            return Some(SubjectRef::PlayersDealtCombatDamageBy {
+                player: p,
+                source: Box::new(src),
+                this_game: true,
+            });
+        }
+        ts.restore(dcp);
+        let _ = ts.eat_any_phrase(&[&["who", "was"], &["who", "were"]]);
+        if ts.eat_phrase(&["dealt", "combat", "damage", "this", "turn", "by"])
+            && let Ok(src) = try_parse(ts, parse_object_filter)
+        {
+            return Some(SubjectRef::PlayersDealtCombatDamageBy {
+                player: p,
+                source: Box::new(src),
+                this_game: false,
+            });
+        }
+        ts.restore(dcp);
+        let _ = ts.eat_any_phrase(&[&["who", "was"], &["who", "were"]]);
+        if ts.eat_phrase(&["dealt", "combat", "damage", "by"]) {
+            let src_opt = if ts.eat_tilde() {
+                Some(ObjectFilter {
+                    predicates: vec![FilterPredicate::NamedSelf],
+                    ..Default::default()
+                })
+            } else {
+                try_parse(ts, parse_object_filter).ok()
+            };
+            if let Some(src) = src_opt {
+                let this_game = if ts.eat_phrase(&["this", "game"]) {
+                    Some(true)
+                } else if ts.eat_phrase(&["this", "turn"]) {
+                    Some(false)
+                } else {
+                    None
+                };
+                if let Some(this_game) = this_game {
+                    return Some(SubjectRef::PlayersDealtCombatDamageBy {
+                        player: p,
+                        source: Box::new(src),
+                        this_game,
+                    });
+                }
+            }
+        }
+        ts.restore(dcp);
+    }
+    if ts.eat_phrase(&["dealt", "combat", "damage", "this", "way"]) {
+        return Some(SubjectRef::PlayersDealtCombatDamageBy {
+            player: p,
+            source: Box::new(ObjectFilter::default()),
+            this_game: false,
+        });
+    }
+    None
+}
 
 fn parse_target_player_tail(
     ts: &mut TokenStream<'_>,
@@ -19,11 +121,21 @@ fn parse_target_player_tail(
         opponent_only,
         count,
     };
+    if count == TargetCount::Exact(1) {
+        let p = if opponent_only {
+            PlayerRef::TargetOpponent
+        } else {
+            PlayerRef::TargetPlayer
+        };
+        if let Some(rel) = try_parse_player_relative_subject(ts, p) {
+            return rel;
+        }
+    }
     // Oxford list: `target opponent/player, <flt1>, or <flt2>`
     {
         let ocp = ts.checkpoint();
         if ts.eat_comma()
-            && let Ok(flt1) = try_parse(ts, parse_object_filter)
+            && let Ok(flt1) = try_parse(ts, super::parse_object_filter_branch)
             && ts.eat_comma()
             && ts.eat_any_word(&["or", "and/or"])
             && let Ok(flt2) = try_parse(ts, parse_object_filter)
@@ -81,13 +193,194 @@ fn parse_target_player_tail(
 pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
     if ts.eat_tilde() {
         let cp = ts.checkpoint();
-        if ts.eat_word("and")
-            && let Ok(other) = try_parse(ts, parse_trailing_target_conjunct)
-        {
-            return Ok(SubjectRef::Compound(vec![SubjectRef::SelfObject, other]));
+        if ts.eat_word("and") {
+            if let Ok(other) = try_parse(ts, parse_trailing_target_conjunct) {
+                return Ok(SubjectRef::Compound(vec![SubjectRef::SelfObject, other]));
+            }
+            {
+                let ccp = ts.checkpoint();
+                let up_to = ts.eat_phrase(&["up", "to"]);
+                if let Some(n) = ts.next_number(false)
+                    && n >= 1
+                    && let Ok(other_flt) = try_parse(ts, parse_object_filter)
+                    && is_safe_compound_follow(ts)
+                {
+                    return Ok(SubjectRef::Compound(vec![
+                        SubjectRef::SelfObject,
+                        SubjectRef::Counted {
+                            filter: Box::new(other_flt),
+                            count: CountSpec {
+                                count: ValueExpr::Const(n),
+                                up_to,
+                                any_number: false,
+                            },
+                        },
+                    ]));
+                }
+                ts.restore(ccp);
+            }
+            if let Ok(other_flt) = try_parse(ts, parse_object_filter)
+                && is_safe_compound_follow(ts)
+            {
+                return Ok(SubjectRef::Compound(vec![
+                    SubjectRef::SelfObject,
+                    SubjectRef::Group(Box::new(other_flt)),
+                ]));
+            }
         }
         ts.restore(cp);
         return Ok(SubjectRef::SelfObject);
+    }
+    if ts.eat_phrase(&["any", "other", "target"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::Exact(1),
+            another: true,
+        });
+    }
+    if ts.eat_phrase(&["any", "number", "of", "other", "targets"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::AnyNumber,
+            another: true,
+        });
+    }
+    if ts.eat_phrase(&["any", "number", "of", "targets"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::AnyNumber,
+            another: false,
+        });
+    }
+    if ts.eat_any_phrase(&[
+        &["one", ",", "two", ",", "or", "three", "targets"],
+        &["up", "to", "three", "targets"],
+    ]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::UpTo(3),
+            another: false,
+        });
+    }
+    if ts.eat_phrase(&["up", "to", "three", "other", "targets"]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::UpTo(3),
+            another: true,
+        });
+    }
+    if ts.eat_any_phrase(&[
+        &["one", "or", "two", "targets"],
+        &["up", "to", "two", "targets"],
+    ]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::UpTo(2),
+            another: false,
+        });
+    }
+    if ts.eat_any_phrase(&[
+        &["one", "or", "two", "other", "targets"],
+        &["up", "to", "two", "other", "targets"],
+    ]) {
+        return Ok(SubjectRef::AnyTargetCounted {
+            count: TargetCount::UpTo(2),
+            another: true,
+        });
+    }
+    {
+        let t_cp = ts.checkpoint();
+        if ts.eat_phrase(&["up", "to"])
+            && let Some(n) = ts.next_number(false)
+            && n >= 1
+            && let Ok(cnt) = u16::try_from(n)
+        {
+            let other = ts.eat_word("other");
+            let is_bare_any_target = ts.eat_word("targets")
+                || (cnt == 1
+                    && ts.eat_word("target")
+                    && (ts.is_eof()
+                        || matches!(
+                            ts.peek().map(|t| &t.kind),
+                            Some(
+                                TokenKind::Period
+                                    | TokenKind::Comma
+                                    | TokenKind::Semicolon
+                                    | TokenKind::Quoted(_)
+                            )
+                        )
+                        || ts.peek_word().is_some_and(|w| {
+                            w.eq_ignore_ascii_case("and")
+                                || w.eq_ignore_ascii_case("or")
+                                || w.eq_ignore_ascii_case("for")
+                                || w.eq_ignore_ascii_case("where")
+                                || w.eq_ignore_ascii_case("if")
+                                || w.eq_ignore_ascii_case("unless")
+                                || w.eq_ignore_ascii_case("until")
+                                || w.eq_ignore_ascii_case("equal")
+                                || w.eq_ignore_ascii_case("instead")
+                        })));
+            if is_bare_any_target {
+                return Ok(SubjectRef::AnyTargetCounted {
+                    count: TargetCount::UpTo(cnt),
+                    another: other,
+                });
+            }
+        }
+        ts.restore(t_cp);
+        if ts.eat_phrase(&["one", ","])
+            && ts.eat_phrase(&["two", ","])
+            && ts.eat_phrase(&["or", "three", "targets"])
+        {
+            return Ok(SubjectRef::AnyTargetCounted {
+                count: TargetCount::UpTo(3),
+                another: false,
+            });
+        }
+        ts.restore(t_cp);
+        if ts.eat_word("one")
+            && ts.eat_comma()
+            && ts.eat_word("two")
+            && ts.eat_comma()
+            && ts.eat_phrase(&["or", "three", "targets"])
+        {
+            return Ok(SubjectRef::AnyTargetCounted {
+                count: TargetCount::UpTo(3),
+                another: false,
+            });
+        }
+        ts.restore(t_cp);
+        if ts.eat_phrase(&["up", "to", "x", "other", "targets"]) {
+            return Ok(SubjectRef::AnyTargetCounted {
+                count: TargetCount::UpToX,
+                another: true,
+            });
+        }
+        if ts.eat_phrase(&["up", "to", "x", "targets"]) {
+            return Ok(SubjectRef::AnyTargetCounted {
+                count: TargetCount::UpToX,
+                another: false,
+            });
+        }
+        if ts.eat_phrase(&["x", "other", "targets"]) {
+            return Ok(SubjectRef::AnyTargetCounted {
+                count: TargetCount::VariableX,
+                another: true,
+            });
+        }
+        if ts.eat_phrase(&["x", "targets"]) {
+            return Ok(SubjectRef::AnyTargetCounted {
+                count: TargetCount::VariableX,
+                another: false,
+            });
+        }
+        if let Some(n) = ts.next_number(false)
+            && n >= 2
+            && let Ok(cnt) = u16::try_from(n)
+        {
+            let other = ts.eat_word("other");
+            if ts.eat_word("targets") {
+                return Ok(SubjectRef::AnyTargetCounted {
+                    count: TargetCount::Exact(cnt),
+                    another: other,
+                });
+            }
+        }
+        ts.restore(t_cp);
     }
     if ts.eat_phrase(&["any", "target"]) {
         // `any target that isn't a <subtype | commander>`
@@ -98,17 +391,11 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     flags: FilterFlags::NOT_COMMANDER,
                     ..Default::default()
                 })
-            } else if let Some(sub) = ts
-                .peek_word()
-                .and_then(|w| ts.vocab.lookup_subtype(&w.to_ascii_lowercase()))
-            {
-                ts.next_word();
-                Some(ObjectFilter {
-                    forbidden_subtypes: vec![sub.to_string()],
+            } else {
+                super::try_eat_subtype(ts).map(|sub| ObjectFilter {
+                    forbidden_subtypes: vec![sub],
                     ..Default::default()
                 })
-            } else {
-                None
             };
             if let Some(flt) = ex_flt {
                 return Ok(SubjectRef::Compound(vec![
@@ -289,26 +576,28 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     ]));
                 }
                 ts.restore(p_cp);
+                if ts.eat_any_phrase(&[&["or", "suspended", "card"], &["or", "suspended", "cards"]])
+                {
+                    let mut susp_flt = ObjectFilter {
+                        any_card: true,
+                        flags: FilterFlags::SUSPENDED,
+                        ..Default::default()
+                    };
+                    super::post_modifiers::parse_filter_post_modifiers(ts, &mut susp_flt)?;
+                    return Ok(SubjectRef::TargetObject {
+                        filter: Box::new(ObjectFilter {
+                            predicates: vec![FilterPredicate::AnyOf(vec![flt, susp_flt])],
+                            ..Default::default()
+                        }),
+                        count,
+                        another,
+                    });
+                }
                 let first_target = SubjectRef::TargetObject {
                     filter: Box::new(flt),
                     count,
                     another,
                 };
-                if ts.eat_any_phrase(&[&["or", "suspended", "card"], &["or", "suspended", "cards"]])
-                {
-                    return Ok(SubjectRef::Compound(vec![
-                        first_target,
-                        SubjectRef::TargetObject {
-                            filter: Box::new(ObjectFilter {
-                                any_card: true,
-                                flags: FilterFlags::SUSPENDED,
-                                ..Default::default()
-                            }),
-                            count,
-                            another,
-                        },
-                    ]));
-                }
                 // Support `<target1>[, <target2>, ...][,] [and | and/or] [up to <N> | another | <N>] [other] target <fltN>`
                 let mut targets = vec![first_target];
                 loop {
@@ -329,6 +618,48 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                             another,
                         });
                         continue;
+                    }
+                    // Disjunctive single target `target activated ability, triggered ability, or noncreature spell`
+                    // (`Louisoix's Sacrifice`, `Tale's End`): fold into `FilterPredicate::AnyOf` on the single
+                    // `TargetObject` rather than pushing a second conjunctive target into `SubjectRef::Compound`.
+                    {
+                        let com_or_cp = ts.checkpoint();
+                        if targets.len() == 1
+                            && had_comma
+                            && !had_conj
+                            && ts.eat_word("or")
+                            && !ts.peek_word().is_some_and(is_clause_verb_word)
+                            && let Ok(flt2) = try_parse(ts, parse_object_filter)
+                            && is_safe_compound_follow(ts)
+                            && let Some(SubjectRef::TargetObject { filter, .. }) =
+                                targets.first_mut()
+                        {
+                            let prev = std::mem::take(filter.as_mut());
+                            let branches = if prev
+                                == (ObjectFilter {
+                                    predicates: prev.predicates.clone(),
+                                    ..Default::default()
+                                })
+                                && prev.predicates.len() == 1
+                                && matches!(prev.predicates[0], FilterPredicate::AnyOf(_))
+                            {
+                                match prev.predicates.into_iter().next() {
+                                    Some(FilterPredicate::AnyOf(mut bs)) => {
+                                        bs.push(flt2);
+                                        bs
+                                    }
+                                    _ => vec![flt2],
+                                }
+                            } else {
+                                vec![prev, flt2]
+                            };
+                            **filter = ObjectFilter {
+                                predicates: vec![FilterPredicate::AnyOf(branches)],
+                                ..Default::default()
+                            };
+                            continue;
+                        }
+                        ts.restore(com_or_cp);
                     }
                     // `target Spirit, creature with disturb, or enchantment`
                     if had_comma
@@ -354,37 +685,7 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     // `target <flt1> or <flt2>`
                     let ocp = ts.checkpoint();
                     if ts.eat_word("or")
-                        && !ts.peek_word().is_some_and(|w| {
-                            matches!(
-                                w.to_ascii_lowercase().as_str(),
-                                "pay"
-                                    | "discard"
-                                    | "sacrifice"
-                                    | "draw"
-                                    | "exile"
-                                    | "destroy"
-                                    | "return"
-                                    | "put"
-                                    | "create"
-                                    | "tap"
-                                    | "untap"
-                                    | "gain"
-                                    | "lose"
-                                    | "reveal"
-                                    | "shuffle"
-                                    | "search"
-                                    | "choose"
-                                    | "counter"
-                                    | "unlock"
-                                    | "prevent"
-                                    | "add"
-                                    | "cast"
-                                    | "play"
-                                    | "activate"
-                                    | "block"
-                                    | "attack"
-                            )
-                        })
+                        && !ts.peek_word().is_some_and(is_clause_verb_word)
                         && let Ok(flt2) = try_parse(ts, parse_object_filter)
                         && (is_safe_compound_follow(ts)
                             || ts
@@ -405,6 +706,12 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     return Ok(SubjectRef::Compound(targets));
                 }
                 return Ok(targets.remove(0));
+            }
+            if another && count == TargetCount::Exact(1) {
+                return Ok(SubjectRef::AnyTargetCounted {
+                    count: TargetCount::Exact(1),
+                    another: true,
+                });
             }
         }
         ts.restore(cp);
@@ -462,13 +769,20 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
     {
         let cp = ts.checkpoint();
         let up_to = ts.eat_phrase(&["up", "to"]);
-        if let Some(n) = ts.next_number(false)
+        let cnt = if let Some(n) = ts.next_number(false) {
+            Some(ValueExpr::Const(n))
+        } else if ts.eat_word("x") {
+            Some(ValueExpr::Var(crate::v2::ir::VarName::X))
+        } else {
+            None
+        };
+        if let Some(count) = cnt
             && let Ok(flt) = try_parse(ts, parse_object_filter)
         {
             return Ok(SubjectRef::Counted {
                 filter: Box::new(flt),
                 count: CountSpec {
-                    count: ValueExpr::Const(n),
+                    count,
                     up_to,
                     any_number: false,
                 },
@@ -477,96 +791,89 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         ts.restore(cp);
     }
 
-    // `all <filter>` (with optional guarded `and all <filter2>`)
+    // `all <filter>` (with optional guarded `[, all <filter2>, ...] [and] all <filterN>`)
     if ts.eat_word("all") {
         if ts.eat_word("players") {
             return Ok(SubjectRef::Player(PlayerRef::EachPlayer));
         }
         let flt = parse_object_filter(ts)?;
         let acp = ts.checkpoint();
-        if ts.eat_phrase(&["and", "all"])
-            && let Ok(flt2) = try_parse(ts, parse_object_filter)
-            && is_safe_compound_follow(ts)
-        {
-            return Ok(SubjectRef::Compound(vec![
-                SubjectRef::All(Box::new(flt)),
-                SubjectRef::All(Box::new(flt2)),
-            ]));
+        let mut items = vec![SubjectRef::All(Box::new(flt.clone()))];
+        let mut saw_and = false;
+        loop {
+            let icp = ts.checkpoint();
+            let had_comma = ts.eat_comma();
+            let had_and = ts.eat_word("and");
+            if (had_comma || had_and)
+                && ts.eat_word("all")
+                && let Ok(next_flt) = try_parse(ts, parse_object_filter)
+            {
+                items.push(SubjectRef::All(Box::new(next_flt)));
+                if had_and {
+                    saw_and = true;
+                    break;
+                }
+                continue;
+            }
+            ts.restore(icp);
+            break;
+        }
+        if saw_and && items.len() >= 2 && is_safe_compound_follow(ts) {
+            return Ok(SubjectRef::Compound(items));
         }
         ts.restore(acp);
         return Ok(SubjectRef::All(Box::new(flt)));
     }
 
-    // `each opponent dealt combat damage this game by <flt>`
+    // Strictly-typed `the player [or planeswalker] that creature is attacking` MUST run before
+    // `parse_player_ref` so `the player` does not greedily consume the head.
+    {
+        let acp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "player"]) {
+            let _ = ts.eat_phrase(&["or", "planeswalker"]);
+            if ts.eat_phrase(&["that", "creature", "is", "attacking"])
+                || ts.eat_phrase(&["it", "is", "attacking"])
+                || ts.eat_phrase(&["it's", "attacking"])
+            {
+                return Ok(SubjectRef::Player(PlayerRef::DefendingPlayer));
+            }
+        }
+        ts.restore(acp);
+    }
+
+    // `each opponent dealt combat damage this game by <flt>` & `<player> who controls ...`
     {
         let cp = ts.checkpoint();
         if let Ok(p) = try_parse(ts, parse_player_ref) {
-            // `<player> who controls <N> or more <flt>` (`a player who controls eight or more lands`)
-            {
-                let wcp = ts.checkpoint();
-                if ts.eat_phrase(&["who", "controls"]) || ts.eat_phrase(&["who", "control"]) {
-                    let min_count = ts
-                        .next_number(false)
-                        .and_then(|n| u16::try_from(n).ok())
-                        .unwrap_or(1);
-                    let _ = ts.eat_phrase(&["or", "more"]);
-                    if let Ok(flt) = try_parse(ts, parse_object_filter) {
-                        return Ok(SubjectRef::PlayerWhoControls {
-                            player: p,
-                            filter: Box::new(flt),
-                            min_count,
-                        });
-                    }
-                }
-                ts.restore(wcp);
+            if let Some(rel) = try_parse_player_relative_subject(ts, p) {
+                return Ok(rel);
             }
-            if ts.eat_phrase(&["dealt", "combat", "damage", "this", "game", "by"]) {
-                let src = parse_object_filter(ts)?;
-                return Ok(SubjectRef::PlayersDealtCombatDamageBy {
-                    player: p,
-                    source: Box::new(src),
-                    this_game: true,
-                });
-            }
-            if ts.eat_phrase(&["dealt", "combat", "damage", "this", "turn", "by"])
-                || ts.eat_phrase(&["dealt", "damage", "this", "turn", "by"])
-            {
-                let src = parse_object_filter(ts)?;
-                return Ok(SubjectRef::PlayersDealtCombatDamageBy {
-                    player: p,
-                    source: Box::new(src),
-                    this_game: false,
-                });
-            }
-            {
-                let dd_cp = ts.checkpoint();
-                if ts.eat_phrase(&["dealt", "damage", "by"])
-                    && ts.eat_tilde()
-                    && ts.eat_phrase(&["this", "turn"])
-                {
-                    return Ok(SubjectRef::PlayersDealtCombatDamageBy {
-                        player: p,
-                        source: Box::new(ObjectFilter::default()),
-                        this_game: false,
-                    });
-                }
-                ts.restore(dd_cp);
-            }
-            if ts.eat_phrase(&["dealt", "damage", "this", "way"])
-                || ts.eat_phrase(&["dealt", "combat", "damage", "this", "way"])
-            {
-                return Ok(SubjectRef::PlayersDealtCombatDamageBy {
-                    player: p,
-                    source: Box::new(ObjectFilter::default()),
-                    this_game: false,
-                });
-            }
-            // Support `you and/and/or <flt>` and `you and <player_ref>`
+            // Support `you and/and/or <flt>`, `you and <target_conjunct>`, `you and <player_ref>`,
+            // and `<player> and <flt>` when safely followed
             {
                 let ycp = ts.checkpoint();
                 if p == PlayerRef::You
+                    && ts.eat_word("and")
+                    && let Ok(other) = try_parse(ts, parse_trailing_target_conjunct)
+                    && is_safe_compound_follow(ts)
+                {
+                    return Ok(SubjectRef::Compound(vec![SubjectRef::Player(p), other]));
+                }
+                ts.restore(ycp);
+                if p == PlayerRef::You
                     && (ts.eat_word("and") || ts.eat_word("and/or"))
                     && let Ok(extra) = try_parse(ts, parse_object_filter)
+                {
+                    return Ok(SubjectRef::Compound(vec![
+                        SubjectRef::Player(p),
+                        SubjectRef::Group(Box::new(extra)),
+                    ]));
+                }
+                ts.restore(ycp);
+                if p != PlayerRef::You
+                    && ts.eat_word("and")
+                    && let Ok(extra) = try_parse(ts, parse_object_filter)
+                    && is_safe_compound_follow(ts)
                 {
                     return Ok(SubjectRef::Compound(vec![
                         SubjectRef::Player(p),
@@ -652,17 +959,24 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         ts.restore(cp);
     }
 
-    // `one of them` / `<N> of them` / `<N> of those/the [cards|creatures|permanents|copies|tokens]`
+    // `one of them` / `either of them` / `<N> of them` / `<N> of those/the [cards|creatures|permanents|copies|tokens]`
     // and `one of the top <N> cards of <zone>`
     {
         let cp = ts.checkpoint();
-        if let Some(n) = ts.next_number(false) {
+        let is_either = ts.eat_word("either");
+        let n_opt = if is_either {
+            Some(1)
+        } else {
+            ts.next_number(false)
+        };
+        if let Some(n) = n_opt {
             if ts.eat_any_phrase(&[
                 &["of", "them"],
                 &["of", "those", "cards"],
                 &["of", "those", "creatures"],
                 &["of", "those", "permanents"],
                 &["of", "those", "copies"],
+                &["of", "those", "tokens"],
                 &["of", "the", "copies"],
                 &["of", "the", "tokens"],
                 &["of", "the", "chosen", "cards"],
@@ -672,7 +986,8 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             ]) {
                 return Ok(SubjectRef::OneOfThem(ValueExpr::Const(n)));
             }
-            if ts.eat_phrase(&["of", "the", "top"])
+            if !is_either
+                && ts.eat_phrase(&["of", "the", "top"])
                 && ts.next_number(false).is_some()
                 && ts.eat_any_word(&["cards", "card"])
                 && ts.eat_word("of")
@@ -701,6 +1016,38 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
     }
     if ts.eat_word("each") {
         let flt = parse_object_filter(ts)?;
+        // `each <subtype> and <supertyped_flt>` (e.g. `each Spider and legendary creature you control`)
+        {
+            let acp = ts.checkpoint();
+            if !flt.subtypes.is_empty()
+                && flt.all_types.is_empty()
+                && flt.any_types.is_empty()
+                && flt.required_supertypes.is_empty()
+                && flt.controller.is_none()
+                && ts.eat_word("and")
+                && ts.peek_word().is_some_and(|w| {
+                    crate::vocab::lookup_supertype(&w.to_ascii_lowercase()).is_some()
+                })
+                && let Ok(flt2) = try_parse(ts, parse_object_filter)
+                && !flt2.required_supertypes.is_empty()
+            {
+                let mut branch1 = flt;
+                if branch1.controller.is_none() {
+                    branch1.controller = flt2.controller;
+                }
+                if branch1.owner.is_none() {
+                    branch1.owner = flt2.owner;
+                }
+                if branch1.zones.is_empty() {
+                    branch1.zones.clone_from(&flt2.zones);
+                }
+                return Ok(SubjectRef::Each(Box::new(ObjectFilter {
+                    predicates: vec![FilterPredicate::AnyOf(vec![branch1, flt2])],
+                    ..Default::default()
+                })));
+            }
+            ts.restore(acp);
+        }
         let ecp = ts.checkpoint();
         if ts.eat_phrase(&["and", "each"])
             && let Ok(flt2) = try_parse(ts, parse_object_filter)
@@ -722,28 +1069,33 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         return Ok(SubjectRef::Each(Box::new(flt)));
     }
 
-    // Strictly-typed anaphora references (including `that permanent or player`!)
+    // Strictly-typed anaphora references (including `that permanent or player`)
     if ts.eat_phrase(&["that", "permanent", "or", "player"]) {
         return Ok(SubjectRef::Compound(vec![
             SubjectRef::Anaphora(AnaphoraRef::ThatPermanent),
             SubjectRef::Player(PlayerRef::AnyPlayer),
         ]));
     }
+    let is_copies_word = ts.peek_phrase(&["the", "copies"]) || ts.peek_phrase(&["those", "copies"]);
+    let anaph_start = ts.pos;
     if let Some(an) = parse_anaphora(ts) {
+        let anaph_end = ts.pos;
         if ts.eat_phrase(&["and/or", "players"]) || ts.eat_phrase(&["or", "players"]) {
             return Ok(SubjectRef::Compound(vec![
                 SubjectRef::Anaphora(an),
                 SubjectRef::Player(PlayerRef::EachPlayer),
             ]));
         }
-        // Plural anaphora with trailing restrictive filter modifier (`those creatures with flying`,
-        // `those creatures you don't control`, `those cards that has suspend`)
+        // Anaphora with trailing restrictive filter modifier (`those creatures with flying`,
+        // `the chosen permanents you control`, `the copy they control`, `the copies you control`)
         if matches!(
             an,
             AnaphoraRef::ThoseCreatures
                 | AnaphoraRef::ThosePermanents
                 | AnaphoraRef::ThoseCards
                 | AnaphoraRef::TheCopies
+                | AnaphoraRef::TheCopy
+                | AnaphoraRef::SameTarget
         ) {
             let pcp = ts.checkpoint();
             let before_pos = ts.pos;
@@ -756,6 +1108,57 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
                     any_card: true,
                     ..Default::default()
                 },
+                AnaphoraRef::TheCopy => ObjectFilter {
+                    predicates: vec![FilterPredicate::AffectedByPriorAction(
+                        PriorActionKind::CreatedThisWay,
+                    )],
+                    ..Default::default()
+                },
+                AnaphoraRef::TheCopies if is_copies_word => ObjectFilter {
+                    predicates: vec![FilterPredicate::AffectedByPriorAction(
+                        PriorActionKind::CreatedThisWay,
+                    )],
+                    ..Default::default()
+                },
+                AnaphoraRef::TheCopies => ObjectFilter {
+                    any_permanent: true,
+                    token: Some(true),
+                    predicates: vec![FilterPredicate::AffectedByPriorAction(
+                        PriorActionKind::CreatedThisWay,
+                    )],
+                    ..Default::default()
+                },
+                AnaphoraRef::SameTarget => {
+                    let mut flt = ObjectFilter {
+                        predicates: vec![FilterPredicate::AffectedByPriorAction(
+                            PriorActionKind::ChosenThisWay,
+                        )],
+                        ..Default::default()
+                    };
+                    let slice = &ts.tokens[anaph_start..anaph_end];
+                    let has_or = slice.iter().any(
+                        |t| matches!(t.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("or")),
+                    );
+                    if !has_or && let Some(TokenKind::Word(last)) = slice.last().map(|t| &t.kind) {
+                        match last.to_ascii_lowercase().as_str() {
+                            "card" | "cards" => flt.any_card = true,
+                            "creature" | "creatures" => flt.any_types = CardTypeMask::CREATURE,
+                            "permanent" | "permanents" => flt.any_permanent = true,
+                            "land" | "lands" => flt.any_types = CardTypeMask::LAND,
+                            "artifact" | "artifacts" => flt.any_types = CardTypeMask::ARTIFACT,
+                            "enchantment" | "enchantments" => {
+                                flt.any_types = CardTypeMask::ENCHANTMENT;
+                            }
+                            "spell" | "spells" => flt.any_spell = true,
+                            "token" | "tokens" => {
+                                flt.any_permanent = true;
+                                flt.token = Some(true);
+                            }
+                            _ => {}
+                        }
+                    }
+                    flt
+                }
                 _ => ObjectFilter {
                     any_permanent: true,
                     ..Default::default()
@@ -764,19 +1167,84 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
             if super::post_modifiers::parse_filter_post_modifiers(ts, &mut post_flt).is_ok()
                 && ts.pos > before_pos
             {
+                if matches!(
+                    an,
+                    AnaphoraRef::ThoseCreatures
+                        | AnaphoraRef::ThosePermanents
+                        | AnaphoraRef::ThoseCards
+                        | AnaphoraRef::TheCopies
+                ) && !post_flt.predicates.iter().any(|p| {
+                    matches!(
+                        p,
+                        FilterPredicate::AffectedByPriorAction(_)
+                            | FilterPredicate::AmongPriorCards
+                    )
+                }) && post_flt.zones.is_empty()
+                    && post_flt.controller.is_none()
+                {
+                    post_flt.predicates.push(FilterPredicate::AmongPriorCards);
+                }
                 return Ok(SubjectRef::Group(Box::new(post_flt)));
             }
             ts.restore(pcp);
         }
         let acp = ts.checkpoint();
-        if ts.eat_word("and")
-            && let Ok(other) = try_parse(ts, parse_trailing_target_conjunct)
-            && is_safe_compound_follow(ts)
-        {
-            return Ok(SubjectRef::Compound(vec![SubjectRef::Anaphora(an), other]));
+        if ts.eat_word("and") {
+            if let Ok(other) = try_parse(ts, parse_trailing_target_conjunct)
+                && is_safe_compound_follow(ts)
+            {
+                return Ok(SubjectRef::Compound(vec![SubjectRef::Anaphora(an), other]));
+            }
+            ts.restore(acp);
+            if ts.eat_word("and")
+                && let Ok(other_flt) = try_parse(ts, parse_object_filter)
+                && is_safe_compound_follow(ts)
+            {
+                return Ok(SubjectRef::Compound(vec![
+                    SubjectRef::Anaphora(an),
+                    SubjectRef::Group(Box::new(other_flt)),
+                ]));
+            }
         }
         ts.restore(acp);
         return Ok(SubjectRef::Anaphora(an));
+    }
+
+    // `a source of your/their choice <relative/post-modifiers>` -> `Counted(1, flt)`
+    {
+        let scp = ts.checkpoint();
+        let chooser = if ts.eat_phrase(&["a", "source", "of", "your", "choice"]) {
+            Some(PlayerRef::You)
+        } else if ts.eat_phrase(&["a", "source", "of", "their", "choice"]) {
+            Some(PlayerRef::ThatPlayer)
+        } else {
+            None
+        };
+        if let Some(chooser) = chooser
+            && ts.peek_word().is_some_and(|w| {
+                w.eq_ignore_ascii_case("that")
+                    || w.eq_ignore_ascii_case("with")
+                    || w.eq_ignore_ascii_case("of")
+            })
+        {
+            let mut flt = ObjectFilter {
+                predicates: vec![FilterPredicate::OfChosenPlayer(chooser)],
+                ..Default::default()
+            };
+            if let Ok(()) = super::post_modifiers::parse_filter_post_modifiers(ts, &mut flt)
+                && flt.predicates.len() > 1
+            {
+                return Ok(SubjectRef::Counted {
+                    filter: Box::new(flt),
+                    count: CountSpec {
+                        count: ValueExpr::Const(1),
+                        up_to: false,
+                        any_number: false,
+                    },
+                });
+            }
+        }
+        ts.restore(scp);
     }
 
     // Bare object filter group (`creatures you control`, `a Dragon creature card ...`, `a creature or player`,
@@ -857,10 +1325,100 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         }
         ts.restore(mcp);
     }
+    // Oxford-comma compound subject (`Auras, Equipment, and modified creatures you control gain ...`)
+    {
+        let ocp = ts.checkpoint();
+        if ts.eat_comma()
+            && ts.eat_word("and")
+            && let Ok(next_flt) = try_parse(ts, parse_object_filter)
+            && is_safe_compound_follow(ts)
+        {
+            let mut first_flt = flt;
+            if first_flt.controller.is_none() {
+                first_flt.controller = next_flt.controller;
+            }
+            if first_flt.owner.is_none() {
+                first_flt.owner = next_flt.owner;
+            }
+            return Ok(SubjectRef::Compound(vec![
+                SubjectRef::Group(Box::new(first_flt)),
+                SubjectRef::Group(Box::new(next_flt)),
+            ]));
+        }
+        ts.restore(ocp);
+    }
+    // `<flt> and each <flt2>` (`the card you own exiled this way and each other card exiled this way ...`)
+    {
+        let ecp = ts.checkpoint();
+        if ts.eat_phrase(&["and", "each"])
+            && let Ok(flt2) = try_parse(ts, parse_object_filter)
+            && (is_safe_compound_follow(ts)
+                || ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("without")))
+        {
+            return Ok(SubjectRef::Compound(vec![
+                SubjectRef::Group(Box::new(flt)),
+                SubjectRef::Each(Box::new(flt2)),
+            ]));
+        }
+        ts.restore(ecp);
+    }
+    // `<flt1> and <flt2> would ...` (`black sources and red sources would deal`)
+    {
+        let wcp = ts.checkpoint();
+        if ts.eat_word("and")
+            && let Ok(flt2) = try_parse(ts, parse_object_filter)
+            && ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("would"))
+        {
+            return Ok(SubjectRef::Compound(vec![
+                SubjectRef::Group(Box::new(flt)),
+                SubjectRef::Group(Box::new(flt2)),
+            ]));
+        }
+        ts.restore(wcp);
+    }
     Ok(SubjectRef::Group(Box::new(flt)))
 }
 
+fn is_clause_verb_word(w: &str) -> bool {
+    matches!(
+        w.to_ascii_lowercase().as_str(),
+        "pay"
+            | "discard"
+            | "sacrifice"
+            | "draw"
+            | "exile"
+            | "destroy"
+            | "return"
+            | "put"
+            | "create"
+            | "tap"
+            | "untap"
+            | "gain"
+            | "lose"
+            | "reveal"
+            | "shuffle"
+            | "search"
+            | "choose"
+            | "counter"
+            | "unlock"
+            | "prevent"
+            | "add"
+            | "cast"
+            | "play"
+            | "activate"
+            | "block"
+            | "attack"
+    )
+}
+
 fn is_safe_compound_follow(ts: &TokenStream<'_>) -> bool {
+    if ts.peek_phrase(&["can", "be"]) {
+        return true;
+    }
     let Some(tok) = ts.peek() else {
         return true;
     };
@@ -877,6 +1435,7 @@ fn is_safe_compound_follow(ts: &TokenStream<'_>) -> bool {
                 | "gain"
                 | "don't"
                 | "can't"
+                | "phase"
                 | "if"
                 | "where"
                 | "instead"
@@ -889,6 +1448,9 @@ fn is_safe_compound_follow(ts: &TokenStream<'_>) -> bool {
 }
 
 fn parse_trailing_target_conjunct(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
+    if ts.eat_tilde() && is_safe_compound_follow(ts) {
+        return Ok(SubjectRef::SelfObject);
+    }
     if ts.eat_phrase(&["each", "player"]) {
         return Ok(SubjectRef::Player(PlayerRef::EachPlayer));
     }
@@ -1045,18 +1607,19 @@ fn parse_trailing_target_conjunct(ts: &mut TokenStream<'_>) -> PResult<SubjectRe
 fn try_eat_dem_subtype(ts: &mut TokenStream<'_>, dem: &str) -> bool {
     let scp = ts.checkpoint();
     if ts.eat_word(dem)
-        && let Some(w) = ts.peek_word()
-        && w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-        && ts.vocab.lookup_subtype(&w.to_ascii_lowercase()).is_some()
+        && ts
+            .peek_word()
+            .is_some_and(|w| w.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+        && super::try_eat_subtype(ts).is_some()
     {
-        ts.next_word();
         let ocp = ts.checkpoint();
         if ts.eat_word("or")
-            && let Some(w2) = ts.peek_word()
-            && w2.chars().next().is_some_and(|c| c.is_ascii_uppercase())
-            && ts.vocab.lookup_subtype(&w2.to_ascii_lowercase()).is_some()
+            && ts
+                .peek_word()
+                .is_some_and(|w| w.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+            && super::try_eat_subtype(ts).is_some()
         {
-            ts.next_word();
+            // consumed second subtype
         } else {
             ts.restore(ocp);
         }
@@ -1099,6 +1662,14 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
                 &["the", "tokens"],
             ],
             AnaphoraRef::TheCopies,
+        ),
+        (
+            &[&["the", "creature", "it's", "attached", "to"]],
+            AnaphoraRef::EnchantedCreature,
+        ),
+        (
+            &[&["the", "permanent", "it's", "attached", "to"]],
+            AnaphoraRef::EnchantedPermanent,
         ),
         (&[&["the", "copy"], &["that", "copy"]], AnaphoraRef::TheCopy),
     ];
@@ -1170,6 +1741,8 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
         ),
         (
             &[
+                &["the", "chosen", "creature", "or", "card"],
+                &["the", "chosen", "card", "or", "creature"],
                 &["the", "chosen", "creatures"],
                 &["the", "chosen", "permanents"],
                 &["the", "chosen", "lands"],
@@ -1178,19 +1751,25 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
                 &["the", "chosen", "spells"],
                 &["the", "chosen", "tokens"],
                 &["the", "chosen", "cards"],
-            ],
-            AnaphoraRef::ThosePermanents,
-        ),
-        (
-            &[
                 &["the", "chosen", "creature"],
                 &["the", "chosen", "permanent"],
                 &["the", "chosen", "card"],
+                &["the", "chosen", "land"],
+                &["the", "chosen", "artifact"],
+                &["the", "chosen", "enchantment"],
+                &["the", "chosen", "spell"],
+                &["the", "chosen", "token"],
+                &["the", "chosen", "object"],
                 &["that", "chosen", "creature"],
                 &["that", "chosen", "permanent"],
                 &["that", "chosen", "card"],
             ],
-            AnaphoraRef::ThatObject,
+            AnaphoraRef::SameTarget,
+        ),
+        (&[&["the", "copied", "creature"]], AnaphoraRef::ThatCreature),
+        (
+            &[&["the", "copied", "permanent"]],
+            AnaphoraRef::ThatPermanent,
         ),
         (
             &[&["the", "exiled", "card"], &["that", "exiled", "card"]],
@@ -1292,6 +1871,35 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
     if let Some(a) = eat_phrase_groups(ts, ANAPHORA_MID_2) {
         return Some(a);
     }
+    // Event-referring anaphora (`the creature that died`, `the permanent that entered`)
+    // Guarded against `this turn` / `this way` so general object filters keep handling those.
+    {
+        let ecp = ts.checkpoint();
+        let ev_anaph = if ts.eat_any_phrase(&[
+            &["the", "creature", "that", "died"],
+            &["the", "creature", "that", "entered"],
+        ]) {
+            Some(AnaphoraRef::ThatCreature)
+        } else if ts.eat_any_phrase(&[
+            &["the", "permanent", "that", "died"],
+            &["the", "permanent", "that", "entered"],
+        ]) {
+            Some(AnaphoraRef::ThatPermanent)
+        } else {
+            None
+        };
+        if let Some(a) = ev_anaph {
+            if ts.peek_word().is_some_and(|w| {
+                w.eq_ignore_ascii_case("this")
+                    || w.eq_ignore_ascii_case("under")
+                    || w.eq_ignore_ascii_case("the")
+            }) {
+                ts.restore(ecp);
+            } else {
+                return Some(a);
+            }
+        }
+    }
     // `that <CapitalizedSubtype> [or <CapitalizedSubtype>]` and `those <CapitalizedSubtype> [or <CapitalizedSubtype>]`
     if try_eat_dem_subtype(ts, "that") {
         return Some(AnaphoraRef::ThatPermanent);
@@ -1316,10 +1924,30 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
             AnaphoraRef::ThatPermanent,
         ),
         (&[&["that", "creature"]], AnaphoraRef::ThatCreature),
-        (&[&["that", "card"]], AnaphoraRef::ThatCard),
+        (
+            &[
+                &["that", "card", "or", "creature"],
+                &["that", "creature", "or", "card"],
+                &["that", "card"],
+            ],
+            AnaphoraRef::ThatCard,
+        ),
     ];
     if let Some(a) = eat_phrase_groups(ts, ANAPHORA_TAIL_1) {
         return Some(a);
+    }
+    if ts.peek_phrase(&["the", "first", "card"]) && !ts.peek_n(3).is_some_and(|t| {
+        matches!(
+            t.kind,
+            TokenKind::Word(w)
+                if matches!(
+                    w.to_ascii_lowercase().as_str(),
+                    "you" | "you've" | "they" | "that" | "named" | "exiled" | "with" | "in" | "from" | "of"
+                )
+        )
+    }) {
+        ts.eat_phrase(&["the", "first", "card"]);
+        return Some(AnaphoraRef::ThatCard);
     }
     if ts.peek_phrase(&["the", "card"]) && !ts.peek_n(2).is_some_and(|t| {
         matches!(
@@ -1342,7 +1970,17 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
         (&[&["that", "token"]], AnaphoraRef::ThatToken),
         (&[&["that", "land"]], AnaphoraRef::ThatLand),
         (&[&["those", "creatures"]], AnaphoraRef::ThoseCreatures),
-        (&[&["those", "permanents"]], AnaphoraRef::ThosePermanents),
+        (
+            &[
+                &["those", "permanents"],
+                &["those", "artifacts"],
+                &["those", "lands"],
+                &["those", "enchantments"],
+                &["those", "planeswalkers"],
+                &["those", "battles"],
+            ],
+            AnaphoraRef::ThosePermanents,
+        ),
         (&[&["those", "cards"]], AnaphoraRef::ThoseCards),
         (
             &[&["it"], &["itself"], &["he"], &["she"], &["him"], &["her"]],

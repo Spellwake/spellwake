@@ -145,6 +145,11 @@ impl EffectWindow {
                             || stats.toughness <= i64::from(max).into()
                     })
                 }
+                crate::program::PowerFilter::TotalPtAtMost(max) => {
+                    pt.as_ref().is_some_and(|stats| {
+                        stats.power.plus(&stats.toughness) <= i64::from(max).into()
+                    })
+                }
                 crate::program::PowerFilter::AtMostX
                 | crate::program::PowerFilter::EqualX
                 | crate::program::PowerFilter::AtLeastX

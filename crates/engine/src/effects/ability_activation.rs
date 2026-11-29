@@ -352,8 +352,17 @@ impl EffectWindow {
                 .iter()
                 .any(|op| matches!(op, Instruction::FixedTargetClause(_)))
         {
-            let ActivationOrigin::PermanentTargets(targets) = &origin else {
-                return Err(EffectError::TargetRequired);
+            let empty = Vec::new();
+            let targets: &[TargetRef] = match &origin {
+                ActivationOrigin::PermanentTargets(targets) => targets,
+                ActivationOrigin::Untargeted => &empty,
+                ActivationOrigin::Targeted(target) => std::slice::from_ref(target),
+                ActivationOrigin::Modal(_)
+                | ActivationOrigin::SelectedCost { .. }
+                | ActivationOrigin::Contributors(_)
+                | ActivationOrigin::Ninjutsu(_)
+                | ActivationOrigin::Cycling
+                | ActivationOrigin::Transmute => return Err(EffectError::TargetRequired),
             };
             Some(self.expand_fixed_clauses(&selected.body, targets, actor, &evaluated, current)?)
         } else {
@@ -1448,6 +1457,7 @@ impl EffectWindow {
                                 less,
                                 scale,
                                 minimum_total_mana,
+                                except_mana: _,
                             },
                         ..
                     } = ability
@@ -1570,9 +1580,95 @@ impl EffectWindow {
             None
         };
         let has_x_cost = chosen_x.is_some();
+        let spend_mana_any_color: Option<bool> = evaluated
+            .objects
+            .values()
+            .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
+            .filter_map(|permanent| {
+                let perm_ctrl = permanent.controller?;
+                permanent
+                    .active_battlefield_rules()
+                    .filter_map(move |rule| {
+                        let crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule:
+                                crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                                    player,
+                                    filter: None,
+                                    any_type,
+                                },
+                            ..
+                        } = rule
+                        else {
+                            return None;
+                        };
+                        let ok = match player {
+                            crate::program::PlayerRelation::Controller => perm_ctrl == actor,
+                            crate::program::PlayerRelation::Opponent => perm_ctrl != actor,
+                            crate::program::PlayerRelation::AnyParticipant => true,
+                        };
+                        ok.then_some(*any_type)
+                    })
+                    .reduce(|a, b| a || b)
+            })
+            .chain(evaluated.emblem_rules.iter().filter_map(|(seat, rule)| {
+                let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                            player,
+                            filter: None,
+                            any_type,
+                        },
+                    ..
+                } = rule
+                else {
+                    return None;
+                };
+                let ok = match player {
+                    crate::program::PlayerRelation::Controller => *seat == actor,
+                    crate::program::PlayerRelation::Opponent => *seat != actor,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                ok.then_some(*any_type)
+            }))
+            .chain(self.temporary_rules.iter().filter_map(|active| {
+                let rule = self.active_temporary_static(active, &evaluated)?;
+                let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                            player,
+                            filter: None,
+                            any_type,
+                        },
+                    ..
+                } = rule
+                else {
+                    return None;
+                };
+                let ok = match player {
+                    crate::program::PlayerRelation::Controller => active.controller == actor,
+                    crate::program::PlayerRelation::Opponent => active.controller != actor,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                ok.then_some(*any_type)
+            }))
+            .reduce(|a, b| a || b);
         let pay = |cost: &ManaCost| {
+            let mut effective_cost = cost.clone();
+            if let Some(any_type) = spend_mana_any_color {
+                let flexible: Vec<_> = effective_cost
+                    .required
+                    .keys()
+                    .copied()
+                    .filter(|kind| any_type || *kind != ManaType::Colourless)
+                    .collect();
+                for kind in flexible {
+                    if let Some(amount) = effective_cost.required.remove(&kind) {
+                        effective_cost.generic = effective_cost.generic.plus(&amount);
+                    }
+                }
+            }
             let spend = self.prepare_restricted_mana_payment(
-                cost,
+                &effective_cost,
                 payment.as_ref(),
                 actor,
                 restricted,

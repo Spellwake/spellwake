@@ -2446,6 +2446,32 @@ impl EffectWindow {
                     crate::characteristics::StaticContinuousAbility::CostModifier {
                         id,
                         modifier:
+                            crate::characteristics::SpellCostModifier::IncreaseMana {
+                                any_player,
+                                opponents_only,
+                                matching,
+                                mana,
+                            },
+                    } if active_rule(id)
+                        && (*any_player
+                            || (*opponents_only
+                                && permanent.controller.is_some_and(|c| c != actor))
+                            || (!*opponents_only && permanent.controller == Some(actor)))
+                        && matching.matches_characteristics(
+                            current_spell,
+                            aura_or_equipment,
+                            permanent.entry_creature_type,
+                        ) =>
+                    {
+                        cost.generic = cost.generic.plus(&mana.generic);
+                        for (mana_type, qty) in &mana.required {
+                            let entry = cost.required.entry(*mana_type).or_insert_with(|| 0.into());
+                            *entry = entry.plus(qty);
+                        }
+                    }
+                    crate::characteristics::StaticContinuousAbility::CostModifier {
+                        id,
+                        modifier:
                             crate::characteristics::SpellCostModifier::KeywordCastCost {
                                 keyword,
                                 controller,
@@ -2824,6 +2850,50 @@ impl EffectWindow {
                 if let StaticContinuousAbility::CostModifier {
                     id,
                     modifier:
+                        SpellCostModifier::DiscountMana {
+                            any_player,
+                            matching,
+                            mana,
+                            colored_only,
+                        },
+                } = rule
+                    && active_rule(id)
+                    && (*any_player || permanent.controller == Some(actor))
+                    && self.spell_filter_matches_cast(
+                        *matching,
+                        current_spell,
+                        source,
+                        actor,
+                        aura_or_equipment,
+                        permanent.entry_creature_type,
+                    )
+                {
+                    let mut generic_reduction = mana.generic.clone();
+                    for (mana_type, red_qty) in &mana.required {
+                        let mut rem = red_qty.clone();
+                        if let Some(req_qty) = cost.required.get_mut(mana_type) {
+                            let used = if *req_qty <= rem {
+                                req_qty.clone()
+                            } else {
+                                rem.clone()
+                            };
+                            *req_qty = req_qty.minus(&used);
+                            rem = rem.minus(&used);
+                            if !req_qty.is_positive() {
+                                cost.required.remove(mana_type);
+                            }
+                        }
+                        if !*colored_only && rem.is_positive() {
+                            generic_reduction = generic_reduction.plus(&rem);
+                        }
+                    }
+                    if generic_reduction.is_positive() {
+                        cost.generic = cost.generic.minus(&generic_reduction).max(0.into());
+                    }
+                }
+                if let StaticContinuousAbility::CostModifier {
+                    id,
+                    modifier:
                         SpellCostModifier::KeywordCastCost {
                             keyword,
                             controller,
@@ -2992,6 +3062,49 @@ impl EffectWindow {
             }
             if let crate::characteristics::StaticContinuousAbility::CostModifier {
                 modifier:
+                    crate::characteristics::SpellCostModifier::DiscountMana {
+                        any_player,
+                        matching,
+                        mana,
+                        colored_only,
+                    },
+                ..
+            } = rule
+                && (*any_player || *seat == actor)
+                && self.spell_filter_matches_cast(
+                    *matching,
+                    current_spell,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    None,
+                )
+            {
+                let mut generic_reduction = mana.generic.clone();
+                for (mana_type, red_qty) in &mana.required {
+                    let mut rem = red_qty.clone();
+                    if let Some(req_qty) = cost.required.get_mut(mana_type) {
+                        let used = if *req_qty <= rem {
+                            req_qty.clone()
+                        } else {
+                            rem.clone()
+                        };
+                        *req_qty = req_qty.minus(&used);
+                        rem = rem.minus(&used);
+                        if !req_qty.is_positive() {
+                            cost.required.remove(mana_type);
+                        }
+                    }
+                    if !*colored_only && rem.is_positive() {
+                        generic_reduction = generic_reduction.plus(&rem);
+                    }
+                }
+                if generic_reduction.is_positive() {
+                    cost.generic = cost.generic.minus(&generic_reduction).max(0.into());
+                }
+            }
+            if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                modifier:
                     crate::characteristics::SpellCostModifier::KeywordCastCost {
                         keyword,
                         controller,
@@ -3010,6 +3123,49 @@ impl EffectWindow {
             let Some(rule) = self.active_temporary_static(active, &current) else {
                 continue;
             };
+            if let crate::characteristics::StaticContinuousAbility::CostModifier {
+                modifier:
+                    crate::characteristics::SpellCostModifier::DiscountMana {
+                        any_player,
+                        matching,
+                        mana,
+                        colored_only,
+                    },
+                ..
+            } = rule
+                && (*any_player || active.controller == actor)
+                && self.spell_filter_matches_cast(
+                    *matching,
+                    current_spell,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    None,
+                )
+            {
+                let mut generic_reduction = mana.generic.clone();
+                for (mana_type, red_qty) in &mana.required {
+                    let mut rem = red_qty.clone();
+                    if let Some(req_qty) = cost.required.get_mut(mana_type) {
+                        let used = if *req_qty <= rem {
+                            req_qty.clone()
+                        } else {
+                            rem.clone()
+                        };
+                        *req_qty = req_qty.minus(&used);
+                        rem = rem.minus(&used);
+                        if !req_qty.is_positive() {
+                            cost.required.remove(mana_type);
+                        }
+                    }
+                    if !*colored_only && rem.is_positive() {
+                        generic_reduction = generic_reduction.plus(&rem);
+                    }
+                }
+                if generic_reduction.is_positive() {
+                    cost.generic = cost.generic.minus(&generic_reduction).max(0.into());
+                }
+            }
             if let crate::characteristics::StaticContinuousAbility::CostModifier {
                 modifier:
                     crate::characteristics::SpellCostModifier::KeywordCastCost {
@@ -3064,10 +3220,90 @@ impl EffectWindow {
             current_spell,
             actor,
         )?;
-        if let Some(any_type) = self
-            .flexible_exile_mana(spell, actor)
-            .or_else(|| (temp_zone_any_color || static_exile_grant.any_color).then_some(false))
+        let mut flexible_any_type: Option<bool> = self.flexible_exile_mana(spell, actor);
+        for permanent in current
+            .objects
+            .values()
+            .filter(|permanent| permanent.zone == ObjectZone::Battlefield)
         {
+            let Some(perm_ctrl) = permanent.controller else {
+                continue;
+            };
+            for rule in permanent.active_battlefield_rules() {
+                let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                            player,
+                            filter,
+                            any_type,
+                        },
+                    ..
+                } = rule
+                else {
+                    continue;
+                };
+                let player_ok = match player {
+                    crate::program::PlayerRelation::Controller => perm_ctrl == actor,
+                    crate::program::PlayerRelation::Opponent => perm_ctrl != actor,
+                    crate::program::PlayerRelation::AnyParticipant => true,
+                };
+                if !player_ok {
+                    continue;
+                }
+                if let Some(f) = filter
+                    && !self.spell_filter_matches_cast(
+                        **f,
+                        current_spell,
+                        source,
+                        actor,
+                        aura_or_equipment,
+                        permanent.entry_creature_type,
+                    )
+                {
+                    continue;
+                }
+                flexible_any_type = Some(flexible_any_type.unwrap_or(false) || *any_type);
+            }
+        }
+        for (seat, rule) in &current.emblem_rules {
+            let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::SpendManaAsAnyColor {
+                        player,
+                        filter,
+                        any_type,
+                    },
+                ..
+            } = rule
+            else {
+                continue;
+            };
+            let player_ok = match player {
+                crate::program::PlayerRelation::Controller => *seat == actor,
+                crate::program::PlayerRelation::Opponent => *seat != actor,
+                crate::program::PlayerRelation::AnyParticipant => true,
+            };
+            if !player_ok {
+                continue;
+            }
+            if let Some(f) = filter
+                && !self.spell_filter_matches_cast(
+                    **f,
+                    current_spell,
+                    source,
+                    actor,
+                    aura_or_equipment,
+                    None,
+                )
+            {
+                continue;
+            }
+            flexible_any_type = Some(flexible_any_type.unwrap_or(false) || *any_type);
+        }
+        if temp_zone_any_color || static_exile_grant.any_color {
+            flexible_any_type = Some(flexible_any_type.unwrap_or(false));
+        }
+        if let Some(any_type) = flexible_any_type {
             // Only mana, after object-based payments and discount calculation, is flexible.
             // An explicit colorless requirement is still payable only with colorless mana.
             let colored: Vec<_> = unpaid_mana
@@ -3410,6 +3646,7 @@ impl EffectWindow {
                     ability.body,
                     crate::characteristics::ResolvedDuration::UntilEndOfTurn,
                     true,
+                    None,
                 );
             }
             for _ in 0..granted_next_spell_storms {
@@ -3424,6 +3661,7 @@ impl EffectWindow {
                     ability.body,
                     crate::characteristics::ResolvedDuration::UntilEndOfTurn,
                     true,
+                    None,
                 );
             }
         }
@@ -4515,6 +4753,21 @@ impl EffectWindow {
                         )
                 )
             });
+        let mut mandatory_after = vec![0usize; body.instructions.len()];
+        let mut optional_after = vec![0usize; body.instructions.len()];
+        let mut mand = 0usize;
+        let mut opt = 0usize;
+        for (idx, op) in body.instructions.iter().enumerate().rev() {
+            mandatory_after[idx] = mand;
+            optional_after[idx] = opt;
+            if let Instruction::FixedTargetClause(clause) = op {
+                if clause.is_up_to_one_target() {
+                    opt += 1;
+                } else {
+                    mand += 1;
+                }
+            }
+        }
         let mut choices = choices.iter();
         let mut instructions = Vec::new();
         let mut segments = Vec::new();
@@ -4523,10 +4776,9 @@ impl EffectWindow {
         let mut outer_indices = Vec::new();
         let mut first_target_controller: Option<SeatId> = None;
         let protection_source = protection::ProtectionSource::from(source).with_controller(actor);
-        for op in &body.instructions {
+        for (idx, op) in body.instructions.iter().enumerate() {
             old_to_new.push(base_offset + instructions.len());
             if let Instruction::FixedTargetClause(clause) = op {
-                let target = *choices.next().ok_or(EffectError::TargetRequired)?;
                 let mut bound_clause = (**clause).clone();
                 if let BodyTarget::Object {
                     zone: crate::program::TargetZone::Battlefield,
@@ -4537,11 +4789,30 @@ impl EffectWindow {
                     let seat = first_target_controller.ok_or(EffectError::IllegalTarget)?;
                     *filter = filter.bind_first_target_controller(seat);
                 }
-                if Self::protected_target(target, &protection_source, current)
-                    || !self.legal_body_target_in(&bound_clause, target, actor, current)
-                {
-                    return Err(EffectError::IllegalTarget);
-                }
+                let target = if clause.is_up_to_one_target() {
+                    let rem = choices.as_slice();
+                    if rem.len() <= mandatory_after[idx] {
+                        continue;
+                    }
+                    let candidate = rem[0];
+                    if Self::protected_target(candidate, &protection_source, current)
+                        || !self.legal_body_target_in(&bound_clause, candidate, actor, current)
+                    {
+                        if rem.len() <= mandatory_after[idx] + optional_after[idx] {
+                            continue;
+                        }
+                        return Err(EffectError::IllegalTarget);
+                    }
+                    *choices.next().ok_or(EffectError::TargetRequired)?
+                } else {
+                    let target = *choices.next().ok_or(EffectError::TargetRequired)?;
+                    if Self::protected_target(target, &protection_source, current)
+                        || !self.legal_body_target_in(&bound_clause, target, actor, current)
+                    {
+                        return Err(EffectError::IllegalTarget);
+                    }
+                    target
+                };
                 if first_target_controller.is_none() {
                     first_target_controller = match target {
                         TargetRef::Player(seat) => Some(seat),

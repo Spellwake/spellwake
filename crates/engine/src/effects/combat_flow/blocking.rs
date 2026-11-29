@@ -484,6 +484,8 @@ impl EffectWindow {
             &blocker.current_colors,
             &blocker.current_types,
             &blocker.current_creature_subtypes,
+            &blocker.current_supertypes,
+            Some(&blocker.defined.mana_value),
             blocker.is_creature(),
             blocker.controller,
         ) {

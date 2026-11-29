@@ -13,17 +13,18 @@ use spellwake_engine::{
     characteristics::{
         DamagePreventFollowup, DamagePreventMode, DamageRedirectTarget, KeywordAbility,
         ReplaceableEvent, ResolvedDuration, StaticContinuousAbility, StaticDamageKind,
-        StaticDamageOp, StaticDamageRecipient, StaticDamageRule, StaticModifierRule,
-        StaticReplacementAction, StaticRestriction, StaticSourceCondition,
+        StaticDamageOp, StaticDamageRecipient, StaticDamageRule, StaticDrawRule,
+        StaticModifierRule, StaticReplacementAction, StaticRestriction, StaticSourceCondition,
     },
     effects::CounterKind as EngineCounterKind,
     land::{EntryTap, LandType},
     program::{
-        BodyTarget, Comparison, EffectSubject, EntryCopyRule, EntryCopySpecExt, EntryCopyZone,
-        EntryCounterAbility, Instruction, ObjectFilter, PlayerRelation, Program, ProgramKind,
-        PublicZoneDestination, ResolutionCondition, TemporaryRuleKind,
-        ValueExpr as EngineValueExpr, ZoneActionKind, ZoneActionPredicate, ZoneObjectKind,
-        ZoneReplacementAbility, ZoneReplacementChoice, ZoneReplacementExtra,
+        BodyTarget, CardType, CardTypeMask as EngineCardTypeMask, Comparison, ConditionalCastCost,
+        EffectSubject, EntryCopyRule, EntryCopySpecExt, EntryCopyZone, EntryCounterAbility,
+        Instruction, ObjectClause, ObjectFilter, PlayerRelation, Program, ProgramKind,
+        PublicZoneDestination, ResolutionCondition, SourceRelation, SourceStateExpr,
+        TemporaryRuleKind, ValueExpr as EngineValueExpr, ZoneActionKind, ZoneActionPredicate,
+        ZoneObjectKind, ZoneReplacementAbility, ZoneReplacementChoice, ZoneReplacementExtra,
         ZoneReplacementSubject,
     },
     toolbox::ApplyContinuousSpec,
@@ -156,7 +157,16 @@ pub(crate) fn lower_temporary_replacement(
             source,
             target,
             amount,
+        })
+        | v2::Replacement::DamageRule(v2::DamageReplacement::PreventCombatFixed {
+            source,
+            target,
+            amount,
         }) => {
+            let combat_only = matches!(
+                rep,
+                v2::Replacement::DamageRule(v2::DamageReplacement::PreventCombatFixed { .. })
+            );
             if let Some(t) = target {
                 register_damage_subject_target(t, acc, ctx)?;
             }
@@ -179,7 +189,7 @@ pub(crate) fn lower_temporary_replacement(
                         source_is_target: false,
                         half_round_down: false,
                         recipient,
-                        combat_only: false,
+                        combat_only,
                         one_shot: true,
                     },
                     duration,
@@ -224,6 +234,24 @@ pub(crate) fn lower_temporary_replacement(
             ))
         }
         v2::Replacement::ConditionalEnters { condition, inner } => {
+            if is_not_cast_subject_condition(condition)
+                && let v2::Replacement::EventInstead { event, instead } = inner.as_ref()
+                && let Some((ability, extra)) =
+                    try_lower_not_cast_enters_zone_replacement(event, instead, true, ctx)?
+            {
+                if extra.is_some() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:temp-zone-replacement-with-extra",
+                    ));
+                }
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::TemporaryZoneReplacement(Box::new(ability)),
+                        duration,
+                    ),
+                )));
+                return Ok(());
+            }
             let static_cond = lower_static_source_condition(condition, ctx)?;
             let static_ability = lower_replacement_to_static_ability(inner, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
@@ -256,9 +284,50 @@ pub(crate) fn lower_temporary_replacement(
         | v2::Replacement::EntersWithCounters { subject: None, .. }
         | v2::Replacement::AsEnters(_)
         | v2::Replacement::EnterAsCopy { .. }
+        | v2::Replacement::EnterAsCopyWithRider { .. }
         | v2::Replacement::Rule(_) => Err(LoweringError::Unsupported(
             "v2:temp-replacement-unsupported",
         )),
+    }
+}
+
+/// Returns true only for cast/entry-history conditions whose truth value is fixed once the
+/// permanent enters the battlefield and cannot flip later while it remains on the battlefield.
+/// Mutable world conditions (e.g. controlling a Forest or having 40+ life) must NOT be lowered
+/// from an entry replacement into a continuously re-evaluated conditional static ability.
+fn is_immutable_entry_history_condition(cond: &v2::ConditionExpr) -> bool {
+    match cond {
+        v2::ConditionExpr::Not(inner) => is_immutable_entry_history_condition(inner),
+        v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
+            is_immutable_entry_history_condition(a) && is_immutable_entry_history_condition(b)
+        }
+        v2::ConditionExpr::CastFromZone { .. } | v2::ConditionExpr::ColoredManaSpent { .. } => true,
+        v2::ConditionExpr::Flag(
+            v2::ConditionFlag::WasKicked
+            | v2::ConditionFlag::WasCastFromHand
+            | v2::ConditionFlag::YouCastIt
+            | v2::ConditionFlag::CastDuringYourMainPhase
+            | v2::ConditionFlag::GiftWasPromised
+            | v2::ConditionFlag::WasBargained
+            | v2::ConditionFlag::TributeNotPaid
+            | v2::ConditionFlag::AdditionalCostPaid
+            | v2::ConditionFlag::ManaSpentNoColor
+            | v2::ConditionFlag::EvidenceWasCollected,
+        ) => true,
+        v2::ConditionExpr::SubjectCheck {
+            kind: v2::SubjectConditionKind::WasCast | v2::SubjectConditionKind::NotCastOrNoManaSpent,
+            ..
+        } => true,
+        v2::ConditionExpr::EventCheck(
+            v2::EventCheckKind::ManaCostSpent(_)
+            | v2::EventCheckKind::KickedWith(_)
+            | v2::EventCheckKind::KeywordCostPaid(_),
+        ) => true,
+        v2::ConditionExpr::FilterCheck {
+            kind: v2::FilterConditionKind::ManaSpentFrom,
+            ..
+        } => true,
+        _ => false,
     }
 }
 
@@ -279,7 +348,33 @@ fn lower_replacement_with_condition(
             additional: _,
         } => lower_enters_with_counters(subject.as_ref(), kind, count, condition, program, ctx),
         v2::Replacement::AsEnters(effects) => {
-            if condition.is_some() {
+            if let Some(cond) = condition {
+                if is_immutable_entry_history_condition(cond)
+                    && !effects.is_empty()
+                    && effects.iter().all(|eff| {
+                        matches!(
+                            eff,
+                            v2::Effect::ApplyContinuous {
+                                duration: v2::Duration::Permanent,
+                                ..
+                            }
+                        )
+                    })
+                {
+                    for eff in effects {
+                        if let v2::Effect::ApplyContinuous { effect, .. } = eff {
+                            lower_static_into_program(
+                                &v2::StaticAbility::Conditional {
+                                    condition: cond.clone(),
+                                    inner: effect.clone(),
+                                },
+                                program,
+                                ctx,
+                            )?;
+                        }
+                    }
+                    return Ok(());
+                }
                 return Err(LoweringError::Unsupported(
                     "v2:replacement-conditional-as-enters",
                 ));
@@ -298,6 +393,9 @@ fn lower_replacement_with_condition(
             }
             lower_enter_as_copy(*optional, filter, exceptions, program, ctx)
         }
+        v2::Replacement::EnterAsCopyWithRider { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-enter-as-copy-rider",
+        )),
         v2::Replacement::LoseLifeInsteadOfGain(_)
         | v2::Replacement::ModifyDamage { .. }
         | v2::Replacement::TokenRule { .. }
@@ -606,6 +704,69 @@ fn lower_as_enters(
             }
         }
 
+        // Reveal-or-control land entry replacement pairs (`Temple of the Dragon Queen`):
+        // `[Optional { actor: You, body: [reveal_hand] }, ApplyReplacement { EntersTapped { unless: Some(cond) } }]`
+        // or `[Optional { actor: You, body: [reveal_hand] }, Unless { body: [enters_tapped], condition: Some(cond) }]`
+        if let (
+            v2::Effect::Optional {
+                actor: v2::PlayerRef::You,
+                body: opt_body,
+            },
+            Some(next_eff),
+        ) = (&effects[i], effects.get(i + 1))
+        {
+            let unless_cond_opt = match next_eff {
+                v2::Effect::ApplyReplacement {
+                    replacement,
+                    duration:
+                        v2::Duration::Permanent | v2::Duration::Instant | v2::Duration::UntilEndOfTurn,
+                } => match replacement.as_ref() {
+                    v2::Replacement::EntersTapped {
+                        unless: Some(unless_cond),
+                    } => Some(unless_cond),
+                    _ => None,
+                },
+                v2::Effect::Unless {
+                    body,
+                    payer: Some(v2::PlayerRef::You) | None,
+                    cost: None,
+                    condition: Some(unless_cond),
+                } if is_self_enters_tapped_body(body) => Some(unless_cond),
+                _ => None,
+            };
+            if let Some(unless_cond) = unless_cond_opt
+                && let Some(tap) =
+                    try_lower_as_enters_reveal_unless_pair(opt_body, unless_cond, ctx)
+            {
+                set_entry_tap(program, tap)?;
+                i += 2;
+                continue;
+            }
+        }
+
+        // Two-player entry choice pair (`As ~ enters, choose two players.`):
+        if let (
+            v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind:
+                    v2::ChoiceKind::ChooseObject(v2::SubjectRef::Player(
+                        v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer,
+                    )),
+            },
+            Some(v2::Effect::PromptChoice {
+                chooser: v2::PlayerRef::You,
+                kind:
+                    v2::ChoiceKind::ChooseObject(v2::SubjectRef::Player(
+                        v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer,
+                    )),
+            }),
+        ) = (&effects[i], effects.get(i + 1))
+        {
+            set_entry_tap(program, EntryTap::ChooseTwoPlayers)?;
+            i += 2;
+            continue;
+        }
+
         match &effects[i] {
             v2::Effect::PromptChoice {
                 chooser: v2::PlayerRef::You,
@@ -622,7 +783,10 @@ fn lower_as_enters(
                         v2::CharacteristicKind::CardName
                         | v2::CharacteristicKind::BasicLandTypes(_)
                         | v2::CharacteristicKind::BinaryMode
-                        | v2::CharacteristicKind::Number => {
+                        | v2::CharacteristicKind::Number
+                        | v2::CharacteristicKind::LandType
+                        | v2::CharacteristicKind::ColorWord
+                        | v2::CharacteristicKind::NonbasicLandCardName => {
                             return Err(LoweringError::Unsupported(
                                 "v2:replacement-as-enters-choose-characteristic",
                             ));
@@ -863,6 +1027,97 @@ fn extract_optional_behold_entry_tap(body: &[v2::Effect], ctx: &LowerCtx<'_>) ->
     None
 }
 
+fn is_unconstrained_revealed_filter(filter: &v2::ObjectFilter) -> bool {
+    filter.is_empty()
+        || *filter
+            == v2::ObjectFilter {
+                any_card: true,
+                ..Default::default()
+            }
+}
+
+fn is_revealed_this_way_cond(cond: &v2::ConditionExpr) -> bool {
+    match cond {
+        v2::ConditionExpr::PriorActionMatched {
+            action: v2::PriorActionKind::RevealedThisWay,
+            filter,
+        } => is_unconstrained_revealed_filter(filter),
+        v2::ConditionExpr::FilterCheck {
+            filter,
+            kind: v2::FilterConditionKind::RevealedThisWay,
+            value,
+        } => *value == 1 && is_unconstrained_revealed_filter(filter),
+        _ => false,
+    }
+}
+
+fn filter_matches_controller_creature_subtype(
+    filter: &v2::ObjectFilter,
+    expected: spellwake_contracts::creature_types::CreatureTypeId,
+    ctx: &LowerCtx<'_>,
+) -> bool {
+    if !filter.zones.is_empty()
+        || !filter.forbidden_types.is_empty()
+        || !filter.required_supertypes.is_empty()
+        || !filter.forbidden_supertypes.is_empty()
+        || !filter.forbidden_subtypes.is_empty()
+        || !filter.any_colors.is_empty()
+        || !filter.forbidden_colors.is_empty()
+        || filter.color_arity.is_some()
+        || !matches!(filter.controller, None | Some(ControllerRelation::You))
+        || filter.owner.is_some()
+        || filter.combat.is_some()
+        || filter.tapped.is_some()
+        || filter.token.is_some()
+        || !filter.required_keywords.is_empty()
+        || !filter.forbidden_keywords.is_empty()
+        || !filter.stat_bounds.is_empty()
+        || !filter.flags.is_empty()
+        || !filter.predicates.is_empty()
+    {
+        return false;
+    }
+    let types = filter.all_types.union(filter.any_types);
+    (types.is_empty() || types == AstCardTypeMask::CREATURE)
+        && filter.subtypes.len() == 1
+        && !filter.subtypes_match_any
+        && ctx.lookup_creature_type(&filter.subtypes[0]) == Some(expected)
+}
+
+fn try_lower_as_enters_reveal_unless_pair(
+    opt_body: &[v2::Effect],
+    unless_cond: &v2::ConditionExpr,
+    ctx: &LowerCtx<'_>,
+) -> Option<EntryTap> {
+    let tap = extract_optional_hand_reveal_entry_tap(opt_body, ctx)?;
+    if is_revealed_this_way_cond(unless_cond) {
+        return Some(tap);
+    }
+    if let v2::ConditionExpr::Or(lhs, rhs) = unless_cond {
+        let ctrl_side = if is_revealed_this_way_cond(lhs) {
+            Some(rhs.as_ref())
+        } else if is_revealed_this_way_cond(rhs) {
+            Some(lhs.as_ref())
+        } else {
+            None
+        };
+        if let Some(v2::ConditionExpr::Controls {
+            player: v2::PlayerRef::You,
+            filter: ctrl_flt,
+            min_count: 1,
+        }) = ctrl_side
+            && let EntryTap::UnlessRevealHandSubtype { subtype, .. } = tap
+            && filter_matches_controller_creature_subtype(ctrl_flt, subtype, ctx)
+        {
+            return Some(EntryTap::UnlessRevealHandSubtype {
+                subtype,
+                or_control: true,
+            });
+        }
+    }
+    None
+}
+
 fn extract_optional_hand_reveal_entry_tap(
     body: &[v2::Effect],
     ctx: &LowerCtx<'_>,
@@ -1034,6 +1289,11 @@ pub(super) fn set_entry_tap(program: &mut Program, tap: EntryTap) -> LowerResult
         (Some(EntryTap::AlwaysChooseColor), EntryTap::Always | EntryTap::ChooseColor) => Ok(()),
         (Some(EntryTap::AlwaysChooseColorExcept(c)), EntryTap::Always) => {
             let _ = c;
+            Ok(())
+        }
+        (Some(EntryTap::AlwaysChooseColorExcept(c)), EntryTap::ChooseColorExcept(c2))
+            if c == c2 =>
+        {
             Ok(())
         }
         (Some(_), _) => Err(LoweringError::Unsupported(
@@ -1328,10 +1588,36 @@ fn lower_replacement_to_static_ability(
         }
         v2::Replacement::CounterRule {
             filter,
+            include_players,
             kind,
             add,
             factor,
         } => {
+            if *include_players {
+                let unconstrained_permanent = *filter
+                    == v2::ObjectFilter {
+                        any_permanent: true,
+                        ..Default::default()
+                    };
+                if unconstrained_permanent
+                    && matches!(kind, None | Some(v2::CounterKind::Any))
+                    && *add == 0
+                    && *factor == 2
+                {
+                    return Ok(StaticContinuousAbility::Modifier {
+                        id: ctx.alloc_static_id(),
+                        rule: StaticModifierRule::DoublePlacedCounters,
+                    });
+                }
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-counter-rule-player-scope",
+                ));
+            }
+            if filter.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-counter-rule-player-scope",
+                ));
+            }
             let selector =
                 lower_permanent_selector(&v2::SubjectRef::All(Box::new(filter.clone())), ctx)?;
             let counter_kind = match kind {
@@ -1465,6 +1751,43 @@ fn lower_damage_replacement_rule(
                 op: StaticDamageOp::AddExpr(Box::new(expr)),
             })
         }
+        v2::DamageReplacement::ModifyNoncombat {
+            source,
+            target,
+            add,
+        } => {
+            let (src_flt, src_ctrl) = lower_damage_source_filter(source.as_ref(), ctx)?;
+            let recipient = match target {
+                Some(t) => lower_damage_recipient(t, ctx)?,
+                None => StaticDamageRecipient::Any,
+            };
+            let op = if let Some(n) = lower_value_const(add) {
+                if n <= 0 {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-damage-noncombat-nonpositive",
+                    ));
+                }
+                let n_u8 = u8::try_from(n).map_err(|_| {
+                    LoweringError::Unsupported("v2:replacement-damage-noncombat-overflow")
+                })?;
+                StaticDamageOp::Add(n_u8)
+            } else {
+                let expr = lower_value_expr(add, ctx)?;
+                if !expr.is_world_evaluable() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-damage-noncombat-nonworld",
+                    ));
+                }
+                StaticDamageOp::AddExpr(Box::new(expr))
+            };
+            Ok(StaticDamageRule::ModifyDamage {
+                source: src_flt,
+                source_controller: src_ctrl,
+                recipient,
+                kind: StaticDamageKind::NoncombatOnly,
+                op,
+            })
+        }
         v2::DamageReplacement::Cap {
             source,
             target,
@@ -1513,35 +1836,149 @@ fn lower_damage_replacement_rule(
             rider,
         } => {
             let recipient = lower_damage_recipient(target, ctx)?;
-            let body = lower_effect_body(rider, ctx)?;
-            if body.target != BodyTarget::None {
-                return Err(LoweringError::Unsupported(
-                    "v2:replacement-prevent-rider-targeted",
-                ));
+            let prev_self = ctx.self_antecedent;
+            if matches!(target, v2::SubjectRef::SelfObject) {
+                ctx.self_antecedent = true;
             }
-            let op = StaticDamageOp::PreventAndFollowup {
-                mode: DamagePreventMode::All,
-                followup: DamagePreventFollowup::InlineBody(Box::new(body)),
-            };
-            if let Some(cond) = condition {
-                let sc = lower_static_source_condition(cond, ctx)?;
-                Ok(StaticDamageRule::ConditionalModifyDamage {
-                    condition: Box::new(sc),
-                    source: None,
-                    source_controller: PlayerRelation::AnyParticipant,
-                    recipient,
-                    kind: StaticDamageKind::Any,
-                    op,
-                })
-            } else {
-                Ok(StaticDamageRule::ModifyDamage {
-                    source: None,
-                    source_controller: PlayerRelation::AnyParticipant,
-                    recipient,
-                    kind: StaticDamageKind::Any,
-                    op,
-                })
-            }
+            let res = (|| -> LowerResult<StaticDamageRule> {
+                // Dedicated self-incoming +1/+1 counter removal prevention rules
+                // (e.g. Phantom Nishoba, Oathsworn Knight, Protean Hydra).
+                if matches!(target, v2::SubjectRef::SelfObject)
+                    && let [
+                        v2::Effect::MutateObject {
+                            subject: rider_subj,
+                            mutation:
+                                v2::ObjectMutation::RemoveCounters {
+                                    kind: v2::CounterKind::PlusOnePlusOne,
+                                    count: Some(count_expr),
+                                    all: false,
+                                },
+                            duration: v2::Duration::Instant | v2::Duration::Permanent,
+                        },
+                    ] = rider.as_slice()
+                    && is_recipient_counter_subject(rider_subj, target)
+                {
+                    let is_remove_one = lower_value_const(count_expr) == Some(1);
+                    let is_remove_n = matches!(
+                        count_expr,
+                        v2::ValueExpr::PriorActionCount(
+                            v2::PriorActionKind::ThatMany
+                                | v2::PriorActionKind::DamagePreventedThisWay
+                        )
+                    );
+                    let is_has_plus_one_cond = matches!(
+                        condition.as_ref(),
+                        Some(v2::ConditionExpr::Compare {
+                            lhs,
+                            op: spellwake_oracle_compiler::ast::CompareOp::Ge,
+                            rhs,
+                        }) if matches!(
+                            lhs.as_ref(),
+                            v2::ValueExpr::CounterCount {
+                                subject: cond_subj,
+                                kind: v2::CounterKind::PlusOnePlusOne,
+                            } if is_recipient_counter_subject(cond_subj.as_ref(), target)
+                        ) && lower_value_const(rhs.as_ref()) == Some(1)
+                    );
+                    if is_remove_one && condition.is_none() {
+                        return Ok(StaticDamageRule::PreventIncomingRemovePlusOne);
+                    }
+                    if is_remove_one && is_has_plus_one_cond {
+                        return Ok(StaticDamageRule::PreventIncomingRemovePlusOneIfCounter);
+                    }
+                    if is_remove_n && condition.is_none() {
+                        return Ok(StaticDamageRule::PreventIncomingRemoveNPlusOne);
+                    }
+                }
+
+                // Counter-addition prevention followup on a permanent recipient
+                // (e.g. "If damage would be dealt to ~, prevent that damage and put that many +1/+1 counters on it").
+                if !matches!(target, v2::SubjectRef::Player(_))
+                    && let [
+                        v2::Effect::MutateObject {
+                            subject: rider_subj,
+                            mutation:
+                                v2::ObjectMutation::PutCounters {
+                                    kind: ck,
+                                    count:
+                                        v2::ValueExpr::PriorActionCount(
+                                            v2::PriorActionKind::ThatMany
+                                            | v2::PriorActionKind::DamagePreventedThisWay,
+                                        ),
+                                },
+                            duration: v2::Duration::Instant | v2::Duration::Permanent,
+                        },
+                    ] = rider.as_slice()
+                    && is_recipient_counter_subject(rider_subj, target)
+                {
+                    let ek = lower_counter_kind(ck)?;
+                    if ek.is_permanent() {
+                        let op = StaticDamageOp::PreventAndFollowup {
+                            mode: DamagePreventMode::All,
+                            followup: DamagePreventFollowup::PutCountersOnRecipient {
+                                kind: ek,
+                                per_prevented: true,
+                            },
+                        };
+                        return if let Some(cond) = condition {
+                            let sc = lower_static_source_condition(cond, ctx)?;
+                            Ok(StaticDamageRule::ConditionalModifyDamage {
+                                condition: Box::new(sc),
+                                source: None,
+                                source_controller: PlayerRelation::AnyParticipant,
+                                recipient,
+                                kind: StaticDamageKind::Any,
+                                op,
+                            })
+                        } else {
+                            Ok(StaticDamageRule::ModifyDamage {
+                                source: None,
+                                source_controller: PlayerRelation::AnyParticipant,
+                                recipient,
+                                kind: StaticDamageKind::Any,
+                                op,
+                            })
+                        };
+                    }
+                }
+
+                let body = lower_effect_body(rider, ctx)?;
+                if body.target != BodyTarget::None {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-prevent-rider-targeted",
+                    ));
+                }
+                if !is_supported_inline_replacement_body(&body) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-prevent-rider-body",
+                    ));
+                }
+                let op = StaticDamageOp::PreventAndFollowup {
+                    mode: DamagePreventMode::All,
+                    followup: DamagePreventFollowup::InlineBody(Box::new(body)),
+                };
+                if let Some(cond) = condition {
+                    let sc = lower_static_source_condition(cond, ctx)?;
+                    Ok(StaticDamageRule::ConditionalModifyDamage {
+                        condition: Box::new(sc),
+                        source: None,
+                        source_controller: PlayerRelation::AnyParticipant,
+                        recipient,
+                        kind: StaticDamageKind::Any,
+                        op,
+                    })
+                } else {
+                    Ok(StaticDamageRule::ModifyDamage {
+                        source: None,
+                        source_controller: PlayerRelation::AnyParticipant,
+                        recipient,
+                        kind: StaticDamageKind::Any,
+                        op,
+                    })
+                }
+            })();
+            ctx.self_antecedent = prev_self;
+            res
         }
         v2::DamageReplacement::PreventAllBut {
             source,
@@ -1611,6 +2048,154 @@ fn lower_damage_replacement_rule(
                 from: from_rec,
                 to: to_tgt,
                 combat_only: false,
+            })
+        }
+        v2::DamageReplacement::DoubleCombatToPlayer { source, target } => {
+            let (src_flt, src_ctrl) = match source {
+                None => (
+                    Some(ObjectFilter::Clause(ObjectClause {
+                        source_relation: SourceRelation::SelfObject,
+                        ..ObjectClause::any()
+                    })),
+                    PlayerRelation::AnyParticipant,
+                ),
+                Some(f) if is_bare_named_self_damage_source(f) => (
+                    Some(ObjectFilter::Clause(ObjectClause {
+                        source_relation: SourceRelation::SelfObject,
+                        ..ObjectClause::any()
+                    })),
+                    PlayerRelation::AnyParticipant,
+                ),
+                Some(f) if is_attached_to_self_damage_source(f) => {
+                    let mut clause = ObjectClause {
+                        source_relation: SourceRelation::AttachedToSelf,
+                        ..ObjectClause::any()
+                    };
+                    if (f.any_types.0 & AstCardTypeMask::CREATURE.0) != 0
+                        || (f.all_types.0 & AstCardTypeMask::CREATURE.0) != 0
+                    {
+                        clause.any_types = EngineCardTypeMask::CREATURE;
+                    }
+                    (
+                        Some(ObjectFilter::Clause(clause)),
+                        PlayerRelation::AnyParticipant,
+                    )
+                }
+                Some(f) => lower_damage_source_filter(Some(f), ctx)?,
+            };
+            let recipient = match target {
+                Some(t) => lower_damage_recipient(t, ctx)?,
+                None => StaticDamageRecipient::Any,
+            };
+            Ok(StaticDamageRule::ModifyDamage {
+                source: src_flt,
+                source_controller: src_ctrl,
+                recipient,
+                kind: StaticDamageKind::CombatOnly,
+                op: StaticDamageOp::Multiply(2),
+            })
+        }
+        v2::DamageReplacement::PreventSourceWithRider {
+            source,
+            target,
+            combat_only,
+            rider,
+        } => {
+            if *combat_only
+                && source.is_empty()
+                && matches!(target, Some(v2::SubjectRef::SelfObject))
+                && is_exile_that_many_top_library_rider(rider)
+            {
+                return Ok(StaticDamageRule::PreventIncomingCombatAndExile);
+            }
+            let (src_flt, src_ctrl) = if is_bare_named_self_damage_source(source) {
+                (
+                    Some(ObjectFilter::self_object()),
+                    PlayerRelation::AnyParticipant,
+                )
+            } else if is_attached_to_self_damage_source(source) {
+                let mut clause = ObjectClause {
+                    source_relation: SourceRelation::AttachedToSelf,
+                    ..ObjectClause::any()
+                };
+                if (source.any_types.0 & AstCardTypeMask::CREATURE.0) != 0
+                    || (source.all_types.0 & AstCardTypeMask::CREATURE.0) != 0
+                {
+                    clause.any_types = EngineCardTypeMask::CREATURE;
+                }
+                (
+                    Some(ObjectFilter::Clause(clause)),
+                    PlayerRelation::AnyParticipant,
+                )
+            } else {
+                lower_damage_source_filter(Some(source), ctx)?
+            };
+            let recipient = match target {
+                Some(t) => lower_damage_recipient(t, ctx)?,
+                None => StaticDamageRecipient::Any,
+            };
+            let body = lower_effect_body(rider, ctx)?;
+            if body.target != BodyTarget::None {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-prevent-rider-targeted",
+                ));
+            }
+            if !is_supported_inline_replacement_body(&body) {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-prevent-rider-body",
+                ));
+            }
+            let kind = if *combat_only {
+                StaticDamageKind::CombatOnly
+            } else {
+                StaticDamageKind::Any
+            };
+            Ok(StaticDamageRule::ModifyDamage {
+                source: src_flt,
+                source_controller: src_ctrl,
+                recipient,
+                kind,
+                op: StaticDamageOp::PreventAndFollowup {
+                    mode: DamagePreventMode::All,
+                    followup: DamagePreventFollowup::InlineBody(Box::new(body)),
+                },
+            })
+        }
+        v2::DamageReplacement::PreventCombatFixed {
+            source,
+            target,
+            amount,
+        } => {
+            let (src_flt, src_ctrl) = lower_damage_source_filter(source.as_ref(), ctx)?;
+            let recipient = match target {
+                Some(t) => lower_damage_recipient(t, ctx)?,
+                None => StaticDamageRecipient::Any,
+            };
+            let op = if let Some(n) = lower_value_const(amount) {
+                if n <= 0 {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-prevent-fixed-nonpositive",
+                    ));
+                }
+                let n_u8 = u8::try_from(n).map_err(|_| {
+                    LoweringError::Unsupported("v2:replacement-prevent-fixed-overflow")
+                })?;
+                StaticDamageOp::PreventUpTo(n_u8)
+            } else {
+                let expr = lower_value_expr(amount, ctx)?;
+                if !expr.is_world_evaluable() {
+                    return Err(LoweringError::Unsupported(
+                        "v2:replacement-prevent-fixed-nonworld",
+                    ));
+                }
+                StaticDamageOp::PreventUpToExpr(Box::new(expr))
+            };
+            Ok(StaticDamageRule::ModifyDamage {
+                source: src_flt,
+                source_controller: src_ctrl,
+                recipient,
+                kind: StaticDamageKind::CombatOnly,
+                op,
             })
         }
         v2::DamageReplacement::RedirectNext { .. } => Err(LoweringError::Unsupported(
@@ -1718,7 +2303,101 @@ fn lower_player_replacement_static(
                 },
             })
         }
+        v2::PlayerReplacementKind::SkipDraw => {
+            let affected = lower_world_affected_players(player, ctx)?;
+            Ok(StaticContinuousAbility::EventReplacement {
+                id: ctx.alloc_static_id(),
+                event: ReplaceableEvent::Draw { player: affected },
+                condition: None,
+                action: StaticReplacementAction::Skip,
+            })
+        }
+        v2::PlayerReplacementKind::DrawMultiply {
+            factor,
+            except_first_draw_step,
+        } => {
+            if player != v2::PlayerRef::You {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-draw-multiply-player",
+                ));
+            }
+            if *factor <= 1 {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-draw-multiply-noop",
+                ));
+            }
+            Ok(StaticContinuousAbility::DrawRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDrawRule::ModifyDraw {
+                    add: 0,
+                    multiply: *factor,
+                    skip_first_draw_step: *except_first_draw_step,
+                    require_empty_hand: false,
+                },
+            })
+        }
+        v2::PlayerReplacementKind::SplitOpponentsMultipleDraw => match player {
+            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent => {
+                Ok(StaticContinuousAbility::DrawRule {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticDrawRule::SplitOpponentsMultipleDraw,
+                })
+            }
+            _ => Err(LoweringError::Unsupported(
+                "v2:replacement-split-draw-player",
+            )),
+        },
+        v2::PlayerReplacementKind::ExileDrawnCardsFaceUp => Err(LoweringError::Unsupported(
+            "v2:replacement-exile-drawn-face-up",
+        )),
+        v2::PlayerReplacementKind::DrawExceptFirstInstead { .. } => Err(
+            LoweringError::Unsupported("v2:replacement-draw-except-first-instead"),
+        ),
+        v2::PlayerReplacementKind::TapLandManaMultiply { .. } => Err(LoweringError::Unsupported(
+            "v2:replacement-tap-land-mana-multiply",
+        )),
+        v2::PlayerReplacementKind::RollDicePlusOneIgnoreLowest => Err(LoweringError::Unsupported(
+            "v2:replacement-roll-dice-plus-one",
+        )),
     }
+}
+
+fn is_bare_named_self_damage_source(f: &v2::ObjectFilter) -> bool {
+    *f == v2::ObjectFilter {
+        predicates: vec![v2::FilterPredicate::NamedSelf],
+        ..Default::default()
+    }
+}
+
+fn is_attached_to_self_damage_source(f: &v2::ObjectFilter) -> bool {
+    f.predicates.len() == 1
+        && matches!(
+            &f.predicates[0],
+            v2::FilterPredicate::AttachedTo(subj) if matches!(subj.as_ref(), v2::SubjectRef::SelfObject)
+        )
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.controller.is_none()
+        && f.owner.is_none()
+        && f.zones.is_empty()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && !f.any_spell
+        && !f.any_card
+        && !f.is_ability
+        && (f.all_types.is_empty() || f.all_types == AstCardTypeMask::CREATURE)
+        && (f.any_types.is_empty() || f.any_types == AstCardTypeMask::CREATURE)
 }
 
 fn lower_replacement_rule_kind(
@@ -1848,16 +2527,288 @@ fn lower_replacement_rule_kind(
         v2::ReplacementRuleKind::EntersWithChoiceCounter { .. } => Err(LoweringError::Unsupported(
             "v2:replacement-enters-with-choice-counter",
         )),
-        v2::ReplacementRuleKind::EntersWithKeywords(_) => Err(LoweringError::Unsupported(
-            "v2:replacement-enters-with-keywords",
-        )),
-        v2::ReplacementRuleKind::EscapesWithCounters { .. } => Err(LoweringError::Unsupported(
-            "v2:replacement-escapes-with-counters",
-        )),
+        v2::ReplacementRuleKind::EntersWithKeywords(kws) => {
+            if !matches!(program.kind, ProgramKind::Permanent(_)) || kws.is_empty() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-enters-with-keywords",
+                ));
+            }
+            if let Some(cond) = condition
+                && !is_immutable_entry_history_condition(cond)
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-enters-with-keywords",
+                ));
+            }
+            lower_static_into_program(
+                &v2::StaticAbility::GrantKeywords {
+                    subject: v2::SubjectRef::SelfObject,
+                    keywords: kws.clone(),
+                    condition: condition.cloned(),
+                },
+                program,
+                ctx,
+            )
+        }
+        v2::ReplacementRuleKind::EscapesWithCounters { kind, count } => {
+            if condition.is_some() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-escapes-with-counters",
+                ));
+            }
+            let ek = lower_counter_kind(kind)?;
+            if !ek.is_permanent() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-nonpermanent-counter",
+                ));
+            }
+            if let Some(n) = lower_value_const(count)
+                && n <= 0
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-nonpositive-entry-counters",
+                ));
+            }
+            if ek == EngineCounterKind::PlusOne
+                && program.has_type(CardType::Creature)
+                && let Some(n) = lower_value_const(count)
+                && let Ok(n_u16) = u16::try_from(n)
+                && let Some(ConditionalCastCost::Escape { entry_counters, .. }) =
+                    &mut program.conditional_cost
+            {
+                *entry_counters =
+                    entry_counters
+                        .checked_add(n_u16)
+                        .ok_or(LoweringError::Unsupported(
+                            "v2:replacement-escapes-with-counters",
+                        ))?;
+                return Ok(());
+            }
+            if !matches!(program.kind, ProgramKind::Permanent(_))
+                || !matches!(
+                    program.conditional_cost,
+                    Some(ConditionalCastCost::Escape { .. })
+                )
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-escapes-with-counters",
+                ));
+            }
+            let amt = lower_value_expr(count, ctx)?;
+            if !amt.is_world_evaluable() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-escapes-with-counters",
+                ));
+            }
+            let escaped_cond = ResolutionCondition {
+                left: EngineValueExpr::Add(
+                    Box::new(EngineValueExpr::SourceState(
+                        SourceStateExpr::CastFromGraveyard,
+                    )),
+                    Box::new(EngineValueExpr::SourceState(
+                        SourceStateExpr::PaidAlternative,
+                    )),
+                ),
+                comparison: Comparison::GreaterOrEqual,
+                right: EngineValueExpr::Literal(RulesInteger::from(2)),
+            };
+            program
+                .entry_counter_abilities
+                .push(EntryCounterAbility::ConditionalCounter {
+                    condition: Box::new(escaped_cond),
+                    kind: ek,
+                    amount: amt,
+                });
+            Ok(())
+        }
         v2::ReplacementRuleKind::ManaOverride(_) => {
             Err(LoweringError::Unsupported("v2:replacement-mana-override"))
         }
+        v2::ReplacementRuleKind::HalveOpponentCounters => {
+            let cond = match condition {
+                Some(c) => Some(lower_static_source_condition(c, ctx)?),
+                None => None,
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Modifier {
+                    id: ctx.alloc_static_id(),
+                    rule: StaticModifierRule::HalveOpponentCounters,
+                },
+                cond,
+            )
+        }
     }
+}
+
+fn is_not_cast_subject_condition(cond: &v2::ConditionExpr) -> bool {
+    matches!(
+        cond,
+        v2::ConditionExpr::Not(inner)
+            if matches!(
+                inner.as_ref(),
+                v2::ConditionExpr::SubjectCheck {
+                    subject,
+                    kind: v2::SubjectConditionKind::WasCast,
+                } if is_replaced_event_anaphora(subject)
+            )
+    )
+}
+
+fn try_lower_not_cast_enters_zone_replacement(
+    event: &v2::TriggerEvent,
+    instead: &[v2::Effect],
+    is_permanent: bool,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<(ZoneReplacementAbility, Option<ZoneReplacementExtra>)>> {
+    if !is_permanent || instead.is_empty() {
+        return Ok(None);
+    }
+    let v2::TriggerEvent::ZoneChange {
+        from: None,
+        exclude_from: None,
+        to: Some(v2::ZoneKind::Battlefield),
+        subject: v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
+    } = event
+    else {
+        return Ok(None);
+    };
+
+    let (choice, inner_effects): (ZoneReplacementChoice, &[v2::Effect]) = match instead {
+        [
+            v2::Effect::Optional {
+                actor:
+                    v2::PlayerRef::ThatPlayer
+                    | v2::PlayerRef::ItsController
+                    | v2::PlayerRef::ItsOwner
+                    | v2::PlayerRef::ThatObjectController,
+                body,
+            },
+        ] if !body.is_empty() => (
+            ZoneReplacementChoice::OptionalAffectedPlayer,
+            body.as_slice(),
+        ),
+        [v2::Effect::Optional { .. }] => {
+            return Err(LoweringError::Unsupported(
+                "v2:zone-replacement-optional-actor",
+            ));
+        }
+        slice => (ZoneReplacementChoice::Mandatory, slice),
+    };
+    let first = &inner_effects[0];
+    let (replace_with, exile_counters) = match first {
+        v2::Effect::ZoneOp {
+            op:
+                v2::ZoneOpKind::Exile {
+                    face_down: false,
+                    counters,
+                },
+            subject: dest_subj,
+            from,
+            to,
+            modifiers,
+            except,
+            count,
+            ..
+        } if is_replaced_event_anaphora(dest_subj)
+            && from.is_empty()
+            && to.is_none()
+            && except.is_none()
+            && count.is_none()
+            && crate::v2_lowering::effect::is_empty_entry_modifiers(modifiers) =>
+        {
+            let ctr = match counters {
+                None => None,
+                Some((k, v)) => {
+                    let ek = lower_counter_kind(k)?;
+                    if !ek.is_permanent() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:zone-replacement-nonpermanent-counter",
+                        ));
+                    }
+                    let n = lower_value_const(v)
+                        .and_then(|c| u8::try_from(c).ok())
+                        .filter(|&c| c > 0)
+                        .ok_or(LoweringError::Unsupported(
+                            "v2:zone-replacement-counter-count",
+                        ))?;
+                    Some((ek, n))
+                }
+            };
+            (PublicZoneDestination::Exile, ctr)
+        }
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Move,
+            subject: dest_subj,
+            from,
+            to: Some(dest),
+            modifiers,
+            except,
+            count,
+            ..
+        } if is_replaced_event_anaphora(dest_subj)
+            && from.is_empty()
+            && except.is_none()
+            && count.is_none()
+            && crate::v2_lowering::effect::is_empty_entry_modifiers(modifiers) =>
+        {
+            let zone = match dest.zone {
+                v2::ZoneKind::Exile => PublicZoneDestination::Exile,
+                v2::ZoneKind::Graveyard => PublicZoneDestination::Graveyard,
+                v2::ZoneKind::Hand => PublicZoneDestination::Hand,
+                _ => return Ok(None),
+            };
+            (zone, None)
+        }
+        _ => return Ok(None),
+    };
+
+    let objects = match f.token {
+        Some(false) => ZoneObjectKind::Card,
+        Some(true) => ZoneObjectKind::Token,
+        None => ZoneObjectKind::Either,
+    };
+    let ef = lower_object_filter(f, ctx)?;
+
+    let followup_body = if inner_effects.len() > 1 {
+        let body = lower_effect_body(&inner_effects[1..], ctx)?;
+        if body.target != BodyTarget::None {
+            return Err(LoweringError::Unsupported(
+                "v2:zone-replacement-targeted-followup",
+            ));
+        }
+        Some(Box::new(body))
+    } else {
+        None
+    };
+
+    let extra = if exile_counters.is_some() || followup_body.is_some() {
+        Some(ZoneReplacementExtra {
+            exile_counters,
+            library_placement: None,
+            followup_body,
+        })
+    } else {
+        None
+    };
+
+    Ok(Some((
+        ZoneReplacementAbility {
+            id: ctx.alloc_replacement_id(),
+            actions: ZoneActionPredicate::OneOf(BTreeSet::from([
+                ZoneActionKind::EffectEnterBattlefield,
+            ])),
+            objects,
+            subject: ZoneReplacementSubject::MatchingNotCast {
+                filter: Box::new(ef),
+                owner_relation: None,
+            },
+            destination: PublicZoneDestination::Battlefield,
+            replace_with,
+            choice,
+        },
+        extra,
+    )))
 }
 
 fn lower_event_instead_into_program(
@@ -1868,6 +2819,17 @@ fn lower_event_instead_into_program(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let is_permanent = matches!(program.kind, ProgramKind::Permanent(_));
+    if condition.is_some_and(is_not_cast_subject_condition)
+        && let Some((ability, extra)) =
+            try_lower_not_cast_enters_zone_replacement(event, instead, is_permanent, ctx)?
+    {
+        let id = ability.id;
+        program.zone_replacements.push(ability);
+        if let Some(ex) = extra {
+            program.zone_replacement_extras.insert(id, ex);
+        }
+        return Ok(());
+    }
     if condition.is_none()
         && let Some((ability, extra)) =
             try_lower_zone_replacement(event, instead, is_permanent, ctx)?
@@ -1884,11 +2846,644 @@ fn lower_event_instead_into_program(
         Some(c) => Some(lower_static_source_condition(c, ctx)?),
         None => None,
     };
+    if let Some((ability, outer_cond)) = try_lower_damage_event_instead(
+        event,
+        instead,
+        static_cond.clone(),
+        program.has_type(spellwake_engine::program::CardType::Creature),
+        ctx,
+    )? {
+        return push_static_ability(program, ability, outer_cond);
+    }
     if let Some(ability) = try_lower_event_replacement_static(event, instead, static_cond, ctx)? {
         return push_static_ability(program, ability, None);
     }
 
     Err(LoweringError::Unsupported("v2:replacement-event-instead"))
+}
+
+fn lower_damage_event_source(
+    source: Option<&v2::SubjectRef>,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<(Option<ObjectFilter>, PlayerRelation)> {
+    match source {
+        None => Ok((None, PlayerRelation::AnyParticipant)),
+        Some(v2::SubjectRef::SelfObject) => Ok((
+            Some(ObjectFilter::self_object()),
+            PlayerRelation::AnyParticipant,
+        )),
+        Some(v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EquippedCreature,
+        )) => Ok((
+            Some(ObjectFilter::creature().attached_to_self()),
+            PlayerRelation::AnyParticipant,
+        )),
+        Some(v2::SubjectRef::Anaphora(v2::AnaphoraRef::EnchantedPermanent)) => Ok((
+            Some(ObjectFilter::any().attached_to_self()),
+            PlayerRelation::AnyParticipant,
+        )),
+        Some(v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)) => {
+            lower_damage_source_filter(Some(f), ctx)
+        }
+        Some(_) => Err(LoweringError::Unsupported(
+            "v2:replacement-damage-event-source",
+        )),
+    }
+}
+
+fn is_guaranteed_creature_recipient(target: &v2::SubjectRef, is_self_creature: bool) -> bool {
+    match target {
+        v2::SubjectRef::SelfObject => is_self_creature,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EquippedCreature,
+        ) => true,
+        v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) => {
+            let types = f.all_types.union(f.any_types);
+            types == AstCardTypeMask::CREATURE
+        }
+        _ => false,
+    }
+}
+
+fn is_recipient_counter_subject(subject: &v2::SubjectRef, target: &v2::SubjectRef) -> bool {
+    match subject {
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject,
+        ) => true,
+        v2::SubjectRef::SelfObject => matches!(target, v2::SubjectRef::SelfObject),
+        _ => false,
+    }
+}
+
+fn extract_plain_controlled_creature_subtype(
+    source: &v2::SubjectRef,
+    ctx: &LowerCtx<'_>,
+) -> Option<spellwake_contracts::creature_types::CreatureTypeId> {
+    let (v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)) = source
+    else {
+        return None;
+    };
+    let types = f.all_types.union(f.any_types);
+    let types_ok = types.is_empty() || types == AstCardTypeMask::CREATURE;
+    if f.controller == Some(ControllerRelation::You)
+        && types_ok
+        && f.subtypes.len() == 1
+        && !f.subtypes_match_any
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.owner.is_none()
+        && f.zones.is_empty()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+    {
+        ctx.lookup_creature_type(&f.subtypes[0])
+    } else {
+        None
+    }
+}
+
+fn is_supported_inline_replacement_body(body: &spellwake_engine::program::ExecutableBody) -> bool {
+    use spellwake_engine::{
+        characteristics::{StaticContinuousAbility as Sca, StaticDrawRule as Sdr},
+        program::TemporaryRuleKind as Trk,
+        token::TokenRecipients,
+        toolbox::{
+            ConditionExpr as Ce, ContinuousPayload, CounterOp, LibraryOrderPos, ObjectMutation,
+            ObjectQuery, QueryZone, TapStateOp, ZoneDest, ZoneSelection,
+        },
+    };
+    if body.target != BodyTarget::None || body.instructions.is_empty() {
+        return false;
+    }
+    body.instructions.iter().all(|ins| match ins {
+        Instruction::BranchCondition { condition, .. } => {
+            matches!(condition.as_ref(), Ce::Resolution(_))
+        }
+        Instruction::Jump { .. }
+        | Instruction::DrawCards(_)
+        | Instruction::AdjustLife(_)
+        | Instruction::MutatePlayer(_) => true,
+        Instruction::ZoneOp(spec) => {
+            matches!(spec.selection, ZoneSelection::All)
+                && matches!(
+                    (&spec.source, &spec.destination),
+                    (
+                        ObjectQuery::Source,
+                        ZoneDest::Exile {
+                            delayed_return: None,
+                            ..
+                        } | ZoneDest::Graveyard { .. }
+                            | ZoneDest::Hand
+                            | ZoneDest::Library {
+                                position: LibraryOrderPos::Top
+                                    | LibraryOrderPos::Bottom
+                                    | LibraryOrderPos::NthFromTop(_)
+                            }
+                    ) | (
+                        ObjectQuery::ZoneScan {
+                            zone: QueryZone::Battlefield,
+                            ..
+                        },
+                        ZoneDest::Graveyard { .. }
+                            | ZoneDest::Hand
+                            | ZoneDest::Exile {
+                                delayed_return: None,
+                                ..
+                            }
+                    ) | (
+                        ObjectQuery::ZoneScan {
+                            zone: QueryZone::Library(_),
+                            ..
+                        },
+                        ZoneDest::Exile {
+                            face_down: true,
+                            ..
+                        }
+                    )
+                )
+        }
+        Instruction::MutateObject(spec) => {
+            let valid_src = match &spec.source {
+                ObjectQuery::Source
+                | ObjectQuery::ZoneScan {
+                    zone: QueryZone::Battlefield,
+                    ..
+                } => true,
+                ObjectQuery::EffectSubject(subject) => matches!(
+                    subject.as_ref(),
+                    EffectSubject::AbilitySource | EffectSubject::Matching(_)
+                ),
+                _ => false,
+            };
+            matches!(spec.selection, ZoneSelection::All)
+                && valid_src
+                && matches!(
+                    &spec.op,
+                    ObjectMutation::Counters(
+                        CounterOp::Add { .. }
+                            | CounterOp::Remove { kind: Some(_), .. }
+                            | CounterOp::Clear { kind: Some(_) }
+                    ) | ObjectMutation::TapState(TapStateOp::Set(_))
+                )
+        }
+        Instruction::ApplyContinuous(spec) => matches!(
+            &spec.payload,
+            ContinuousPayload::TemporaryRule(rule)
+                if matches!(rule.as_ref(), Trk::DamageCantBePrevented)
+                    || matches!(
+                        rule.as_ref(),
+                        Trk::TemporaryStatic {
+                            ability,
+                            condition: None,
+                            one_shot: false,
+                        } if matches!(
+                            ability.as_ref(),
+                            Sca::DrawRule {
+                                rule: Sdr::NoMaximumHandSize,
+                                ..
+                            }
+                        )
+                    )
+        ),
+        Instruction::CreateTokens { creations } => creations.iter().all(|c| {
+            c.base_size.is_none()
+                && matches!(
+                    c.recipients,
+                    TokenRecipients::Controller
+                        | TokenRecipients::EachPlayer
+                        | TokenRecipients::EachOpponent
+                        | TokenRecipients::Player(_)
+                )
+        }),
+        _ => false,
+    })
+}
+
+fn is_exile_that_many_top_library_rider(rider: &[v2::Effect]) -> bool {
+    let [
+        v2::Effect::ZoneOp {
+            actor: v2::PlayerRef::You,
+            op:
+                v2::ZoneOpKind::Exile {
+                    face_down: false,
+                    counters: None,
+                },
+            subject,
+            from,
+            to,
+            modifiers,
+            except: None,
+            count:
+                Some(v2::CountSpec {
+                    count:
+                        v2::ValueExpr::PriorActionCount(
+                            v2::PriorActionKind::ThatMany
+                            | v2::PriorActionKind::DamagePreventedThisWay,
+                        ),
+                    up_to: false,
+                    any_number: false,
+                }),
+        },
+    ] = rider
+    else {
+        return false;
+    };
+    if modifiers.tapped
+        || modifiers.attacking
+        || modifiers.face_down
+        || modifiers.transformed
+        || modifiers.with_counter.is_some()
+        || modifiers.attached_to.is_some()
+    {
+        return false;
+    }
+    if let Some(dest) = to
+        && dest.zone != v2::ZoneKind::Exile
+    {
+        return false;
+    }
+    let is_own_library = |z: &v2::ZoneRef| {
+        z.zone == v2::ZoneKind::Library
+            && matches!(z.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+    };
+    let from_own_lib = matches!(from.as_slice(), [z] if is_own_library(z));
+    let v2::SubjectRef::Group(f) = subject else {
+        return false;
+    };
+    let subj_own_lib = matches!(f.zones.as_slice(), [z] if is_own_library(z));
+    if !from_own_lib && !subj_own_lib {
+        return false;
+    }
+    if (!from.is_empty() && !from_own_lib) || (!f.zones.is_empty() && !subj_own_lib) {
+        return false;
+    }
+    f.all_types.is_empty()
+        && f.any_types.is_empty()
+        && f.forbidden_types.is_empty()
+        && f.required_supertypes.is_empty()
+        && f.forbidden_supertypes.is_empty()
+        && f.subtypes.is_empty()
+        && f.forbidden_subtypes.is_empty()
+        && f.any_colors.is_empty()
+        && f.forbidden_colors.is_empty()
+        && f.color_arity.is_none()
+        && f.controller.is_none()
+        && f.owner.is_none()
+        && f.combat.is_none()
+        && f.tapped.is_none()
+        && f.token.is_none()
+        && f.required_keywords.is_empty()
+        && f.forbidden_keywords.is_empty()
+        && f.stat_bounds.is_empty()
+        && f.flags.is_empty()
+        && f.predicates.is_empty()
+        && !f.any_permanent
+        && !f.any_spell
+        && !f.is_ability
+}
+
+fn build_modify_damage_ability(
+    static_cond: Option<StaticSourceCondition>,
+    source: Option<ObjectFilter>,
+    source_controller: PlayerRelation,
+    recipient: StaticDamageRecipient,
+    kind: StaticDamageKind,
+    op: StaticDamageOp,
+    ctx: &mut LowerCtx<'_>,
+) -> StaticContinuousAbility {
+    let rule = match static_cond {
+        Some(sc) => StaticDamageRule::ConditionalModifyDamage {
+            condition: Box::new(sc),
+            source,
+            source_controller,
+            recipient,
+            kind,
+            op,
+        },
+        None => StaticDamageRule::ModifyDamage {
+            source,
+            source_controller,
+            recipient,
+            kind,
+            op,
+        },
+    };
+    StaticContinuousAbility::DamageRule {
+        id: ctx.alloc_static_id(),
+        rule,
+    }
+}
+
+fn try_lower_damage_event_instead(
+    event: &v2::TriggerEvent,
+    instead: &[v2::Effect],
+    static_cond: Option<StaticSourceCondition>,
+    is_self_creature: bool,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<(StaticContinuousAbility, Option<StaticSourceCondition>)>> {
+    let (damage_kind, event_source, event_target) = match event {
+        v2::TriggerEvent::DealsDamage {
+            combat_only,
+            noncombat_only,
+            source,
+            target,
+        } => {
+            if *combat_only && *noncombat_only {
+                return Ok(None);
+            }
+            let kind = if *combat_only {
+                StaticDamageKind::CombatOnly
+            } else if *noncombat_only {
+                StaticDamageKind::NoncombatOnly
+            } else {
+                StaticDamageKind::Any
+            };
+            (kind, source.as_ref(), target.as_ref())
+        }
+        v2::TriggerEvent::DealtDamage {
+            subject,
+            combat_only,
+        } => {
+            let kind = if *combat_only {
+                StaticDamageKind::CombatOnly
+            } else {
+                StaticDamageKind::Any
+            };
+            (kind, None, Some(subject))
+        }
+        _ => return Ok(None),
+    };
+
+    // 1. Subtype combat damage to player replaced by mill (e.g. Undead Alchemist).
+    if damage_kind == StaticDamageKind::CombatOnly
+        && let Some(src) = event_source
+        && let Some(v2::SubjectRef::Player(v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer)) =
+            event_target
+        && let Some(subtype) = extract_plain_controlled_creature_subtype(src, ctx)
+        && let [
+            v2::Effect::ZoneOp {
+                actor: v2::PlayerRef::ThatPlayer,
+                op: v2::ZoneOpKind::Mill,
+                count:
+                    Some(v2::CountSpec {
+                        count: v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany),
+                        up_to: false,
+                        any_number: false,
+                    }),
+                except: None,
+                ..
+            },
+        ] = instead
+    {
+        return Ok(Some((
+            StaticContinuousAbility::DamageRule {
+                id: ctx.alloc_static_id(),
+                rule: StaticDamageRule::ReplaceSubtypeCombatWithMill(subtype),
+            },
+            static_cond,
+        )));
+    }
+
+    // 2. Replace damage to a creature with that many -1/-1 counters (e.g. Soul-Scar Mage).
+    if let Some(tgt) = event_target
+        && is_guaranteed_creature_recipient(tgt, is_self_creature)
+        && let [
+            v2::Effect::MutateObject {
+                subject,
+                mutation:
+                    v2::ObjectMutation::PutCounters {
+                        kind: v2::CounterKind::MinusOneMinusOne,
+                        count: v2::ValueExpr::PriorActionCount(v2::PriorActionKind::ThatMany),
+                    },
+                duration: v2::Duration::Instant | v2::Duration::Permanent,
+            },
+        ] = instead
+        && is_recipient_counter_subject(subject, tgt)
+    {
+        let (src_flt, src_ctrl) = lower_damage_event_source(event_source, ctx)?;
+        let recipient = lower_damage_recipient(tgt, ctx)?;
+        return Ok(Some((
+            build_modify_damage_ability(
+                static_cond,
+                src_flt,
+                src_ctrl,
+                recipient,
+                damage_kind,
+                StaticDamageOp::ReplaceWithMinusOneCounters,
+                ctx,
+            ),
+            None,
+        )));
+    }
+
+    let prev_target_matches =
+        |prev_target: &Option<v2::SubjectRef>| match (prev_target, event_target) {
+            (None, _) => true,
+            (Some(pt), Some(et)) => {
+                pt == et
+                    || matches!(
+                        pt,
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It
+                                | v2::AnaphoraRef::ThatCreature
+                                | v2::AnaphoraRef::ThatPermanent
+                                | v2::AnaphoraRef::ThatObject
+                        )
+                    )
+            }
+            _ => false,
+        };
+
+    // 3. Explicit prevention (`PreventDamage`) with optional inline followup
+    // (e.g. Stormwild Capridor, Purity).
+    if let Some((
+        v2::Effect::PreventDamage {
+            amount: None,
+            combat_only: prev_combat,
+            source: None,
+            target: prev_target,
+            duration: v2::Duration::Instant | v2::Duration::Permanent,
+        },
+        rest,
+    )) = instead.split_first()
+    {
+        let kind_ok = !*prev_combat || damage_kind == StaticDamageKind::CombatOnly;
+        let target_matches = prev_target_matches(prev_target);
+        if kind_ok && target_matches {
+            let (src_flt, src_ctrl) = lower_damage_event_source(event_source, ctx)?;
+            let recipient = match event_target {
+                Some(t) => lower_damage_recipient(t, ctx)?,
+                None => StaticDamageRecipient::Any,
+            };
+            if rest.is_empty() {
+                return Ok(Some((
+                    build_modify_damage_ability(
+                        static_cond,
+                        src_flt,
+                        src_ctrl,
+                        recipient,
+                        damage_kind,
+                        StaticDamageOp::PreventAll,
+                        ctx,
+                    ),
+                    None,
+                )));
+            }
+            if let Some(tgt) = event_target
+                && !matches!(tgt, v2::SubjectRef::Player(_))
+                && let [
+                    v2::Effect::MutateObject {
+                        subject,
+                        mutation:
+                            v2::ObjectMutation::PutCounters {
+                                kind: ck,
+                                count:
+                                    v2::ValueExpr::PriorActionCount(
+                                        v2::PriorActionKind::DamagePreventedThisWay
+                                        | v2::PriorActionKind::ThatMany,
+                                    ),
+                            },
+                        duration: v2::Duration::Instant | v2::Duration::Permanent,
+                    },
+                ] = rest
+                && is_recipient_counter_subject(subject, tgt)
+            {
+                let ek = lower_counter_kind(ck)?;
+                if ek.is_permanent() {
+                    return Ok(Some((
+                        build_modify_damage_ability(
+                            static_cond,
+                            src_flt,
+                            src_ctrl,
+                            recipient,
+                            damage_kind,
+                            StaticDamageOp::PreventAndFollowup {
+                                mode: DamagePreventMode::All,
+                                followup: DamagePreventFollowup::PutCountersOnRecipient {
+                                    kind: ek,
+                                    per_prevented: true,
+                                },
+                            },
+                            ctx,
+                        ),
+                        None,
+                    )));
+                }
+            }
+            if let Ok(body) = lower_effect_body(rest, ctx)
+                && is_supported_inline_replacement_body(&body)
+            {
+                return Ok(Some((
+                    build_modify_damage_ability(
+                        static_cond,
+                        src_flt,
+                        src_ctrl,
+                        recipient,
+                        damage_kind,
+                        StaticDamageOp::PreventAndFollowup {
+                            mode: DamagePreventMode::All,
+                            followup: DamagePreventFollowup::InlineBody(Box::new(body)),
+                        },
+                        ctx,
+                    ),
+                    None,
+                )));
+            }
+        }
+    }
+
+    // 4. Non-optional fixed or dynamic prevention cap (`PreventDamage { amount: Some(...) }`).
+    let prevent_cap_expr = match instead {
+        [
+            v2::Effect::PreventDamage {
+                amount: Some(amt),
+                combat_only: prev_combat,
+                source: None,
+                target: prev_target,
+                duration: v2::Duration::Instant | v2::Duration::Permanent,
+            },
+        ] if (!*prev_combat || damage_kind == StaticDamageKind::CombatOnly)
+            && prev_target_matches(prev_target) =>
+        {
+            Some(amt)
+        }
+        [
+            v2::Effect::BindVariable {
+                var: v2::VarName::X,
+                expr,
+                body,
+            },
+        ] => match body.as_slice() {
+            [
+                v2::Effect::PreventDamage {
+                    amount: Some(v2::ValueExpr::Var(v2::VarName::X)),
+                    combat_only: prev_combat,
+                    source: None,
+                    target: prev_target,
+                    duration: v2::Duration::Instant | v2::Duration::Permanent,
+                },
+            ] if (!*prev_combat || damage_kind == StaticDamageKind::CombatOnly)
+                && prev_target_matches(prev_target) =>
+            {
+                Some(expr)
+            }
+            _ => None,
+        },
+        _ => None,
+    };
+    if let Some(amt_expr) = prevent_cap_expr {
+        let op = if let Some(n) = lower_value_const(amt_expr) {
+            let n_u8 =
+                u8::try_from(n)
+                    .ok()
+                    .filter(|&v| v > 0)
+                    .ok_or(LoweringError::Unsupported(
+                        "v2:replacement-prevent-fixed-nonpositive",
+                    ))?;
+            StaticDamageOp::PreventUpTo(n_u8)
+        } else {
+            let ve = lower_value_expr(amt_expr, ctx)?;
+            if !ve.is_world_evaluable() {
+                return Err(LoweringError::Unsupported(
+                    "v2:replacement-prevent-fixed-nonworld",
+                ));
+            }
+            StaticDamageOp::PreventUpToExpr(Box::new(ve))
+        };
+        let (src_flt, src_ctrl) = lower_damage_event_source(event_source, ctx)?;
+        let recipient = match event_target {
+            Some(t) => lower_damage_recipient(t, ctx)?,
+            None => StaticDamageRecipient::Any,
+        };
+        return Ok(Some((
+            build_modify_damage_ability(
+                static_cond,
+                src_flt,
+                src_ctrl,
+                recipient,
+                damage_kind,
+                op,
+                ctx,
+            ),
+            None,
+        )));
+    }
+
+    Ok(None)
 }
 
 fn try_lower_temp_exile_replacement(
@@ -1933,6 +3528,7 @@ fn try_lower_temp_exile_replacement(
         }
         v2::TriggerEvent::ZoneChange {
             from: Some(v2::ZoneKind::Battlefield),
+            exclude_from: None,
             to: None,
             subject,
         } => {
@@ -1966,6 +3562,68 @@ fn lower_replacement_effect_subject(
     }
 }
 
+/// Strip an exhaustive `AnyOf([permanent, spell, card (not on the battlefield)])` predicate
+/// (e.g. Sanctifier en-Vec: "a black or red permanent, spell, or card not on the battlefield")
+/// when lowering a graveyard-from-anywhere replacement with `ZoneObjectKind::Either`.
+fn strip_exhaustive_object_kind_any_of(f: &v2::ObjectFilter) -> Option<v2::ObjectFilter> {
+    let is_plain_kind_branch = |b: &v2::ObjectFilter| {
+        b.all_types.is_empty()
+            && b.any_types.is_empty()
+            && b.forbidden_types.is_empty()
+            && b.required_supertypes.is_empty()
+            && b.forbidden_supertypes.is_empty()
+            && b.subtypes.is_empty()
+            && b.forbidden_subtypes.is_empty()
+            && b.any_colors.is_empty()
+            && b.forbidden_colors.is_empty()
+            && b.color_arity.is_none()
+            && b.controller.is_none()
+            && b.owner.is_none()
+            && b.zones.is_empty()
+            && b.combat.is_none()
+            && b.tapped.is_none()
+            && b.token.is_none()
+            && b.required_keywords.is_empty()
+            && b.forbidden_keywords.is_empty()
+            && b.stat_bounds.is_empty()
+            && b.predicates.is_empty()
+            && !b.is_ability
+    };
+    let idx = f.predicates.iter().position(|pred| {
+        let v2::FilterPredicate::AnyOf(branches) = pred else {
+            return false;
+        };
+        if branches.len() != 3 {
+            return false;
+        }
+        let mut has_perm = false;
+        let mut has_spell = false;
+        let mut has_card = false;
+        for b in branches {
+            if !is_plain_kind_branch(b) {
+                return false;
+            }
+            if b.any_permanent && !b.any_spell && !b.any_card && b.flags.is_empty() {
+                has_perm = true;
+            } else if b.any_spell && !b.any_permanent && !b.any_card && b.flags.is_empty() {
+                has_spell = true;
+            } else if b.any_card
+                && !b.any_permanent
+                && !b.any_spell
+                && (b.flags.is_empty() || b.flags == v2::FilterFlags::NOT_ON_BATTLEFIELD)
+            {
+                has_card = true;
+            } else {
+                return false;
+            }
+        }
+        has_perm && has_spell && has_card
+    })?;
+    let mut cleaned = f.clone();
+    cleaned.predicates.remove(idx);
+    Some(cleaned)
+}
+
 fn try_lower_zone_replacement(
     event: &v2::TriggerEvent,
     instead: &[v2::Effect],
@@ -1989,6 +3647,7 @@ fn try_lower_zone_replacement(
         ),
         v2::TriggerEvent::ZoneChange {
             from: None,
+            exclude_from: None,
             to: Some(v2::ZoneKind::Graveyard),
             subject,
         } => (
@@ -1999,6 +3658,7 @@ fn try_lower_zone_replacement(
         ),
         v2::TriggerEvent::ZoneChange {
             from: Some(v2::ZoneKind::Battlefield),
+            exclude_from: None,
             to: Some(v2::ZoneKind::Graveyard),
             subject,
         } => (
@@ -2131,6 +3791,24 @@ fn try_lower_zone_replacement(
         } if matches_replaced(dest_subj) && dest.zone == v2::ZoneKind::Library => {
             (PublicZoneDestination::Library, None, None)
         }
+        v2::Effect::ZoneOp {
+            op: v2::ZoneOpKind::Move,
+            subject: dest_subj,
+            from,
+            to: Some(dest),
+            modifiers,
+            except,
+            count,
+            ..
+        } if matches_replaced(dest_subj)
+            && from.is_empty()
+            && except.is_none()
+            && count.is_none()
+            && crate::v2_lowering::effect::is_empty_entry_modifiers(modifiers)
+            && dest.zone == v2::ZoneKind::Hand =>
+        {
+            (PublicZoneDestination::Hand, None, None)
+        }
         _ => return Ok(None),
     };
 
@@ -2152,7 +3830,15 @@ fn try_lower_zone_replacement(
             {
                 ZoneReplacementSubject::DamagedBySourceThisTurn
             } else {
-                let ef = lower_object_filter(f, ctx)?;
+                let cleaned_f = if orig_dest == PublicZoneDestination::Graveyard
+                    && actions == ZoneActionPredicate::Any
+                    && objects == ZoneObjectKind::Either
+                {
+                    strip_exhaustive_object_kind_any_of(f)
+                } else {
+                    None
+                };
+                let ef = lower_object_filter(cleaned_f.as_ref().unwrap_or(f), ctx)?;
                 ZoneReplacementSubject::Matching {
                     filter: Box::new(ef),
                     owner_relation: None,
@@ -2301,6 +3987,11 @@ fn try_lower_event_replacement_static(
             "v2:replacement-targeted-instead-body",
         ));
     }
+    if !is_supported_inline_replacement_body(&exec_body) {
+        return Err(LoweringError::Unsupported(
+            "v2:replacement-instead-body-unsupported",
+        ));
+    }
 
     Ok(Some(StaticContinuousAbility::EventReplacement {
         id: ctx.alloc_static_id(),
@@ -2384,12 +4075,29 @@ pub(super) fn lower_damage_recipient(
                 "v2:replacement-damage-recipient-player",
             )),
         },
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject,
+        ) if ctx.has_object_target => Ok(StaticDamageRecipient::TargetObject),
         v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
             if f.is_empty() {
                 Ok(StaticDamageRecipient::Any)
             } else {
                 Ok(StaticDamageRecipient::MatchingPermanent(
                     lower_object_filter(f, ctx)?,
+                ))
+            }
+        }
+        v2::SubjectRef::Counted { filter, count }
+            if count.any_number || matches!(count.count, v2::ValueExpr::Const(1)) =>
+        {
+            if filter.is_empty() {
+                Ok(StaticDamageRecipient::Any)
+            } else {
+                Ok(StaticDamageRecipient::MatchingPermanent(
+                    lower_object_filter(filter, ctx)?,
                 ))
             }
         }
@@ -2448,21 +4156,35 @@ fn lower_damage_recipient_permanent_clause(
     }
 }
 
+fn unwrap_damage_recipient_filter(subj: &v2::SubjectRef) -> Option<&v2::ObjectFilter> {
+    match subj {
+        v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => Some(f),
+        v2::SubjectRef::Counted { filter, count }
+            if count.any_number || matches!(count.count, v2::ValueExpr::Const(1)) =>
+        {
+            Some(filter)
+        }
+        _ => None,
+    }
+}
+
 fn lower_compound_damage_recipient(
     a: &v2::SubjectRef,
     b: &v2::SubjectRef,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<StaticDamageRecipient> {
-    match (a, b) {
-        (
-            v2::SubjectRef::Player(v2::PlayerRef::You),
-            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-        )
-        | (
-            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-            v2::SubjectRef::Player(v2::PlayerRef::You),
-        ) if matches!(f.controller, Some(ControllerRelation::You))
-            && is_plain_damage_recipient_filter(f) =>
+    if let Some((player, f)) = match (a, b) {
+        (v2::SubjectRef::Player(p), other) => {
+            unwrap_damage_recipient_filter(other).map(|f| (*p, f))
+        }
+        (other, v2::SubjectRef::Player(p)) => {
+            unwrap_damage_recipient_filter(other).map(|f| (*p, f))
+        }
+        _ => None,
+    } {
+        if player == v2::PlayerRef::You
+            && matches!(f.controller, Some(ControllerRelation::You))
+            && is_plain_damage_recipient_filter(f)
         {
             if f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty()) {
                 return Ok(StaticDamageRecipient::ControllerOrControlledPermanent);
@@ -2470,18 +4192,14 @@ fn lower_compound_damage_recipient(
             if f.all_types.union(f.any_types) == AstCardTypeMask::CREATURE {
                 return Ok(StaticDamageRecipient::ControllerOrControlledCreatures);
             }
-            Err(LoweringError::Unsupported(
+            return Err(LoweringError::Unsupported(
                 "v2:replacement-damage-compound-recipient",
-            ))
+            ));
         }
-        (
-            v2::SubjectRef::Player(v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent),
-            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-        )
-        | (
-            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-            v2::SubjectRef::Player(v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent),
-        ) if matches!(
+        if matches!(
+            player,
+            v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
+        ) && matches!(
             f.controller,
             Some(
                 ControllerRelation::Opponent
@@ -2490,37 +4208,29 @@ fn lower_compound_damage_recipient(
                     | ControllerRelation::ItsController
             )
         ) && is_plain_damage_recipient_filter(f)
-            && (f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty())) =>
+            && (f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty()))
         {
-            Ok(StaticDamageRecipient::OpponentOrOpponentPermanent)
+            return Ok(StaticDamageRecipient::OpponentOrOpponentPermanent);
         }
-        (
-            v2::SubjectRef::Player(v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer),
-            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-        )
-        | (
-            v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f),
-            v2::SubjectRef::Player(v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer),
-        ) if f.controller.is_none()
+        if matches!(player, v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer)
+            && f.controller.is_none()
             && is_plain_damage_recipient_filter(f)
-            && (f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty())) =>
+            && (f.any_permanent || (f.all_types.is_empty() && f.any_types.is_empty()))
         {
-            Ok(StaticDamageRecipient::Any)
-        }
-        _ => {
-            if let (Some(c1), Some(c2)) = (
-                lower_damage_recipient_permanent_clause(a, ctx),
-                lower_damage_recipient_permanent_clause(b, ctx),
-            ) {
-                return Ok(StaticDamageRecipient::MatchingPermanent(
-                    ObjectFilter::Either(c1, c2),
-                ));
-            }
-            Err(LoweringError::Unsupported(
-                "v2:replacement-damage-compound-recipient",
-            ))
+            return Ok(StaticDamageRecipient::Any);
         }
     }
+    if let (Some(c1), Some(c2)) = (
+        lower_damage_recipient_permanent_clause(a, ctx),
+        lower_damage_recipient_permanent_clause(b, ctx),
+    ) {
+        return Ok(StaticDamageRecipient::MatchingPermanent(
+            ObjectFilter::Either(c1, c2),
+        ));
+    }
+    Err(LoweringError::Unsupported(
+        "v2:replacement-damage-compound-recipient",
+    ))
 }
 
 fn register_damage_subject_target(

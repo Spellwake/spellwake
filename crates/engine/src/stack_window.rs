@@ -1907,7 +1907,10 @@ impl StackWindow {
             || admitted.controller() != actor
             || !matches!(
                 admitted.kind(),
-                StackKind::ActivatedAbility { .. } | StackKind::Emblem { .. }
+                StackKind::ActivatedAbility { .. }
+                    | StackKind::Emblem { .. }
+                    | StackKind::CardSpell(_)
+                    | StackKind::SpellCopy { .. }
             )
             || moves.is_empty()
         {
@@ -2405,6 +2408,11 @@ impl StackWindow {
         entry.cast_summary.bargained = bargained;
         if buyback || bargained || !kicked.is_empty() {
             entry.cast_summary.additional_cost_paid = true;
+        }
+        for (&idx, count) in &kicked {
+            if count.is_positive() {
+                entry.cast_summary.kicker_indices_paid.insert(idx);
+            }
         }
         entry.buyback = buyback;
         entry.kicked = kicked;

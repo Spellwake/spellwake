@@ -327,6 +327,18 @@ pub enum ProtectionFromQuality {
     CardType(CardType),
     Everything,
     Player(crate::priority::SeatId),
+    /// Protection from sources with mana value `<= n` (Reaver Titan).
+    ManaValueAtMost(u8),
+    /// Protection from sources with mana value `>= n` (Mistmeadow Skulk).
+    ManaValueAtLeast(u8),
+    /// Protection from snow sources (Ronom Hulk).
+    Snow,
+    /// Protection from legendary creatures (Tsabo Tavoc).
+    LegendaryCreatures,
+    /// Protection from each of this permanent's controller's opponents (Cliffside Rescuer).
+    Opponents,
+    /// Protection from creatures controlled by this permanent's controller's opponents (Crypsis).
+    OpponentCreatures,
 }
 
 /// Implemented static keywords. Unsupported keywords cannot enter this enum as
@@ -465,6 +477,8 @@ pub struct AbilityChange {
     pub removal: Option<AbilityRemoval>,
     /// Redundant instances of these keywords do not stack (CR 702.10d/702.20c).
     pub granted_keywords: BTreeSet<KeywordAbility>,
+    /// Lose these keywords in Layer 6 timestamp order without suppressing later grants (CR 613.7).
+    pub removed_keywords: BTreeSet<KeywordAbility>,
     /// Lose these keywords and suppress later grants while this effect lasts.
     pub suppressed_keywords: BTreeSet<KeywordAbility>,
     /// Suppress activating abilities of this permanent while this effect lasts.
@@ -746,6 +760,8 @@ pub enum ResolvedPart {
     CannotBeTargetedBySpellsOfColors(crate::program::ColorMask),
     /// Layer 6 effect granting a static restriction to this permanent.
     GrantRestriction(Box<StaticRestriction>),
+    /// CR 702.16n: Protection granted by the source Aura `ObjectId` does not detach that Aura.
+    RetainSourceAttachmentOnProtection(ObjectId),
     /// Multiple Layer 6 ability parts bundled by characteristic evaluation for a single effect.
     CompoundAbilities(Vec<ResolvedPart>),
     SetPT(PowerToughness),
@@ -775,6 +791,7 @@ impl ResolvedPart {
             | Self::CannotBeTargetedByColors(_)
             | Self::CannotBeTargetedBySpellsOfColors(_)
             | Self::GrantRestriction(_)
+            | Self::RetainSourceAttachmentOnProtection(_)
             | Self::CompoundAbilities(_) => CharacteristicBucket::Abilities,
             Self::SetPT(_) | Self::SetPower(_) | Self::SetToughness(_) => {
                 CharacteristicBucket::SetPT
@@ -935,6 +952,10 @@ pub enum CombatSelector {
     BlockedBySource,
     BlockingOrBlockedBySource,
     NotAttacking,
+    /// Creature currently attacking the ability source's controller directly (not a planeswalker).
+    AttackingController,
+    /// Creature currently attacking the player enchanted by the ability source Aura.
+    AttackingEnchantedPlayer,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermanentSelector {
@@ -1016,10 +1037,23 @@ pub struct PermanentSelector {
     pub equipped_by_at_least: u16,
     /// Require at least one Aura currently attached to this recipient.
     pub requires_enchanted: bool,
+    /// Forbid any Aura from being attached to this recipient.
+    pub forbids_enchanted: bool,
+    /// Forbid any Equipment from being attached to this recipient.
+    pub forbids_equipped: bool,
+    /// Require the recipient to have no abilities (CR 113.1).
+    pub no_abilities: bool,
+    /// Forbid any counter of this specific permanent counter kind on this recipient.
+    pub forbidden_counter_kind: Option<crate::effects::CounterKind>,
     /// Optional minimum current power required on this recipient.
     pub min_power: Option<i64>,
     /// Optional maximum current power allowed on this recipient.
     pub max_power: Option<i64>,
+    /// Optional dynamic power comparison against a world anchor (e.g. `SourcePower`, `ControllerHandSize`).
+    pub power_anchor: Option<(
+        crate::program::Comparison,
+        crate::program::DynamicStatAnchor,
+    )>,
     /// Optional minimum current toughness required on this recipient.
     pub min_toughness: Option<i64>,
     /// Optional maximum current toughness allowed on this recipient.
@@ -1120,8 +1154,13 @@ impl Default for PermanentSelector {
             controller_type_threshold: None,
             equipped_by_at_least: 0,
             requires_enchanted: false,
+            forbids_enchanted: false,
+            forbids_equipped: false,
+            no_abilities: false,
+            forbidden_counter_kind: None,
             min_power: None,
             max_power: None,
+            power_anchor: None,
             min_toughness: None,
             max_toughness: None,
             toughness_greater_than_power: false,
@@ -1450,6 +1489,10 @@ pub enum StaticPart {
     GrantProtectionChosenColor,
     /// Grant layer-six protection against the player chosen as the source entered the battlefield (e.g. True-Name Nemesis).
     GrantProtectionChosenPlayer,
+    /// CR 702.16n: Protection granted by the source Aura does not remove that source Aura from the affected permanent (Green/Red/Black/White/Blue/Flickering/Pentarch Ward, Floating Shield).
+    RetainSourceAttachmentOnProtection,
+    /// Grant layer-six protection from each color among permanents controlled by the source's controller (Empty-Shrine Kannushi, Pledge of Loyalty).
+    GrantProtectionControlledColors,
     Abilities(AbilityChange),
     BlockingRestriction(BlockingRestriction),
     /// Layer 6 effect granting a static restriction to affected permanents (for example The Book of Exalted Deeds).
@@ -1489,6 +1532,8 @@ impl StaticPart {
             | Self::GrantSubtypeProtection { .. }
             | Self::GrantProtectionChosenColor
             | Self::GrantProtectionChosenPlayer
+            | Self::RetainSourceAttachmentOnProtection
+            | Self::GrantProtectionControlledColors
             | Self::Abilities(_)
             | Self::BlockingRestriction(_)
             | Self::GrantRestriction(_) => CharacteristicBucket::Abilities,
@@ -2532,6 +2577,136 @@ impl PrintedText {
             static_conditions: program.static_conditions.clone(),
         }
     }
+
+    /// Evaluate printed non-static keyword flags (flashback, cycling, mutate, dash, etc.).
+    #[must_use]
+    pub(crate) fn matches_non_static_keyword_flags(
+        &self,
+        flags: crate::program::ObjectFilterFlags,
+    ) -> bool {
+        use crate::{
+            activated::{HandDiscardKeyword, SourceCost},
+            program::{ConditionalCastCost, EndStepCast, ExileAction, ObjectFilterFlags},
+        };
+        if flags.contains(ObjectFilterFlags::HAS_FLASHBACK) && self.flashback.is_none() {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_CYCLING)
+            && !self.activated.iter().any(|a| {
+                matches!(
+                    a.source_cost,
+                    SourceCost::HandDiscardSelf(HandDiscardKeyword::Cycling)
+                )
+            })
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MUTATE)
+            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Mutate(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_FORETELL)
+            && !matches!(self.exile_action, Some(ExileAction::Foretell(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_SUSPEND)
+            && !matches!(self.exile_action, Some(ExileAction::Suspend { .. }))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_PLOT) && self.plot.is_none() {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MADNESS) && self.madness.is_none() {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_MIRACLE) && self.miracle.is_none() {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_DASH)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::EndStep {
+                    kind: EndStepCast::Dash,
+                    ..
+                })
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_BLITZ)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::EndStep {
+                    kind: EndStepCast::Blitz,
+                    ..
+                })
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_WARP)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::EndStep {
+                    kind: EndStepCast::Warp,
+                    ..
+                })
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_EVOKE)
+            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Evoke(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_AWAKEN)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Awaken { .. })
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_FREERUNNING)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Freerunning(_))
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_PROWL)
+            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Prowl(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_BESTOW)
+            && !matches!(self.conditional_cost, Some(ConditionalCastCost::Bestow(_)))
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_HARMONIZE)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Harmonize(_))
+            )
+        {
+            return false;
+        }
+        if flags.contains(ObjectFilterFlags::HAS_ESCAPE)
+            && !matches!(
+                self.conditional_cost,
+                Some(ConditionalCastCost::Escape { .. })
+            )
+        {
+            return false;
+        }
+        true
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ObjectCharacteristics {
@@ -2638,6 +2813,16 @@ pub struct ObjectCharacteristics {
     pub cannot_be_targeted_by_colors: crate::program::ColorMask,
     /// Active restriction prevents spells (but not abilities) of any color in this mask from targeting this permanent.
     pub cannot_be_targeted_by_spells_of_colors: crate::program::ColorMask,
+    /// Active restriction prevents any spell from targeting this permanent (Spectral Shield, Anti-Magic Aura).
+    pub cannot_be_targeted_by_spells: bool,
+    /// Active restrictions preventing spells or abilities lacking a color in each mask from targeting this permanent (Gaea's Revenge: non-green).
+    pub cannot_be_targeted_by_non_colors: Vec<crate::program::ColorMask>,
+    /// Active restriction prevents spells of any color in this mask controlled by an opponent from targeting this permanent (Fiendslayer Paladin).
+    pub cannot_be_targeted_by_opponent_spells_of_colors: crate::program::ColorMask,
+    /// Source Aura object IDs that grant "can't be enchanted by other Auras" to this permanent (Anti-Magic Aura).
+    pub cannot_be_enchanted_by_other_auras: BTreeSet<ObjectId>,
+    /// Source Aura object IDs whose protection effect explicitly does not remove them from this permanent (CR 702.16n: Ward cycle).
+    pub protection_exempt_attachments: BTreeSet<ObjectId>,
     /// Seats that may target this permanent as though it did not have hexproof.
     pub hexproof_ignored_by: BTreeSet<SeatId>,
     /// Sum of surviving printed and granted toxic values (CR 702.164b).
@@ -2869,12 +3054,15 @@ impl ObjectCharacteristics {
             KeywordAbility::ProtectionFromSubtype(quality) if quality.matches(subtypes, is_creature)))
     }
     /// Unified CR 702.16 protection check covering colors, multicolored, subtypes, card types,
-    /// colorless, monocolored, everything, and player qualities.
+    /// colorless, monocolored, everything, player, mana value, snow, legendary creatures, and opponent qualities.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn protected_from_source(
         &self,
         colors: &BTreeSet<Color>,
         card_types: &BTreeSet<CardType>,
         subtypes: &BTreeSet<CreatureTypeId>,
+        supertypes: &BTreeSet<Supertype>,
+        mana_value: Option<&RulesInteger>,
         is_creature: bool,
         controller: Option<SeatId>,
     ) -> bool {
@@ -2891,6 +3079,26 @@ impl ObjectCharacteristics {
             KeywordAbility::ProtectionFrom(ProtectionFromQuality::Everything) => true,
             KeywordAbility::ProtectionFrom(ProtectionFromQuality::Player(seat)) => {
                 controller == Some(*seat)
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::ManaValueAtMost(max)) => {
+                mana_value.is_some_and(|mv| *mv <= i64::from(*max).into())
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::ManaValueAtLeast(min)) => {
+                mana_value.is_some_and(|mv| *mv >= i64::from(*min).into())
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::Snow) => {
+                supertypes.contains(&Supertype::Snow)
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::LegendaryCreatures) => {
+                is_creature && supertypes.contains(&Supertype::Legendary)
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::Opponents) => {
+                controller.is_some_and(|ctrl| self.controller.is_some_and(|owner| owner != ctrl))
+            }
+            KeywordAbility::ProtectionFrom(ProtectionFromQuality::OpponentCreatures) => {
+                is_creature
+                    && controller
+                        .is_some_and(|ctrl| self.controller.is_some_and(|owner| owner != ctrl))
             }
             _ => false,
         })

@@ -9,10 +9,11 @@ use crate::v2::filter::{
     parse_counter_kind, parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
-    CastPermissionMode, CharacteristicKind, ChoiceKind, Cost, CounterKind, Duration, Effect,
-    EntryModifiers, ForEachDomain, LifeOp, ManaSpec, ManaSymbol, ObjectFilter, ObjectMutation,
-    ObjectStateAction, PlayerActionKind, PlayerMutation, PlayerRef, PlayerRestrictionKind,
-    StaticAbility, SubjectRef, ValueExpr, ZoneKind, ZoneOpKind, ZoneOwner, ZoneRef,
+    CastPermissionMode, CharacteristicKind, ChoiceKind, Cost, CountSpec, CounterKind, Duration,
+    Effect, EntryModifiers, ForEachDomain, LifeOp, ManaSpec, ManaSymbol, ObjectFilter,
+    ObjectMutation, ObjectStateAction, PlayerActionKind, PlayerMutation, PlayerRef,
+    PlayerRestrictionKind, StaticAbility, SubjectRef, ValueExpr, ZoneKind, ZoneOpKind, ZoneOwner,
+    ZoneRef,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
@@ -313,9 +314,30 @@ pub(super) fn parse_player_verb_frame(
             return res;
         }
         if ts.eat_any_phrase(&[
+            &[
+                "with", "the", "top", "card", "of", "your", "library", "revealed",
+            ],
+            &[
+                "with", "the", "top", "card", "of", "their", "library", "revealed",
+            ],
+        ]) {
+            let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+            return Ok((
+                vec![apply_continuous(
+                    StaticAbility::VisibilityRule {
+                        player: actor,
+                        kind: crate::v2::ir::VisibilityKind::PlayWithTopRevealed,
+                    },
+                    duration,
+                )],
+                (),
+            ));
+        }
+        if ts.eat_any_phrase(&[
             &["with", "their", "hand", "revealed"],
             &["with", "your", "hand", "revealed"],
         ]) {
+            let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
             return Ok((
                 vec![apply_continuous(
                     StaticAbility::PlayerRestriction {
@@ -323,12 +345,43 @@ pub(super) fn parse_player_verb_frame(
                         restriction: PlayerRestrictionKind::PlaysWithHandRevealed,
                         condition: None,
                     },
-                    Duration::UntilEndOfTurn,
+                    duration,
                 )],
                 (),
             ));
         }
-        let subj = parse_subject_ref(ts)?;
+        let subj = {
+            let pcp = ts.checkpoint();
+            if ts.eat_phrase(&["up", "to"])
+                && let Ok(cnt) = try_parse(ts, parse_value_expr)
+                && ts.eat_any_phrase(&[
+                    &["of", "those", "cards"],
+                    &["of", "the", "exiled", "cards"],
+                    &["of", "them"],
+                ])
+            {
+                SubjectRef::Counted {
+                    filter: Box::new(ObjectFilter {
+                        any_card: true,
+                        predicates: vec![crate::v2::ir::FilterPredicate::AmongPriorCards],
+                        ..Default::default()
+                    }),
+                    count: CountSpec {
+                        count: cnt,
+                        up_to: true,
+                        any_number: false,
+                    },
+                }
+            } else if ts.eat_any_phrase(&[
+                &["one", "of", "the", "exiled", "cards"],
+                &["one", "of", "those", "cards"],
+            ]) {
+                SubjectRef::OneOfThem(ValueExpr::Const(1))
+            } else {
+                ts.restore(pcp);
+                parse_subject_ref(ts)?
+            }
+        };
         let mut from_zones = Vec::new();
         let mut top_only = false;
         {
@@ -392,34 +445,139 @@ pub(super) fn parse_player_verb_frame(
         ));
     }
 
-    // 3b. `can't cast spells [or activate abilities] [dur]`
-    if ts.eat_phrase(&["can't", "cast", "spells"]) {
-        let has_activate = ts.eat_phrase(&["or", "activate", "abilities"]);
-        let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
-        let mut out = vec![apply_continuous(
-            StaticAbility::PlayerRestriction {
-                player: actor,
-                restriction: PlayerRestrictionKind::CantCastSpells,
-                condition: None,
-            },
-            duration.clone(),
-        )];
-        if has_activate {
-            out.push(apply_continuous(
-                StaticAbility::PlayerRestriction {
-                    player: actor,
-                    restriction: PlayerRestrictionKind::CantActivateAbilities,
-                    condition: None,
-                },
-                duration,
-            ));
+    // 3b. `can't ...` player restrictions (cast spells, cast <flt>, play lands, attack <subj>, activate abilities, gain life, win/lose)
+    {
+        let cant_cp = ts.checkpoint();
+        if ts.eat_word("can't") {
+            if ts.eat_phrase(&["cast", "spells"])
+                && !ts.peek_word().is_some_and(|w| {
+                    matches!(
+                        w.to_ascii_lowercase().as_str(),
+                        "with" | "from" | "of" | "that"
+                    )
+                })
+            {
+                let has_activate = ts.eat_phrase(&["or", "activate", "abilities"]);
+                let except_mana = if has_activate {
+                    crate::v2::static_ability::eat_except_mana_abilities(ts)
+                } else {
+                    false
+                };
+                let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+                let mut out = vec![apply_continuous(
+                    StaticAbility::PlayerRestriction {
+                        player: actor,
+                        restriction: PlayerRestrictionKind::CantCastSpells,
+                        condition: None,
+                    },
+                    duration.clone(),
+                )];
+                if has_activate {
+                    out.push(apply_continuous(
+                        StaticAbility::PlayerRestriction {
+                            player: actor,
+                            restriction: PlayerRestrictionKind::CantActivateAbilities {
+                                except_mana,
+                            },
+                            condition: None,
+                        },
+                        duration,
+                    ));
+                }
+                return Ok((out, ()));
+            }
+            ts.restore(cant_cp);
+            if ts.eat_phrase(&["can't", "activate", "abilities"]) {
+                let except_mana = crate::v2::static_ability::eat_except_mana_abilities(ts);
+                let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+                return Ok((
+                    vec![apply_continuous(
+                        StaticAbility::PlayerRestriction {
+                            player: actor,
+                            restriction: PlayerRestrictionKind::CantActivateAbilities {
+                                except_mana,
+                            },
+                            condition: None,
+                        },
+                        duration,
+                    )],
+                    (),
+                ));
+            }
+            ts.restore(cant_cp);
+            if ts.eat_phrase(&["can't", "gain", "life"]) {
+                let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+                return Ok((
+                    vec![apply_continuous(
+                        StaticAbility::PlayerRestriction {
+                            player: actor,
+                            restriction: PlayerRestrictionKind::CantGainLife,
+                            condition: None,
+                        },
+                        duration,
+                    )],
+                    (),
+                ));
+            }
+            ts.restore(cant_cp);
         }
-        return Ok((out, ()));
     }
 
-    // 3c. `cast(s) <flt> [this turn] as though they had flash` OR `cast(s) <subj> [from <zone>] [without paying its mana cost] [dur]`
+    // 3c. `cast(s) <flt> [this turn] as though they had flash` OR `cast(s) (~|this spell) as though it had flash [by/if <cost>]` OR `cast(s) <subj> [from <zone>] [without paying its mana cost] [dur]`
     if ts.eat_any_word(&["cast", "casts"]) {
         let cp = ts.checkpoint();
+        if (ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]))
+            && ts.eat_phrase(&["as", "though", "it", "had", "flash"])
+        {
+            let extra_cost = if ts.eat_word("by") {
+                if ts.eat_word("tapping")
+                    && let Ok(count) = try_parse(ts, parse_value_expr)
+                    && ts.eat_word("untapped")
+                    && let Ok(flt) = try_parse(ts, parse_object_filter)
+                    && ts.eat_in_addition_to_other_costs()
+                {
+                    Some(Some(Box::new(Cost::TapUntapped { count, filter: flt })))
+                } else if let Ok(c) = try_parse(ts, parse_cost_atom)
+                    && ts.eat_in_addition_to_other_costs()
+                {
+                    Some(Some(Box::new(c)))
+                } else {
+                    None
+                }
+            } else if ts.eat_phrase(&["if", "you"]) {
+                if ts.eat_word("behold")
+                    && let Ok(flt) = try_parse(ts, parse_object_filter)
+                    && ts.eat_phrase(&["as", "an", "additional", "cost", "to", "cast", "it"])
+                {
+                    Some(Some(Box::new(Cost::Behold(flt))))
+                } else if let Ok(c) = try_parse(ts, parse_cost_atom)
+                    && ts.eat_phrase(&["as", "an", "additional", "cost", "to", "cast", "it"])
+                {
+                    Some(Some(Box::new(c)))
+                } else {
+                    None
+                }
+            } else {
+                Some(None)
+            };
+            if let Some(extra_cost) = extra_cost {
+                return Ok((
+                    vec![apply_continuous(
+                        StaticAbility::ZoneCastPermission {
+                            player: actor,
+                            filter: None,
+                            subject: Some(SubjectRef::SelfObject),
+                            zone: None,
+                            mode: CastPermissionMode::AsThoughFlash { extra_cost },
+                            condition: None,
+                        },
+                        Duration::Permanent,
+                    )],
+                    (),
+                ));
+            }
+        }
+        ts.restore(cp);
         if let Ok(filter) = try_parse(ts, parse_object_filter) {
             let _ = ts.eat_phrase(&["this", "turn"]);
             if ts.eat_phrase(&["as", "though", "they", "had", "flash"]) {
@@ -441,12 +599,33 @@ pub(super) fn parse_player_verb_frame(
             }
         }
         ts.restore(cp);
-        // `cast any number of [the] copies [without paying their mana costs]`
+        // `cast [any number of | up to <val> of] [the] copies [without paying their mana costs]`
         {
             let acp = ts.checkpoint();
-            if ts.eat_phrase(&["any", "number", "of"])
+            let copy_subj = if ts.eat_phrase(&["any", "number", "of"])
                 && ts.eat_any_phrase(&[&["the", "copies"], &["copies"]])
             {
+                Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::TheCopies))
+            } else if ts.eat_phrase(&["up", "to"])
+                && let Ok(val) = try_parse(ts, parse_value_expr)
+                && ts.eat_any_phrase(&[&["of", "the", "copies"], &["of", "copies"]])
+            {
+                Some(SubjectRef::Counted {
+                    filter: Box::new(ObjectFilter {
+                        any_spell: true,
+                        predicates: vec![crate::v2::ir::FilterPredicate::AmongPriorCards],
+                        ..Default::default()
+                    }),
+                    count: CountSpec {
+                        count: val,
+                        up_to: true,
+                        any_number: false,
+                    },
+                })
+            } else {
+                None
+            };
+            if let Some(copy_subj) = copy_subj {
                 let free = ts.eat_any_phrase(&[
                     &["without", "paying", "their", "mana", "costs"],
                     &["without", "paying", "its", "mana", "cost"],
@@ -456,9 +635,7 @@ pub(super) fn parse_player_verb_frame(
                         actor,
                         PlayerMutation::GrantPlayPermission {
                             cast_only: true,
-                            subject: Box::new(SubjectRef::Anaphora(
-                                crate::v2::ir::AnaphoraRef::TheCopies,
-                            )),
+                            subject: Box::new(copy_subj),
                             free,
                         },
                         Duration::UntilEndOfTurn,
@@ -472,6 +649,12 @@ pub(super) fn parse_player_verb_frame(
         let subj_opt =
             if ts.eat_any_phrase(&[&["the", "other", "cards"], &["the", "other", "card"]]) {
                 Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::OtherPile))
+            } else if ts.eat_any_phrase(&[
+                &["one", "of", "those", "two", "cards"],
+                &["one", "of", "those", "three", "cards"],
+                &["one", "of", "those", "cards"],
+            ]) {
+                Some(SubjectRef::OneOfThem(ValueExpr::Const(1)))
             } else {
                 try_parse(ts, parse_subject_ref).ok()
             };
@@ -494,7 +677,19 @@ pub(super) fn parse_player_verb_frame(
                             }
                         } else if ts.eat_word("among") {
                             let acp = ts.checkpoint();
-                            if ts
+                            if ts.eat_phrase(&["cards", "you", "own", "outside", "the", "game"]) {
+                                matched_any = true;
+                                from_zones.push(ZoneRef {
+                                    zone: ZoneKind::OutsideTheGame,
+                                    owner: ZoneOwner::You,
+                                });
+                            } else if ts.eat_phrase(&["cards", "outside", "the", "game"]) {
+                                matched_any = true;
+                                from_zones.push(ZoneRef {
+                                    zone: ZoneKind::OutsideTheGame,
+                                    owner: ZoneOwner::Default,
+                                });
+                            } else if ts
                                 .eat_any_phrase(&[&["cards", "you", "own", "in"], &["cards", "in"]])
                                 && let Ok(z) = try_parse(ts, parse_zone_ref)
                             {
@@ -538,7 +733,19 @@ pub(super) fn parse_player_verb_frame(
                     }
                 }
             }
+            let as_adventure = ts.eat_phrase(&["as", "an", "adventure"]);
             let _ = ts.eat_phrase(&["if", "able"]);
+            let timing_cond = if ts.eat_phrase(&["during", "your", "turn"]) {
+                Some(crate::v2::ir::ConditionExpr::Flag(
+                    crate::v2::ir::ConditionFlag::IsYourTurn,
+                ))
+            } else if ts.eat_phrase(&["during", "their", "turn"]) {
+                Some(crate::v2::ir::ConditionExpr::Flag(
+                    crate::v2::ir::ConditionFlag::IsTheirTurn,
+                ))
+            } else {
+                None
+            };
             let eat_free = |s: &mut TokenStream<'_>| {
                 s.eat_any_phrase(&[
                     &["without", "paying", "its", "mana", "cost"],
@@ -546,12 +753,37 @@ pub(super) fn parse_player_verb_frame(
                 ])
             };
             let mut free = eat_free(ts);
+            let mut is_additional_cost = false;
             let alt_costs = if !free && ts.eat_word("by") {
-                let costs = crate::v2::cost::parse_cost_list(ts).unwrap_or_default();
-                let _ = ts.eat_any_phrase(&[
-                    &["rather", "than", "paying", "its", "mana", "cost"],
-                    &["rather", "than", "paying", "their", "mana", "costs"],
-                ]) || ts.eat_in_addition_to_other_costs();
+                let costs = if ts.eat_phrase(&["paying", "an", "amount", "of"])
+                    && matches!(
+                        ts.peek().map(|t| &t.kind),
+                        Some(TokenKind::Mana(ManaSymbol::Energy))
+                    )
+                    && {
+                        ts.next_tok();
+                        ts.eat_phrase(&["equal", "to"])
+                    }
+                    && let Ok(val) = try_parse(ts, parse_value_expr)
+                {
+                    vec![Cost::PayEnergy(val)]
+                } else if ts.eat_word("foraging") {
+                    vec![Cost::Forage]
+                } else if ts.eat_word("waterbending")
+                    && let Some(mc) = ts.eat_mana_cost()
+                {
+                    vec![Cost::Waterbend(mc)]
+                } else {
+                    crate::v2::cost::parse_cost_list(ts).unwrap_or_default()
+                };
+                if ts.eat_in_addition_to_other_costs() {
+                    is_additional_cost = true;
+                } else {
+                    let _ = ts.eat_any_phrase(&[
+                        &["rather", "than", "paying", "its", "mana", "cost"],
+                        &["rather", "than", "paying", "their", "mana", "costs"],
+                    ]);
+                }
                 costs
             } else {
                 Vec::new()
@@ -560,20 +792,66 @@ pub(super) fn parse_player_verb_frame(
             if !free {
                 free = eat_free(ts);
             }
-            let mut out = vec![build_play_permission_effect(
-                actor,
-                subj,
-                true,
-                free,
-                &from_zones,
-                top_only,
-                dur.clone(),
-            )];
-            if !alt_costs.is_empty() {
-                out.push(apply_continuous(
-                    StaticAbility::AlternativeCost(alt_costs),
+            let _ = ts.eat_phrase(&["if", "able"]);
+            let mut consumed_alt_in_primary = false;
+            let primary = if as_adventure {
+                apply_continuous(
+                    StaticAbility::ZoneCastPermission {
+                        player: actor,
+                        filter: Some(ObjectFilter {
+                            flags: crate::v2::ir::FilterFlags::HAS_ADVENTURE,
+                            ..Default::default()
+                        }),
+                        subject: Some(subj),
+                        zone: from_zones.first().copied(),
+                        mode: CastPermissionMode::CastFromZone,
+                        condition: timing_cond,
+                    },
                     dur.clone(),
-                ));
+                )
+            } else if timing_cond.is_some() || (!alt_costs.is_empty() && !is_additional_cost) {
+                let mode = if !alt_costs.is_empty() && !is_additional_cost {
+                    consumed_alt_in_primary = true;
+                    CastPermissionMode::AlternativeCost(alt_costs.clone())
+                } else if free {
+                    CastPermissionMode::WithoutPaying
+                } else {
+                    CastPermissionMode::CastFromZone
+                };
+                apply_continuous(
+                    StaticAbility::ZoneCastPermission {
+                        player: actor,
+                        filter: None,
+                        subject: Some(subj),
+                        zone: from_zones.first().copied(),
+                        mode,
+                        condition: timing_cond,
+                    },
+                    dur.clone(),
+                )
+            } else {
+                build_play_permission_effect(
+                    actor,
+                    subj,
+                    true,
+                    free,
+                    &from_zones,
+                    top_only,
+                    dur.clone(),
+                )
+            };
+            let mut out = vec![primary];
+            if !alt_costs.is_empty() && !consumed_alt_in_primary {
+                let cost_static = if is_additional_cost {
+                    StaticAbility::AdditionalCost {
+                        costs: alt_costs,
+                        optional: false,
+                        spell_filter: None,
+                    }
+                } else {
+                    StaticAbility::AlternativeCost(alt_costs)
+                };
+                out.push(apply_continuous(cost_static, dur.clone()));
             }
             super::player_verbs_ext::parse_trailing_play_mana_rider(ts, actor, dur, &mut out);
             return Ok((out, ()));
@@ -581,8 +859,21 @@ pub(super) fn parse_player_verb_frame(
         ts.restore(cp2);
     }
 
-    // 3d0. `switch(es) <subj>'s power and toughness [until end of turn]`
+    // 3d0. `switch(es) [the power and toughness of [each of] <subj> | <subj>'s power and toughness] [until end of turn]`
     if ts.eat_any_word(&["switch", "switches"]) {
+        if ts.eat_phrase(&["the", "power", "and", "toughness", "of"]) {
+            let _ = ts.eat_phrase(&["each", "of"]);
+            let subj = parse_subject_ref(ts)?;
+            let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+            return Ok((
+                vec![mutate_obj(
+                    subj,
+                    ObjectMutation::StateAction(ObjectStateAction::SwitchPowerAndToughness),
+                    duration,
+                )],
+                (),
+            ));
+        }
         let subj = if ts.eat_phrase(&["target", "creature's"]) {
             SubjectRef::TargetObject {
                 filter: Box::new(ObjectFilter {
@@ -701,8 +992,34 @@ pub(super) fn parse_player_verb_frame(
         // `have <subj>'s base power and toughness become <P>/<T> [or <P2>/<T2>] [dur]`
         {
             let bpt_cp = ts.checkpoint();
-            if let Ok(subj) = try_parse(ts, parse_subject_ref)
-                && ts.eat_phrase(&["'s", "base", "power", "and", "toughness", "become"])
+            let poss_subj = if ts.eat_phrase(&["that", "creature's"]) {
+                Some(SubjectRef::Anaphora(
+                    crate::v2::ir::AnaphoraRef::ThatCreature,
+                ))
+            } else if ts.eat_phrase(&["that", "permanent's"]) {
+                Some(SubjectRef::Anaphora(
+                    crate::v2::ir::AnaphoraRef::ThatPermanent,
+                ))
+            } else if ts.eat_phrase(&["target", "creature's"]) {
+                Some(SubjectRef::TargetObject {
+                    filter: Box::new(ObjectFilter {
+                        any_types: crate::ast::CardTypeMask::CREATURE,
+                        ..Default::default()
+                    }),
+                    count: crate::v2::ir::TargetCount::Exact(1),
+                    another: false,
+                })
+            } else if ts.eat_word("its") {
+                Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It))
+            } else if let Ok(s) = try_parse(ts, parse_subject_ref)
+                && ts.eat_word("'s")
+            {
+                Some(s)
+            } else {
+                None
+            };
+            if let Some(subj) = poss_subj
+                && ts.eat_phrase(&["base", "power", "and", "toughness", "become"])
                 && let Some((p1, t1)) = ts.next_base_pt()
             {
                 let alt_pt = if ts.eat_word("or") {
@@ -732,7 +1049,7 @@ pub(super) fn parse_player_verb_frame(
             }
             ts.restore(bpt_cp);
         }
-        // `have the base power [and toughness] of <subj> become [equal to] <val> [dur]`
+        // `have the base power [and toughness] of <subj> become [equal to] (<P>/<T> | <val>) [dur]`
         {
             let bp_cp = ts.checkpoint();
             if ts.eat_any_phrase(&[
@@ -742,15 +1059,29 @@ pub(super) fn parse_player_verb_frame(
                 && ts.eat_any_word(&["become", "becomes"])
             {
                 let _ = ts.eat_phrase(&["equal", "to"]);
-                if let Ok(val) = try_parse(ts, parse_value_expr) {
+                let pt_vals = if let Some((p, t)) = ts.next_base_pt() {
+                    Some((ValueExpr::Const(p), ValueExpr::Const(t)))
+                } else if let Ok(p_val) = try_parse(ts, parse_value_expr) {
+                    if matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Slash)) {
+                        ts.next_tok();
+                        try_parse(ts, parse_value_expr)
+                            .ok()
+                            .map(|t_val| (p_val, t_val))
+                    } else {
+                        Some((p_val.clone(), p_val))
+                    }
+                } else {
+                    None
+                };
+                if let Some((p_val, t_val)) = pt_vals {
                     let _ = ts.eat_phrase(&["and", "toughness"]);
                     let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
-                    return Ok((vec![set_base_pt(subj, val.clone(), val, duration)], ()));
+                    return Ok((vec![set_base_pt(subj, p_val, t_val, duration)], ()));
                 }
             }
             ts.restore(bp_cp);
         }
-        // `have <subj>'s base power [and toughness] become [equal to] <val> [dur]`
+        // `have <subj>'s base power [and toughness] become [equal to] (<other>'s power and toughness | <P>/<T> | <val>) [dur]`
         {
             let sp_cp = ts.checkpoint();
             if let Ok(subj) = try_parse(ts, parse_subject_ref)
@@ -763,12 +1094,64 @@ pub(super) fn parse_player_verb_frame(
                 && ts.eat_any_word(&["become", "becomes"])
             {
                 let _ = ts.eat_phrase(&["equal", "to"]);
-                if let Ok(val) = try_parse(ts, parse_value_expr) {
+                let other_cp = ts.checkpoint();
+                if let Some(other) = try_parse_possessive_pt_owner(ts) {
                     let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
-                    return Ok((vec![set_base_pt(subj, val.clone(), val, duration)], ()));
+                    return Ok((
+                        vec![set_base_pt(
+                            subj,
+                            ValueExpr::ObjectStat {
+                                subject: Box::new(other.clone()),
+                                stat: crate::ast::StatKind::Power,
+                            },
+                            ValueExpr::ObjectStat {
+                                subject: Box::new(other),
+                                stat: crate::ast::StatKind::Toughness,
+                            },
+                            duration,
+                        )],
+                        (),
+                    ));
+                }
+                ts.restore(other_cp);
+                let pt_vals = if let Some((p, t)) = ts.next_base_pt() {
+                    Some((ValueExpr::Const(p), ValueExpr::Const(t)))
+                } else if let Ok(p_val) = try_parse(ts, parse_value_expr) {
+                    if matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Slash)) {
+                        ts.next_tok();
+                        try_parse(ts, parse_value_expr)
+                            .ok()
+                            .map(|t_val| (p_val, t_val))
+                    } else {
+                        Some((p_val.clone(), p_val))
+                    }
+                } else {
+                    None
+                };
+                if let Some((p_val, t_val)) = pt_vals {
+                    let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+                    return Ok((vec![set_base_pt(subj, p_val, t_val, duration)], ()));
                 }
             }
             ts.restore(sp_cp);
+        }
+        // `have two target players exchange life totals`
+        if ts.eat_phrase(&["two", "target", "players", "exchange", "life", "totals"]) {
+            let set_to = |player, src| Effect::AdjustLife {
+                player,
+                amount: ValueExpr::PlayerStat {
+                    player: src,
+                    stat: crate::ast::PlayerStatKind::LifeTotal,
+                },
+                op: LifeOp::Set,
+            };
+            return Ok((
+                vec![
+                    set_to(PlayerRef::TargetPlayer, PlayerRef::ThatPlayer),
+                    set_to(PlayerRef::ThatPlayer, PlayerRef::TargetPlayer),
+                ],
+                (),
+            ));
         }
         // Compositional delegation: `have <player> <player_verb_frame>` OR `have <subj> <subject_verb_frame>`
         {
@@ -794,6 +1177,26 @@ pub(super) fn parse_player_verb_frame(
         if let Ok(source) = try_parse(ts, parse_subject_ref) {
             if ts.eat_any_word(&["deal", "deals"]) {
                 let dcp = ts.checkpoint();
+                if ts.eat_phrase(&["that", "damage", "to"])
+                    && let Ok(target) = try_parse(ts, parse_subject_ref)
+                {
+                    let is_instead = ts.eat_word("instead");
+                    let dmg = Effect::DealDamage {
+                        source,
+                        target,
+                        amount: ValueExpr::Var(crate::v2::ir::VarName::X),
+                        divided_by: None,
+                    };
+                    return Ok((
+                        vec![if is_instead {
+                            Effect::ReplacePrevious(vec![dmg])
+                        } else {
+                            dmg
+                        }],
+                        (),
+                    ));
+                }
+                ts.restore(dcp);
                 if ts.eat_phrase(&["damage", "to"])
                     && let Ok(target) = try_parse(ts, parse_subject_ref)
                     && ts.eat_phrase(&["equal", "to"])
@@ -976,13 +1379,34 @@ pub(super) fn parse_player_verb_frame(
             }
             ts.restore(ncp);
         }
+        let each_of_those = {
+            let ecp = ts.checkpoint();
+            if ts.eat_phrase(&["each", "of", "those"])
+                && let Ok(flt) = try_parse(ts, parse_object_filter)
+            {
+                Some(flt)
+            } else {
+                ts.restore(ecp);
+                None
+            }
+        };
         let subject = if ts.eat_phrase(&["that", "spell", "or", "ability"]) {
+            SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatObject)
+        } else if each_of_those.is_some()
+            || ts.eat_phrase(&["the", "spell", "countered", "this", "way"])
+        {
             SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatSpell)
         } else {
             parse_subject_ref(ts)?
         };
         let count = if ts.eat_word("twice") {
             ValueExpr::Const(2)
+        } else if ts.eat_phrase(&["an", "additional", "time"]) {
+            ValueExpr::Const(1)
+        } else if ts.eat_phrase(&["once", "plus", "an", "additional", "time"])
+            && let Some(fe) = opt(ts, parse_for_each_expr)
+        {
+            ValueExpr::Add(Box::new(ValueExpr::Const(1)), Box::new(fe))
         } else {
             let ncp = ts.checkpoint();
             let v_opt = if let Some(n) = ts.next_number(false) {
@@ -1004,31 +1428,55 @@ pub(super) fn parse_player_verb_frame(
             }
         };
         let exceptions = crate::v2::clause::tokens::parse_copy_exceptions(ts);
-        let mut out = vec![Effect::CopyObject {
+        let copy_eff = Effect::CopyObject {
             actor,
             subject,
             count,
             modifiers: EntryModifiers::default(),
             exceptions,
-        }];
+        };
+        let mut out = if let Some(mut flt) = each_of_those {
+            let pred = if flt.any_spell {
+                crate::v2::ir::FilterPredicate::AffectedByPriorAction(
+                    crate::v2::ir::PriorActionKind::CastThisWay,
+                )
+            } else {
+                crate::v2::ir::FilterPredicate::AmongPriorCards
+            };
+            flt.predicates.push(pred);
+            vec![Effect::ForEach {
+                over: ForEachDomain::Object(Box::new(flt)),
+                body: vec![copy_eff],
+            }]
+        } else {
+            vec![copy_eff]
+        };
         // Optional trailing `[,] and [you] may choose new targets for the copy/copies`
         {
             let rcp = ts.checkpoint();
             let _ = ts.eat_comma();
             if ts.eat_word("and") {
                 let _ = ts.eat_word("you");
-                if ts.eat_any_phrase(&[
+                let copy_anaph = if ts.eat_any_phrase(&[
                     &["may", "choose", "new", "targets", "for", "the", "copy"],
-                    &["may", "choose", "new", "targets", "for", "the", "copies"],
+                    &["may", "choose", "a", "new", "target", "for", "the", "copy"],
                 ]) {
+                    Some(crate::v2::ir::AnaphoraRef::TheCopy)
+                } else if ts
+                    .eat_phrase(&["may", "choose", "new", "targets", "for", "the", "copies"])
+                {
+                    Some(crate::v2::ir::AnaphoraRef::TheCopies)
+                } else {
+                    None
+                };
+                if let Some(anaph) = copy_anaph {
+                    let _ = ts.eat_any_phrase(&[&["they", "control"], &["you", "control"]]);
                     out.push(Effect::Optional {
                         actor,
                         body: vec![mutate_player(
                             actor,
                             PlayerMutation::Retarget {
-                                subject: Box::new(SubjectRef::Anaphora(
-                                    crate::v2::ir::AnaphoraRef::ThatSpell,
-                                )),
+                                subject: Box::new(SubjectRef::Anaphora(anaph)),
                                 new_target: None,
                             },
                             Duration::Instant,
@@ -1051,17 +1499,51 @@ pub(super) fn parse_player_verb_frame(
     ]) {
         let subject = parse_subject_ref(ts)?;
         if ts.eat_phrase(&["by", "replacing", "all", "instances", "of"]) {
-            let kind = if ts.eat_phrase(&["one", "color", "word", "with", "another"]) {
-                CharacteristicKind::Color
+            let mut kinds = Vec::new();
+            if ts.eat_phrase(&["one", "color", "word", "with", "another"]) {
+                kinds.push(CharacteristicKind::ColorWord);
+                if ts.eat_phrase(&["or", "one", "basic", "land", "type", "with", "another"]) {
+                    kinds.push(CharacteristicKind::BasicLandType);
+                }
             } else if ts.eat_phrase(&["one", "basic", "land", "type", "with", "another"]) {
-                CharacteristicKind::BasicLandType
-            } else if ts.eat_phrase(&["one", "creature", "type", "with", "another"]) {
-                CharacteristicKind::CreatureType
+                kinds.push(CharacteristicKind::BasicLandType);
+            } else if ts.eat_phrase(&["one", "creature", "type", "with"]) {
+                if ts.eat_word("another") {
+                    kinds.push(CharacteristicKind::CreatureType);
+                } else if let Some(w) = ts.peek_word()
+                    && ts.vocab.lookup_subtype(&w.to_ascii_lowercase()).is_some()
+                {
+                    ts.next_word();
+                    kinds.push(CharacteristicKind::CreatureType);
+                } else {
+                    return Err(ts.err("expected creature type replacement target"));
+                }
             } else {
                 return Err(ts.err("expected text-change characteristic kind"));
-            };
+            }
             let _ = ts.eat_phrase(&["of", "your", "choice"]);
             let duration = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
+            if kinds.len() == 2 {
+                let branches = kinds
+                    .into_iter()
+                    .map(|k| {
+                        vec![mutate_obj(
+                            subject.clone(),
+                            ObjectMutation::ChangeText(k),
+                            duration.clone(),
+                        )]
+                    })
+                    .collect();
+                return Ok((
+                    vec![prompt_choice(actor, ChoiceKind::ChooseBranch(branches))],
+                    (),
+                ));
+            }
+            let kind = if kinds[0] == CharacteristicKind::ColorWord {
+                CharacteristicKind::Color
+            } else {
+                kinds[0]
+            };
             return Ok((
                 vec![mutate_obj(
                     subject,
@@ -1073,7 +1555,50 @@ pub(super) fn parse_player_verb_frame(
         }
     }
 
-    // 3f2. `change(s) [the | a | any] target(s) of <subj> [to <new_tgt>]`
+    // 3f2. `change(s) [the | a | any | that spell's | its] target(s) [of <subj>] [to <new_tgt>] [if able]`
+    if ts.eat_any_phrase(&[
+        &["change", "that", "spell's", "target"],
+        &["changes", "that", "spell's", "target"],
+        &["change", "that", "spell's", "targets"],
+        &["change", "its", "target"],
+        &["change", "its", "targets"],
+    ]) {
+        let new_target = if ts.eat_word("to") {
+            Some(Box::new(parse_subject_ref(ts)?))
+        } else {
+            None
+        };
+        let _ = ts.eat_phrase(&["if", "able"]);
+        return Ok((
+            vec![mutate_player(
+                actor,
+                PlayerMutation::Retarget {
+                    subject: Box::new(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatSpell)),
+                    new_target,
+                },
+                Duration::Instant,
+            )],
+            (),
+        ));
+    }
+    if ts.eat_any_phrase(&[
+        &["change", "the", "target", "to"],
+        &["changes", "the", "target", "to"],
+    ]) {
+        let new_target = parse_subject_ref(ts)?;
+        let _ = ts.eat_phrase(&["if", "able"]);
+        return Ok((
+            vec![mutate_player(
+                actor,
+                PlayerMutation::Retarget {
+                    subject: Box::new(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatSpell)),
+                    new_target: Some(Box::new(new_target)),
+                },
+                Duration::Instant,
+            )],
+            (),
+        ));
+    }
     if ts.eat_any_phrase(&[
         &["change", "the", "target", "of"],
         &["changes", "the", "target", "of"],
@@ -1116,16 +1641,36 @@ pub(super) fn parse_player_verb_frame(
             (),
         ));
     }
-    if ts.eat_any_word(&["take", "takes"]) && ts.eat_phrase(&["an", "extra", "turn"]) {
-        let _ = ts.eat_phrase(&["after", "this", "one"]);
-        return Ok((
-            vec![player_action(
-                actor,
-                PlayerActionKind::ExtraTurn,
-                Duration::Instant,
-            )],
-            (),
-        ));
+    if ts.eat_any_word(&["take", "takes"]) {
+        if ts.eat_phrase(&["an", "extra", "turn"]) {
+            let _ = ts.eat_phrase(&["after", "this", "one"]);
+            return Ok((
+                vec![player_action(
+                    actor,
+                    PlayerActionKind::ExtraTurn,
+                    Duration::Instant,
+                )],
+                (),
+            ));
+        }
+        let xcp = ts.checkpoint();
+        if let Ok(cnt) = try_parse(ts, parse_value_expr)
+            && ts.eat_phrase(&["extra", "turns"])
+        {
+            let _ = ts.eat_phrase(&["after", "this", "one"]);
+            return Ok((
+                vec![Effect::ForEach {
+                    over: ForEachDomain::Count(cnt),
+                    body: vec![player_action(
+                        actor,
+                        PlayerActionKind::ExtraTurn,
+                        Duration::Instant,
+                    )],
+                }],
+                (),
+            ));
+        }
+        ts.restore(xcp);
     }
 
     // 3i. `double(s) the number of [<kind>] counters on <subj>` OR `double(s) <subj>'s power [and toughness] [<val> times] [until end of turn]`
@@ -1428,6 +1973,21 @@ pub(super) fn parse_player_verb_frame(
             Cost::PayAnyAmountMana
         } else if ts.eat_phrase(&["any", "amount", "of", "life"]) {
             Cost::PayAnyAmountLife
+        } else if ts.eat_any_phrase(&[
+            &["half", "their", "life", "total"],
+            &["half", "your", "life", "total"],
+            &["half", "their", "life"],
+            &["half", "your", "life"],
+        ]) {
+            let rounding = eat_rounding(ts, crate::ast::Rounding::Up);
+            Cost::PayLife(ValueExpr::Div {
+                expr: Box::new(ValueExpr::PlayerStat {
+                    player: actor,
+                    stat: crate::ast::PlayerStatKind::LifeTotal,
+                }),
+                denom: 2,
+                rounding,
+            })
         } else if ts.eat_any_phrase(&[&["any", "amount", "of"], &["one", "or", "more"]])
             && is_energy(ts)
         {
@@ -1454,12 +2014,59 @@ pub(super) fn parse_player_verb_frame(
                 return Err(ts.err("expected `life`, energy, or mana after `pay`"));
             }
         };
+        let mut cost = cost;
+        loop {
+            let ocp = ts.checkpoint();
+            let had_comma = ts.eat_comma();
+            let had_or = ts.eat_word("or");
+            if had_comma || had_or {
+                let alt = if let Some(mc2) = ts.eat_mana_cost() {
+                    Some(Cost::Mana(mc2))
+                } else if had_or && let Ok(amt2) = try_parse(ts, parse_value_expr) {
+                    if ts.eat_word("life") {
+                        Some(Cost::PayLife(amt2))
+                    } else if is_energy(ts) {
+                        ts.next_tok();
+                        Some(Cost::PayEnergy(amt2))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                if let Some(c2) = alt {
+                    cost = Cost::Or(Box::new(cost), Box::new(c2));
+                    continue;
+                }
+            }
+            ts.restore(ocp);
+            break;
+        }
+        let up_to_times = {
+            let tcp = ts.checkpoint();
+            if ts.eat_phrase(&["up", "to"])
+                && let Ok(n) = try_parse(ts, parse_value_expr)
+                && ts.eat_word("times")
+            {
+                Some(n)
+            } else {
+                ts.restore(tcp);
+                None
+            }
+        };
         let _ = ts.eat_phrase(&["any", "number", "of", "times"]);
-        let mut out = vec![mutate_player(
-            actor,
-            PlayerMutation::PayCost(cost),
-            Duration::Instant,
-        )];
+        let pay_eff = mutate_player(actor, PlayerMutation::PayCost(cost), Duration::Instant);
+        let mut out = if let Some(n) = up_to_times {
+            vec![Effect::ForEach {
+                over: crate::v2::ir::ForEachDomain::Count(n),
+                body: vec![Effect::Optional {
+                    actor,
+                    body: vec![pay_eff],
+                }],
+            }]
+        } else {
+            vec![pay_eff]
+        };
         // Support compound `pay {M} and <N> life`
         {
             let acp = ts.checkpoint();
@@ -1597,7 +2204,7 @@ pub(super) fn parse_player_verb_frame(
         }
         let base = parse_value_expr(ts)?;
         if ts.eat_word("life") {
-            let amount = if let Some(fe) = opt(ts, parse_for_each_expr) {
+            let mut amount = if let Some(fe) = opt(ts, parse_for_each_expr) {
                 if base == ValueExpr::Const(1) {
                     fe
                 } else {
@@ -1606,14 +2213,68 @@ pub(super) fn parse_player_verb_frame(
             } else {
                 base
             };
-            return Ok((
-                vec![Effect::AdjustLife {
-                    player: actor,
-                    amount,
-                    op,
-                }],
-                (),
-            ));
+            // Optional `plus [an additional] <val2> life [for each <expr>]` (`Devouring Greed`, `Taste of Paradise`)
+            {
+                let pcp = ts.checkpoint();
+                if ts.eat_word("plus") {
+                    let _ = ts.eat_phrase(&["an", "additional"]);
+                    if let Ok(extra_base) = try_parse(ts, parse_value_expr)
+                        && ts.eat_word("life")
+                    {
+                        let extra = if let Some(fe) = opt(ts, parse_for_each_expr) {
+                            if extra_base == ValueExpr::Const(1) {
+                                fe
+                            } else {
+                                ValueExpr::Mul(Box::new(extra_base), Box::new(fe))
+                            }
+                        } else {
+                            extra_base
+                        };
+                        amount = ValueExpr::Add(Box::new(amount), Box::new(extra));
+                    } else {
+                        ts.restore(pcp);
+                    }
+                }
+            }
+            let first_eff = Effect::AdjustLife {
+                player: actor,
+                amount,
+                op,
+            };
+            // Optional chained `if <c1> and <val2> life if <c2>` (`Dawnglow Infusion`)
+            {
+                let icp = ts.checkpoint();
+                if ts.eat_word("if")
+                    && let Ok(c1) = try_parse(ts, crate::v2::condition::parse_condition)
+                    && ts.eat_word("and")
+                    && let Ok(v2) = try_parse(ts, parse_value_expr)
+                    && ts.eat_word("life")
+                    && ts.eat_word("if")
+                    && let Ok(c2) = try_parse(ts, crate::v2::condition::parse_condition)
+                {
+                    return Ok((
+                        vec![
+                            Effect::BranchCondition {
+                                condition: c1,
+                                then_body: vec![first_eff],
+                                else_body: Vec::new(),
+                            },
+                            Effect::BranchCondition {
+                                condition: c2,
+                                then_body: vec![Effect::AdjustLife {
+                                    player: actor,
+                                    amount: v2,
+                                    op,
+                                }],
+                                else_body: Vec::new(),
+                            },
+                        ],
+                        (),
+                    ));
+                }
+                ts.restore(icp);
+            }
+            return Ok((vec![first_eff], ()));
         }
         return Err(ts.err("expected `life` after gain/lose"));
     }
@@ -1628,7 +2289,13 @@ pub(super) fn parse_player_verb_frame(
             return res;
         }
         if ts.eat_any_phrase(&[&["new", "targets", "for"], &["a", "new", "target", "for"]]) {
-            let subj = parse_subject_ref(ts)?;
+            let mut subj = parse_subject_ref(ts)?;
+            if ts.eat_any_phrase(&[&["or", "ability"], &["or", "abilities"]]) {
+                subj = SubjectRef::Compound(vec![
+                    subj,
+                    SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatObject),
+                ]);
+            }
             return Ok((
                 vec![mutate_player(
                     actor,
@@ -1715,6 +2382,19 @@ pub(super) fn parse_player_verb_frame(
             }
             return choose_char(CharacteristicKind::Color);
         }
+        {
+            let nb_cp = ts.checkpoint();
+            if ts.eat_phrase(&["a", "card", "name"])
+                && ts.eat_phrase(&["other", "than"])
+                && let Ok(excl) = try_parse(ts, parse_object_filter)
+                && (excl.required_supertypes.0 & crate::ast::SupertypeMask::BASIC.0) != 0
+                && (excl.any_types.0 & crate::ast::CardTypeMask::LAND.0) != 0
+                && ts.eat_word("name")
+            {
+                return choose_char(CharacteristicKind::NonbasicLandCardName);
+            }
+            ts.restore(nb_cp);
+        }
         if ts.eat_phrase(&["a", "nonland", "card", "name"])
             || (ts.eat_phrase(&["a", "noncreature"]) && {
                 let _ = ts.eat_comma();
@@ -1731,7 +2411,60 @@ pub(super) fn parse_player_verb_frame(
         if ts.eat_phrase(&["a", "basic", "land", "type"]) {
             return choose_char(CharacteristicKind::BasicLandType);
         }
+        if ts.eat_phrase(&["a", "land", "type"]) {
+            return choose_char(CharacteristicKind::LandType);
+        }
+        {
+            let mcp = ts.checkpoint();
+            let modal_cnt = if ts.eat_word("both") {
+                Some(crate::v2::ir::ChoiceCount::Exact(2))
+            } else if ts.eat_phrase(&["one", "or", "both"]) {
+                Some(crate::v2::ir::ChoiceCount::OneOrBoth)
+            } else if ts.eat_phrase(&["one", "or", "more"]) {
+                Some(crate::v2::ir::ChoiceCount::OneOrMore)
+            } else if ts.eat_phrase(&["all", "three"]) {
+                Some(crate::v2::ir::ChoiceCount::Exact(3))
+            } else if ts.eat_phrase(&["all", "four"]) {
+                Some(crate::v2::ir::ChoiceCount::Exact(4))
+            } else if ts.eat_phrase(&["any", "number"]) {
+                Some(crate::v2::ir::ChoiceCount::AnyNumber)
+            } else {
+                None
+            };
+            if let Some(count) = modal_cnt
+                && (ts.is_eof()
+                    || ts
+                        .peek_word()
+                        .is_some_and(|w| w.eq_ignore_ascii_case("instead")))
+            {
+                return Ok((
+                    vec![prompt_choice(
+                        actor,
+                        ChoiceKind::Modal {
+                            count,
+                            modes: Vec::new(),
+                        },
+                    )],
+                    (),
+                ));
+            }
+            ts.restore(mcp);
+        }
         let subj = parse_subject_ref(ts)?;
+        let subj = if let Some(fe) = opt(ts, parse_for_each_expr) {
+            match subj {
+                SubjectRef::Group(f)
+                | SubjectRef::Counted { filter: f, .. }
+                | SubjectRef::All(f)
+                | SubjectRef::Each(f) => SubjectRef::Counted {
+                    filter: f,
+                    count: exact_count(fe),
+                },
+                other => other,
+            }
+        } else {
+            subj
+        };
         let _ = ts.eat_phrase(&["at", "random"]);
         return Ok((
             vec![prompt_choice(actor, ChoiceKind::ChooseObject(subj))],
@@ -1762,6 +2495,7 @@ pub(super) fn parse_player_verb_frame(
         ));
     }
     if ts.eat_any_word(&["untap", "untaps"]) {
+        let compound_action = try_eat_and_object_state_verb(ts);
         let first = parse_subject_ref(ts)?;
         let subject = {
             let ucp = ts.checkpoint();
@@ -1779,21 +2513,36 @@ pub(super) fn parse_player_verb_frame(
                 first
             }
         };
-        return Ok((
-            vec![mutate_obj(
+        let mut out = vec![mutate_obj(
+            subject.clone(),
+            ObjectMutation::Untap,
+            Duration::Instant,
+        )];
+        if let Some((action, dur)) = compound_action {
+            out.push(mutate_obj(
                 subject,
-                ObjectMutation::Untap,
-                Duration::Instant,
-            )],
-            (),
-        ));
+                ObjectMutation::StateAction(action),
+                dur,
+            ));
+        }
+        return Ok((out, ()));
     }
     if ts.eat_any_word(&["tap", "taps"]) {
+        let compound_action = try_eat_and_object_state_verb(ts);
         let subject = parse_subject_ref(ts)?;
-        return Ok((
-            vec![mutate_obj(subject, ObjectMutation::Tap, Duration::Instant)],
-            (),
-        ));
+        let mut out = vec![mutate_obj(
+            subject.clone(),
+            ObjectMutation::Tap,
+            Duration::Instant,
+        )];
+        if let Some((action, dur)) = compound_action {
+            out.push(mutate_obj(
+                subject,
+                ObjectMutation::StateAction(action),
+                dur,
+            ));
+        }
+        return Ok((out, ()));
     }
 
     // 23. `turn(s) face up <subj>` / `turn(s) <subj> face up|down`
@@ -1864,14 +2613,54 @@ pub(super) fn parse_player_verb_frame(
                             },
                             scale,
                         }
+                    } else if ts.eat_word("twice")
+                        && let Some(mc) = ts.eat_mana_cost()
+                    {
+                        Cost::ScaledMana {
+                            base: mc,
+                            scale: ValueExpr::Const(2),
+                        }
                     } else {
                         let base_cost = parse_cost_atom(ts)?;
                         match base_cost {
                             Cost::Mana(mc) => {
-                                if let Some(scale) = opt(ts, parse_for_each_expr) {
-                                    Cost::ScaledMana { base: mc, scale }
+                                let pcp = ts.checkpoint();
+                                if ts.eat_phrase(&["plus", "an", "additional"])
+                                    && let Some(add_mc) = ts.eat_mana_cost()
+                                    && let Some(fe) = opt(ts, parse_for_each_expr)
+                                {
+                                    let base_n = match mc.symbols.as_slice() {
+                                        [ManaSymbol::Generic(n)] => i32::from(*n),
+                                        _ => 1,
+                                    };
+                                    let add_n = match add_mc.symbols.as_slice() {
+                                        [ManaSymbol::Generic(n)] => i32::from(*n),
+                                        _ => 1,
+                                    };
+                                    let extra = if add_n == 1 {
+                                        fe
+                                    } else {
+                                        ValueExpr::Mul(
+                                            Box::new(ValueExpr::Const(add_n)),
+                                            Box::new(fe),
+                                        )
+                                    };
+                                    Cost::ScaledMana {
+                                        base: crate::v2::ir::ManaCost {
+                                            symbols: vec![ManaSymbol::Generic(1)],
+                                        },
+                                        scale: ValueExpr::Add(
+                                            Box::new(ValueExpr::Const(base_n)),
+                                            Box::new(extra),
+                                        ),
+                                    }
                                 } else {
-                                    Cost::Mana(mc)
+                                    ts.restore(pcp);
+                                    if let Some(scale) = opt(ts, parse_for_each_expr) {
+                                        Cost::ScaledMana { base: mc, scale }
+                                    } else {
+                                        Cost::Mana(mc)
+                                    }
                                 }
                             }
                             other => other,
@@ -1974,11 +2763,55 @@ pub(super) fn parse_player_verb_frame(
         ));
     }
     if ts.eat_any_word(&["attach", "attaches"]) {
-        let subject = parse_subject_ref(ts)?;
+        let subject = {
+            let acp = ts.checkpoint();
+            if ts.eat_word("all")
+                && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+                && ts.eat_word("enchanting")
+                && let Ok(enchanted_host) = try_parse(ts, parse_subject_ref)
+            {
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::AttachedTo(Box::new(
+                        enchanted_host,
+                    )));
+                SubjectRef::All(Box::new(flt))
+            } else {
+                ts.restore(acp);
+                parse_subject_ref(ts)?
+            }
+        };
         if !ts.eat_word("to") {
             return Err(ts.err("expected `to` in attach clause"));
         }
-        let host = parse_subject_ref(ts)?;
+        let host = if ts.eat_any_phrase(&[
+            &["another", "one", "of", "your", "opponents"],
+            &["one", "of", "your", "opponents"],
+        ]) {
+            let _ = ts.eat_phrase(&["chosen", "at", "random"]);
+            SubjectRef::Player(PlayerRef::AnyOpponent)
+        } else if ts.eat_phrase(&["the", "amassed", "army"]) {
+            SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatCreature)
+        } else {
+            let hcp = ts.checkpoint();
+            if ts.eat_word("another")
+                && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+                && ts.eat_phrase(&["with", "the", "same", "controller"])
+            {
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::SameController);
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::Exclude(Box::new(
+                        SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatPermanent),
+                    )));
+                SubjectRef::Counted {
+                    filter: Box::new(flt),
+                    count: exact_count(ValueExpr::Const(1)),
+                }
+            } else {
+                ts.restore(hcp);
+                parse_subject_ref(ts)?
+            }
+        };
         return Ok((
             vec![mutate_obj(
                 subject,
@@ -2040,6 +2873,14 @@ pub(super) fn parse_player_verb_frame(
         }
         let _ = ts.eat_word("among");
         let subject = parse_subject_ref(ts)?;
+        let count = if let Some(fe) = opt(ts, parse_for_each_expr) {
+            match count {
+                Some(ValueExpr::Const(1)) | None => Some(fe),
+                Some(base) => Some(ValueExpr::Mul(Box::new(base), Box::new(fe))),
+            }
+        } else {
+            count
+        };
         return Ok((
             vec![mutate_obj(
                 subject,
@@ -2091,4 +2932,66 @@ pub(super) fn parse_player_verb_frame(
     }
 
     Err(ts.err("expected player verb frame"))
+}
+
+/// Parse `<other>'s power and toughness` (handling `its`, `~'s`, `that creature's`, `that permanent's`,
+/// or `<subj> 's`), returning `<other>`.
+pub(super) fn try_parse_possessive_pt_owner(ts: &mut TokenStream<'_>) -> Option<SubjectRef> {
+    let cp = ts.checkpoint();
+    let owner = if ts.eat_word("its") {
+        Some(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It))
+    } else if ts.eat_tilde() && ts.eat_word("'s") {
+        Some(SubjectRef::SelfObject)
+    } else if ts.eat_phrase(&["that", "creature's"]) {
+        Some(SubjectRef::Anaphora(
+            crate::v2::ir::AnaphoraRef::ThatCreature,
+        ))
+    } else if ts.eat_phrase(&["that", "permanent's"]) {
+        Some(SubjectRef::Anaphora(
+            crate::v2::ir::AnaphoraRef::ThatPermanent,
+        ))
+    } else if ts.eat_phrase(&["the", "chosen", "creature's"]) {
+        Some(SubjectRef::Anaphora(
+            crate::v2::ir::AnaphoraRef::ThatCreature,
+        ))
+    } else if let Ok(s) = try_parse(ts, parse_subject_ref)
+        && ts.eat_word("'s")
+    {
+        Some(s)
+    } else {
+        None
+    };
+    if let Some(subj) = owner
+        && ts.eat_phrase(&["power", "and", "toughness"])
+    {
+        return Some(subj);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn try_eat_and_object_state_verb(
+    ts: &mut TokenStream<'_>,
+) -> Option<(ObjectStateAction, Duration)> {
+    let cp = ts.checkpoint();
+    if ts.eat_word("and") {
+        let res = if ts.eat_any_word(&["goad", "goads"]) {
+            Some((ObjectStateAction::Goad, Duration::UntilYourNextTurn))
+        } else if ts.eat_any_word(&["suspect", "suspects"]) {
+            Some((ObjectStateAction::Suspect, Duration::Permanent))
+        } else if ts.eat_any_word(&["detain", "detains"]) {
+            Some((ObjectStateAction::Detain, Duration::UntilYourNextTurn))
+        } else if ts.eat_any_word(&["exert", "exerts"]) {
+            Some((ObjectStateAction::Exert, Duration::Instant))
+        } else if ts.eat_any_word(&["transform", "transforms"]) {
+            Some((ObjectStateAction::Transform, Duration::Instant))
+        } else {
+            None
+        };
+        if res.is_some() {
+            return res;
+        }
+    }
+    ts.restore(cp);
+    None
 }

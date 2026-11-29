@@ -337,6 +337,8 @@ pub struct CastManaSummary {
     /// Whether an optional additional cost (kicker, bargain, buyback, entwine, etc.) was paid when casting.
     pub additional_cost_paid: bool,
     pub squad_count: u8,
+    /// Indices of printed kicker costs that were paid at least once when casting this spell.
+    pub kicker_indices_paid: BTreeSet<usize>,
 }
 impl Default for CastManaSummary {
     fn default() -> Self {
@@ -358,6 +360,7 @@ impl Default for CastManaSummary {
             paid_alternative: false,
             additional_cost_paid: false,
             squad_count: 0,
+            kicker_indices_paid: BTreeSet::new(),
         }
     }
 }
@@ -853,12 +856,21 @@ pub enum CounterManaYield {
 }
 
 /// Color-domain mana production modes derived from game state or recipient choice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpecialColorYield {
     /// Add one mana of a color in the activating player's commander color identity.
     CommanderColorIdentity,
     /// Add one mana of any color a land an opponent controls could produce (CR 106.7).
     OpponentsLandColors,
+    /// Add one mana of any color among battlefield permanents matching `selector`.
+    ColorsAmong(Box<PermanentSelector>),
+    /// Add one mana of any color among cards exiled with this source permanent.
+    ExiledWithSource,
+    /// Add `amount` mana in any combination of the given colored mana types.
+    ColorCombination {
+        amount: u8,
+        colors: BTreeSet<ManaType>,
+    },
     /// Add the fixed color or the color selected as this permanent entered.
     EntryChosenColor { fixed: ManaType },
     /// Tap, choose a player, and that player chooses one color for their mana.
@@ -1099,7 +1111,12 @@ impl ManaOutput {
             Self::SpecialColor(yield_kind) => match yield_kind {
                 SpecialColorYield::CommanderColorIdentity
                 | SpecialColorYield::OpponentsLandColors
+                | SpecialColorYield::ExiledWithSource
                 | SpecialColorYield::ChosenPlayerColor => true,
+                SpecialColorYield::ColorsAmong(selector) => selector.validate(vocabulary).is_ok(),
+                SpecialColorYield::ColorCombination { amount, colors } => {
+                    *amount > 0 && !colors.is_empty() && !colors.contains(&ManaType::Colourless)
+                }
                 SpecialColorYield::EntryChosenColor { fixed } => *fixed != ManaType::Colourless,
                 SpecialColorYield::HybridFilter { colors } => {
                     colors[0] != colors[1] && !colors.contains(&ManaType::Colourless)

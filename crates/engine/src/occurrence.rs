@@ -601,7 +601,10 @@ pub enum TriggerRelated {
     LibraryAction(crate::effects::LibraryAction),
     /// Own the complete causing spell, not a later lookup or a printed-name alias.
     SpellCast(Box<CastOccurrence>),
-    SpellCopied(StackEntryId),
+    SpellCopied {
+        entry: StackEntryId,
+        card_types: BTreeSet<CardType>,
+    },
     AbilityForCopy(std::sync::Arc<crate::effects::CapturedAbilityCopy>),
     TokenCreated {
         creator: SeatId,
@@ -2198,6 +2201,7 @@ struct DelayedEventTrigger {
     body: ExecutableBody,
     expires: crate::characteristics::ResolvedDuration,
     once: bool,
+    bound_target: Option<ObjectId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2568,6 +2572,7 @@ impl TriggerState {
             },
         });
     }
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn delay_event_trigger(
         &mut self,
         source: SupportedAppearance,
@@ -2576,6 +2581,7 @@ impl TriggerState {
         body: ExecutableBody,
         expires: crate::characteristics::ResolvedDuration,
         once: bool,
+        bound_target: Option<ObjectId>,
     ) {
         self.delayed_event_triggers.push(DelayedEventTrigger {
             source,
@@ -2584,6 +2590,7 @@ impl TriggerState {
             body,
             expires,
             once,
+            bound_target,
         });
     }
     pub(crate) fn expire_delayed_event_triggers_at_cleanup(&mut self, active: SeatId, turn: u64) {
@@ -3166,6 +3173,9 @@ impl TriggerState {
                         after,
                         &mut members,
                     )?;
+                }
+                if let Some(bound_id) = delay.bound_target {
+                    members.retain(|m| m.subject_object_id() == Some(bound_id));
                 }
                 let fired = !members.is_empty();
                 if fired {
@@ -4071,6 +4081,9 @@ fn additional_trigger_count(
         TriggerEvent::PlayerAction {
             action: PlayerTriggerAction::Sacrificed(_),
             ..
+        } | TriggerEvent::ScopedPlayerAction {
+            action: PlayerTriggerAction::Sacrificed(_),
+            ..
         }
     );
     let is_creature_death = !is_sacrifice_trigger
@@ -4083,12 +4096,117 @@ fn additional_trigger_count(
                         && matches!(after.object.zone(), ObjectZone::Graveyard(_))
             )
         });
-    fn check_ev(
-        ev: &TriggerMultiplierEvent,
-        causes: &TriggerCauseSet,
-        cut: &RulesView<'_>,
+    fn controller_filter_matches(
+        cf: crate::program::ControllerFilter,
+        candidate: Option<SeatId>,
+        owner: Option<SeatId>,
+        controller: SeatId,
+    ) -> bool {
+        match cf {
+            crate::program::ControllerFilter::Any => true,
+            crate::program::ControllerFilter::You => candidate == Some(controller),
+            crate::program::ControllerFilter::Opponent
+            | crate::program::ControllerFilter::NotYou => {
+                candidate.is_some_and(|seat| seat != controller)
+            }
+            crate::program::ControllerFilter::OwnerYou => owner == Some(controller),
+            crate::program::ControllerFilter::OwnerOpponent => {
+                owner.is_some_and(|seat| seat != controller)
+            }
+            crate::program::ControllerFilter::Player(seat) => candidate == Some(seat),
+            crate::program::ControllerFilter::RelatedPlayer
+            | crate::program::ControllerFilter::TargetPlayer
+            | crate::program::ControllerFilter::TargetOpponent
+            | crate::program::ControllerFilter::ActivePlayer
+            | crate::program::ControllerFilter::DefendingPlayer
+            | crate::program::ControllerFilter::FirstTargetController => false,
+        }
+    }
+    fn matches_multiplier_object(
+        filter: ObjectFilter,
+        mult_source: Option<ObjectId>,
+        controller: SeatId,
+        view: &crate::characteristics::ObjectCharacteristics,
     ) -> bool {
         let excluded = BTreeSet::new();
+        let mv_fn = || Some(view.defined.mana_value.clone());
+        let clause_ok = |c: crate::program::ObjectClause| -> bool {
+            let source_ok = match c.source_relation {
+                crate::program::SourceRelation::Any => true,
+                crate::program::SourceRelation::SelfObject => mult_source == Some(view.object),
+                crate::program::SourceRelation::OtherThanAbilitySource
+                | crate::program::SourceRelation::OtherThanTriggerSource => {
+                    mult_source != Some(view.object)
+                }
+                crate::program::SourceRelation::OtherThanBound(id) => view.object != id,
+                _ => false,
+            };
+            if !source_ok {
+                return false;
+            }
+            if !controller_filter_matches(
+                c.controller,
+                view.controller,
+                Some(view.owner),
+                controller,
+            ) {
+                return false;
+            }
+            let owner_ok = match c.owner {
+                crate::program::ControllerFilter::Any => true,
+                crate::program::ControllerFilter::You
+                | crate::program::ControllerFilter::OwnerYou => view.owner == controller,
+                crate::program::ControllerFilter::Opponent
+                | crate::program::ControllerFilter::NotYou
+                | crate::program::ControllerFilter::OwnerOpponent => view.owner != controller,
+                crate::program::ControllerFilter::Player(seat) => view.owner == seat,
+                _ => false,
+            };
+            if !owner_ok {
+                return false;
+            }
+            c.matches_static_characteristics(view, &excluded, mv_fn)
+        };
+        match filter {
+            ObjectFilter::Clause(a) => clause_ok(a),
+            ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
+        }
+    }
+    fn matches_spell_caster(
+        filter: ObjectFilter,
+        caster: SeatId,
+        owner: Option<SeatId>,
+        controller: SeatId,
+    ) -> bool {
+        let clause_ok = |c: crate::program::ObjectClause| -> bool {
+            controller_filter_matches(c.controller, Some(caster), owner, controller)
+                && match c.owner {
+                    crate::program::ControllerFilter::Any => true,
+                    crate::program::ControllerFilter::You
+                    | crate::program::ControllerFilter::OwnerYou => owner == Some(controller),
+                    crate::program::ControllerFilter::Opponent
+                    | crate::program::ControllerFilter::NotYou
+                    | crate::program::ControllerFilter::OwnerOpponent => {
+                        owner.is_some_and(|seat| seat != controller)
+                    }
+                    crate::program::ControllerFilter::Player(seat) => owner == Some(seat),
+                    _ => false,
+                }
+        };
+        match filter {
+            ObjectFilter::Clause(a) => clause_ok(a),
+            ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
+        }
+    }
+    fn check_ev(
+        ev: &TriggerMultiplierEvent,
+        mult_source: Option<ObjectId>,
+        controller: SeatId,
+        causes: &TriggerCauseSet,
+        before: &RulesView<'_>,
+        after: &RulesView<'_>,
+        cut: &RulesView<'_>,
+    ) -> bool {
         match ev {
             TriggerMultiplierEvent::Any => true,
             TriggerMultiplierEvent::Enters(filter) => causes.members().iter().any(|m| {
@@ -4097,13 +4215,13 @@ fn additional_trigger_count(
                     TriggerRelated::ZoneChange { before: b, after: a }
                         if b.object.zone() != ObjectZone::Battlefield
                             && a.object.zone() == ObjectZone::Battlefield
-                            && cut.evaluated.get(a.object.id()).is_some_and(|view| {
-                                filter.matches_static_characteristics(
-                                    view,
-                                    &excluded,
-                                    || Some(view.defined.mana_value.clone()),
-                                )
-                            })
+                            && after
+                                .evaluated
+                                .get(a.object.id())
+                                .or_else(|| cut.evaluated.get(a.object.id()))
+                                .is_some_and(|view| {
+                                    matches_multiplier_object(*filter, mult_source, controller, view)
+                                })
                 )
             }),
             TriggerMultiplierEvent::Dies(filter) => causes.members().iter().any(|m| {
@@ -4112,13 +4230,13 @@ fn additional_trigger_count(
                     TriggerRelated::ZoneChange { before: b, after: a }
                         if b.object.zone() == ObjectZone::Battlefield
                             && matches!(a.object.zone(), ObjectZone::Graveyard(_))
-                            && cut.evaluated.get(b.object.id()).is_some_and(|view| {
-                                filter.matches_static_characteristics(
-                                    view,
-                                    &excluded,
-                                    || Some(view.defined.mana_value.clone()),
-                                )
-                            })
+                            && before
+                                .evaluated
+                                .get(b.object.id())
+                                .or_else(|| cut.evaluated.get(b.object.id()))
+                                .is_some_and(|view| {
+                                    matches_multiplier_object(*filter, mult_source, controller, view)
+                                })
                 )
             }),
             TriggerMultiplierEvent::LeavesBattlefield(filter) => causes.members().iter().any(|m| {
@@ -4127,13 +4245,13 @@ fn additional_trigger_count(
                     TriggerRelated::ZoneChange { before: b, after: a }
                         if b.object.zone() == ObjectZone::Battlefield
                             && a.object.zone() != ObjectZone::Battlefield
-                            && cut.evaluated.get(b.object.id()).is_some_and(|view| {
-                                filter.matches_static_characteristics(
-                                    view,
-                                    &excluded,
-                                    || Some(view.defined.mana_value.clone()),
-                                )
-                            })
+                            && before
+                                .evaluated
+                                .get(b.object.id())
+                                .or_else(|| cut.evaluated.get(b.object.id()))
+                                .is_some_and(|view| {
+                                    matches_multiplier_object(*filter, mult_source, controller, view)
+                                })
                 )
             }),
             TriggerMultiplierEvent::Attacks(filter) => causes.members().iter().any(|m| {
@@ -4144,38 +4262,98 @@ fn additional_trigger_count(
                     _ => Vec::new(),
                 };
                 attacker_ids.iter().any(|id| {
-                    cut.evaluated.get(*id).is_some_and(|view| {
-                        filter.matches_static_characteristics(view, &excluded, || {
-                            Some(view.defined.mana_value.clone())
+                    after
+                        .evaluated
+                        .get(*id)
+                        .or_else(|| cut.evaluated.get(*id))
+                        .is_some_and(|view| {
+                            matches_multiplier_object(*filter, mult_source, controller, view)
                         })
-                    })
                 })
             }),
             TriggerMultiplierEvent::SpellCastOrCopy(spell_filter) => {
                 causes.members().iter().any(|m| match &m.related {
                     TriggerRelated::SpellCast(cast) => {
-                        spell_filter.matches_spell_appearance(cast.spell())
+                        let owner = Some(cast.spell().object.owner());
+                        let zone_ok = match spell_filter.cast_zone {
+                            crate::program::SpellCastZoneFilter::Any => true,
+                            crate::program::SpellCastZoneFilter::OwnLibrary => {
+                                cast.cast_from_library == Some(controller)
+                            }
+                            crate::program::SpellCastZoneFilter::Graveyard => {
+                                cast.cast_from_graveyard
+                            }
+                            crate::program::SpellCastZoneFilter::Exile => cast.cast_from_exile,
+                            crate::program::SpellCastZoneFilter::Hand => cast.cast_from_hand,
+                            crate::program::SpellCastZoneFilter::NotOwnersHand => !cast
+                                .spell()
+                                .cast_origin
+                                .is_some_and(|(_, from_hand)| from_hand),
+                            crate::program::SpellCastZoneFilter::LinkedExile => false,
+                        };
+                        zone_ok
+                            && spell_filter.ordinal_this_turn.is_none()
+                            && spell_filter.target_shape == crate::program::SpellTargetShape::Any
+                            && spell_filter.special == crate::program::SpellSpecialFilter::None
+                            && matches_spell_caster(
+                                spell_filter.object,
+                                cast.controller(),
+                                owner,
+                                controller,
+                            )
+                            && spell_filter.matches_spell_appearance(cast.spell())
                     }
-                    TriggerRelated::SpellCopied(_) => true,
+                    TriggerRelated::SpellCopied { card_types, .. } => {
+                        m.related_player.is_some_and(|copier| {
+                            matches_spell_caster(spell_filter.object, copier, None, controller)
+                        }) && spell_filter.matches_card_types(card_types)
+                    }
                     _ => false,
                 })
             }
             TriggerMultiplierEvent::DealsDamage {
                 combat_only,
                 to_player_only,
-            } => causes.members().iter().any(|m| match &m.related {
-                TriggerRelated::CombatDamageToPlayer { .. }
-                | TriggerRelated::SubtypeCombatDamage { .. } => true,
-                TriggerRelated::CombatDamageToPlaneswalker { .. } => !*to_player_only,
-                TriggerRelated::DamageToOpponent { .. } => !*combat_only,
-                TriggerRelated::DamageDealtToPermanent { .. }
-                | TriggerRelated::AttachedCreatureDamaged { .. }
-                | TriggerRelated::DamageReceived { .. } => !*combat_only && !*to_player_only,
-                _ => false,
+                source_controller,
+            } => causes.members().iter().any(|m| {
+                let dealer_ctrl_ok = |dealer: ObjectId| -> bool {
+                    let view = after
+                        .evaluated
+                        .get(dealer)
+                        .or_else(|| before.evaluated.get(dealer))
+                        .or_else(|| cut.evaluated.get(dealer));
+                    controller_filter_matches(
+                        *source_controller,
+                        view.and_then(|v| v.controller),
+                        view.map(|v| v.owner),
+                        controller,
+                    )
+                };
+                match &m.related {
+                    TriggerRelated::CombatDamageToPlayer { source: dealer, .. }
+                    | TriggerRelated::SubtypeCombatDamage {
+                        creature: dealer, ..
+                    } => dealer_ctrl_ok(*dealer),
+                    TriggerRelated::CombatDamageToPlaneswalker { .. } => {
+                        !*to_player_only
+                            && *source_controller == crate::program::ControllerFilter::Any
+                    }
+                    TriggerRelated::DamageToOpponent { .. } => {
+                        !*combat_only && *source_controller == crate::program::ControllerFilter::Any
+                    }
+                    TriggerRelated::DamageDealtToPermanent { .. }
+                    | TriggerRelated::AttachedCreatureDamaged { .. }
+                    | TriggerRelated::DamageReceived { .. } => {
+                        !*combat_only
+                            && !*to_player_only
+                            && *source_controller == crate::program::ControllerFilter::Any
+                    }
+                    _ => false,
+                }
             }),
-            TriggerMultiplierEvent::AnyOf(items) => {
-                items.iter().any(|item| check_ev(item, causes, cut))
-            }
+            TriggerMultiplierEvent::AnyOf(items) => items
+                .iter()
+                .any(|item| check_ev(item, mult_source, controller, causes, before, after, cut)),
         }
     }
     let mut total = 0usize;
@@ -4231,7 +4409,15 @@ fn additional_trigger_count(
                     {
                         continue;
                     }
-                    if check_ev(&mult.event, causes, cut) {
+                    if check_ev(
+                        &mult.event,
+                        Some(permanent.object),
+                        controller,
+                        causes,
+                        before,
+                        after,
+                        cut,
+                    ) {
                         total = total.saturating_add(usize::from(mult.additional));
                     }
                 }
@@ -4272,7 +4458,7 @@ fn additional_trigger_count(
                 {
                     continue;
                 }
-                if check_ev(&mult.event, causes, cut) {
+                if check_ev(&mult.event, None, controller, causes, before, after, cut) {
                     total = total.saturating_add(usize::from(mult.additional));
                 }
             }

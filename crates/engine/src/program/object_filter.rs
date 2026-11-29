@@ -214,6 +214,12 @@ impl ColorMask {
         self.0 == 0
     }
 
+    /// Number of distinct colors set in this mask.
+    #[must_use]
+    pub const fn len(self) -> usize {
+        self.0.count_ones() as usize
+    }
+
     /// Whether this mask includes `color`.
     #[must_use]
     pub const fn contains(self, color: Color) -> bool {
@@ -716,6 +722,46 @@ pub enum DynamicStatAnchor {
     LastSacrificedManaValue,
     /// Number of objects moved by the immediately preceding instruction.
     LastMovedCount,
+    /// Number of cards in the candidate object's controller's (or owner's) graveyard.
+    ObjectControllerGraveyardCount,
+    /// Amount of damage dealt by the triggering event (combat or noncombat).
+    TriggeringDamage,
+    /// Numeric count recorded by the immediately preceding resolution action.
+    LastActionCount,
+    /// Greatest power among creatures controlled by the resolving controller.
+    ControllerGreatestCreaturePower,
+    /// Number of cards with `CardType` in the resolving controller's graveyard.
+    ControllerGraveyardTypeCount(CardType),
+    /// Mana value of the most recently sacrificed permanent plus one (Birthing Pod / Repurposing Bay).
+    LastSacrificedManaValuePlusOne,
+    /// Greatest power among attacking creatures controlled by the resolving controller.
+    ControllerGreatestAttackingPower,
+    /// Greatest mana value among Equipment attached to the ability source.
+    AttachedEquipmentGreatestManaValue,
+    /// Total number of counters among permanents controlled by the resolving controller.
+    ControllerTotalCounters,
+    /// Number of lands with `LandType` controlled by the resolving controller (e.g. Lay Down Arms).
+    ControllerLandSubtypeCount(LandType),
+    /// Number of distinct colors of mana spent to cast the resolving spell or permanent (Converge).
+    ColorsSpentToCast,
+    /// Amount of life gained by the resolving controller this turn.
+    ControllerLifeGainedThisTurn,
+    /// Amount of life lost by the resolving controller this turn.
+    ControllerLifeLostThisTurn,
+    /// Number of player counters of `CounterKind` on the resolving controller (e.g. experience).
+    ControllerPlayerCounters(crate::effects::CounterKind),
+    /// Total counters on the triggering object (at LKI or current battlefield state).
+    TriggerSubjectTotalCounters,
+    /// Mana value of the card revealed as an additional cost to cast the resolving spell.
+    RevealedCostCardManaValue,
+    /// Mana value of the most recently moved/discarded/exiled object in this resolution (`last_action_lki`).
+    LastMovedManaValue,
+    /// One plus the greatest mana value among other permanents controlled by the resolving controller.
+    ControllerGreatestOtherManaValuePlusOne,
+    /// Number of permanents of `CardType` controlled by the candidate object's controller (or owner).
+    ObjectControllerControlledCount(CardType),
+    /// Announced X plus one (e.g. Sidisi, Regent of the Mire).
+    ChosenXPlusOne,
 }
 
 impl DynamicStatAnchor {
@@ -749,6 +795,8 @@ pub enum SourceRelation {
     SelfObject,
     /// Matches only the permanent currently enchanted, equipped, or fortified by the source.
     AttachedToSelf,
+    /// Excludes the permanent currently enchanted, equipped, or fortified by the source.
+    OtherThanAttachedHost,
     /// Excludes the ability's own source permanent (checked against the ability source).
     OtherThanAbilitySource,
     /// Unbound trigger/ability source exclusion, materialized via [`ObjectFilter::with_ability_source`].
@@ -789,6 +837,8 @@ pub enum PowerFilter {
     AtMostControlledCreatureCount,
     /// Power OR toughness is at most `maximum`.
     PowerOrToughnessAtMost(u16),
+    /// Total power plus toughness is at most `maximum` (e.g. Cut Down).
+    TotalPtAtMost(u16),
 }
 
 /// Toughness bound on a creature.
@@ -868,6 +918,20 @@ pub enum CombatFilter {
     AttackingPlayer,
     /// Currently blocking the permanent to which the ability source is attached.
     BlockingAttachedHost,
+    /// Currently blocking the triggering creature.
+    BlockingTrigger,
+    /// Currently blocked by the triggering creature.
+    BlockedByTrigger,
+    /// Currently blocking or blocked by the triggering creature.
+    BlockingOrBlockedByTrigger,
+    /// Currently blocking the resolving target creature.
+    BlockingTarget,
+    /// Currently blocked by the resolving target creature.
+    BlockedByTarget,
+    /// Currently blocking or blocked by the resolving target creature.
+    BlockingOrBlockedByTarget,
+    /// Currently attacking the trigger's related player.
+    AttackingRelatedPlayer,
 }
 
 /// Compact bitflags for less-frequent object predicates.
@@ -1014,6 +1078,96 @@ impl ObjectFilterFlags {
     pub const ATTACHED_TO_SOURCE: Self = Self(1 << 73);
     /// Aura or Equipment currently attached to the resolving trigger's subject object.
     pub const ATTACHED_TO_TRIGGER: Self = Self(1 << 74);
+    /// Aura or Equipment currently attached to the permanent the ability source is attached to.
+    pub const ATTACHED_TO_HOST: Self = Self(1 << 75);
+    /// Aura or Equipment currently attached to a creature.
+    pub const ATTACHED_TO_CREATURE: Self = Self(1 << 76);
+    /// Aura or Equipment currently attached to a land.
+    pub const ATTACHED_TO_LAND: Self = Self(1 << 77);
+    /// Creature with the greatest power among creatures controlled by the same player (or in the same graveyard).
+    pub const GREATEST_POWER: Self = Self(1 << 78);
+    /// Creature with the least power among creatures controlled by the same player (or in the same graveyard).
+    pub const LEAST_POWER: Self = Self(1 << 79);
+    /// Creature with the greatest toughness among creatures controlled by the same player (or in the same graveyard).
+    pub const GREATEST_TOUGHNESS: Self = Self(1 << 80);
+    /// Permanent with the greatest mana value among matching permanents controlled by the same player (or in the same graveyard).
+    pub const GREATEST_MANA_VALUE: Self = Self(1 << 81);
+    /// Permanent that has no Aura attached to it.
+    pub const NOT_ENCHANTED: Self = Self(1 << 82);
+    /// Permanent that has no Equipment attached to it.
+    pub const NOT_EQUIPPED: Self = Self(1 << 83);
+    /// Permanent that does not have the creature subtype chosen as the ability source entered or during resolution.
+    pub const NOT_MATCHES_SOURCE_ENTRY_TYPE: Self = Self(1 << 84);
+    /// Aura or Equipment currently attached to the evaluating player.
+    pub const ATTACHED_TO_CONTROLLER: Self = Self(1 << 85);
+    /// Shares a name with a card in the evaluating controller's graveyard.
+    pub const SAME_NAME_AS_OWN_GRAVEYARD_CARD: Self = Self(1 << 86);
+    /// Shares a name with a card in the candidate object's controller's (or owner's) graveyard.
+    pub const SAME_NAME_AS_OBJECT_CONTROLLER_GRAVEYARD_CARD: Self = Self(1 << 87);
+    /// Shares a name with a permanent controlled by the evaluating controller.
+    pub const SAME_NAME_AS_CONTROLLED_PERMANENT: Self = Self(1 << 88);
+    /// Shares a name with a legendary permanent controlled by the evaluating controller.
+    pub const SAME_NAME_AS_CONTROLLED_LEGENDARY_PERMANENT: Self = Self(1 << 89);
+    /// Shares a name with any nontoken permanent on the battlefield.
+    pub const SAME_NAME_AS_ANY_NONTOKEN_PERMANENT: Self = Self(1 << 90);
+    /// Shares a name with a card exiled with (linked to) the ability source.
+    pub const SAME_NAME_AS_LINKED_EXILE: Self = Self(1 << 91);
+    /// Shares at least one creature type with a creature controlled by the evaluating controller.
+    pub const SHARES_CREATURE_TYPE_WITH_CONTROLLED_CREATURE: Self = Self(1 << 92);
+    /// Shares at least one creature type with the permanent the ability source is attached to.
+    pub const SHARES_CREATURE_TYPE_WITH_HOST: Self = Self(1 << 93);
+    /// Shares at least one color with a legendary creature controlled by the evaluating controller.
+    pub const SHARES_COLOR_WITH_CONTROLLED_LEGENDARY_CREATURE: Self = Self(1 << 94);
+    /// Does not share any land type with a land controlled by the evaluating controller.
+    pub const NO_SHARED_LAND_TYPE_WITH_CONTROLLED_LAND: Self = Self(1 << 95);
+    /// Shares a name with another card in the same zone.
+    pub const SAME_NAME_AS_OTHER_CARD_IN_SAME_ZONE: Self = Self(1 << 96);
+    /// Card or spell has printed flashback.
+    pub const HAS_FLASHBACK: Self = Self(1 << 97);
+    /// Card or spell has a printed cycling ability.
+    pub const HAS_CYCLING: Self = Self(1 << 98);
+    /// Card or spell has printed mutate.
+    pub const HAS_MUTATE: Self = Self(1 << 99);
+    /// Card or spell has printed foretell.
+    pub const HAS_FORETELL: Self = Self(1 << 100);
+    /// Card or spell has printed suspend.
+    pub const HAS_SUSPEND: Self = Self(1 << 101);
+    /// Card or spell has printed plot.
+    pub const HAS_PLOT: Self = Self(1 << 102);
+    /// Card or spell has printed madness.
+    pub const HAS_MADNESS: Self = Self(1 << 103);
+    /// Card or spell has printed miracle.
+    pub const HAS_MIRACLE: Self = Self(1 << 104);
+    /// Card or spell has printed dash.
+    pub const HAS_DASH: Self = Self(1 << 105);
+    /// Card or spell has printed blitz.
+    pub const HAS_BLITZ: Self = Self(1 << 106);
+    /// Card or spell has printed warp.
+    pub const HAS_WARP: Self = Self(1 << 107);
+    /// Card or spell has printed evoke.
+    pub const HAS_EVOKE: Self = Self(1 << 108);
+    /// Card or spell has printed awaken.
+    pub const HAS_AWAKEN: Self = Self(1 << 109);
+    /// Card or spell has printed freerunning.
+    pub const HAS_FREERUNNING: Self = Self(1 << 110);
+    /// Card or spell has printed prowl.
+    pub const HAS_PROWL: Self = Self(1 << 111);
+    /// Card or spell has printed bestow.
+    pub const HAS_BESTOW: Self = Self(1 << 112);
+    /// Card or spell has printed harmonize.
+    pub const HAS_HARMONIZE: Self = Self(1 << 113);
+    /// Card or spell has printed escape.
+    pub const HAS_ESCAPE: Self = Self(1 << 114);
+    /// Aura card or permanent with an "enchant creature" restriction.
+    pub const HAS_ENCHANT_CREATURE: Self = Self(1 << 115);
+    /// Object that dealt damage to the evaluating controller this turn.
+    pub const DEALT_DAMAGE_TO_CONTROLLER_THIS_TURN: Self = Self(1 << 116);
+    /// Object whose current colors include the color chosen during the current resolution (`chosen_effect_color`).
+    pub const MATCHES_CHOSEN_EFFECT_COLOR: Self = Self(1 << 117);
+    /// Aura or Equipment currently attached to the object bound in `BindingId::LOOP_OBJECT`.
+    pub const ATTACHED_TO_LOOP_OBJECT: Self = Self(1 << 118);
+    /// Object that dealt positive damage to any recipient this turn.
+    pub const DEALT_DAMAGE_BY_THIS_TURN: Self = Self(1 << 119);
 
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
@@ -1490,6 +1644,13 @@ impl ObjectClause {
                     | CombatFilter::AttackingOpponentOrPlaneswalker
                     | CombatFilter::AttackingPlayer
                     | CombatFilter::BlockingAttachedHost
+                    | CombatFilter::BlockingTrigger
+                    | CombatFilter::BlockedByTrigger
+                    | CombatFilter::BlockingOrBlockedByTrigger
+                    | CombatFilter::BlockingTarget
+                    | CombatFilter::BlockedByTarget
+                    | CombatFilter::BlockingOrBlockedByTarget
+                    | CombatFilter::AttackingRelatedPlayer
             )
     }
 
@@ -1652,6 +1813,22 @@ impl ObjectClause {
         if self.flags.contains(ObjectFilterFlags::HAS_ADVENTURE) && !p.defined.has_adventure {
             return false;
         }
+        if !p.printed_text.matches_non_static_keyword_flags(self.flags) {
+            return false;
+        }
+        if self.flags.contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE)
+            && !matches!(
+                p.attachment_kind,
+                Some(crate::attachment::AttachmentKind::Aura(
+                    crate::attachment::EnchantRestriction::Creature
+                        | crate::attachment::EnchantRestriction::NonblackCreature
+                        | crate::attachment::EnchantRestriction::CreatureYouControl
+                        | crate::attachment::EnchantRestriction::CreatureAnOpponentControls
+                ))
+            )
+        {
+            return false;
+        }
         if self.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !p.defined.has_x_in_cost {
             return false;
         }
@@ -1692,6 +1869,9 @@ impl ObjectClause {
                         || pt.derived.toughness <= i64::from(max).into()
                 })
             }
+            PowerFilter::TotalPtAtMost(max) => p.power_toughness.as_ref().is_some_and(|pt| {
+                pt.derived.power.plus(&pt.derived.toughness) <= i64::from(max).into()
+            }),
             PowerFilter::AtMostX | PowerFilter::EqualX | PowerFilter::AtLeastX => false,
             PowerFilter::AtMostControlledCreatureCount | PowerFilter::CompareAnchor { .. } => true,
         };
@@ -2656,6 +2836,12 @@ impl ObjectFilter {
                 || c.flags.contains(ObjectFilterFlags::SAME_NAME_AS_TARGET)
                 || c.flags.contains(ObjectFilterFlags::ATTACHED_TO_TARGET)
                 || matches!(
+                    c.combat,
+                    CombatFilter::BlockingTarget
+                        | CombatFilter::BlockedByTarget
+                        | CombatFilter::BlockingOrBlockedByTarget
+                )
+                || matches!(
                     c.power,
                     PowerFilter::CompareAnchor {
                         anchor: DynamicStatAnchor::TargetPower
@@ -2686,6 +2872,48 @@ impl ObjectFilter {
         match self {
             Self::Clause(a) => clause_uses(a),
             Self::Either(a, b) => clause_uses(a) || clause_uses(b),
+        }
+    }
+
+    /// True if every target reference in this filter can resolve against a spell on the stack
+    /// (color, card type, creature type, name, or mana value; no battlefield-only combat/attachment/P/T).
+    #[must_use]
+    pub const fn target_compatible_with_spell(self) -> bool {
+        const fn clause_ok(c: ObjectClause) -> bool {
+            !matches!(c.controller, ControllerFilter::FirstTargetController)
+                && !matches!(c.owner, ControllerFilter::FirstTargetController)
+                && !c.flags.contains(ObjectFilterFlags::ATTACHED_TO_TARGET)
+                && !matches!(
+                    c.combat,
+                    CombatFilter::BlockingTarget
+                        | CombatFilter::BlockedByTarget
+                        | CombatFilter::BlockingOrBlockedByTarget
+                )
+                && !matches!(
+                    c.power,
+                    PowerFilter::CompareAnchor {
+                        anchor: DynamicStatAnchor::TargetPower | DynamicStatAnchor::TargetToughness,
+                        ..
+                    }
+                )
+                && !matches!(
+                    c.toughness,
+                    ToughnessFilter::CompareAnchor {
+                        anchor: DynamicStatAnchor::TargetPower | DynamicStatAnchor::TargetToughness,
+                        ..
+                    }
+                )
+                && !matches!(
+                    c.mana_value,
+                    ManaValueFilter::CompareAnchor {
+                        anchor: DynamicStatAnchor::TargetPower | DynamicStatAnchor::TargetToughness,
+                        ..
+                    }
+                )
+        }
+        match self {
+            Self::Clause(a) => clause_ok(a),
+            Self::Either(a, b) => clause_ok(a) && clause_ok(b),
         }
     }
 
@@ -3031,6 +3259,14 @@ impl ObjectFilter {
                 || c.color != ObjectColorFilter::Any
                 || !c.required_supertypes.is_empty()
                 || !c.forbidden_supertypes.is_empty()
+                || c.power != PowerFilter::Any
+                || c.toughness != ToughnessFilter::Any
+                || c.mana_value != ManaValueFilter::Any
+                || c.combat != CombatFilter::Any
+                || c.tapped.is_some()
+                || c.token.is_some()
+                || c.keyword.is_some()
+                || c.forbidden_keyword.is_some()
                 || c.flags.contains(ObjectFilterFlags::HISTORIC)
                 || c.flags.contains(ObjectFilterFlags::NON_HISTORIC)
                 || c.flags.contains(ObjectFilterFlags::HAS_ADVENTURE)
@@ -3117,6 +3353,9 @@ impl ObjectFilter {
             if c.flags.contains(ObjectFilterFlags::HAS_ADVENTURE) && !spell.has_adventure {
                 return false;
             }
+            if !spell.printed_text.matches_non_static_keyword_flags(c.flags) {
+                return false;
+            }
             if c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !spell.has_x_in_cost {
                 return false;
             }
@@ -3187,6 +3426,10 @@ impl ObjectFilter {
                 SourceRelation::AttachedToSelf => {
                     source.attached_to
                         == Some(crate::targets::TargetRef::Object(object.object.id()))
+                }
+                SourceRelation::OtherThanAttachedHost => {
+                    source.attached_to
+                        != Some(crate::targets::TargetRef::Object(object.object.id()))
                 }
                 SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
                     !same
@@ -3359,6 +3602,12 @@ impl ObjectFilter {
             if c.flags.contains(ObjectFilterFlags::HAS_ADVENTURE) && !object.has_adventure {
                 return false;
             }
+            if !object
+                .printed_text
+                .matches_non_static_keyword_flags(c.flags)
+            {
+                return false;
+            }
             if c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !object.has_x_in_cost {
                 return false;
             }
@@ -3452,6 +3701,10 @@ impl ObjectFilter {
                         pt.power <= i64::from(max).into() || pt.toughness <= i64::from(max).into()
                     })
                 }
+                PowerFilter::TotalPtAtMost(max) => object
+                    .current_power_toughness
+                    .as_ref()
+                    .is_some_and(|pt| pt.power.plus(&pt.toughness) <= i64::from(max).into()),
                 PowerFilter::AtMostX
                 | PowerFilter::EqualX
                 | PowerFilter::AtLeastX

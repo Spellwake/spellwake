@@ -10,15 +10,19 @@ use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
 use crate::v2::static_ability::cond_ext::parse_static_condition;
 use crate::v2::value::parse_value_expr;
 
-use super::{eat_period_eof, parse_effect_sentences_commit, parse_instead_clause, wrap_while_cond};
+use super::{
+    eat_period_eof, parse_effect_sentences_commit, parse_instead_clause, wrap_optional,
+    wrap_while_cond,
+};
 
 /// Parse extended `If ... would ...` replacement effects (damage-to, destroyed, draw-step skip,
 /// forced discard, draw, prevent-fixed damage, mill doubling, lose-game, explore-again, etc.).
 pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
-    // 1f. `If [combat] damage would be dealt to <subj> [while <cond>], prevent that damage [and/, <eff>] | <instead>.`
+    // 1f. `If [combat|noncombat] damage would be dealt to <subj> [while <cond>], prevent that damage [and/, <eff>] | <instead>.`
     {
         let cp = ts.checkpoint();
         let combat_only = ts.eat_word("combat");
+        let noncombat_only = !combat_only && ts.eat_word("noncombat");
         if ts.eat_phrase(&["damage", "would", "be", "dealt", "to"])
             && let Ok(target) = try_parse(ts, parse_subject_ref)
         {
@@ -29,62 +33,106 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                 None
             };
             if ts.eat_comma() {
-                if !combat_only && ts.eat_phrase(&["prevent", "that", "damage"]) {
+                if ts.eat_phrase(&["prevent", "that", "damage"]) {
                     let mut rider = Vec::new();
                     if ts.eat_word("and") || ts.eat_comma() {
                         let _ = ts.eat_word("and");
-                        let start = ts.pos;
-                        let mut end = start;
-                        while end < ts.tokens.len()
-                            && !matches!(ts.tokens[end].kind, crate::v2::lexer::TokenKind::Period)
+                        let rcp = ts.checkpoint();
+                        if ts.eat_phrase(&[
+                            "an", "opponent", "of", "your", "choice", "gains", "control", "of",
+                        ]) && (ts.eat_word("it") || ts.eat_tilde())
                         {
-                            end += 1;
-                        }
-                        let mut sub = ts
-                            .sub_stream(&ts.tokens[start..end], crate::v2::ir::ParseStage::Effect);
-                        if let Ok(r) = parse_effect_sentence(&mut sub)
-                            && sub.is_eof()
-                        {
-                            rider.extend(r);
-                            ts.commit_substream_eof(end, &sub);
+                            rider.push(crate::v2::ir::Effect::MutateObject {
+                                subject: SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It),
+                                mutation: crate::v2::ir::ObjectMutation::GainControl {
+                                    controller: PlayerRef::AnyOpponent,
+                                },
+                                duration: crate::v2::ir::Duration::Permanent,
+                            });
+                        } else {
+                            ts.restore(rcp);
+                            let start = ts.pos;
+                            let mut end = start;
+                            while end < ts.tokens.len()
+                                && !matches!(
+                                    ts.tokens[end].kind,
+                                    crate::v2::lexer::TokenKind::Period
+                                )
+                            {
+                                end += 1;
+                            }
+                            let mut sub = ts.sub_stream(
+                                &ts.tokens[start..end],
+                                crate::v2::ir::ParseStage::Effect,
+                            );
+                            if let Ok(r) = parse_effect_sentence(&mut sub)
+                                && sub.is_eof()
+                            {
+                                rider.extend(r);
+                                ts.commit_substream_eof(end, &sub);
+                            }
                         }
                     }
-                    if ts.eat_period() && !ts.is_eof() {
-                        let start = ts.pos;
-                        let mut end = ts.tokens.len();
-                        if end > start
-                            && matches!(
-                                ts.tokens[end - 1].kind,
-                                crate::v2::lexer::TokenKind::Period
-                            )
-                        {
-                            end -= 1;
-                        }
-                        let mut sub = ts
-                            .sub_stream(&ts.tokens[start..end], crate::v2::ir::ParseStage::Effect);
-                        if let Ok(r2) = parse_effect_sentence(&mut sub)
-                            && sub.is_eof()
-                        {
-                            rider.extend(r2);
-                            ts.commit_substream_eof(end, &sub);
-                        }
+                    if ts.eat_period()
+                        && !ts.is_eof()
+                        && !ts.peek_phrase(&["when", "damage", "is", "prevented"])
+                        && !ts.peek_phrase(&["whenever", "damage", "is", "prevented"])
+                        && let Some(r2) = parse_effect_sentences_commit(ts)
+                    {
+                        rider.extend(r2);
                     }
                     if eat_period_eof(ts) {
-                        if rider.is_empty() {
+                        if noncombat_only {
+                            let mut instead = vec![crate::v2::ir::Effect::PreventDamage {
+                                amount: None,
+                                combat_only: false,
+                                source: None,
+                                target: Some(target.clone()),
+                                duration: crate::v2::ir::Duration::Instant,
+                            }];
+                            instead.extend(rider);
+                            return Ok(wrap_while_cond(
+                                cond,
+                                Replacement::EventInstead {
+                                    event: TriggerEvent::DealsDamage {
+                                        combat_only: false,
+                                        noncombat_only: true,
+                                        source: None,
+                                        target: Some(target),
+                                    },
+                                    instead,
+                                },
+                            ));
+                        } else if combat_only {
+                            if !rider.is_empty() {
+                                return Ok(wrap_while_cond(
+                                    cond,
+                                    Replacement::DamageRule(
+                                        DamageReplacement::PreventSourceWithRider {
+                                            source: ObjectFilter::default(),
+                                            target: Some(target),
+                                            combat_only: true,
+                                            rider,
+                                        },
+                                    ),
+                                ));
+                            }
+                        } else if rider.is_empty() {
                             return Ok(wrap_while_cond(
                                 cond,
                                 Replacement::DamageRule(DamageReplacement::PreventAll { target }),
                             ));
+                        } else {
+                            return Ok(Replacement::DamageRule(
+                                DamageReplacement::PreventWithRider {
+                                    target,
+                                    condition: cond,
+                                    rider,
+                                },
+                            ));
                         }
-                        return Ok(Replacement::DamageRule(
-                            DamageReplacement::PreventWithRider {
-                                target,
-                                condition: cond,
-                                rider,
-                            },
-                        ));
                     }
-                } else {
+                } else if !noncombat_only {
                     // Single or multi-sentence instead clause
                     let m_cp = ts.checkpoint();
                     if let Some(rep) = try_parse_multi_sentence_instead(
@@ -155,21 +203,45 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
         ts.restore(dcp);
     }
 
-    // 1f2. `If you would begin your draw step, [you may] skip that step instead.`
+    // 1f2. `If you would begin your <step>, [you may] skip that step instead. [If you do, <effect>.]`
     {
         let cp = ts.checkpoint();
-        if ts.eat_phrase(&["you", "would", "begin", "your", "draw", "step"]) && ts.eat_comma() {
-            let optional = ts.eat_phrase(&["you", "may"]);
-            if ts.eat_phrase(&["skip", "that", "step", "instead"]) {
-                let _ = ts.eat_period();
-                if ts.is_eof() {
-                    return Ok(Replacement::PlayerRule {
-                        player: PlayerRef::You,
-                        rule: PlayerReplacementKind::SkipStep {
-                            step: crate::ast::TurnStepAst::DrawStep,
-                            optional,
-                        },
-                    });
+        if ts.eat_phrase(&["you", "would", "begin", "your"]) {
+            let step = if ts.eat_phrase(&["untap", "step"]) {
+                Some(crate::ast::TurnStepAst::UntapStep)
+            } else if ts.eat_phrase(&["upkeep", "step"]) || ts.eat_word("upkeep") {
+                Some(crate::ast::TurnStepAst::Upkeep)
+            } else if ts.eat_phrase(&["draw", "step"]) {
+                Some(crate::ast::TurnStepAst::DrawStep)
+            } else if ts.eat_phrase(&["end", "step"]) {
+                Some(crate::ast::TurnStepAst::EndStep)
+            } else {
+                None
+            };
+            if let Some(step) = step
+                && ts.eat_comma()
+            {
+                let optional = ts.eat_phrase(&["you", "may"]);
+                if ts.eat_phrase(&["skip", "that", "step", "instead"]) {
+                    let _ = ts.eat_period();
+                    if ts.is_eof() {
+                        return Ok(Replacement::PlayerRule {
+                            player: PlayerRef::You,
+                            rule: PlayerReplacementKind::SkipStep { step, optional },
+                        });
+                    }
+                    if ts.eat_phrase(&["if", "you", "do"])
+                        && ts.eat_comma()
+                        && let Some(effs) = parse_effect_sentences_commit(ts)
+                    {
+                        return Ok(Replacement::EventInstead {
+                            event: TriggerEvent::StepBegins {
+                                step,
+                                owner: crate::v2::ir::StepOwner::Your,
+                            },
+                            instead: wrap_optional(optional, effs),
+                        });
+                    }
                 }
             }
         }
@@ -212,81 +284,276 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
         ts.restore(cp);
     }
 
-    // 1g. `If <player> would draw a card [while <cond>], <instead>.`
+    // 1f2. `If <player> would draw two or more cards, instead you and that player each draw a card.`
+    {
+        let cp = ts.checkpoint();
+        if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && ts.eat_phrase(&["would", "draw", "two", "or", "more"])
+            && ts.eat_word("cards")
+            && ts.eat_comma()
+            && ts.eat_word("instead")
+            && ts.eat_phrase(&["you", "and", "that", "player"])
+            && ts.eat_word("each")
+            && ts.eat_phrase(&["draw", "a", "card"])
+            && eat_period_eof(ts)
+        {
+            return Ok(Replacement::PlayerRule {
+                player,
+                rule: PlayerReplacementKind::SplitOpponentsMultipleDraw,
+            });
+        }
+        ts.restore(cp);
+    }
+
+    // 1g. `If <player> would draw a card [except the first one you draw ...] [while <cond>], <instead>.`
     {
         let cp = ts.checkpoint();
         if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
             && ts.eat_phrase(&["would", "draw", "a", "card"])
         {
-            let while_cond =
-                if ts.eat_phrase(&["while", "your", "library", "has", "no", "cards", "in", "it"]) {
-                    Some(crate::v2::ir::ConditionExpr::Compare {
-                        lhs: Box::new(ValueExpr::PlayerStat {
-                            player: PlayerRef::You,
-                            stat: crate::ast::PlayerStatKind::CardsInLibrary,
-                        }),
-                        op: crate::ast::CompareOp::Eq,
-                        rhs: Box::new(ValueExpr::Const(0)),
+            let except_first_draw_step = {
+                let ecp = ts.checkpoint();
+                if ts.eat_phrase(&["except", "the", "first"])
+                    && ts.eat_any_word(&["one", "card"])
+                    && (if player == PlayerRef::You {
+                        ts.eat_word("you")
+                    } else {
+                        ts.eat_word("they")
                     })
-                } else if ts.eat_word("while") {
-                    opt(ts, parse_static_condition)
+                    && ts.eat_word("draw")
+                    && ts.eat_any_word(&["in", "during"])
+                    && ts.eat_phrase(&["each", "of"])
+                    && (if player == PlayerRef::You {
+                        ts.eat_word("your")
+                    } else {
+                        ts.eat_word("their")
+                    })
+                    && ts.eat_phrase(&["draw", "steps"])
+                {
+                    true
                 } else {
-                    None
-                };
+                    ts.restore(ecp);
+                    false
+                }
+            };
+            let while_cond = if except_first_draw_step {
+                None
+            } else if ts.eat_phrase(&["during", "your", "draw", "step"]) {
+                Some(crate::v2::ir::ConditionExpr::And(
+                    Box::new(crate::v2::ir::ConditionExpr::Flag(
+                        crate::v2::ir::ConditionFlag::IsYourTurn,
+                    )),
+                    Box::new(crate::v2::ir::ConditionExpr::EventCheck(
+                        crate::v2::ir::EventCheckKind::DuringStep(
+                            crate::ast::TurnStepAst::DrawStep,
+                        ),
+                    )),
+                ))
+            } else if ts.eat_phrase(&["while", "your", "library", "has", "no", "cards", "in", "it"])
+            {
+                Some(crate::v2::ir::ConditionExpr::Compare {
+                    lhs: Box::new(ValueExpr::PlayerStat {
+                        player: PlayerRef::You,
+                        stat: crate::ast::PlayerStatKind::CardsInLibrary,
+                    }),
+                    op: crate::ast::CompareOp::Eq,
+                    rhs: Box::new(ValueExpr::Const(0)),
+                })
+            } else if ts.eat_word("while") {
+                opt(ts, parse_static_condition)
+            } else {
+                None
+            };
             if ts.eat_comma() {
-                let dcp = ts.checkpoint();
-                // `you may instead <effect sentences>`
-                if ts.eat_phrase(&["you", "may", "instead"])
-                    && let Some(effs) = parse_effect_sentences_commit(ts)
-                {
-                    return Ok(wrap_while_cond(
-                        while_cond,
-                        Replacement::EventInstead {
-                            event: TriggerEvent::PlayerAction {
-                                player,
-                                action: PlayerTriggerKind::CardDrawn,
+                // `draw two cards instead` / `you draw two cards instead` (DrawMultiply)
+                if player == PlayerRef::You && while_cond.is_none() {
+                    let m_cp = ts.checkpoint();
+                    let _ = ts.eat_word("you");
+                    if ts.eat_word("draw")
+                        && let Some(n) = ts.next_number(false)
+                        && n >= 2
+                        && let Ok(factor) = u8::try_from(n)
+                        && ts.eat_phrase(&["cards", "instead"])
+                        && eat_period_eof(ts)
+                    {
+                        return Ok(Replacement::PlayerRule {
+                            player: PlayerRef::You,
+                            rule: PlayerReplacementKind::DrawMultiply {
+                                factor,
+                                except_first_draw_step,
                             },
-                            instead: vec![crate::v2::ir::Effect::Optional {
-                                actor: PlayerRef::You,
-                                body: effs,
-                            }],
-                        },
-                    ));
+                        });
+                    }
+                    ts.restore(m_cp);
                 }
-                ts.restore(dcp);
-                if let Ok(instead) = parse_instead_clause(ts)
-                    && eat_period_eof(ts)
-                {
-                    return Ok(wrap_while_cond(
-                        while_cond,
-                        Replacement::EventInstead {
-                            event: TriggerEvent::PlayerAction {
-                                player,
-                                action: PlayerTriggerKind::CardDrawn,
+                if except_first_draw_step && while_cond.is_none() {
+                    let e_cp = ts.checkpoint();
+                    // `instead that player skips that draw and <effs>` (`Notion Thief`)
+                    if ts.eat_word("instead")
+                        && ts.eat_any_phrase(&[
+                            &["that", "player", "skips", "that", "draw", "and"],
+                            &["they", "skip", "that", "draw", "and"],
+                        ])
+                        && let Some(instead) = parse_effect_sentences_commit(ts)
+                        && !instead.is_empty()
+                    {
+                        return Ok(Replacement::PlayerRule {
+                            player,
+                            rule: PlayerReplacementKind::DrawExceptFirstInstead { instead },
+                        });
+                    }
+                    ts.restore(e_cp);
+                    if let Ok(instead) = parse_instead_clause(ts)
+                        && !instead.is_empty()
+                        && eat_period_eof(ts)
+                    {
+                        return Ok(Replacement::PlayerRule {
+                            player,
+                            rule: PlayerReplacementKind::DrawExceptFirstInstead { instead },
+                        });
+                    }
+                    ts.restore(e_cp);
+                    if let Some(instead) = try_parse_multi_sentence_instead_effects(ts)
+                        && !instead.is_empty()
+                    {
+                        return Ok(Replacement::PlayerRule {
+                            player,
+                            rule: PlayerReplacementKind::DrawExceptFirstInstead { instead },
+                        });
+                    }
+                }
+                if !except_first_draw_step {
+                    // `instead (that player skips | they skip | you skip) that draw and <effs>` (`Plagiarize`)
+                    let sk_cp = ts.checkpoint();
+                    if ts.eat_word("instead")
+                        && (ts.eat_any_phrase(&[
+                            &["that", "player", "skips", "that", "draw", "and"],
+                            &["they", "skip", "that", "draw", "and"],
+                        ]) || (player == PlayerRef::You
+                            && ts.eat_phrase(&["you", "skip", "that", "draw", "and"])))
+                        && let Some(instead) = parse_effect_sentences_commit(ts)
+                        && !instead.is_empty()
+                    {
+                        return Ok(wrap_while_cond(
+                            while_cond,
+                            Replacement::EventInstead {
+                                event: TriggerEvent::PlayerAction {
+                                    player,
+                                    action: PlayerTriggerKind::CardDrawn,
+                                },
+                                instead,
                             },
-                            instead,
+                        ));
+                    }
+                    ts.restore(sk_cp);
+
+                    // Mandatory skip draw (`that player skips that draw instead`, `skip that draw instead`)
+                    let s_cp = ts.checkpoint();
+                    let skipped = ts.eat_any_phrase(&[
+                        &["that", "player", "skips", "that", "draw", "instead"],
+                        &["they", "skip", "that", "draw", "instead"],
+                    ]) || (player == PlayerRef::You
+                        && ts.eat_any_phrase(&[
+                            &["you", "skip", "that", "draw", "instead"],
+                            &["skip", "that", "draw", "instead"],
+                        ]));
+                    if skipped && eat_period_eof(ts) {
+                        return Ok(wrap_while_cond(
+                            while_cond,
+                            Replacement::PlayerRule {
+                                player,
+                                rule: PlayerReplacementKind::SkipDraw,
+                            },
+                        ));
+                    }
+                    ts.restore(s_cp);
+
+                    // Exile drawn card face up instead (`Uba Mask`)
+                    let ex_cp = ts.checkpoint();
+                    let exile_actor = ts.eat_phrase(&["that", "player", "exiles"])
+                        || ts.eat_phrase(&["they", "exile"])
+                        || (player == PlayerRef::You
+                            && (ts.eat_phrase(&["you", "exile"]) || ts.eat_word("exile")));
+                    if exile_actor
+                        && ts.eat_word("that")
+                        && ts.eat_phrase(&["card", "face", "up", "instead"])
+                        && eat_period_eof(ts)
+                    {
+                        return Ok(wrap_while_cond(
+                            while_cond,
+                            Replacement::PlayerRule {
+                                player,
+                                rule: PlayerReplacementKind::ExileDrawnCardsFaceUp,
+                            },
+                        ));
+                    }
+                    ts.restore(ex_cp);
+
+                    let dcp = ts.checkpoint();
+                    // `you may instead <effect sentences>`
+                    if ts.eat_phrase(&["you", "may", "instead"])
+                        && let Some(effs) = parse_effect_sentences_commit(ts)
+                    {
+                        return Ok(wrap_while_cond(
+                            while_cond,
+                            Replacement::EventInstead {
+                                event: TriggerEvent::PlayerAction {
+                                    player,
+                                    action: PlayerTriggerKind::CardDrawn,
+                                },
+                                instead: vec![crate::v2::ir::Effect::Optional {
+                                    actor: PlayerRef::You,
+                                    body: effs,
+                                }],
+                            },
+                        ));
+                    }
+                    ts.restore(dcp);
+                    if let Ok(instead) = parse_instead_clause(ts)
+                        && eat_period_eof(ts)
+                    {
+                        return Ok(wrap_while_cond(
+                            while_cond,
+                            Replacement::EventInstead {
+                                event: TriggerEvent::PlayerAction {
+                                    player,
+                                    action: PlayerTriggerKind::CardDrawn,
+                                },
+                                instead,
+                            },
+                        ));
+                    }
+                    ts.restore(dcp);
+                    if let Some(rep) = try_parse_multi_sentence_instead(
+                        ts,
+                        TriggerEvent::PlayerAction {
+                            player,
+                            action: PlayerTriggerKind::CardDrawn,
                         },
-                    ));
-                }
-                ts.restore(dcp);
-                if let Some(rep) = try_parse_multi_sentence_instead(
-                    ts,
-                    TriggerEvent::PlayerAction {
-                        player,
-                        action: PlayerTriggerKind::CardDrawn,
-                    },
-                ) {
-                    return Ok(wrap_while_cond(while_cond, rep));
+                    ) {
+                        return Ok(wrap_while_cond(while_cond, rep));
+                    }
                 }
             }
         }
         ts.restore(cp);
     }
 
-    // 1g1. `If <flt> would deal damage [to <tgt>], prevent <N> of that damage [, where X is <val>].`
+    // 1g1. `If (<flt> | a source [you control]) would deal damage [to <tgt>], [you may] prevent <N> of that damage [, where X is <val>].`
     {
         let cp = ts.checkpoint();
-        if let Ok(src_flt) = try_parse(ts, parse_object_filter)
+        let src_flt_opt = if ts.eat_phrase(&["a", "source"]) {
+            let mut flt = ObjectFilter::default();
+            if ts.eat_phrase(&["you", "control"]) {
+                flt.controller = Some(crate::ast::ControllerRelation::You);
+            } else if ts.eat_phrase(&["an", "opponent", "controls"]) {
+                flt.controller = Some(crate::ast::ControllerRelation::Opponent);
+            }
+            Some(flt)
+        } else {
+            try_parse(ts, parse_object_filter).ok()
+        };
+        if let Some(src_flt) = src_flt_opt
             && ts.eat_phrase(&["would", "deal", "damage"])
         {
             let target = if ts.eat_word("to") {
@@ -317,26 +584,48 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
             } else {
                 None
             };
-            if ts.eat_comma()
-                && ts.eat_word("prevent")
-                && let Ok(mut amount) = try_parse(ts, parse_value_expr)
-                && ts.eat_phrase(&["of", "that", "damage"])
-            {
-                let wcp = ts.checkpoint();
-                if ts.eat_comma()
-                    && ts.eat_phrase(&["where", "x", "is"])
-                    && let Ok(val) = try_parse(ts, parse_value_expr)
+            if ts.eat_comma() {
+                let optional = ts.eat_phrase(&["you", "may"]);
+                if ts.eat_word("prevent")
+                    && let Ok(mut amount) = try_parse(ts, parse_value_expr)
+                    && ts.eat_phrase(&["of", "that", "damage"])
                 {
-                    amount = val;
-                } else {
-                    ts.restore(wcp);
-                }
-                if eat_period_eof(ts) {
-                    return Ok(Replacement::DamageRule(DamageReplacement::PreventFixed {
-                        source: Some(src_flt),
-                        target,
-                        amount,
-                    }));
+                    let wcp = ts.checkpoint();
+                    if ts.eat_comma()
+                        && ts.eat_phrase(&["where", "x", "is"])
+                        && let Ok(val) = try_parse(ts, parse_value_expr)
+                    {
+                        amount = val;
+                    } else {
+                        ts.restore(wcp);
+                    }
+                    if eat_period_eof(ts) {
+                        if optional {
+                            return Ok(Replacement::EventInstead {
+                                event: TriggerEvent::DealsDamage {
+                                    combat_only: false,
+                                    noncombat_only: false,
+                                    source: Some(SubjectRef::Group(Box::new(src_flt))),
+                                    target: target.clone(),
+                                },
+                                instead: vec![crate::v2::ir::Effect::Optional {
+                                    actor: PlayerRef::You,
+                                    body: vec![crate::v2::ir::Effect::PreventDamage {
+                                        amount: Some(amount),
+                                        combat_only: false,
+                                        source: None,
+                                        target,
+                                        duration: crate::v2::ir::Duration::Instant,
+                                    }],
+                                }],
+                            });
+                        }
+                        return Ok(Replacement::DamageRule(DamageReplacement::PreventFixed {
+                            source: Some(src_flt),
+                            target,
+                            amount,
+                        }));
+                    }
                 }
             }
         }
@@ -381,18 +670,33 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
         ts.restore(cp);
     }
 
-    // 1g4. Explore-again replacement (`If <flt> would explore, instead it explores, then it explores again.`)
+    // 1g4. Explore replacement (`If <flt> would explore, instead it explores, then it explores again.` or `<instead>.`)
     {
         let cp = ts.checkpoint();
         if let Ok(filter) = try_parse(ts, parse_object_filter)
             && ts.eat_phrase(&["would", "explore"])
             && ts.eat_comma()
-            && ts.eat_phrase(&["instead", "it", "explores"])
-            && ts.eat_comma()
-            && ts.eat_phrase(&["then", "it", "explores", "again"])
-            && eat_period_eof(ts)
         {
-            return Ok(Replacement::Rule(ReplacementRuleKind::ExploreAgain(filter)));
+            let ex_cp = ts.checkpoint();
+            if ts.eat_phrase(&["instead", "it", "explores"])
+                && ts.eat_comma()
+                && ts.eat_phrase(&["then", "it", "explores", "again"])
+                && eat_period_eof(ts)
+            {
+                return Ok(Replacement::Rule(ReplacementRuleKind::ExploreAgain(filter)));
+            }
+            ts.restore(ex_cp);
+            if let Ok(instead) = parse_instead_clause(ts)
+                && eat_period_eof(ts)
+            {
+                return Ok(Replacement::EventInstead {
+                    event: TriggerEvent::SubjectState {
+                        subject: SubjectRef::Group(Box::new(filter)),
+                        event: crate::v2::ir::SubjectTriggerKind::Explores,
+                    },
+                    instead,
+                });
+            }
         }
         ts.restore(cp);
     }
@@ -421,13 +725,77 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
         ts.restore(cp);
     }
 
+    // 1g8. `If you would proliferate, proliferate twice instead.` (`Tekuthal, Inquiry Dominus`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["you", "would", "proliferate"])
+            && ts.eat_comma()
+            && ts.eat_phrase(&["proliferate", "twice", "instead"])
+            && eat_period_eof(ts)
+        {
+            let prolif = crate::v2::ir::Effect::MutatePlayer {
+                player: PlayerRef::You,
+                mutation: crate::v2::ir::PlayerMutation::Action(
+                    crate::v2::ir::PlayerActionKind::Proliferate,
+                ),
+                duration: crate::v2::ir::Duration::Instant,
+            };
+            return Ok(Replacement::EventInstead {
+                event: TriggerEvent::PlayerAction {
+                    player: PlayerRef::You,
+                    action: PlayerTriggerKind::Proliferates,
+                },
+                instead: vec![prolif.clone(), prolif],
+            });
+        }
+        ts.restore(cp);
+    }
+
+    // 1g10. `If <subj> would untap during your untap step, <instead>` (`Bewitching Leechcraft`)
+    {
+        let cp = ts.checkpoint();
+        if let Ok(subject) = try_parse(ts, parse_subject_ref)
+            && ts.eat_phrase(&["would", "untap", "during", "your", "untap", "step"])
+            && ts.eat_comma()
+        {
+            let ev = TriggerEvent::SubjectState {
+                subject,
+                event: crate::v2::ir::SubjectTriggerKind::BecomesUntapped,
+            };
+            let untap_cond = crate::v2::ir::ConditionExpr::And(
+                Box::new(crate::v2::ir::ConditionExpr::Flag(
+                    crate::v2::ir::ConditionFlag::IsYourTurn,
+                )),
+                Box::new(crate::v2::ir::ConditionExpr::EventCheck(
+                    crate::v2::ir::EventCheckKind::DuringStep(crate::ast::TurnStepAst::UntapStep),
+                )),
+            );
+            let m_cp = ts.checkpoint();
+            if let Some(rep) = try_parse_multi_sentence_instead(ts, ev.clone()) {
+                return Ok(Replacement::ConditionalEnters {
+                    condition: untap_cond,
+                    inner: Box::new(rep),
+                });
+            }
+            ts.restore(m_cp);
+            if let Ok(instead) = parse_instead_clause(ts)
+                && eat_period_eof(ts)
+            {
+                return Ok(Replacement::ConditionalEnters {
+                    condition: untap_cond,
+                    inner: Box::new(Replacement::EventInstead { event: ev, instead }),
+                });
+            }
+        }
+        ts.restore(cp);
+    }
+
     Err(ts.err("not an extended if-would replacement"))
 }
 
-fn try_parse_multi_sentence_instead(
+fn try_parse_multi_sentence_instead_effects(
     ts: &mut TokenStream<'_>,
-    event: TriggerEvent,
-) -> Option<Replacement> {
+) -> Option<Vec<crate::v2::ir::Effect>> {
     let cp = ts.checkpoint();
     let first_dot = (ts.pos..ts.tokens.len())
         .find(|&idx| matches!(ts.tokens[idx].kind, crate::v2::lexer::TokenKind::Period))?;
@@ -435,17 +803,70 @@ fn try_parse_multi_sentence_instead(
         return None;
     }
     let mut head_ts = ts.sub_stream(&ts.tokens[ts.pos..first_dot], ts.stage);
-    let mut instead = parse_instead_clause(&mut head_ts).ok()?;
-    if !head_ts.is_eof() {
-        ts.restore(cp);
-        return None;
-    }
-    ts.commit_substream_eof(first_dot, &head_ts);
+    let mut instead = if let Ok(effs) = parse_instead_clause(&mut head_ts)
+        && head_ts.is_eof()
+    {
+        ts.commit_substream_eof(first_dot, &head_ts);
+        effs
+    } else {
+        // `exile that many cards from <zone> instead` (`Nefarious Lich`)
+        let mut h2 = ts.sub_stream(&ts.tokens[ts.pos..first_dot], ts.stage);
+        if h2.eat_phrase(&["exile", "that", "many", "cards", "from"])
+            && let Ok(z) = try_parse(&mut h2, crate::v2::filter::parse_zone_ref)
+            && h2.eat_word("instead")
+            && h2.is_eof()
+        {
+            ts.commit_substream_eof(first_dot, &h2);
+            vec![crate::v2::ir::Effect::ZoneOp {
+                actor: PlayerRef::You,
+                op: crate::v2::ir::ZoneOpKind::Exile {
+                    face_down: false,
+                    counters: None,
+                },
+                subject: SubjectRef::Counted {
+                    filter: Box::new(ObjectFilter {
+                        any_card: true,
+                        zones: vec![z],
+                        ..Default::default()
+                    }),
+                    count: crate::v2::ir::CountSpec {
+                        count: ValueExpr::PriorActionCount(
+                            crate::v2::ir::PriorActionKind::ThatMany,
+                        ),
+                        up_to: false,
+                        any_number: false,
+                    },
+                },
+                from: vec![z],
+                to: Some(crate::v2::ir::ZoneDest {
+                    zone: crate::v2::ir::ZoneKind::Exile,
+                    owner: crate::v2::ir::ZoneOwner::Default,
+                    library_position: None,
+                    library_order: None,
+                    under_control: None,
+                }),
+                modifiers: crate::v2::ir::EntryModifiers::default(),
+                except: None,
+                count: None,
+            }]
+        } else {
+            ts.restore(cp);
+            return None;
+        }
+    };
     let _ = ts.eat_period();
     if let Some(more) = parse_effect_sentences_commit(ts) {
         instead.extend(more);
-        return Some(Replacement::EventInstead { event, instead });
+        return Some(instead);
     }
     ts.restore(cp);
     None
+}
+
+fn try_parse_multi_sentence_instead(
+    ts: &mut TokenStream<'_>,
+    event: TriggerEvent,
+) -> Option<Replacement> {
+    let instead = try_parse_multi_sentence_instead_effects(ts)?;
+    Some(Replacement::EventInstead { event, instead })
 }

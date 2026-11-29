@@ -582,6 +582,7 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
                 | SourceStateExpr::PaidAlternative
                 | SourceStateExpr::WasCast { .. }
                 | SourceStateExpr::EnteredFromZone(_)
+                | SourceStateExpr::KickedIndex(_)
         ),
         ValueExpr::EventValue(kind) => matches!(
             kind,

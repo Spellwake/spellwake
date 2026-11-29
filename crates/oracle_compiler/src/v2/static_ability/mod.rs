@@ -6,10 +6,11 @@ use crate::v2::filter::{
     parse_keyword_list, parse_object_filter, parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
-    CastPermissionMode, ConditionExpr, ConditionFlag, EventCheckKind, FilterPredicate,
-    FilterStaticKind, HandSizeRule, LevelMarker, ObjectFilter, PlayerRef, PlayerRestrictionKind,
-    RuleRestrictionKind, StaticAbility, StaticFlagKind, SubjectRef, SubjectStaticRule,
-    TriggerModifierKind, ValueExpr, VarName, VisibilityKind,
+    ActivationAbilityCategory, ActivationCostScope, CastPermissionMode, ConditionExpr,
+    ConditionFlag, EventCheckKind, FilterPredicate, FilterStaticKind, HandSizeRule, LevelMarker,
+    ObjectFilter, PlayerRef, PlayerRestrictionKind, RuleRestrictionKind, StaticAbility,
+    StaticFlagKind, SubjectRef, SubjectStaticRule, TriggerModifierKind, ValueExpr, VarName,
+    VisibilityKind,
 };
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
 use crate::v2::value::parse_value_expr;
@@ -49,6 +50,665 @@ pub(super) fn wrap_compound(mut parts: Vec<StaticAbility>) -> StaticAbility {
     } else {
         StaticAbility::Compound(parts)
     }
+}
+
+pub(super) fn bound_player_for_inner_cond(player: PlayerRef) -> PlayerRef {
+    match player {
+        PlayerRef::EachPlayer
+        | PlayerRef::EachOpponent
+        | PlayerRef::EachOtherPlayer
+        | PlayerRef::EachOtherOpponent
+        | PlayerRef::AnyPlayer
+        | PlayerRef::AnyOpponent => PlayerRef::ThatPlayer,
+        other => other,
+    }
+}
+
+fn primary_subject_of_static(st: &StaticAbility) -> Option<&SubjectRef> {
+    match st {
+        StaticAbility::ContinuousModifyPT { subject, .. }
+        | StaticAbility::GrantKeywords { subject, .. }
+        | StaticAbility::GrantAbility { subject, .. }
+        | StaticAbility::SetSubtypes { subject, .. }
+        | StaticAbility::SetCardTypes { subject, .. }
+        | StaticAbility::RemoveAllAbilities { subject, .. }
+        | StaticAbility::SetBasePT { subject, .. }
+        | StaticAbility::EntersWithCountersStatic { subject, .. }
+        | StaticAbility::SubjectRule { subject, .. } => Some(subject),
+        StaticAbility::RuleRestriction {
+            subject: Some(subject),
+            ..
+        }
+        | StaticAbility::ZoneCastPermission {
+            subject: Some(subject),
+            ..
+        } => Some(subject),
+        StaticAbility::Conditional { inner, .. } | StaticAbility::BindVariable { inner, .. } => {
+            primary_subject_of_static(inner)
+        }
+        StaticAbility::Compound(items) => items.iter().find_map(primary_subject_of_static),
+        _ => None,
+    }
+}
+
+fn rewrite_anaphora_subject_ref(subj: &mut SubjectRef, target: &SubjectRef) {
+    if matches!(
+        subj,
+        SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It | crate::v2::ir::AnaphoraRef::Them)
+    ) {
+        *subj = target.clone();
+    }
+}
+
+fn rewrite_anaphora_subject_in_static(st: &mut StaticAbility, target: &SubjectRef) {
+    match st {
+        StaticAbility::ContinuousModifyPT { subject, .. }
+        | StaticAbility::GrantKeywords { subject, .. }
+        | StaticAbility::GrantAbility { subject, .. }
+        | StaticAbility::SetSubtypes { subject, .. }
+        | StaticAbility::SetCardTypes { subject, .. }
+        | StaticAbility::RemoveAllAbilities { subject, .. }
+        | StaticAbility::SetBasePT { subject, .. }
+        | StaticAbility::EntersWithCountersStatic { subject, .. }
+        | StaticAbility::SubjectRule { subject, .. } => {
+            rewrite_anaphora_subject_ref(subject, target);
+        }
+        StaticAbility::RuleRestriction {
+            subject: Some(subject),
+            ..
+        }
+        | StaticAbility::ZoneCastPermission {
+            subject: Some(subject),
+            ..
+        } => {
+            rewrite_anaphora_subject_ref(subject, target);
+        }
+        StaticAbility::Conditional { inner, .. } | StaticAbility::BindVariable { inner, .. } => {
+            rewrite_anaphora_subject_in_static(inner, target);
+        }
+        StaticAbility::Compound(items) => {
+            for item in items {
+                rewrite_anaphora_subject_in_static(item, target);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Eat an optional trailing mana-ability exclusion clause (`unless they're mana abilities`,
+/// `except mana abilities`, `that aren't mana abilities`).
+pub(crate) fn eat_except_mana_abilities(ts: &mut TokenStream<'_>) -> bool {
+    ts.eat_any_phrase(&[
+        &["unless", "they're", "mana", "abilities"],
+        &["unless", "it's", "a", "mana", "ability"],
+        &["except", "mana", "abilities"],
+        &["that", "aren't", "mana", "abilities"],
+    ])
+}
+
+fn parse_attached_or_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
+    let cp = ts.checkpoint();
+    if ts.eat_word("enchanted") || ts.eat_word("equipped") {
+        let types = if ts.eat_word("creature") {
+            crate::ast::CardTypeMask::CREATURE
+        } else if ts.eat_word("artifact") {
+            crate::ast::CardTypeMask::ARTIFACT
+        } else if ts.eat_word("land") {
+            crate::ast::CardTypeMask::LAND
+        } else if ts.eat_word("enchantment") {
+            crate::ast::CardTypeMask::ENCHANTMENT
+        } else if ts.eat_word("planeswalker") {
+            crate::ast::CardTypeMask::PLANESWALKER
+        } else if ts.eat_word("permanent") {
+            crate::ast::CardTypeMask::EMPTY
+        } else {
+            ts.restore(cp);
+            return parse_object_filter(ts);
+        };
+        return Ok(ObjectFilter {
+            any_types: types,
+            any_permanent: types.is_empty(),
+            predicates: vec![FilterPredicate::AttachedTo(Box::new(
+                SubjectRef::SelfObject,
+            ))],
+            ..Default::default()
+        });
+    }
+    ts.restore(cp);
+    parse_object_filter(ts)
+}
+
+fn parse_min_mana_floor_sentence(ts: &mut TokenStream<'_>) -> Option<u8> {
+    let cp = ts.checkpoint();
+    let _ = ts.eat_period();
+    if ts.eat_phrase(&["this", "effect", "can't", "reduce", "the"])
+        && (ts.eat_phrase(&[
+            "mana",
+            "in",
+            "that",
+            "ability's",
+            "activation",
+            "cost",
+            "to",
+            "less",
+            "than",
+        ]) || ts.eat_phrase(&["mana", "in", "that", "cost", "to", "less", "than"])
+            || ts.eat_phrase(&["amount", "of", "mana", "to", "less", "than"])
+            || ts.eat_phrase(&["cost", "to", "less", "than"]))
+        && let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+        && ts.eat_word("mana")
+    {
+        return Some(n);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_optional_activator_clause(ts: &mut TokenStream<'_>) -> Option<PlayerRef> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["you", "activate"]) {
+        return Some(PlayerRef::You);
+    }
+    if ts.eat_phrase(&["your", "opponents", "activate"])
+        || ts.eat_phrase(&["opponents", "activate"])
+    {
+        return Some(PlayerRef::EachOpponent);
+    }
+    if ts.eat_phrase(&["players", "activate"]) {
+        return Some(PlayerRef::EachPlayer);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_activation_cost_modifier_static(
+    ts: &mut TokenStream<'_>,
+    condition: Option<ConditionExpr>,
+) -> PResult<StaticAbility> {
+    let cp = ts.checkpoint();
+    // 1. `This cost is reduced by {M} [for each ...]`
+    if ts.eat_phrase(&["this", "cost", "is", "reduced", "by"])
+        && let Some(delta) = ts.eat_mana_cost()
+    {
+        let scale = opt(ts, parse_static_scale_expr);
+        return Ok(StaticAbility::ActivationCostModifier {
+            scope: ActivationCostScope::ThisAbility,
+            activator: None,
+            delta,
+            less: true,
+            scale,
+            min_mana: None,
+            condition,
+        });
+    }
+    ts.restore(cp);
+
+    // 2. `~'s equip ability costs / equip abilities cost {M} less/more to activate [if it targets <flt>]`
+    if ts.eat_tilde()
+        && ts.eat_any_phrase(&[
+            &["'s", "equip", "ability", "costs"],
+            &["'s", "equip", "abilities", "cost"],
+        ])
+        && let Some(delta) = ts.eat_mana_cost()
+    {
+        let less = if ts.eat_phrase(&["less", "to", "activate"]) {
+            Some(true)
+        } else if ts.eat_phrase(&["more", "to", "activate"]) {
+            Some(false)
+        } else {
+            None
+        };
+        if let Some(less) = less {
+            let mut scope = ActivationCostScope::SelfEquip {
+                target_filter: None,
+            };
+            let mut extra_cond = None;
+            if ts.eat_phrase(&["if", "it", "targets"]) {
+                if ts.eat_tilde() {
+                    scope = ActivationCostScope::SelfEquip {
+                        target_filter: Some(Box::new(ObjectFilter {
+                            predicates: vec![FilterPredicate::NamedSelf],
+                            ..Default::default()
+                        })),
+                    };
+                } else if let Ok(tgt) = try_parse(ts, parse_attached_or_object_filter) {
+                    scope = ActivationCostScope::SelfEquip {
+                        target_filter: Some(Box::new(tgt)),
+                    };
+                } else {
+                    ts.restore(cp);
+                    return Err(ts.err("expected target filter after `if it targets`"));
+                }
+            } else if ts.eat_word("if") {
+                if let Ok(c) = try_parse(ts, parse_static_condition) {
+                    extra_cond = Some(c);
+                } else {
+                    ts.restore(cp);
+                    return Err(ts.err("expected condition after `if`"));
+                }
+            }
+            let min_mana = parse_min_mana_floor_sentence(ts);
+            return Ok(StaticAbility::ActivationCostModifier {
+                scope,
+                activator: None,
+                delta,
+                less,
+                scale: None,
+                min_mana,
+                condition: merge_cond(condition, extra_cond),
+            });
+        }
+    }
+    ts.restore(cp);
+
+    // 2a. `Enchanted/Equipped <type>'s activated abilities cost {M} less/more to activate` (`Power Artifact`)
+    {
+        let ecp = ts.checkpoint();
+        if ts.eat_any_word(&["enchanted", "equipped"])
+            && let Some(noun_types) =
+                ts.peek_word()
+                    .and_then(|w| match w.to_ascii_lowercase().as_str() {
+                        "artifact's" => Some(crate::ast::CardTypeMask::ARTIFACT),
+                        "creature's" => Some(crate::ast::CardTypeMask::CREATURE),
+                        "land's" => Some(crate::ast::CardTypeMask::LAND),
+                        "enchantment's" => Some(crate::ast::CardTypeMask::ENCHANTMENT),
+                        "planeswalker's" => Some(crate::ast::CardTypeMask::PLANESWALKER),
+                        "permanent's" => Some(crate::ast::CardTypeMask::EMPTY),
+                        _ => None,
+                    })
+        {
+            ts.next_word();
+            if ts.eat_phrase(&["activated", "abilities", "cost"])
+                && let Some(delta) = ts.eat_mana_cost()
+            {
+                let less = if ts.eat_phrase(&["less", "to", "activate"]) {
+                    Some(true)
+                } else if ts.eat_phrase(&["more", "to", "activate"]) {
+                    Some(false)
+                } else {
+                    None
+                };
+                if let Some(less) = less {
+                    let min_mana = parse_min_mana_floor_sentence(ts);
+                    return Ok(StaticAbility::ActivationCostModifier {
+                        scope: ActivationCostScope::OfObjects {
+                            filter: Box::new(ObjectFilter {
+                                any_types: noun_types,
+                                any_permanent: noun_types.is_empty(),
+                                predicates: vec![FilterPredicate::AttachedTo(Box::new(
+                                    SubjectRef::SelfObject,
+                                ))],
+                                ..Default::default()
+                            }),
+                            except_mana: false,
+                        },
+                        activator: None,
+                        delta,
+                        less,
+                        scale: None,
+                        min_mana,
+                        condition,
+                    });
+                }
+            }
+        }
+        ts.restore(ecp);
+    }
+
+    // 2a2. `The first activated ability [of <flt>] you activate [during your turn | each turn] [that targets <tgt>] costs {M} less/more to activate`
+    // (`Professor Hojo`, `Tezzeret, Betrayer of Flesh`)
+    {
+        let fcp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "first", "activated", "ability"]) {
+            let source_filter = if ts.eat_word("of") {
+                try_parse(ts, parse_attached_or_object_filter).ok()
+            } else {
+                None
+            };
+            if ts.eat_phrase(&["you", "activate"]) {
+                let mut turn_cond = ConditionExpr::Flag(ConditionFlag::FirstTimeEachTurn);
+                if ts.eat_phrase(&["during", "your", "turn"]) {
+                    turn_cond = ConditionExpr::And(
+                        Box::new(turn_cond),
+                        Box::new(ConditionExpr::Flag(ConditionFlag::IsYourTurn)),
+                    );
+                } else {
+                    let _ = ts.eat_phrase(&["each", "turn"]);
+                }
+                let target_filter = if ts.eat_phrase(&["that", "targets"]) {
+                    try_parse(ts, parse_attached_or_object_filter).ok()
+                } else {
+                    None
+                };
+                if ts.eat_word("costs")
+                    && let Some(delta) = ts.eat_mana_cost()
+                {
+                    let less = if ts.eat_phrase(&["less", "to", "activate"]) {
+                        Some(true)
+                    } else if ts.eat_phrase(&["more", "to", "activate"]) {
+                        Some(false)
+                    } else {
+                        None
+                    };
+                    if let Some(less) = less {
+                        let min_mana = parse_min_mana_floor_sentence(ts);
+                        let scope = if let Some(tgt) = target_filter {
+                            ActivationCostScope::Targeting {
+                                equip_only: false,
+                                source_filter: source_filter.map(Box::new),
+                                target_filter: Box::new(tgt),
+                            }
+                        } else if let Some(src) = source_filter {
+                            ActivationCostScope::OfObjects {
+                                filter: Box::new(src),
+                                except_mana: false,
+                            }
+                        } else {
+                            ActivationCostScope::Any { except_mana: false }
+                        };
+                        return Ok(StaticAbility::ActivationCostModifier {
+                            scope,
+                            activator: Some(PlayerRef::You),
+                            delta,
+                            less,
+                            scale: None,
+                            min_mana,
+                            condition: Some(and_cond(condition, turn_cond)),
+                        });
+                    }
+                }
+            }
+        }
+        ts.restore(fcp);
+    }
+
+    // 2b. `<Category/Keyword> costs <payer> pay cost {M} less/more [for each ...].`
+    // Covers `Equip/Cycling/Boast/Ninjutsu/Unearth/Encore/Exhaust/Power-up costs you pay cost {M} less`
+    // and spell alternative-cost reductions (`Dash`, `Flashback`, `Blitz`: `Warbringer`, `Catalyst Stone`, `Henzie`).
+    {
+        let eat_costs_payer = |ts: &mut TokenStream<'_>| -> Option<(PlayerRef, Option<crate::ast::ControllerRelation>)> {
+            let pcp = ts.checkpoint();
+            if ts.eat_phrase(&["costs", "you", "pay", "cost"]) {
+                return Some((PlayerRef::You, Some(crate::ast::ControllerRelation::You)));
+            }
+            ts.restore(pcp);
+            if ts.eat_phrase(&["costs", "your", "opponents", "pay", "cost"])
+                || ts.eat_phrase(&["costs", "opponents", "pay", "cost"])
+            {
+                return Some((
+                    PlayerRef::EachOpponent,
+                    Some(crate::ast::ControllerRelation::Opponents),
+                ));
+            }
+            ts.restore(pcp);
+            if ts.eat_phrase(&["costs", "players", "pay", "cost"]) {
+                return Some((PlayerRef::EachPlayer, None));
+            }
+            ts.restore(pcp);
+            None
+        };
+        const COST_CATEGORIES: &[(&str, ActivationAbilityCategory)] = &[
+            ("equip", ActivationAbilityCategory::Equip),
+            ("boast", ActivationAbilityCategory::Boast),
+            ("cycling", ActivationAbilityCategory::Cycling),
+            ("ninjutsu", ActivationAbilityCategory::Ninjutsu),
+            ("unearth", ActivationAbilityCategory::Unearth),
+            ("encore", ActivationAbilityCategory::Encore),
+            ("loyalty", ActivationAbilityCategory::Loyalty),
+            ("exhaust", ActivationAbilityCategory::Exhaust),
+            ("power-up", ActivationAbilityCategory::PowerUp),
+        ];
+        for (word, kind) in COST_CATEGORIES {
+            let ccp = ts.checkpoint();
+            if ts.eat_word(word)
+                && let Some((activator, _)) = eat_costs_payer(ts)
+                && let Some(delta) = ts.eat_mana_cost()
+            {
+                let less_opt = if ts.eat_word("less") {
+                    Some(true)
+                } else if ts.eat_word("more") {
+                    Some(false)
+                } else {
+                    None
+                };
+                if let Some(less) = less_opt {
+                    let scale = opt(ts, parse_static_scale_expr);
+                    let min_mana = parse_min_mana_floor_sentence(ts);
+                    return Ok(StaticAbility::ActivationCostModifier {
+                        scope: ActivationCostScope::Category {
+                            kind: *kind,
+                            source_filter: None,
+                        },
+                        activator: Some(activator),
+                        delta,
+                        less,
+                        scale,
+                        min_mana,
+                        condition,
+                    });
+                }
+            }
+            ts.restore(ccp);
+        }
+        const SPELL_KW_COSTS: &[(&str, crate::v2::ir::KeywordKind)] = &[
+            ("dash", crate::v2::ir::KeywordKind::Dash),
+            ("flashback", crate::v2::ir::KeywordKind::Flashback),
+            ("blitz", crate::v2::ir::KeywordKind::Blitz),
+        ];
+        for (word, kw) in SPELL_KW_COSTS {
+            let ccp = ts.checkpoint();
+            if ts.eat_word(word)
+                && let Some((_, ctrl)) = eat_costs_payer(ts)
+                && let Some(delta) = ts.eat_mana_cost()
+            {
+                let less_opt = if ts.eat_word("less") {
+                    Some(true)
+                } else if ts.eat_word("more") {
+                    Some(false)
+                } else {
+                    None
+                };
+                if let Some(less) = less_opt {
+                    let scale = opt(ts, parse_static_scale_expr);
+                    let min_mana = parse_min_mana_floor_sentence(ts);
+                    return Ok(StaticAbility::CostModifier {
+                        subject: ObjectFilter {
+                            any_spell: true,
+                            controller: ctrl,
+                            required_keywords: vec![*kw],
+                            ..Default::default()
+                        },
+                        delta,
+                        less,
+                        scale,
+                        min_mana,
+                        condition,
+                    });
+                }
+            }
+            ts.restore(ccp);
+        }
+    }
+    ts.restore(cp);
+
+    // 3. Category / Activated / Bare `Abilities` scoped cost modifiers
+    const CATEGORIES: &[(&[&str], ActivationAbilityCategory)] = &[
+        (&["equip", "abilities"], ActivationAbilityCategory::Equip),
+        (&["boast", "abilities"], ActivationAbilityCategory::Boast),
+        (
+            &["cycling", "abilities"],
+            ActivationAbilityCategory::Cycling,
+        ),
+        (
+            &["ninjutsu", "abilities"],
+            ActivationAbilityCategory::Ninjutsu,
+        ),
+        (
+            &["unearth", "abilities"],
+            ActivationAbilityCategory::Unearth,
+        ),
+        (&["encore", "abilities"], ActivationAbilityCategory::Encore),
+        (
+            &["loyalty", "abilities"],
+            ActivationAbilityCategory::Loyalty,
+        ),
+        (
+            &["exhaust", "abilities"],
+            ActivationAbilityCategory::Exhaust,
+        ),
+        (
+            &["power-up", "abilities"],
+            ActivationAbilityCategory::PowerUp,
+        ),
+    ];
+
+    let mut category: Option<ActivationAbilityCategory> = None;
+    let mut matched_head = false;
+    for &(phrase, cat) in CATEGORIES {
+        if ts.eat_phrase(phrase) {
+            category = Some(cat);
+            matched_head = true;
+            break;
+        }
+    }
+    if !matched_head && (ts.eat_phrase(&["activated", "abilities"]) || ts.eat_word("abilities")) {
+        matched_head = true;
+    }
+
+    if matched_head {
+        let mut source_filter: Option<ObjectFilter> = None;
+        if ts.eat_word("of") {
+            let Ok(flt) = try_parse(ts, parse_attached_or_object_filter) else {
+                ts.restore(cp);
+                return Err(ts.err("expected filter after `abilities of`"));
+            };
+            source_filter = Some(flt);
+        }
+        let activator = parse_optional_activator_clause(ts);
+        if source_filter.is_none() && ts.eat_word("of") {
+            let Ok(flt) = try_parse(ts, parse_attached_or_object_filter) else {
+                ts.restore(cp);
+                return Err(ts.err("expected filter after `abilities ... of`"));
+            };
+            source_filter = Some(flt);
+        }
+        let mut except_mana = eat_except_mana_abilities(ts);
+        let mut target_filter: Option<ObjectFilter> = None;
+        if ts.eat_phrase(&["that", "target"]) || ts.eat_phrase(&["that", "targets"]) {
+            if ts.eat_tilde() {
+                target_filter = Some(ObjectFilter {
+                    predicates: vec![FilterPredicate::NamedSelf],
+                    ..Default::default()
+                });
+            } else {
+                let Ok(tgt) = try_parse(ts, parse_attached_or_object_filter) else {
+                    ts.restore(cp);
+                    return Err(ts.err("expected target filter after `that target`"));
+                };
+                target_filter = Some(tgt);
+            }
+        }
+        if !except_mana {
+            except_mana = eat_except_mana_abilities(ts);
+        }
+        if (ts.eat_word("cost") || ts.eat_word("costs"))
+            && let Some(delta) = ts.eat_mana_cost()
+        {
+            let less = if ts.eat_phrase(&["less", "to", "activate"]) {
+                Some(true)
+            } else if ts.eat_phrase(&["more", "to", "activate"]) {
+                Some(false)
+            } else {
+                None
+            };
+            if let Some(less) = less {
+                if !except_mana {
+                    except_mana = eat_except_mana_abilities(ts);
+                }
+                let scale = opt(ts, parse_static_scale_expr);
+                let extra_cond = if ts.eat_word("if") {
+                    if let Ok(c) = try_parse(ts, parse_static_condition) {
+                        Some(c)
+                    } else {
+                        ts.restore(cp);
+                        return Err(
+                            ts.err("expected condition after `if` in activation cost modifier")
+                        );
+                    }
+                } else {
+                    None
+                };
+                if !except_mana {
+                    except_mana = eat_except_mana_abilities(ts);
+                }
+                let where_x = {
+                    let wcp = ts.checkpoint();
+                    if ts.eat_comma()
+                        && ts.eat_phrase(&["where", "x", "is"])
+                        && let Ok(val) = try_parse(ts, parse_static_value_expr)
+                    {
+                        Some(val)
+                    } else {
+                        ts.restore(wcp);
+                        None
+                    }
+                };
+                let min_mana = parse_min_mana_floor_sentence(ts);
+                let scope = if let Some(tgt) = target_filter {
+                    let equip_only = match category {
+                        None => false,
+                        Some(ActivationAbilityCategory::Equip) => true,
+                        Some(_) => {
+                            ts.restore(cp);
+                            return Err(
+                                ts.err("targeted non-equip category activation cost modifier")
+                            );
+                        }
+                    };
+                    ActivationCostScope::Targeting {
+                        equip_only,
+                        source_filter: source_filter.map(Box::new),
+                        target_filter: Box::new(tgt),
+                    }
+                } else if let Some(kind) = category {
+                    if except_mana {
+                        ts.restore(cp);
+                        return Err(ts.err("category activation cost modifier with mana exclusion"));
+                    }
+                    ActivationCostScope::Category {
+                        kind,
+                        source_filter: source_filter.map(Box::new),
+                    }
+                } else if let Some(flt) = source_filter {
+                    ActivationCostScope::OfObjects {
+                        filter: Box::new(flt),
+                        except_mana,
+                    }
+                } else {
+                    ActivationCostScope::Any { except_mana }
+                };
+                let inner = StaticAbility::ActivationCostModifier {
+                    scope,
+                    activator,
+                    delta,
+                    less,
+                    scale,
+                    min_mana,
+                    condition: merge_cond(condition, extra_cond),
+                };
+                return Ok(match where_x {
+                    Some(expr) => StaticAbility::BindVariable {
+                        var: VarName::X,
+                        expr,
+                        inner: Box::new(inner),
+                    },
+                    None => inner,
+                });
+            }
+        }
+    }
+    ts.restore(cp);
+    Err(ts.err("not an activation cost modifier"))
 }
 
 fn try_trailing_phrase_cond(
@@ -110,12 +770,61 @@ fn try_trailing_unless(
     }
 }
 
+fn bind_active_player_anaphora(st: &mut StaticAbility) {
+    match st {
+        StaticAbility::ZoneCastPermission { player, filter, .. } => {
+            if *player == PlayerRef::ThatPlayer {
+                *player = PlayerRef::ActivePlayer;
+            }
+            if let Some(f) = filter
+                && f.controller == Some(crate::ast::ControllerRelation::ThatPlayer)
+            {
+                f.controller = Some(crate::ast::ControllerRelation::ActivePlayer);
+            }
+        }
+        StaticAbility::FilterRule { filter, .. } => {
+            if filter.controller == Some(crate::ast::ControllerRelation::ThatPlayer) {
+                filter.controller = Some(crate::ast::ControllerRelation::ActivePlayer);
+            }
+        }
+        StaticAbility::PlayerRestriction { player, .. }
+        | StaticAbility::VisibilityRule { player, .. }
+        | StaticAbility::AdditionalLandPlayStatic { player, .. } => {
+            if *player == PlayerRef::ThatPlayer {
+                *player = PlayerRef::ActivePlayer;
+            }
+        }
+        StaticAbility::Compound(parts) => {
+            for p in parts {
+                bind_active_player_anaphora(p);
+            }
+        }
+        StaticAbility::Conditional { inner, .. } | StaticAbility::BindVariable { inner, .. } => {
+            bind_active_player_anaphora(inner);
+        }
+        _ => {}
+    }
+}
+
 pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> {
+    let mut during_each_players_turn = false;
+    let mut st = parse_static_ability_inner(ts, &mut during_each_players_turn)?;
+    if during_each_players_turn {
+        bind_active_player_anaphora(&mut st);
+    }
+    Ok(st)
+}
+
+fn parse_static_ability_inner(
+    ts: &mut TokenStream<'_>,
+    during_each_players_turn: &mut bool,
+) -> PResult<StaticAbility> {
     // Optional leading (possibly stacked!) `During your turn, `, `As long as <condition>, `, or `If <condition>, `
     let mut condition: Option<ConditionExpr> = None;
     loop {
         let lcp = ts.checkpoint();
         if ts.eat_phrase(&["during", "each", "player's", "turn"]) && ts.eat_comma() {
+            *during_each_players_turn = true;
             continue;
         }
         ts.restore(lcp);
@@ -182,10 +891,78 @@ pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> 
             Some(crate::v2::lexer::TokenKind::Period)
         ));
 
+    // Strip trailing `. Otherwise, <alt static ability>` (compositional across leading & trailing conditions)
+    if let Some((dot_idx, else_start)) = find_otherwise_split(ts.tokens, ts.pos, end_trim) {
+        let first_slice = &ts.tokens[ts.pos..dot_idx];
+        let else_slice = &ts.tokens[else_start..end_trim];
+        let extracted: Option<(usize, ConditionExpr)> = if let Some(ref c) = condition {
+            Some((first_slice.len(), c.clone()))
+        } else if let Some(ala_idx) = find_as_long_as(first_slice, 0, first_slice.len())
+            && ala_idx > 0
+        {
+            let mut cond_ts = ts.sub_stream(&first_slice[ala_idx + 3..], ts.stage);
+            parse_static_condition(&mut cond_ts)
+                .ok()
+                .filter(|_| cond_ts.is_eof())
+                .map(|c| (ala_idx, c))
+        } else if first_slice.len() > 3
+            && ["during", "your", "turn"]
+                .iter()
+                .enumerate()
+                .all(|(i, &w)| {
+                    matches!(
+                        first_slice[first_slice.len() - 3 + i].kind,
+                        crate::v2::lexer::TokenKind::Word(tok) if tok.eq_ignore_ascii_case(w)
+                    )
+                })
+        {
+            Some((
+                first_slice.len() - 3,
+                ConditionExpr::Flag(ConditionFlag::IsYourTurn),
+            ))
+        } else if let Some(if_idx) = (1..first_slice.len()).find(|&idx| {
+            matches!(
+                first_slice[idx].kind,
+                crate::v2::lexer::TokenKind::Word(w) if w.eq_ignore_ascii_case("if")
+            )
+        }) {
+            let mut cond_ts = ts.sub_stream(&first_slice[if_idx + 1..], ts.stage);
+            parse_static_condition(&mut cond_ts)
+                .ok()
+                .filter(|_| cond_ts.is_eof())
+                .map(|c| (if_idx, c))
+        } else {
+            None
+        };
+        if let Some((body_len, cond_expr)) = extracted {
+            let mut body_ts = ts.sub_stream(&first_slice[..body_len], ts.stage);
+            let mut else_ts = ts.sub_stream(else_slice, ts.stage);
+            if let Ok(first_st) = parse_static_core(&mut body_ts, Some(cond_expr.clone()))
+                && body_ts.is_eof()
+                && let Ok(mut else_st) =
+                    parse_static_core(&mut else_ts, Some(ConditionExpr::Not(Box::new(cond_expr))))
+                && else_ts.is_eof()
+            {
+                if let Some(subj) = primary_subject_of_static(&first_st)
+                    && !matches!(
+                        subj,
+                        SubjectRef::Anaphora(
+                            crate::v2::ir::AnaphoraRef::It | crate::v2::ir::AnaphoraRef::Them
+                        )
+                    )
+                {
+                    rewrite_anaphora_subject_in_static(&mut else_st, subj);
+                }
+                ts.commit_substream_eof(ts.tokens.len(), &else_ts);
+                return Ok(StaticAbility::Compound(vec![first_st, else_st]));
+            }
+        }
+    }
+
     // Strip trailing `, where X is <ValueExpr>` binder (including comma inside preceding quote)
     if let Some((body_end, expr_start)) = find_where_x_is(ts.tokens, ts.pos, end_trim) {
         let mut expr_ts = ts.sub_stream(&ts.tokens[expr_start..end_trim], ts.stage);
-        if let Ok(expr) = parse_value_expr(&mut expr_ts)
+        if let Ok(expr) = parse_static_value_expr(&mut expr_ts)
             && expr_ts.is_eof()
         {
             let mut body_ts = ts.sub_stream(&ts.tokens[ts.pos..body_end], ts.stage);
@@ -307,6 +1084,93 @@ pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> 
         break;
     }
     let _ = ts.eat_period();
+    // Trailing companion modifier sentences (`This effect reduces only ...`,
+    // `If you cast a spell this way, ...`).
+    while !ts.is_eof() {
+        let tcp = ts.checkpoint();
+        if ts.eat_phrase(&["this", "effect", "reduces", "only"]) {
+            let _ = ts.eat_phrase(&["the", "amount", "of"]);
+            let is_colored = ts.eat_word("colored")
+                || ts
+                    .peek_word()
+                    .and_then(|w| crate::vocab::lookup_color(&w.to_ascii_lowercase()))
+                    .is_some_and(|_| {
+                        ts.next_word();
+                        true
+                    });
+            if is_colored && ts.eat_phrase(&["mana", "you", "pay"]) {
+                let _ = ts.eat_period();
+                parts.push(StaticAbility::GlobalFlag(StaticFlagKind::CostReductionRule));
+                continue;
+            }
+        }
+        ts.restore(tcp);
+        if let Some(extra) = parse_if_you_do_static_companion(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if let Some(extra) = parse_spend_only_mana_to_cast(ts, base_cond.clone()) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if let Some(extra) = parse_if_you_cast_a_spell_this_way(ts, base_cond.clone()) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if let Some(extra) = global_rules::parse_flash_sacrifice_at_cleanup(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if let Some(extra) = global_rules::parse_same_is_true_for(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if let Some(extra) = parse_keyword_cost_formula(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if let Some(extra) = parse_mana_of_any_type_clause(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if let Some(extra) = parse_retain_attachment_sentence(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if ts.peek_phrase(&["you", "may", "spend", "mana"])
+            && let Ok(extra) = try_parse(ts, |s| parse_player_static_ability(s, base_cond.clone()))
+        {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if ts.peek_phrase(&["as", "long", "as"])
+            && let Ok(extra) = try_parse(ts, parse_static_ability)
+        {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        break;
+    }
     // Fallback: trailing `unless <cond>` left unconsumed after a valid prefix
     if !ts.is_eof()
         && let Some(st) = try_trailing_unless(ts, core_cp_pos(ts, core_cp), end_trim, base_cond)
@@ -315,6 +1179,105 @@ pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> 
     }
     ts.expect_eof()?;
     Ok(wrap_compound(parts))
+}
+
+fn find_otherwise_split(
+    tokens: &[crate::v2::lexer::Token<'_>],
+    start: usize,
+    end: usize,
+) -> Option<(usize, usize)> {
+    use crate::v2::lexer::TokenKind;
+    if end < start + 4 {
+        return None;
+    }
+    for i in start..=end - 3 {
+        if matches!(tokens[i].kind, TokenKind::Period)
+            && matches!(tokens[i + 1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("otherwise"))
+            && matches!(tokens[i + 2].kind, TokenKind::Comma)
+            && i + 3 < end
+        {
+            return Some((i, i + 3));
+        }
+    }
+    None
+}
+
+fn parse_retain_attachment_sentence(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let rcp = ts.checkpoint();
+    if ts.eat_phrase(&["this", "effect", "doesn't", "remove"]) {
+        if ts.eat_tilde()
+            || (ts.eat_phrase(&["auras", "already", "attached", "to"])
+                && (ts.eat_word("it") || ts.eat_tilde()))
+            || ts.eat_phrase(&["auras", "that", "are", "already", "attached", "to", "it"])
+        {
+            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+        }
+        if ts.eat_word("auras") {
+            let acp = ts.checkpoint();
+            if ts.eat_phrase(&["and", "equipment"]) {
+                let _ = ts.eat_phrase(&["you", "control"]);
+                if ts.eat_phrase(&["that", "are", "already", "attached", "to", "it"]) {
+                    return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+                }
+                ts.restore(acp);
+            }
+            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+        }
+    }
+    ts.restore(rcp);
+    None
+}
+
+fn parse_if_you_cast_a_spell_this_way(
+    ts: &mut TokenStream<'_>,
+    condition: Option<ConditionExpr>,
+) -> Option<StaticAbility> {
+    let acp = ts.checkpoint();
+    if ts.eat_phrase(&["if", "you", "cast", "a", "spell", "this", "way"]) && ts.eat_comma() {
+        if ts.eat_phrase(&[
+            "you", "may", "cast", "it", "as", "though", "it", "had", "flash",
+        ]) {
+            return Some(StaticAbility::ZoneCastPermission {
+                player: PlayerRef::You,
+                filter: None,
+                subject: None,
+                zone: None,
+                mode: CastPermissionMode::AsThoughFlash { extra_cost: None },
+                condition,
+            });
+        }
+        if ts.eat_phrase(&["you", "may", "spend", "mana", "as", "though"]) {
+            let _ = ts.eat_phrase(&["it", "were", "mana", "of", "any"]);
+            if ts.eat_any_word(&["color", "type"]) {
+                let _ =
+                    ts.eat_any_phrase(&[&["to", "cast", "it"], &["to", "cast", "that", "spell"]]);
+                return Some(StaticAbility::FilterRule {
+                    filter: ObjectFilter {
+                        any_spell: true,
+                        ..Default::default()
+                    },
+                    kind: FilterStaticKind::SpendManaAsAnyColor,
+                });
+            }
+            ts.restore(acp);
+            return None;
+        }
+        let _ = ts.eat_word("you");
+        let _ = ts.eat_word("may");
+        if let Ok(costs) = try_parse(ts, parse_cost_list)
+            && !costs.is_empty()
+            && (ts.eat_phrase(&["rather", "than", "pay"])
+                || ts.eat_phrase(&["rather", "than", "paying"]))
+            && (ts.eat_phrase(&["its", "mana", "cost"])
+                || ts.eat_phrase(&["that", "spell's", "mana", "cost"])
+                || ts.eat_phrase(&["this", "spell's", "mana", "cost"])
+                || (ts.eat_tilde() && ts.eat_phrase(&["'s", "mana", "cost"])))
+        {
+            return Some(StaticAbility::AlternativeCost(costs));
+        }
+    }
+    ts.restore(acp);
+    None
 }
 
 fn core_cp_pos(ts: &TokenStream<'_>, cp: crate::v2::parser::Checkpoint) -> usize {
@@ -379,10 +1342,11 @@ fn ability_preserves_condition(st: &StaticAbility) -> bool {
         | StaticAbility::PlayerRestriction { condition, .. }
         | StaticAbility::EntersWithCountersStatic { condition, .. }
         | StaticAbility::ActivationCostModifier { condition, .. }
+        | StaticAbility::CantUntapMoreThan { condition, .. }
         | StaticAbility::CantCastSpellsMatching { condition, .. }
         | StaticAbility::ZoneCastPermission { condition, .. }
         | StaticAbility::SubjectRule { condition, .. } => condition.is_some(),
-        StaticAbility::ConditionalReplacement { .. } => true,
+        StaticAbility::Conditional { .. } | StaticAbility::ConditionalReplacement { .. } => true,
         StaticAbility::BindVariable { inner, .. } => ability_preserves_condition(inner),
         StaticAbility::NextSpellModifier { effect, .. } => ability_preserves_condition(effect),
         StaticAbility::Compound(parts) => {
@@ -390,9 +1354,10 @@ fn ability_preserves_condition(st: &StaticAbility) -> bool {
         }
         StaticAbility::SkipStep { .. }
         | StaticAbility::SetSubtypes { .. }
+        | StaticAbility::SetCardTypes { .. }
         | StaticAbility::RemoveAllAbilities { .. }
         | StaticAbility::SetBasePT { .. }
-        | StaticAbility::AdditionalCost(_)
+        | StaticAbility::AdditionalCost { .. }
         | StaticAbility::AlternativeCost(_)
         | StaticAbility::DynamicBasePT { .. }
         | StaticAbility::ControlEnchanted { .. }
@@ -407,20 +1372,268 @@ fn ability_preserves_condition(st: &StaticAbility) -> bool {
         | StaticAbility::HandSize { .. }
         | StaticAbility::GlobalFlag(_)
         | StaticAbility::LevelStructure(_)
-        | StaticAbility::FilterRule { .. } => false,
+        | StaticAbility::FilterRule { .. }
+        | StaticAbility::SameIsTrueFor { .. }
+        | StaticAbility::KeywordCostFormula { .. } => false,
     }
+}
+
+fn lookup_cost_formula_keyword(word: &str) -> Option<crate::v2::ir::KeywordKind> {
+    use crate::v2::ir::KeywordKind;
+    match word {
+        "escape" => Some(KeywordKind::Escape),
+        "replicate" => Some(KeywordKind::Replicate),
+        "blitz" => Some(KeywordKind::Blitz),
+        "dash" => Some(KeywordKind::Dash),
+        "flashback" => Some(KeywordKind::Flashback),
+        "encore" => Some(KeywordKind::Encore),
+        "madness" => Some(KeywordKind::Madness),
+        "emerge" => Some(KeywordKind::Emerge),
+        "plot" => Some(KeywordKind::Plot),
+        "mayhem" => Some(KeywordKind::Mayhem),
+        "scavenge" => Some(KeywordKind::Scavenge),
+        "foretell" => Some(KeywordKind::Foretell),
+        "miracle" => Some(KeywordKind::Miracle),
+        "unearth" => Some(KeywordKind::Unearth),
+        "harmonize" => Some(KeywordKind::Harmonize),
+        "sneak" => Some(KeywordKind::Sneak),
+        "warp" => Some(KeywordKind::Warp),
+        "embalm" => Some(KeywordKind::Embalm),
+        _ => None,
+    }
+}
+
+fn parse_if_you_do_static_companion(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["if", "you", "do"]) && ts.eat_comma() {
+        let body_cp = ts.checkpoint();
+        let subj_opt = if ts.eat_word("it") || ts.eat_tilde() {
+            Some(SubjectRef::SelfObject)
+        } else if ts.eat_phrase(&["that", "creature"]) {
+            Some(SubjectRef::Anaphora(
+                crate::v2::ir::AnaphoraRef::ThatCreature,
+            ))
+        } else if ts.eat_phrase(&["that", "permanent"]) {
+            Some(SubjectRef::Anaphora(
+                crate::v2::ir::AnaphoraRef::ThatPermanent,
+            ))
+        } else {
+            None
+        };
+        if let Some(subject) = subj_opt
+            && ts.eat_phrase(&["enters", "with"])
+        {
+            let mut additional = ts.eat_phrase(&["an", "additional"]);
+            let count = if additional || ts.eat_any_word(&["a", "an"]) {
+                ValueExpr::Const(1)
+            } else if ts.eat_phrase(&["that", "many"]) {
+                ValueExpr::PriorActionCount(crate::v2::ir::PriorActionKind::ThatMany)
+            } else if let Ok(v) = try_parse(ts, parse_value_expr) {
+                v
+            } else {
+                ts.restore(cp);
+                return None;
+            };
+            if ts.eat_word("additional") {
+                additional = true;
+            }
+            if let Ok(kind) = try_parse(ts, crate::v2::filter::parse_counter_kind)
+                && ts.eat_any_word(&["counter", "counters"])
+                && ts.eat_phrase(&["on", "it"])
+            {
+                return Some(StaticAbility::EntersWithCountersStatic {
+                    subject,
+                    kind,
+                    count,
+                    additional,
+                    condition: None,
+                });
+            }
+            ts.restore(cp);
+            return None;
+        }
+        ts.restore(body_cp);
+        if (ts.eat_word("it") || ts.eat_tilde())
+            && ts.eat_word("gains")
+            && let Some(quoted) = ts.next_quoted()
+            && let Ok(ability) = ts.compile_quoted_permanent_ability(quoted)
+        {
+            return Some(StaticAbility::GrantAbility {
+                subject: SubjectRef::SelfObject,
+                ability: Box::new(ability),
+                condition: None,
+            });
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_spend_only_mana_to_cast(
+    ts: &mut TokenStream<'_>,
+    condition: Option<ConditionExpr>,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["spend", "only", "mana", "produced", "by"])
+        && let Ok(filter) = try_parse(ts, parse_object_filter)
+        && ts.eat_phrase(&["to", "cast"])
+        && (ts.eat_tilde() || ts.eat_word("it"))
+    {
+        let _ = ts.eat_phrase(&["this", "way"]);
+        let spent_cond = ConditionExpr::Not(Box::new(ConditionExpr::FilterCheck {
+            filter: Box::new(filter),
+            kind: crate::v2::ir::FilterConditionKind::ManaSpentFrom,
+            value: 1,
+        }));
+        return Some(StaticAbility::RuleRestriction {
+            subject: Some(SubjectRef::SelfObject),
+            rule: RuleRestrictionKind::CantBeCast,
+            condition: Some(and_cond(condition, spent_cond)),
+        });
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_reduces_only_color_mana_sentence(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["this", "effect", "reduces", "only"]) {
+        let _ = ts.eat_phrase(&["the", "amount", "of"]);
+        let is_colored = ts.eat_word("colored")
+            || ts
+                .peek_word()
+                .and_then(|w| crate::vocab::lookup_color(&w.to_ascii_lowercase()))
+                .is_some_and(|_| {
+                    ts.next_word();
+                    true
+                });
+        if is_colored && ts.eat_phrase(&["mana", "you", "pay"]) {
+            return Some(StaticAbility::GlobalFlag(StaticFlagKind::CostReductionRule));
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+pub(crate) fn parse_keyword_cost_formula(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_any_word(&["the", "its"])
+        && let Some(kw_word) = ts.next_word()
+        && let Some(keyword) = lookup_cost_formula_keyword(&kw_word.to_ascii_lowercase())
+        && ts.eat_phrase(&["cost", "is"])
+    {
+        let _ = ts.eat_phrase(&["equal", "to"]);
+        let owner_ok =
+            ts.eat_word("its") || (ts.eat_any_word(&["the", "that"]) && ts.eat_word("card's"));
+        if owner_ok && ts.eat_word("mana") && ts.eat_word("cost") {
+            if ts.eat_phrase(&["reduced", "by"])
+                && let Some(delta) = ts.eat_mana_cost()
+            {
+                return Some(StaticAbility::Compound(vec![
+                    StaticAbility::KeywordCostFormula {
+                        keyword,
+                        extra_cost: None,
+                    },
+                    StaticAbility::CostModifier {
+                        subject: ObjectFilter {
+                            any_spell: true,
+                            required_keywords: vec![keyword],
+                            ..Default::default()
+                        },
+                        delta,
+                        less: true,
+                        scale: None,
+                        min_mana: None,
+                        condition: None,
+                    },
+                ]));
+            }
+            if ts.peek_word().is_some_and(|w| {
+                matches!(
+                    w.to_ascii_lowercase().as_str(),
+                    "reduced" | "minus" | "less"
+                )
+            }) {
+                ts.restore(cp);
+                return None;
+            }
+            let extra_cost = if ts.eat_word("plus") {
+                match try_parse(ts, parse_cost_list) {
+                    Ok(costs) if !costs.is_empty() => Some(costs),
+                    _ => {
+                        ts.restore(cp);
+                        return None;
+                    }
+                }
+            } else {
+                None
+            };
+            return Some(StaticAbility::KeywordCostFormula {
+                keyword,
+                extra_cost,
+            });
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_mana_of_any_type_clause(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["mana", "of", "any"])
+        && ts.eat_any_word(&["type", "color"])
+        && ts.eat_phrase(&["can", "be", "spent", "to"])
+    {
+        if ts.eat_word("cast")
+            && (ts.eat_word("it")
+                || ts.eat_phrase(&["that", "spell"])
+                || ts.eat_phrase(&["those", "spells"]))
+        {
+            return Some(StaticAbility::FilterRule {
+                filter: ObjectFilter {
+                    any_spell: true,
+                    ..Default::default()
+                },
+                kind: FilterStaticKind::SpendManaAsAnyColor,
+            });
+        }
+        if ts.eat_word("activate") {
+            if ts.eat_tilde() && ts.eat_word("'s") && ts.eat_word("abilities") {
+                return Some(StaticAbility::FilterRule {
+                    filter: ObjectFilter {
+                        predicates: vec![crate::v2::ir::FilterPredicate::NamedSelf],
+                        ..Default::default()
+                    },
+                    kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
+                });
+            }
+            if ts.eat_phrase(&["abilities", "of"])
+                && let Ok(filter) = try_parse(ts, parse_object_filter)
+            {
+                return Some(StaticAbility::FilterRule {
+                    filter,
+                    kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
+                });
+            }
+        }
+    }
+    ts.restore(cp);
+    None
 }
 
 fn parse_static_core(
     ts: &mut TokenStream<'_>,
     condition: Option<ConditionExpr>,
 ) -> PResult<StaticAbility> {
-    let cp = ts.checkpoint();
-    let had_cond = condition.is_some();
+    let saved_cond = condition.clone();
     let st = parse_static_core_inner(ts, condition)?;
-    if had_cond && !ability_preserves_condition(&st) {
-        ts.restore(cp);
-        return Err(ts.err("static ability IR variant cannot preserve condition"));
+    if let Some(cond) = saved_cond
+        && !ability_preserves_condition(&st)
+    {
+        return Ok(StaticAbility::Conditional {
+            condition: cond,
+            inner: Box::new(st),
+        });
     }
     Ok(st)
 }
@@ -429,18 +1642,54 @@ fn parse_static_core_inner(
     ts: &mut TokenStream<'_>,
     condition: Option<ConditionExpr>,
 ) -> PResult<StaticAbility> {
-    // 0. `As an additional cost to cast this spell/~, <cost_list>`
-    // Disjunctive `or <cost>` is NOT coerced into conjunctive `AdditionalCost(Vec<Cost>)`;
-    // fail closed if `parse_cost_list` does not consume the entire cost clause.
+    // 0. `As an additional cost to cast this spell/~/<flt>, [you may] <cost_list>`
     {
         let ac_cp = ts.checkpoint();
-        if ts.eat_phrase(&["as", "an", "additional", "cost", "to", "cast"])
-            && (ts.eat_phrase(&["this", "spell"]) || ts.eat_tilde())
-            && ts.eat_comma()
-            && let Ok(costs) = try_parse(ts, parse_cost_list)
-            && !costs.is_empty()
-        {
-            return Ok(StaticAbility::AdditionalCost(costs));
+        if ts.eat_phrase(&["as", "an", "additional", "cost", "to", "cast"]) {
+            let spell_filter = if ts.eat_phrase(&["this", "spell"]) || ts.eat_tilde() {
+                Some(None)
+            } else if let Ok(flt) = try_parse(ts, parse_object_filter) {
+                Some(Some(flt))
+            } else {
+                None
+            };
+            if let Some(spell_filter) = spell_filter
+                && ts.eat_comma()
+            {
+                let optional = ts.eat_phrase(&["you", "may"]);
+                let half_cp = ts.checkpoint();
+                if ts.eat_phrase(&["sacrifice", "half", "the"])
+                    && let Ok(flt) = try_parse(ts, parse_object_filter)
+                {
+                    let rounding = if ts.eat_rounded_modifier() == Some(true) {
+                        crate::ast::Rounding::Up
+                    } else {
+                        crate::ast::Rounding::Down
+                    };
+                    return Ok(StaticAbility::AdditionalCost {
+                        costs: vec![crate::v2::ir::Cost::Sacrifice {
+                            count: ValueExpr::Div {
+                                expr: Box::new(ValueExpr::Count(Box::new(flt.clone()))),
+                                denom: 2,
+                                rounding,
+                            },
+                            filter: flt,
+                        }],
+                        optional,
+                        spell_filter,
+                    });
+                }
+                ts.restore(half_cp);
+                if let Ok(costs) = try_parse(ts, parse_cost_list)
+                    && !costs.is_empty()
+                {
+                    return Ok(StaticAbility::AdditionalCost {
+                        costs,
+                        optional,
+                        spell_filter,
+                    });
+                }
+            }
         }
         ts.restore(ac_cp);
     }
@@ -505,36 +1754,49 @@ fn parse_static_core_inner(
         return Ok(StaticAbility::LevelStructure(LevelMarker::ClassLevel(lvl)));
     }
 
-    // 0aa0b. `If you cast a spell this way, [you] [may] ...`
+    // 0aa0b. `If you would lose unspent mana, that mana becomes <color|colorless> instead`
     {
-        let acp = ts.checkpoint();
-        if ts.eat_phrase(&["if", "you", "cast", "a", "spell", "this", "way"]) && ts.eat_comma() {
-            if ts.eat_phrase(&[
-                "you", "may", "cast", "it", "as", "though", "it", "had", "flash",
-            ]) {
-                return Ok(StaticAbility::ZoneCastPermission {
+        let ucp = ts.checkpoint();
+        if ts.eat_phrase(&["if", "you", "would", "lose", "unspent", "mana"])
+            && ts.eat_comma()
+            && ts.eat_phrase(&["that", "mana", "becomes"])
+        {
+            let color_mask = if ts.eat_word("colorless") {
+                Some(crate::ast::ColorMask::EMPTY)
+            } else if let Some(w) = ts.peek_word()
+                && let Some(c) = crate::vocab::lookup_color(&w.to_ascii_lowercase())
+            {
+                ts.next_word();
+                Some(c)
+            } else {
+                None
+            };
+            if let Some(mask) = color_mask
+                && ts.eat_word("instead")
+            {
+                return Ok(StaticAbility::PlayerRestriction {
                     player: PlayerRef::You,
-                    filter: None,
-                    subject: None,
-                    zone: None,
-                    mode: CastPermissionMode::AsThoughFlash { extra_cost: None },
+                    restriction: PlayerRestrictionKind::ConvertUnspentMana(mask),
                     condition,
                 });
             }
-            let _ = ts.eat_word("you");
-            let _ = ts.eat_word("may");
-            if let Ok(costs) = try_parse(ts, parse_cost_list)
-                && (ts.eat_phrase(&["rather", "than", "pay"])
-                    || ts.eat_phrase(&["rather", "than", "paying"]))
-                && (ts.eat_phrase(&["its", "mana", "cost"])
-                    || ts.eat_phrase(&["that", "spell's", "mana", "cost"])
-                    || ts.eat_phrase(&["this", "spell's", "mana", "cost"])
-                    || (ts.eat_tilde() && ts.eat_phrase(&["'s", "mana", "cost"])))
-            {
-                return Ok(StaticAbility::AlternativeCost(costs));
-            }
         }
-        ts.restore(acp);
+        ts.restore(ucp);
+    }
+
+    // 0aa0b. `If you cast a spell this way, [you] [may] ...`
+    if let Some(st) = parse_if_you_cast_a_spell_this_way(ts, condition.clone()) {
+        return Ok(st);
+    }
+
+    // 0aa0b2. `The/Its <kw> cost is equal to its/the card's mana cost [plus <cost>]`
+    if let Some(st) = parse_keyword_cost_formula(ts) {
+        return Ok(st);
+    }
+
+    // 0aa0b3. `Mana of any type/color can be spent to cast ... / activate ...`
+    if let Some(st) = parse_mana_of_any_type_clause(ts) {
+        return Ok(st);
     }
 
     // 0aa0c. `bands with other <flt>` (quoted granted banding ability)
@@ -573,9 +1835,39 @@ fn parse_static_core_inner(
     }
     if ts.eat_phrase(&[
         "a", "deck", "can", "have", "any", "number", "of", "cards", "named",
-    ]) && ts.eat_tilde()
-    {
-        return Ok(StaticAbility::GlobalFlag(StaticFlagKind::AnyNumberInDeck));
+    ]) {
+        if ts.eat_tilde() {
+            return Ok(StaticAbility::GlobalFlag(StaticFlagKind::AnyNumberInDeck));
+        }
+        let mut saw_name = false;
+        loop {
+            let ncp = ts.checkpoint();
+            if ts.eat_comma() {
+                if ts
+                    .peek_word()
+                    .is_some_and(|w| w.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
+                {
+                    continue;
+                }
+                ts.restore(ncp);
+                break;
+            }
+            if let Some(w) = ts.peek_word()
+                && (w.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                    || matches!(
+                        w,
+                        "of" | "the" | "in" | "and" | "to" | "for" | "with" | "from" | "on"
+                    ))
+            {
+                ts.next_word();
+                saw_name = true;
+            } else {
+                break;
+            }
+        }
+        if saw_name {
+            return Ok(StaticAbility::GlobalFlag(StaticFlagKind::AnyNumberInDeck));
+        }
     }
     if ts.eat_word("draft") && ts.eat_tilde() && ts.eat_phrase(&["face", "up"]) {
         return Ok(StaticAbility::GlobalFlag(StaticFlagKind::DraftFaceUp));
@@ -786,57 +2078,11 @@ fn parse_static_core_inner(
         }
         ts.restore(dcp);
     }
-    // Activation cost modifiers (only forms whose qualifiers fit `ActivationCostModifier`):
-    // - `This cost is reduced by {M} [for each ...]`
-    // - `Activated abilities cost {M} less/more to activate [for each ...] [if <cond>]`
-    {
-        let ecp = ts.checkpoint();
-        if ts.eat_phrase(&["this", "cost", "is", "reduced", "by"])
-            && let Some(delta) = ts.eat_mana_cost()
-        {
-            let scale = opt(ts, parse_static_scale_expr);
-            return Ok(StaticAbility::ActivationCostModifier {
-                delta,
-                less: true,
-                scale,
-                condition,
-            });
-        }
-        ts.restore(ecp);
-        if ts.eat_phrase(&["activated", "abilities"])
-            && (ts.eat_word("cost") || ts.eat_word("costs"))
-            && let Some(delta) = ts.eat_mana_cost()
-        {
-            let less = if ts.eat_phrase(&["less", "to", "activate"]) {
-                Some(true)
-            } else if ts.eat_phrase(&["more", "to", "activate"]) {
-                Some(false)
-            } else {
-                None
-            };
-            if let Some(less) = less {
-                let scale = opt(ts, parse_static_scale_expr);
-                let extra_cond = if ts.eat_word("if") {
-                    if let Ok(c) = try_parse(ts, parse_static_condition) {
-                        Some(c)
-                    } else {
-                        ts.restore(ecp);
-                        return Err(
-                            ts.err("expected condition after `if` in activation cost modifier")
-                        );
-                    }
-                } else {
-                    None
-                };
-                return Ok(StaticAbility::ActivationCostModifier {
-                    delta,
-                    less,
-                    scale,
-                    condition: merge_cond(condition, extra_cond),
-                });
-            }
-        }
-        ts.restore(ecp);
+    // Scoped activation cost modifiers (`parse_activation_cost_modifier_static`)
+    if let Ok(acm) = try_parse(ts, |s| {
+        parse_activation_cost_modifier_static(s, condition.clone())
+    }) {
+        return Ok(acm);
     }
     {
         let acp = ts.checkpoint();
@@ -899,6 +2145,7 @@ fn parse_static_core_inner(
             }
             if (ts.eat_word("cast") || ts.eat_word("play"))
                 && let Ok(mut filter) = try_parse(ts, parse_object_filter)
+                && filter.zones.len() <= 1
             {
                 let mut zone = filter.zones.pop();
                 if (ts.eat_phrase(&["or", "cast"]) || ts.eat_phrase(&["and", "cast"]))
@@ -946,13 +2193,15 @@ fn parse_static_core_inner(
                 } else {
                     None
                 };
+                let merged = merge_cond(condition, extra_cond);
+                let mode = CastPermissionMode::OncePerTurn { free, alt_cost };
                 return Ok(StaticAbility::ZoneCastPermission {
                     player: PlayerRef::You,
                     filter: Some(filter),
                     subject: None,
                     zone,
-                    mode: CastPermissionMode::OncePerTurn { free, alt_cost },
-                    condition: merge_cond(condition, extra_cond),
+                    mode,
+                    condition: merged,
                 });
             }
         }
@@ -993,45 +2242,56 @@ fn parse_static_core_inner(
         {
             ts.next_word();
             if ts.eat_phrase(&["activated", "abilities", "can't", "be", "activated"]) {
+                let except_mana = eat_except_mana_abilities(ts);
                 return Ok(StaticAbility::RuleRestriction {
                     subject: Some(SubjectRef::Anaphora(noun)),
-                    rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated,
+                    rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated { except_mana },
                     condition,
                 });
             }
         }
         ts.restore(ecp);
     }
-    // `Mana of any type can be spent to cast <flt>` (only when `filter` is parsed and stored losslessly)
+    // `Mana of any type can be spent to cast <flt>` / `to activate abilities of <flt>`
     {
         let mcp = ts.checkpoint();
         if condition.is_none()
-            && ts.eat_phrase(&[
-                "mana", "of", "any", "type", "can", "be", "spent", "to", "cast",
-            ])
-            && let Ok(filter) = try_parse(ts, parse_object_filter)
+            && ts.eat_phrase(&["mana", "of", "any", "type", "can", "be", "spent", "to"])
         {
-            return Ok(StaticAbility::FilterRule {
-                filter,
-                kind: FilterStaticKind::SpendManaAsAnyColor,
-            });
+            if ts.eat_word("cast")
+                && let Ok(filter) = try_parse(ts, parse_object_filter)
+            {
+                return Ok(StaticAbility::FilterRule {
+                    filter,
+                    kind: FilterStaticKind::SpendManaAsAnyColor,
+                });
+            }
+            if ts.eat_phrase(&["activate", "abilities", "of"])
+                && let Ok(filter) = try_parse(ts, parse_object_filter)
+            {
+                return Ok(StaticAbility::FilterRule {
+                    filter,
+                    kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
+                });
+            }
         }
         ts.restore(mcp);
     }
-    // 0ab. Attachment retention and cost-reduction floor rules
-    {
-        let rcp = ts.checkpoint();
-        if ts.eat_phrase(&["this", "effect", "doesn't", "remove"])
-            && (ts.eat_tilde()
-                || (try_parse(ts, parse_object_filter).is_ok()
-                    && ts.eat_phrase(&["that", "are", "already", "attached", "to", "it"]))
-                || (ts.eat_phrase(&["auras", "already", "attached", "to"])
-                    && opt(ts, parse_subject_ref).is_some())
-                || ts.eat_word("auras"))
-        {
-            return Ok(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
-        }
-        ts.restore(rcp);
+    // 0ab. Attachment retention, cost-reduction floor, spend-only, keyword cost formula, and companion static sentences
+    if let Some(st) = parse_reduces_only_color_mana_sentence(ts) {
+        return Ok(st);
+    }
+    if let Some(st) = parse_spend_only_mana_to_cast(ts, condition.clone()) {
+        return Ok(st);
+    }
+    if let Some(st) = parse_if_you_do_static_companion(ts) {
+        return Ok(st);
+    }
+    if let Some(st) = parse_keyword_cost_formula(ts) {
+        return Ok(st);
+    }
+    if let Some(st) = parse_retain_attachment_sentence(ts) {
+        return Ok(st);
     }
     // `Those spells cost {M} less/more to cast if you paid life this way.`
     {
@@ -1100,15 +2360,40 @@ fn parse_static_core_inner(
                     &["draw", "more", "than", "one", "card", "each", "turn"],
                     PlayerRestrictionKind::CantDrawMoreThanOne,
                 ),
+                (&["draw", "cards"], PlayerRestrictionKind::CantDrawCards),
             ];
             for &(phrase, restriction) in SIMPLE_PLAYER_RESTRICTIONS {
                 if ts.eat_phrase(phrase) {
-                    return Ok(StaticAbility::PlayerRestriction {
+                    let first = StaticAbility::PlayerRestriction {
                         player,
                         restriction,
-                        condition,
-                    });
+                        condition: condition.clone(),
+                    };
+                    let ocp = ts.checkpoint();
+                    if ts.eat_word("or") {
+                        for &(phrase2, restriction2) in SIMPLE_PLAYER_RESTRICTIONS {
+                            if ts.eat_phrase(phrase2) {
+                                return Ok(StaticAbility::Compound(vec![
+                                    first,
+                                    StaticAbility::PlayerRestriction {
+                                        player,
+                                        restriction: restriction2,
+                                        condition,
+                                    },
+                                ]));
+                            }
+                        }
+                    }
+                    ts.restore(ocp);
+                    return Ok(first);
                 }
+            }
+            if ts.eat_phrase(&["get", "counters"]) {
+                return Ok(StaticAbility::RuleRestriction {
+                    subject: Some(SubjectRef::Player(player)),
+                    rule: RuleRestrictionKind::CantHaveCountersPutOn,
+                    condition,
+                });
             }
             {
                 let cm_cp = ts.checkpoint();
@@ -1120,34 +2405,62 @@ fn parse_static_core_inner(
                     });
                 }
                 ts.restore(cm_cp);
+                if ts.eat_phrase(&["cast", "more", "than"])
+                    && let Some(n) = ts.next_number(false).and_then(|v| u16::try_from(v).ok())
+                    && let Ok(flt) = try_parse(ts, parse_object_filter)
+                    && ts.eat_phrase(&["each", "turn"])
+                {
+                    let cast_cond = ConditionExpr::PlayerTurnEvent {
+                        player: bound_player_for_inner_cond(player),
+                        event: crate::v2::ir::TurnEventKind::SpellCast,
+                        filter: Some(Box::new(flt.clone())),
+                        min_count: n,
+                    };
+                    return Ok(StaticAbility::CantCastSpellsMatching {
+                        player,
+                        filter: flt,
+                        condition: Some(and_cond(condition, cast_cond)),
+                    });
+                }
+                ts.restore(cm_cp);
             }
-            // `<player> can't untap more than <N> permanent(s) during their/your untap step(s)`
-            // (`CantUntapMoreThan(u8)` has no `ObjectFilter`, so filtered types like `land` or `creature` fail closed.)
+            // `<player> can't untap more than <N> <permanent(s) | flt> during their/your untap step(s)`
             {
                 let u_cp = ts.checkpoint();
                 if ts.eat_phrase(&["untap", "more", "than"])
                     && let Some(n) = ts.next_number(false)
                     && let Ok(max) = u8::try_from(n)
-                    && ts.eat_any_word(&["permanent", "permanents"])
-                    && ts.eat_any_phrase(&[
-                        &["during", "their", "untap", "steps"],
-                        &["during", "their", "untap", "step"],
-                        &["during", "your", "untap", "step"],
-                    ])
                 {
-                    return Ok(StaticAbility::PlayerRestriction {
-                        player,
-                        restriction: PlayerRestrictionKind::CantUntapMoreThan(max),
-                        condition,
-                    });
+                    let filter_opt = if ts.eat_any_word(&["permanent", "permanents"]) {
+                        Some(None)
+                    } else if let Ok(flt) = try_parse(ts, parse_object_filter) {
+                        Some(Some(flt))
+                    } else {
+                        None
+                    };
+                    if let Some(filter) = filter_opt
+                        && ts.eat_any_phrase(&[
+                            &["during", "their", "untap", "steps"],
+                            &["during", "their", "untap", "step"],
+                            &["during", "your", "untap", "step"],
+                        ])
+                    {
+                        return Ok(StaticAbility::CantUntapMoreThan {
+                            player,
+                            max,
+                            filter,
+                            condition,
+                        });
+                    }
                 }
                 ts.restore(u_cp);
             }
-            // `<player> can't activate abilities` (fails closed if `that aren't mana abilities` follows)
+            // `<player> can't activate abilities [that aren't mana abilities | unless they're mana abilities]`
             if ts.eat_phrase(&["activate", "abilities"]) {
+                let except_mana = eat_except_mana_abilities(ts);
                 return Ok(StaticAbility::PlayerRestriction {
                     player,
-                    restriction: PlayerRestrictionKind::CantActivateAbilities,
+                    restriction: PlayerRestrictionKind::CantActivateAbilities { except_mana },
                     condition,
                 });
             }
@@ -1248,20 +2561,26 @@ fn parse_static_core_inner(
                     if ts.eat_word("of")
                         && let Ok(flt) = try_parse(ts, parse_object_filter)
                     {
+                        let except_mana = eat_except_mana_abilities(ts);
                         return Ok(StaticAbility::Compound(vec![
                             first,
                             StaticAbility::RuleRestriction {
                                 subject: Some(SubjectRef::All(Box::new(flt))),
-                                rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated,
+                                rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated {
+                                    except_mana,
+                                },
                                 condition,
                             },
                         ]));
                     }
+                    let except_mana = eat_except_mana_abilities(ts);
                     return Ok(StaticAbility::Compound(vec![
                         first,
                         StaticAbility::PlayerRestriction {
                             player,
-                            restriction: PlayerRestrictionKind::CantActivateAbilities,
+                            restriction: PlayerRestrictionKind::CantActivateAbilities {
+                                except_mana,
+                            },
                             condition,
                         },
                     ]));
@@ -1290,11 +2609,14 @@ fn parse_static_core_inner(
                                 zones: vec![az],
                                 ..Default::default()
                             };
+                            let except_mana = eat_except_mana_abilities(ts);
                             return Ok(StaticAbility::Compound(vec![
                                 first,
                                 StaticAbility::RuleRestriction {
                                     subject: Some(SubjectRef::All(Box::new(act_flt))),
-                                    rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated,
+                                    rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated {
+                                        except_mana,
+                                    },
                                     condition,
                                 },
                             ]));
@@ -1361,6 +2683,7 @@ fn parse_static_core_inner(
                         }
                     }
                     if ts.eat_phrase(&["or", "activate", "abilities"]) {
+                        let except_mana = eat_except_mana_abilities(ts);
                         return Ok(StaticAbility::Compound(vec![
                             StaticAbility::CantCastSpellsMatching {
                                 player,
@@ -1369,7 +2692,9 @@ fn parse_static_core_inner(
                             },
                             StaticAbility::PlayerRestriction {
                                 player,
-                                restriction: PlayerRestrictionKind::CantActivateAbilities,
+                                restriction: PlayerRestrictionKind::CantActivateAbilities {
+                                    except_mana,
+                                },
                                 condition,
                             },
                         ]));
@@ -1424,50 +2749,74 @@ fn parse_static_core_inner(
         }
     }
 
-    // 0ac. `Prevent all [combat] damage [that would be dealt [to <subj>] [by <subj>] | [that] <subj> would deal [to <subj>]]`
-    if ts.eat_phrase(&["prevent", "all"]) {
-        let combat_only = ts.eat_word("combat");
-        if ts.eat_word("damage") {
-            let mut source = None;
-            let mut target = None;
-            if ts.eat_phrase(&["that", "would", "be", "dealt"]) {
-                loop {
-                    if ts.eat_phrase(&["to", "and", "dealt", "by"]) {
-                        let subj = parse_subject_ref(ts)?;
-                        target = Some(subj.clone());
-                        source = Some(subj);
-                        continue;
-                    }
-                    if ts.eat_word("to") {
-                        target = Some(parse_subject_ref(ts)?);
-                        continue;
-                    }
-                    if ts.eat_word("by") {
-                        source = Some(parse_subject_ref(ts)?);
-                        continue;
-                    }
-                    break;
-                }
-            } else {
-                let acp = ts.checkpoint();
-                let _ = ts.eat_word("that");
-                if let Ok(src) = try_parse(ts, parse_subject_ref)
-                    && ts.eat_phrase(&["would", "deal"])
-                {
-                    source = Some(src);
-                    if ts.eat_word("to") {
-                        target = opt(ts, parse_subject_ref);
+    // 0ac. `Prevent all [combat|noncombat] damage [that would be dealt [to <subj>] [by <subj>] | [that] <subj> would deal [to <subj>]]`
+    {
+        let p_cp = ts.checkpoint();
+        if ts.eat_phrase(&["prevent", "all"]) {
+            let combat_only = ts.eat_word("combat");
+            let noncombat_only = !combat_only && ts.eat_word("noncombat");
+            if ts.eat_word("damage") {
+                let mut source = None;
+                let mut target = None;
+                if ts.eat_phrase(&["that", "would", "be", "dealt"]) {
+                    loop {
+                        if ts.eat_phrase(&["to", "and", "dealt", "by"]) {
+                            let subj = parse_subject_ref(ts)?;
+                            target = Some(subj.clone());
+                            source = Some(subj);
+                            continue;
+                        }
+                        if ts.eat_word("to") {
+                            let first = parse_subject_ref(ts)?;
+                            let mut parts = vec![first];
+                            loop {
+                                let ccp = ts.checkpoint();
+                                let _ = ts.eat_comma();
+                                if ts.eat_any_word(&["and", "or"])
+                                    && let Ok(more) = try_parse(ts, parse_subject_ref)
+                                {
+                                    parts.push(more);
+                                    continue;
+                                }
+                                ts.restore(ccp);
+                                break;
+                            }
+                            target = Some(if parts.len() == 1 {
+                                parts.remove(0)
+                            } else {
+                                SubjectRef::Compound(parts)
+                            });
+                            continue;
+                        }
+                        if ts.eat_word("by") {
+                            source = Some(parse_subject_ref(ts)?);
+                            continue;
+                        }
+                        break;
                     }
                 } else {
-                    ts.restore(acp);
+                    let acp = ts.checkpoint();
+                    let _ = ts.eat_word("that");
+                    if let Ok(src) = try_parse(ts, parse_subject_ref)
+                        && ts.eat_phrase(&["would", "deal"])
+                    {
+                        source = Some(src);
+                        if ts.eat_word("to") {
+                            target = opt(ts, parse_subject_ref);
+                        }
+                    } else {
+                        ts.restore(acp);
+                    }
                 }
+                return Ok(StaticAbility::PreventDamageStatic {
+                    combat_only,
+                    noncombat_only,
+                    source,
+                    target,
+                });
             }
-            return Ok(StaticAbility::PreventDamageStatic {
-                combat_only,
-                source,
-                target,
-            });
         }
+        ts.restore(p_cp);
     }
 
     // 0ad. `This ability costs {M} less/more to activate [for each <expr>]`
@@ -1484,9 +2833,12 @@ fn parse_static_core_inner(
         };
         let scale = opt(ts, parse_static_scale_expr);
         return Ok(StaticAbility::ActivationCostModifier {
+            scope: ActivationCostScope::ThisAbility,
+            activator: None,
             delta,
             less,
             scale,
+            min_mana: parse_min_mana_floor_sentence(ts),
             condition,
         });
     }
@@ -1627,15 +2979,24 @@ fn parse_static_core_inner(
         return Ok(st);
     }
 
-    // 0d. `[Combat] damage can't be prevented`
-    if ts.eat_phrase(&["damage", "can't", "be", "prevented"])
-        || ts.eat_phrase(&["combat", "damage", "can't", "be", "prevented"])
+    // 0d. `Damage [that would be dealt by <subj>] can't be prevented`
     {
-        return Ok(StaticAbility::RuleRestriction {
-            subject: None,
-            rule: RuleRestrictionKind::DamageCantBePrevented,
-            condition,
-        });
+        let dcp = ts.checkpoint();
+        if ts.eat_word("damage") {
+            let subj = if ts.eat_phrase(&["that", "would", "be", "dealt", "by"]) {
+                try_parse(ts, parse_subject_ref).ok()
+            } else {
+                None
+            };
+            if ts.eat_phrase(&["can't", "be", "prevented"]) {
+                return Ok(StaticAbility::RuleRestriction {
+                    subject: subj,
+                    rule: RuleRestrictionKind::DamageCantBePrevented,
+                    condition,
+                });
+            }
+        }
+        ts.restore(dcp);
     }
     {
         let lcp = ts.checkpoint();
@@ -1664,9 +3025,10 @@ fn parse_static_core_inner(
             && let Ok(flt) = try_parse(ts, parse_object_filter)
             && ts.eat_phrase(&["can't", "be", "activated"])
         {
+            let except_mana = eat_except_mana_abilities(ts);
             return Ok(StaticAbility::RuleRestriction {
                 subject: Some(SubjectRef::All(Box::new(flt))),
-                rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated,
+                rule: RuleRestrictionKind::ActivatedAbilitiesCantBeActivated { except_mana },
                 condition,
             });
         }
@@ -1709,8 +3071,8 @@ fn parse_static_core_inner(
         if ts.eat_phrase(&["it's", "a"]) || ts.eat_phrase(&["it's", "an"]) {
             let mut base_pt = ts.next_base_pt();
             let mut colors = crate::ast::ColorMask::EMPTY;
+            let mut card_types = crate::ast::CardTypeMask::EMPTY;
             let mut subtypes = Vec::new();
-            let mut saw_type = false;
             while let Some(w) = ts.peek_word() {
                 let low = w.to_ascii_lowercase();
                 if let Some(c) = crate::vocab::lookup_color(&low) {
@@ -1729,9 +3091,9 @@ fn parse_static_core_inner(
                     }
                     ts.restore(acp);
                     break;
-                } else if crate::vocab::lookup_card_type(&low).is_some() {
+                } else if let Some(ct) = crate::vocab::lookup_card_type(&low) {
                     ts.next_word();
-                    saw_type = true;
+                    card_types = card_types.union(ct);
                 } else if let Some(sub) = ts.vocab.lookup_subtype(&low) {
                     ts.next_word();
                     subtypes.push(sub.to_string());
@@ -1739,7 +3101,7 @@ fn parse_static_core_inner(
                     break;
                 }
             }
-            if saw_type || !subtypes.is_empty() {
+            if !card_types.is_empty() || !subtypes.is_empty() {
                 let mut parts = Vec::new();
                 let subj = SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It);
                 if base_pt.is_none()
@@ -1792,11 +3154,20 @@ fn parse_static_core_inner(
                         toughness,
                     });
                 }
-                parts.push(StaticAbility::SetSubtypes {
-                    subject: subj.clone(),
-                    subtypes,
-                    keep_existing,
-                });
+                if !card_types.is_empty() {
+                    parts.push(StaticAbility::SetCardTypes {
+                        subject: subj.clone(),
+                        card_types,
+                        keep_existing,
+                    });
+                }
+                if !subtypes.is_empty() {
+                    parts.push(StaticAbility::SetSubtypes {
+                        subject: subj.clone(),
+                        subtypes,
+                        keep_existing,
+                    });
+                }
                 loop {
                     let t2 = ts.checkpoint();
                     let _ = ts.eat_comma();

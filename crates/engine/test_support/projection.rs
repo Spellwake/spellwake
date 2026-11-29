@@ -2010,7 +2010,9 @@ fn related(value: &TriggerRelated) -> Value {
         TriggerRelated::AbilityForCopy(source) => {
             json!({"tag":"AbilityForCopy","original":opaque(source.original())})
         }
-        TriggerRelated::SpellCopied(entry) => json!({"tag":"SpellCopied","entry":opaque(entry)}),
+        TriggerRelated::SpellCopied { entry, .. } => {
+            json!({"tag":"SpellCopied","entry":opaque(entry)})
+        }
         TriggerRelated::SpellCast(value) => {
             json!({"tag":"SpellCast","cast":cast_occurrence(value)})
         }

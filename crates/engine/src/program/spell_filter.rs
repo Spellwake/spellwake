@@ -404,7 +404,11 @@ impl SpellFilter {
     /// Match card types alone (used when only copiable card types are available, e.g. spell copies).
     #[must_use]
     pub(crate) fn matches_card_types(self, types: &BTreeSet<CardType>) -> bool {
-        self.object.matches_card_types_only(types)
+        self.cast_zone == SpellCastZoneFilter::Any
+            && self.target_shape == SpellTargetShape::Any
+            && self.ordinal_this_turn.is_none()
+            && self.special == SpellSpecialFilter::None
+            && self.object.matches_card_types_only(types)
     }
 
     /// Match the static appearance of a cast spell (types, supertypes, subtypes, colors, historic).
@@ -494,6 +498,22 @@ impl SpellFilter {
                 return false;
             }
             if c.flags.contains(ObjectFilterFlags::HAS_ADVENTURE) && !spell.defined.has_adventure {
+                return false;
+            }
+            if !spell.printed_text.matches_non_static_keyword_flags(c.flags) {
+                return false;
+            }
+            if c.flags.contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE)
+                && !matches!(
+                    spell.attachment_kind,
+                    Some(crate::attachment::AttachmentKind::Aura(
+                        crate::attachment::EnchantRestriction::Creature
+                            | crate::attachment::EnchantRestriction::NonblackCreature
+                            | crate::attachment::EnchantRestriction::CreatureYouControl
+                            | crate::attachment::EnchantRestriction::CreatureAnOpponentControls
+                    ))
+                )
+            {
                 return false;
             }
             if c.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !spell.defined.has_x_in_cost {

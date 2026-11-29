@@ -136,6 +136,7 @@ fn rewrite_static_restriction(change: CreatureTypeTextChange, rule: &mut StaticR
         | StaticRestriction::CannotBeSacrificed(sel)
         | StaticRestriction::CannotBeUntapped(sel)
         | StaticRestriction::CantBeTargetedBy { selector: sel, .. }
+        | StaticRestriction::CantBeTargetedByExtended { selector: sel, .. }
         | StaticRestriction::EnterUntapped(sel)
         | StaticRestriction::ProhibitEntering(sel)
         | StaticRestriction::PreventCounters {
@@ -200,6 +201,8 @@ fn rewrite_battlefield_static_parts(change: CreatureTypeTextChange, parts: &mut 
             | StaticPart::GrantMana(_)
             | StaticPart::GrantProtectionChosenColor
             | StaticPart::GrantProtectionChosenPlayer
+            | StaticPart::RetainSourceAttachmentOnProtection
+            | StaticPart::GrantProtectionControlledColors
             | StaticPart::SetPTToOwnManaValue
             | StaticPart::ModifyPTPerOwnColor { .. }
             | StaticPart::SwitchPT => {}
@@ -837,6 +840,9 @@ fn rewrite_mana_output(change: CreatureTypeTextChange, output: &mut ManaOutput) 
                 _ => {}
             }
             rewrite_mana_output(change, output);
+        }
+        ManaOutput::SpecialColor(crate::mana::SpecialColorYield::ColorsAmong(quality)) => {
+            selector(change, quality);
         }
         ManaOutput::Fixed(_)
         | ManaOutput::ChooseColor { .. }

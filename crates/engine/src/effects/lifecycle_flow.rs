@@ -241,12 +241,20 @@ impl EffectWindow {
         Ok(total)
     }
 
-    pub(crate) fn take_additional_combat(&mut self) -> bool {
-        if self.additional_combats == 0 {
-            return false;
+    pub(crate) fn take_additional_combat(&mut self, step: crate::turn::Step) -> bool {
+        if step == crate::turn::Step::EndCombat && self.additional_combats_no_main > 0 {
+            self.additional_combats_no_main -= 1;
+            return true;
         }
-        self.additional_combats -= 1;
-        true
+        if self.additional_combats > 0 {
+            self.additional_combats -= 1;
+            return true;
+        }
+        if step == crate::turn::Step::PostcombatMain && self.additional_combats_no_main > 0 {
+            self.additional_combats_no_main -= 1;
+            return true;
+        }
+        false
     }
 
     fn consume_skip_turn(&mut self, seat: SeatId) -> bool {
@@ -544,6 +552,12 @@ impl EffectWindow {
                 .damage_dealt_to_opponents_this_turn
                 .clear();
             next.characteristics
+                .objects_that_dealt_damage_this_turn
+                .clear();
+            next.characteristics
+                .damage_dealt_to_players_this_turn
+                .clear();
+            next.characteristics
                 .combat_damage_dealt_to_player_this_turn
                 .clear();
             next.characteristics
@@ -679,6 +693,29 @@ impl EffectWindow {
         let chosen: BTreeSet<ObjectId> = objects.iter().copied().collect();
         if chosen.len() != objects.len() || !chosen.iter().all(|id| frame.objects.contains(id)) {
             return Err(EffectError::IllegalTarget);
+        }
+        for (candidates, max_untap) in &frame.untap_caps {
+            let untapping = candidates.iter().filter(|id| !chosen.contains(id)).count();
+            if untapping > *max_untap {
+                return Err(EffectError::IllegalTarget);
+            }
+        }
+        // CR 502.3 / Winter Orb / Static Orb: a non-optional permanent cannot be kept tapped if
+        // untapping it would still satisfy every active untap cap.
+        for &kept in &chosen {
+            if frame.optional_objects.contains(&kept) {
+                continue;
+            }
+            let can_untap = frame.untap_caps.iter().all(|(candidates, max_untap)| {
+                if !candidates.contains(&kept) {
+                    return true;
+                }
+                let untapping = candidates.iter().filter(|id| !chosen.contains(id)).count();
+                untapping < *max_untap
+            });
+            if can_untap {
+                return Err(EffectError::IllegalTarget);
+            }
         }
         self.untap_keep_tapped = Some(chosen);
         Ok(())
@@ -822,9 +859,116 @@ impl EffectWindow {
                     .then_some(target)
                 }),
         );
-        // Check CR 502.3 "you may choose not to untap" before consuming skip_next_controller_untap or stun counters.
+        // Apply UntapCap rules (Static Orb, Winter Orb, Smoke, Imi Statue, Dovin Baan) from
+        // battlefield permanents, emblems, and active temporary statics.
+        // Apply cap == 0 unconditionally so those permanents stay excluded even after a prior
+        // UntapKeepTapped choice prompt returns to untap_with_context.
+        let cap_rules: Vec<(
+            ObjectId,
+            SeatId,
+            crate::program::PlayerRelation,
+            u8,
+            crate::program::ObjectFilter,
+        )> = evaluated
+            .objects
+            .values()
+            .filter(|source| source.zone == ObjectZone::Battlefield)
+            .filter_map(|source| {
+                let ctrl = source.controller?;
+                Some(
+                    source
+                        .active_battlefield_rules()
+                        .filter_map(move |ability| {
+                            if let crate::characteristics::StaticContinuousAbility::UntapRule {
+                                rule:
+                                    crate::characteristics::StaticUntapRule::UntapCap {
+                                        player,
+                                        max,
+                                        filter,
+                                    },
+                                ..
+                            } = ability
+                            {
+                                Some((source.object, ctrl, *player, *max, **filter))
+                            } else {
+                                None
+                            }
+                        }),
+                )
+            })
+            .flatten()
+            .chain(evaluated.emblem_rules.iter().filter_map(|(seat, ability)| {
+                if let crate::characteristics::StaticContinuousAbility::UntapRule {
+                    rule:
+                        crate::characteristics::StaticUntapRule::UntapCap {
+                            player,
+                            max,
+                            filter,
+                        },
+                    ..
+                } = ability
+                {
+                    Some((ObjectId::SENTINEL, *seat, *player, *max, **filter))
+                } else {
+                    None
+                }
+            }))
+            .chain(next.temporary_rules.iter().filter_map(|temp| {
+                let ability = next.active_temporary_static(temp, &evaluated)?;
+                if let crate::characteristics::StaticContinuousAbility::UntapRule {
+                    rule:
+                        crate::characteristics::StaticUntapRule::UntapCap {
+                            player,
+                            max,
+                            filter,
+                        },
+                    ..
+                } = ability
+                {
+                    Some((ObjectId::SENTINEL, temp.controller, *player, *max, **filter))
+                } else {
+                    None
+                }
+            }))
+            .collect();
+        let mut nonzero_caps: Vec<(u8, crate::program::ObjectFilter)> = Vec::new();
+        for (_src_id, src_ctrl, player_rel, max, filter) in cap_rules {
+            let player_ok = match player_rel {
+                crate::program::PlayerRelation::Controller => src_ctrl == active,
+                crate::program::PlayerRelation::Opponent => src_ctrl != active,
+                crate::program::PlayerRelation::AnyParticipant => true,
+            };
+            if !player_ok {
+                continue;
+            }
+            if max == 0 {
+                let empty_excluded = BTreeSet::new();
+                for cand in evaluated.objects.values() {
+                    if cand.zone == ObjectZone::Battlefield
+                        && cand.controller == Some(active)
+                        && !excluded.contains(&cand.object)
+                        && !next.skip_next_controller_untap.contains(&cand.object)
+                        && next
+                            .window
+                            .cards()
+                            .get(cand.object)
+                            .and_then(GameObject::tapped)
+                            == Some(true)
+                        && filter.matches_static_characteristics(cand, &empty_excluded, || {
+                            Some(cand.defined.mana_value.clone())
+                        })
+                    {
+                        excluded.insert(cand.object);
+                    }
+                }
+            } else {
+                nonzero_caps.push((max, filter));
+            }
+        }
+        // Check CR 502.3 "you may choose not to untap" and positive UntapCap rules
+        // before consuming skip_next_controller_untap or stun counters.
         if turn.is_some() && next.untap_keep_tapped.is_none() {
-            let mut optional_keep_tapped: Vec<ObjectId> = evaluated
+            let truly_optional: BTreeSet<ObjectId> = evaluated
                 .objects
                 .values()
                 .filter(|source| {
@@ -850,12 +994,44 @@ impl EffectWindow {
                 })
                 .map(|source| source.object)
                 .collect();
-            optional_keep_tapped.sort();
+            let mut optional_keep_tapped = truly_optional.clone();
+            let mut untap_caps: Vec<(Vec<ObjectId>, usize)> = Vec::new();
+            for (max, filter) in nonzero_caps {
+                let empty_excluded = BTreeSet::new();
+                let mut matching: Vec<ObjectId> = evaluated
+                    .objects
+                    .values()
+                    .filter(|cand| {
+                        cand.zone == ObjectZone::Battlefield
+                            && cand.controller == Some(active)
+                            && !excluded.contains(&cand.object)
+                            && !next.skip_next_controller_untap.contains(&cand.object)
+                            && next
+                                .window
+                                .cards()
+                                .get(cand.object)
+                                .and_then(GameObject::tapped)
+                                == Some(true)
+                            && filter.matches_static_characteristics(cand, &empty_excluded, || {
+                                Some(cand.defined.mana_value.clone())
+                            })
+                    })
+                    .map(|cand| cand.object)
+                    .collect();
+                matching.sort();
+                let cap = usize::from(max);
+                if matching.len() > cap {
+                    optional_keep_tapped.extend(matching.iter().copied());
+                    untap_caps.push((matching, cap));
+                }
+            }
             if !optional_keep_tapped.is_empty() {
                 let frame = UntapKeepTappedFrame {
                     revision: next.revision,
                     chooser: active,
-                    objects: optional_keep_tapped,
+                    objects: optional_keep_tapped.into_iter().collect(),
+                    optional_objects: truly_optional,
+                    untap_caps,
                 };
                 return Ok(RulesTransition::new(next, Some(frame), append));
             }

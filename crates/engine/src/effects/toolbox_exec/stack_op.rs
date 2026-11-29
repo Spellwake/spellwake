@@ -140,7 +140,7 @@ impl EffectWindow {
                         .and_then(|member| match &member.related {
                             TriggerRelated::SpellCast(cast) => Some(cast.entry()),
                             TriggerRelated::TargetingEntry(id)
-                            | TriggerRelated::SpellCopied(id) => Some(*id),
+                            | TriggerRelated::SpellCopied { entry: id, .. } => Some(*id),
                             _ => None,
                         })
                         .filter(|&id| id != entry.id()),

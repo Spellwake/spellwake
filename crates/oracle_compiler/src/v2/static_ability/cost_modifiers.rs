@@ -24,12 +24,19 @@ pub(super) fn parse_next_spell_modifier(
             &["you", "cast", "each", "turn"],
             &["you", "cast", "during", "each", "of", "your", "turns"],
         ]) {
-            Some((PlayerRef::You, ControllerRelation::You))
+            Some((PlayerRef::You, Some(ControllerRelation::You)))
+        } else if ts.eat_any_phrase(&[
+            &["each", "player", "casts", "each", "turn"],
+            &[
+                "each", "player", "casts", "during", "each", "of", "their", "turns",
+            ],
+        ]) {
+            Some((PlayerRef::EachPlayer, None))
         } else if ts.eat_any_phrase(&[
             &["they", "cast", "this", "turn"],
             &["they", "cast", "each", "turn"],
         ]) {
-            Some((PlayerRef::ThatPlayer, ControllerRelation::ThatPlayer))
+            Some((PlayerRef::ThatPlayer, Some(ControllerRelation::ThatPlayer)))
         } else if flt.controller.is_some()
             && ts.eat_any_phrase(&[
                 &["this", "turn"],
@@ -41,12 +48,12 @@ pub(super) fn parse_next_spell_modifier(
                 Some(ControllerRelation::ThatPlayer) => PlayerRef::ThatPlayer,
                 _ => PlayerRef::You,
             };
-            Some((p, flt.controller.unwrap_or(ControllerRelation::You)))
+            Some((p, flt.controller))
         } else {
             None
         };
         if let Some((player, ctrl)) = caster {
-            flt.controller = Some(ctrl);
+            flt.controller = ctrl;
             if ts.eat_phrase(&["can't", "be", "countered"]) {
                 return Ok(StaticAbility::NextSpellModifier {
                     filter: flt,
@@ -70,8 +77,13 @@ pub(super) fn parse_next_spell_modifier(
                     }),
                 });
             }
-            if ts.eat_phrase(&[
-                "can", "be", "cast", "without", "paying", "its", "mana", "cost",
+            if ts.eat_any_phrase(&[
+                &[
+                    "can", "be", "cast", "without", "paying", "its", "mana", "cost",
+                ],
+                &[
+                    "may", "be", "cast", "without", "paying", "its", "mana", "cost",
+                ],
             ]) {
                 return Ok(StaticAbility::NextSpellModifier {
                     filter: flt.clone(),
@@ -204,6 +216,43 @@ pub(super) fn parse_cost_modifier(
         inline_cond = Some(ConditionExpr::Flag(ConditionFlag::IsYourTurn));
     }
 
+    // Optional relative clauses after caster (`that share(s) a <prop> with <subj>`, `that target(s) <subj>`)
+    {
+        let rcp = ts.checkpoint();
+        if ts.eat_any_phrase(&[&["that", "share", "a"], &["that", "shares", "a"]]) {
+            let prop = if ts.eat_phrase(&["card", "type"]) {
+                Some(crate::v2::ir::SharedProperty::CardType)
+            } else if ts.eat_word("color") {
+                Some(crate::v2::ir::SharedProperty::Color)
+            } else if ts.eat_phrase(&["creature", "type"]) {
+                Some(crate::v2::ir::SharedProperty::CreatureType)
+            } else if ts.eat_phrase(&["permanent", "type"]) {
+                Some(crate::v2::ir::SharedProperty::PermanentType)
+            } else {
+                None
+            };
+            if let Some(property) = prop
+                && ts.eat_word("with")
+                && let Ok(reference) = try_parse(ts, crate::v2::filter::parse_subject_ref)
+            {
+                flt.predicates.push(FilterPredicate::SharesPropertyWith {
+                    property,
+                    reference: Box::new(reference),
+                    negated: false,
+                });
+            } else {
+                ts.restore(rcp);
+            }
+        } else if ts.eat_any_phrase(&[&["that", "target"], &["that", "targets"]])
+            && let Ok(tgt) = try_parse(ts, crate::v2::filter::parse_subject_ref)
+        {
+            flt.predicates
+                .push(FilterPredicate::TargetsSubject(Box::new(tgt)));
+        } else {
+            ts.restore(rcp);
+        }
+    }
+
     if let Some(n) = nth_spell {
         flt.predicates
             .push(FilterPredicate::NthSpellCastThisTurn(n));
@@ -211,6 +260,46 @@ pub(super) fn parse_cost_modifier(
 
     if !(ts.eat_word("cost") || ts.eat_word("costs")) {
         return Err(ts.err("expected `cost` or `costs` in cost modifier"));
+    }
+
+    // `<flt> cost(s) an additional <cost> to cast` (`Terror of the Peaks`)
+    {
+        let acp = ts.checkpoint();
+        if ts.eat_phrase(&["an", "additional"]) {
+            let cost_opt = if let Ok(amt) = try_parse(ts, crate::v2::value::parse_value_expr)
+                && ts.eat_word("life")
+            {
+                Some(vec![crate::v2::ir::Cost::PayLife(amt)])
+            } else {
+                try_parse(ts, crate::v2::cost::parse_cost_list)
+                    .ok()
+                    .filter(|c| !c.is_empty())
+            };
+            if let Some(costs) = cost_opt
+                && ts.eat_phrase(&["to", "cast"])
+            {
+                let mut final_cond = condition;
+                if let Some(c) = inline_cond {
+                    final_cond = Some(match final_cond {
+                        Some(prev) => ConditionExpr::And(Box::new(prev), Box::new(c)),
+                        None => c,
+                    });
+                }
+                let inner = StaticAbility::AdditionalCost {
+                    costs,
+                    optional: false,
+                    spell_filter: Some(flt),
+                };
+                return Ok(match final_cond {
+                    Some(c) => StaticAbility::Conditional {
+                        condition: c,
+                        inner: Box::new(inner),
+                    },
+                    None => inner,
+                });
+            }
+        }
+        ts.restore(acp);
     }
 
     let delta = ts

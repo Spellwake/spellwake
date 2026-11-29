@@ -1028,13 +1028,27 @@ impl EffectWindow {
                             .window
                             .resolving()
                             .ok_or(EffectError::WrongResolutionFrame)?;
-                        let eligible = self.controlled_armies(entry.controller(), *army)?;
+                        let resolved_amt = self
+                            .resolve_value_expr(entry.controller(), amount)?
+                            .to_usize()
+                            .map_or(0u16, |n| u16::try_from(n).unwrap_or(u16::MAX));
+                        let amass_player = match &spec.players {
+                            crate::toolbox::PlayerSelector::Resolving(role) => *role,
+                            crate::toolbox::PlayerSelector::Group(AffectedPlayers::One(role)) => {
+                                *role
+                            }
+                            _ => crate::program::ResolvingPlayer::Controller,
+                        };
+                        let amass_seat = self
+                            .resolving_player(amass_player)
+                            .unwrap_or_else(|_| entry.controller());
+                        let eligible = self.controlled_armies(amass_seat, *army)?;
                         all = ValueExpr::Literal(1.into());
                         (
-                            AffectedPlayers::One(crate::program::ResolvingPlayer::Controller),
+                            AffectedPlayers::One(amass_player),
                             &all,
                             ResolutionSelectionOperation::Amass {
-                                amount: *amount,
+                                amount: resolved_amt,
                                 army: *army,
                                 subtype: *subtype,
                                 eligible,

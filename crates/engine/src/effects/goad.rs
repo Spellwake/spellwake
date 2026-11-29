@@ -40,6 +40,42 @@ impl EffectWindow {
                         crate::program::AttackCostSymbol::WhitePhyrexian => {
                             cost.white_phyrexian = cost.white_phyrexian.plus(&1.into())
                         }
+                        crate::program::AttackCostSymbol::EnchantmentsControlled => {
+                            let ench = current
+                                .objects
+                                .values()
+                                .filter(|o| {
+                                    o.zone == ObjectZone::Battlefield
+                                        && o.controller == Some(player)
+                                        && o.has_type(CardType::Enchantment)
+                                })
+                                .count();
+                            cost.generic = cost.generic.plus(&RulesInteger::from_usize(ench));
+                        }
+                        crate::program::AttackCostSymbol::DomainCount => {
+                            let mut basics = BTreeSet::new();
+                            for o in current.objects.values() {
+                                if o.zone == ObjectZone::Battlefield
+                                    && o.controller == Some(player)
+                                    && o.has_type(CardType::Land)
+                                {
+                                    for lt in &o.current_land_subtypes {
+                                        if matches!(
+                                            lt,
+                                            crate::land::LandType::Plains
+                                                | crate::land::LandType::Island
+                                                | crate::land::LandType::Swamp
+                                                | crate::land::LandType::Mountain
+                                                | crate::land::LandType::Forest
+                                        ) {
+                                            basics.insert(*lt);
+                                        }
+                                    }
+                                }
+                            }
+                            cost.generic =
+                                cost.generic.plus(&RulesInteger::from_usize(basics.len()));
+                        }
                     }
                 }
             }

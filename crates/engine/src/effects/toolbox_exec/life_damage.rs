@@ -106,6 +106,7 @@ impl EffectWindow {
                 }
                 if let Some(cursor) = self.resolution_cursor_mut() {
                     cursor.results.last_action_succeeded = all_paid;
+                    cursor.results.last_action_count = Some(total_changed.clone());
                 }
             }
             LifeOp::Drain {
@@ -1121,15 +1122,31 @@ impl EffectWindow {
                             if cost.is_positive() {
                                 let after = before.minus(&cost);
                                 let before_snapshot = self.rules_snapshot(None)?;
-                                let map = self
-                                    .characteristics
-                                    .player_counters
-                                    .entry(*kind)
-                                    .or_default();
-                                if after.is_positive() {
-                                    map.insert(actor, after.clone());
-                                } else {
-                                    map.remove(&actor);
+                                match kind {
+                                    crate::effects::CounterKind::Poison => {
+                                        self.set_poison_counters(actor, after.clone());
+                                    }
+                                    crate::effects::CounterKind::Experience => {
+                                        if after.is_positive() {
+                                            self.characteristics
+                                                .experience
+                                                .insert(actor, after.clone());
+                                        } else {
+                                            self.characteristics.experience.remove(&actor);
+                                        }
+                                    }
+                                    _ => {
+                                        let map = self
+                                            .characteristics
+                                            .player_counters
+                                            .entry(*kind)
+                                            .or_default();
+                                        if after.is_positive() {
+                                            map.insert(actor, after.clone());
+                                        } else {
+                                            map.remove(&actor);
+                                        }
+                                    }
                                 }
                                 self.emit_from(
                                     EventCause::Instruction {
@@ -1344,6 +1361,7 @@ impl EffectWindow {
                 self.prune_payloads();
                 self.ending_turn = true;
                 self.additional_combats = 0;
+                self.additional_combats_no_main = 0;
                 return Ok(StepOutcome::Complete(RuleCompletion::Resolution));
             }
             PlayerMutation::Designation(PlayerDesignationOp::BecomeMonarch) => {
@@ -1414,7 +1432,10 @@ impl EffectWindow {
                     .or_insert_with(|| 0.into());
                 *value = value.plus(&1.into());
             }
-            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalCombat { untap }) => {
+            PlayerMutation::TurnFlow(TurnFlowOp::AdditionalCombat {
+                untap,
+                followed_by_main,
+            }) => {
                 let can_schedule_combat = self.current_step.is_some_and(|step| {
                     matches!(
                         step.phase(),
@@ -1493,10 +1514,17 @@ impl EffectWindow {
                 let before = self.rules_snapshot(None)?;
                 let mut values = self.untap_for_effect_with_stun(entry.id(), &attackers)?;
                 if can_schedule_combat {
-                    self.additional_combats = self
-                        .additional_combats
-                        .checked_add(1)
-                        .ok_or(EffectError::InconsistentProgram)?;
+                    if *followed_by_main {
+                        self.additional_combats = self
+                            .additional_combats
+                            .checked_add(1)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                    } else {
+                        self.additional_combats_no_main = self
+                            .additional_combats_no_main
+                            .checked_add(1)
+                            .ok_or(EffectError::InconsistentProgram)?;
+                    }
                     values.push(RulesOccurrence::AdditionalCombatCreated);
                 }
                 if !values.is_empty() {

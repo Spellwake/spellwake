@@ -1217,6 +1217,12 @@ impl EffectWindow {
                         .cards_drawn_this_turn
                         .get(&player)
                         .map_or_else(|| 1.into(), |count| count.plus(&1.into()));
+                    let draw_count = self
+                        .characteristics
+                        .cards_drawn_this_turn_counts
+                        .entry(player)
+                        .or_insert(0);
+                    *draw_count = draw_count.saturating_add(1);
                     let (after_evaluated, state, records) = {
                         let previous = context.view_with_evaluated(&before, before_evaluated);
                         let current = context.view_with_cards(next.cards())?;
@@ -1233,7 +1239,7 @@ impl EffectWindow {
                                 && source.controller.is_some_and(|ctrl| {
                                     source.printed_text.triggered.iter().any(|ability| {
                                         source.abilities.triggered.contains(&ability.id)
-                                            && match ability.condition.event {
+                                            && ability.condition.event.any_leaf(&mut |ev| match ev {
                                                 crate::program::TriggerEvent::PlayerAction {
                                                     player: rel,
                                                     action:
@@ -1253,8 +1259,36 @@ impl EffectWindow {
                                                         }
                                                     }
                                                 }
+                                                crate::program::TriggerEvent::ScopedPlayerAction {
+                                                    player: scope,
+                                                    action:
+                                                        crate::program::PlayerTriggerAction::DrewCard {
+                                                            nth_each_turn: Some(number),
+                                                        },
+                                                } if ordinal == i64::from(number.get()).into() => {
+                                                    match scope {
+                                                        crate::program::TriggerPlayerScope::Relation(rel) => match rel {
+                                                            crate::program::PlayerRelation::Controller => ctrl == player,
+                                                            crate::program::PlayerRelation::Opponent => ctrl != player,
+                                                            crate::program::PlayerRelation::AnyParticipant => true,
+                                                        },
+                                                        crate::program::TriggerPlayerScope::EnchantedPlayer => {
+                                                            source.attached_to == Some(TargetRef::Player(player))
+                                                        }
+                                                        crate::program::TriggerPlayerScope::AttachedHostController => {
+                                                            matches!(
+                                                                source.attached_to,
+                                                                Some(TargetRef::Object(host))
+                                                                    if current.evaluated.get(host).and_then(|v| v.controller) == Some(player)
+                                                            )
+                                                        }
+                                                        crate::program::TriggerPlayerScope::Monarch => {
+                                                            current.characteristics.monarch == Some(player)
+                                                        }
+                                                    }
+                                                }
                                                 _ => false,
-                                            }
+                                            })
                                     })
                                 })
                         }) {
@@ -1963,6 +1997,12 @@ impl EffectWindow {
                         .and_then(|id| self.commanders.get_mut(&id))
                 {
                     record.record_cast();
+                    let seat_casts = self
+                        .characteristics
+                        .commander_casts_by_seat
+                        .entry(cast.controller())
+                        .or_insert_with(|| 0.into());
+                    *seat_casts = seat_casts.plus(&1.into());
                 }
                 cast_spend_events.extend(self.mana_spend_effects(
                     cast.entry(),
@@ -2897,14 +2937,7 @@ impl EffectWindow {
                             .insert(pair.blocker);
                     }
                 }
-                RulesOccurrence::CardDrawOrdinal { player, .. } => {
-                    let count = self
-                        .characteristics
-                        .cards_drawn_this_turn_counts
-                        .entry(*player)
-                        .or_insert(0);
-                    *count = count.saturating_add(1);
-                }
+                RulesOccurrence::CardDrawOrdinal { .. } => {}
                 RulesOccurrence::PermanentTargeted {
                     object, controller, ..
                 } => {
@@ -3092,6 +3125,18 @@ impl EffectWindow {
                 RulesOccurrence::DamageDealt { damage, kind, .. }
                     if damage.amount.is_positive() =>
                 {
+                    if let crate::damage::DamageSourceId::Object(dealer) = damage.source.id() {
+                        self.characteristics
+                            .objects_that_dealt_damage_this_turn
+                            .insert(dealer);
+                        if let crate::damage::DamageRecipient::Player(player) = damage.target {
+                            self.characteristics
+                                .damage_dealt_to_players_this_turn
+                                .entry(dealer)
+                                .or_default()
+                                .insert(player);
+                        }
+                    }
                     if self.characteristics.track_damage_dealt_by
                         && let crate::damage::DamageSourceId::Object(dealer) = damage.source.id()
                     {
@@ -3134,6 +3179,10 @@ impl EffectWindow {
                                 self.characteristics
                                     .players_dealt_noncombat_damage_this_turn
                                     .insert(player);
+                            } else {
+                                self.characteristics
+                                    .players_dealt_combat_damage_this_turn
+                                    .insert(player);
                             }
                         }
                         crate::damage::DamageRecipient::Creature(id) => {
@@ -3148,7 +3197,6 @@ impl EffectWindow {
                             *batch_total = batch_total.plus(&damage.amount);
                             let before_marks =
                                 before.marks.get(&id).cloned().unwrap_or_else(|| 0.into());
-                            let total_marked = before_marks.plus(batch_total);
                             let deathtouch =
                                 match damage.source.id() {
                                     crate::damage::DamageSourceId::Object(dealer) => {
@@ -3160,17 +3208,37 @@ impl EffectWindow {
                                     }
                                     _ => false,
                                 };
-                            let is_excess = (deathtouch
-                                && (damage.amount > 1.into() || before_marks.is_positive()))
-                                || before
+                            let creature_excess: RulesInteger = if deathtouch {
+                                if before_marks.is_positive() {
+                                    damage.amount.clone()
+                                } else {
+                                    damage.amount.minus(&1.into()).max(0.into())
+                                }
+                            } else {
+                                before
                                     .evaluated
                                     .get(id)
                                     .and_then(|o| o.power_toughness.as_ref())
-                                    .is_some_and(|pt| total_marked > pt.derived.toughness);
-                            if is_excess {
+                                    .map_or_else(
+                                        || 0.into(),
+                                        |pt| {
+                                            let lethal_remaining = pt
+                                                .derived
+                                                .toughness
+                                                .minus(&before_marks)
+                                                .max(0.into());
+                                            let prev_batch = batch_total.minus(&damage.amount);
+                                            let rem_after_prev =
+                                                lethal_remaining.minus(&prev_batch).max(0.into());
+                                            damage.amount.minus(&rem_after_prev).max(0.into())
+                                        },
+                                    )
+                            };
+                            if creature_excess.is_positive() {
                                 self.characteristics
                                     .excess_damage_received_this_turn
                                     .insert(id);
+                                self.record_resolution_excess_damage(&creature_excess);
                             }
                             if let Some(pairs) = &mut self.characteristics.creature_damage_pairs
                                 && let crate::damage::DamageSourceId::Object(dealer) =
@@ -3187,6 +3255,7 @@ impl EffectWindow {
                                 .or_insert_with(|| 0.into());
                             *total = total.plus(&damage.amount);
                             let batch_total = batch_pw_damage.entry(id).or_insert_with(|| 0.into());
+                            let prev_batch = batch_total.clone();
                             *batch_total = batch_total.plus(&damage.amount);
                             let before_loyalty = before
                                 .characteristics
@@ -3194,10 +3263,13 @@ impl EffectWindow {
                                 .get(&id)
                                 .cloned()
                                 .unwrap_or_else(|| 0.into());
-                            if *batch_total > before_loyalty {
+                            let rem = before_loyalty.minus(&prev_batch).max(0.into());
+                            let pw_excess = damage.amount.minus(&rem).max(0.into());
+                            if pw_excess.is_positive() {
                                 self.characteristics
                                     .excess_damage_received_this_turn
                                     .insert(id);
+                                self.record_resolution_excess_damage(&pw_excess);
                             }
                         }
                         crate::damage::DamageRecipient::Battle(id) => {
@@ -3209,6 +3281,7 @@ impl EffectWindow {
                             *total = total.plus(&damage.amount);
                             let batch_total =
                                 batch_battle_damage.entry(id).or_insert_with(|| 0.into());
+                            let prev_batch = batch_total.clone();
                             *batch_total = batch_total.plus(&damage.amount);
                             let before_defense = before
                                 .characteristics
@@ -3216,10 +3289,13 @@ impl EffectWindow {
                                 .get(&id)
                                 .cloned()
                                 .unwrap_or_else(|| 0.into());
-                            if *batch_total > before_defense {
+                            let rem = before_defense.minus(&prev_batch).max(0.into());
+                            let battle_excess = damage.amount.minus(&rem).max(0.into());
+                            if battle_excess.is_positive() {
                                 self.characteristics
                                     .excess_damage_received_this_turn
                                     .insert(id);
+                                self.record_resolution_excess_damage(&battle_excess);
                             }
                         }
                     }
@@ -4505,6 +4581,25 @@ pub(super) fn characteristic_appearance_changes(
         })
         .collect()
 }
+impl EffectWindow {
+    fn record_resolution_excess_damage(&mut self, amount: &RulesInteger) {
+        let cursor = match &mut self.pending_work {
+            Some(PendingWork::Resolution(cursor)) => Some(cursor),
+            Some(PendingWork::Damage(work)) => match &mut work.parent {
+                DamageParent::Resolution(cursor) => Some(cursor),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(cursor) = cursor {
+            cursor.results.excess_damage_dealt_this_resolution = cursor
+                .results
+                .excess_damage_dealt_this_resolution
+                .plus(amount);
+        }
+    }
+}
+
 pub(super) fn status_occurrences(
     changes: Vec<ObjectStatusChange>,
     reason: crate::occurrence::StatusReason,

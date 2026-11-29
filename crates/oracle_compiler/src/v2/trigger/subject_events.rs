@@ -1,27 +1,53 @@
 //! Subject-headed trigger verbs and post-subject trigger qualifiers for `v2`.
 
-use crate::ast::{CardTypeMask, ControllerRelation};
+use crate::ast::{CardTypeMask, CombatState, CompareOp, ControllerRelation, PlayerStatKind};
 use crate::v2::filter::{
-    parse_counter_kind, parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref,
+    parse_counter_kind, parse_keyword_kind, parse_object_filter, parse_player_ref,
+    parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
-    ConditionExpr, CounterTriggerKind, FilterFlags, FilterPredicate, ObjectFilter, ObjectStateKind,
-    PlayerObjectTriggerKind, PlayerRef, SubjectRef, SubjectTriggerKind, TriggerEvent, ZoneKind,
+    AnaphoraRef, ConditionExpr, ConditionFlag, CountSpec, CounterTriggerKind, EventCheckKind,
+    FilterConditionKind, FilterFlags, FilterPredicate, ObjectFilter, ObjectStateKind,
+    PlayerConditionKind, PlayerObjectTriggerKind, PlayerRef, PlayerTriggerKind, PriorActionKind,
+    SubjectConditionKind, SubjectRef, SubjectTriggerKind, TriggerEvent, ValueExpr, ZoneKind,
     ZoneOwner, ZoneRef,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
+use crate::v2::value::parse_value_expr;
 
 fn subject_filter_mut(subject: &mut SubjectRef) -> Option<&mut ObjectFilter> {
     match subject {
-        SubjectRef::Group(flt) | SubjectRef::All(flt) | SubjectRef::Each(flt) => Some(flt),
+        SubjectRef::Group(flt)
+        | SubjectRef::All(flt)
+        | SubjectRef::Each(flt)
+        | SubjectRef::Counted { filter: flt, .. } => Some(flt),
         _ => None,
     }
 }
 
 /// Consume optional post-subject relative qualifiers before a subject-headed trigger verb
-/// ONLY when they can be encoded faithfully into the subject's [`ObjectFilter`].
-pub(super) fn eat_subject_post_qualifiers(ts: &mut TokenStream<'_>, subject: &mut SubjectRef) {
+/// ONLY when they can be encoded faithfully into the subject's [`ObjectFilter`] or a
+/// paired trigger condition.
+pub(super) fn eat_subject_post_qualifiers(
+    ts: &mut TokenStream<'_>,
+    subject: &mut SubjectRef,
+) -> Option<ConditionExpr> {
+    let mut extra_cond: Option<ConditionExpr> = None;
+    if matches!(subject, SubjectRef::Anaphora(AnaphoraRef::ThatCreature)) {
+        let pcp = ts.checkpoint();
+        if ts.eat_phrase(&["put", "onto", "the", "battlefield", "with"]) && ts.eat_tilde() {
+            *subject = SubjectRef::Group(Box::new(ObjectFilter {
+                any_types: CardTypeMask::CREATURE,
+                predicates: vec![FilterPredicate::AffectedByPriorAction(
+                    PriorActionKind::ReturnedThisWay,
+                )],
+                ..Default::default()
+            }));
+        } else {
+            ts.restore(pcp);
+        }
+    }
     while let Some(flt) = subject_filter_mut(subject) {
         if ts.eat_phrase(&["that's", "enchanted"]) {
             flt.flags = flt.flags.union(FilterFlags::ENCHANTED);
@@ -31,35 +57,182 @@ pub(super) fn eat_subject_post_qualifiers(ts: &mut TokenStream<'_>, subject: &mu
             flt.flags = flt.flags.union(FilterFlags::EQUIPPED);
             continue;
         }
+        if ts.eat_phrase(&["but", "don't", "control"]) {
+            flt.controller = Some(ControllerRelation::NotYou);
+            continue;
+        }
+        if flt.any_spell && ts.eat_phrase(&["you've", "cast"]) {
+            extra_cond = Some(super::merge_cond(
+                extra_cond,
+                ConditionExpr::Flag(ConditionFlag::YouCastIt),
+            ));
+            continue;
+        }
+        {
+            let pcp = ts.checkpoint();
+            if ts.eat_phrase(&["put", "onto", "the", "battlefield", "with"]) && ts.eat_tilde() {
+                flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                    PriorActionKind::ReturnedThisWay,
+                ));
+                continue;
+            }
+            ts.restore(pcp);
+        }
+        if flt.flags.contains(FilterFlags::DEALT_DAMAGE_THIS_TURN)
+            && eat_dealt_damage_by_source(ts, flt, true)
+        {
+            continue;
+        }
         {
             let dcp = ts.checkpoint();
             if ts.eat_phrase(&["dealt", "damage"]) {
                 let saw_turn_first = ts.eat_phrase(&["this", "turn"]);
-                if ts.eat_word("by") && ts.eat_tilde() {
-                    let saw_turn_after = ts.eat_phrase(&["this", "turn"]);
-                    if saw_turn_first || saw_turn_after {
-                        flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
-                        flt.predicates
-                            .push(FilterPredicate::DealtDamageBySelfThisTurn);
-                        continue;
-                    }
+                if eat_dealt_damage_by_source(ts, flt, saw_turn_first) {
+                    continue;
                 }
             }
             ts.restore(dcp);
         }
         break;
     }
+    extra_cond
 }
 
-fn eat_optional_from_zone(ts: &mut TokenStream<'_>, allow_bare_anywhere: bool) -> Option<ZoneKind> {
+fn eat_dealt_damage_by_source(
+    ts: &mut TokenStream<'_>,
+    flt: &mut ObjectFilter,
+    saw_turn_already: bool,
+) -> bool {
+    let cp = ts.checkpoint();
+    if !ts.eat_word("by") {
+        return false;
+    }
+    if ts.eat_tilde() {
+        let saw_turn_after = ts.eat_phrase(&["this", "turn"]);
+        if saw_turn_already || saw_turn_after {
+            flt.flags = flt.flags.union(FilterFlags::DEALT_DAMAGE_THIS_TURN);
+            flt.predicates
+                .push(FilterPredicate::DealtDamageBySelfThisTurn);
+            return true;
+        }
+    }
+    ts.restore(cp);
+    false
+}
+
+fn eat_bare_zone_kind(ts: &mut TokenStream<'_>) -> Option<ZoneKind> {
+    if ts.eat_phrase(&["the", "battlefield"]) {
+        Some(ZoneKind::Battlefield)
+    } else if ts.eat_any_word(&["graveyard", "graveyards"]) {
+        Some(ZoneKind::Graveyard)
+    } else if ts.eat_any_word(&["library", "libraries"]) {
+        Some(ZoneKind::Library)
+    } else if ts.eat_any_word(&["hand", "hands"]) {
+        Some(ZoneKind::Hand)
+    } else if ts.eat_word("exile") {
+        Some(ZoneKind::Exile)
+    } else {
+        None
+    }
+}
+
+fn eat_optional_from_zones(
+    ts: &mut TokenStream<'_>,
+    allow_bare_anywhere: bool,
+) -> (Vec<ZoneKind>, Option<ZoneKind>) {
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["from", "anywhere", "other", "than"])
+            && let Ok(z) = try_parse(ts, parse_zone_ref)
+        {
+            // Refuse to silently drop a second excluded zone (e.g. `a graveyard or exile`).
+            let or_cp = ts.checkpoint();
+            if ts.eat_word("or") && try_parse(ts, parse_zone_ref).is_ok() {
+                ts.restore(cp);
+            } else {
+                ts.restore(or_cp);
+                return (Vec::new(), Some(z.zone));
+            }
+        }
+        ts.restore(cp);
+    }
     if allow_bare_anywhere && ts.eat_phrase(&["from", "anywhere"]) {
-        return None;
+        return (Vec::new(), None);
     }
     let cp = ts.checkpoint();
     if ts.eat_word("from")
         && let Ok(z) = try_parse(ts, parse_zone_ref)
     {
-        return Some(z.zone);
+        let mut zones = vec![z.zone];
+        let ocp = ts.checkpoint();
+        if ts.eat_any_word(&["or", "and/or"]) {
+            if let Ok(z2) = try_parse(ts, parse_zone_ref) {
+                zones.push(z2.zone);
+            } else if let Some(z2_kind) = eat_bare_zone_kind(ts) {
+                zones.push(z2_kind);
+            } else {
+                ts.restore(ocp);
+            }
+        }
+        return (zones, None);
+    }
+    ts.restore(cp);
+    (Vec::new(), None)
+}
+
+fn eat_optional_from_zone(
+    ts: &mut TokenStream<'_>,
+    allow_bare_anywhere: bool,
+) -> (Option<ZoneKind>, Option<ZoneKind>) {
+    let cp = ts.checkpoint();
+    let (zones, excl) = eat_optional_from_zones(ts, allow_bare_anywhere);
+    if zones.len() > 1 {
+        ts.restore(cp);
+        return (None, None);
+    }
+    (zones.into_iter().next(), excl)
+}
+
+fn build_zone_change_events(
+    from_zones: Vec<ZoneKind>,
+    exclude_from: Option<ZoneKind>,
+    to: Option<ZoneKind>,
+    subject: SubjectRef,
+) -> Vec<TriggerEvent> {
+    if from_zones.is_empty() {
+        vec![TriggerEvent::ZoneChange {
+            from: None,
+            exclude_from,
+            to,
+            subject,
+        }]
+    } else {
+        from_zones
+            .into_iter()
+            .map(|from| TriggerEvent::ZoneChange {
+                from: Some(from),
+                exclude_from,
+                to,
+                subject: subject.clone(),
+            })
+            .collect()
+    }
+}
+
+fn eat_damage_threshold(ts: &mut TokenStream<'_>) -> Option<(CompareOp, i32)> {
+    let cp = ts.checkpoint();
+    if ts.eat_word("exactly")
+        && let Some(n) = ts.next_number(false)
+        && n >= 1
+    {
+        return Some((CompareOp::Eq, n));
+    }
+    ts.restore(cp);
+    if let Some(n) = ts.next_number(false)
+        && n >= 1
+        && ts.eat_phrase(&["or", "more"])
+    {
+        return Some((CompareOp::Ge, n));
     }
     ts.restore(cp);
     None
@@ -69,7 +242,7 @@ fn eat_optional_from_zone(ts: &mut TokenStream<'_>, allow_bare_anywhere: bool) -
 pub(super) fn parse_subject_trigger_verb(
     ts: &mut TokenStream<'_>,
     mut subject: SubjectRef,
-) -> PResult<(TriggerEvent, Option<ConditionExpr>)> {
+) -> PResult<(Vec<TriggerEvent>, Option<ConditionExpr>)> {
     if ts.eat_any_phrase(&[
         &["enters", "the", "battlefield"],
         &["enter", "the", "battlefield"],
@@ -87,34 +260,139 @@ pub(super) fn parse_subject_trigger_verb(
                 flt.controller = Some(ControllerRelation::ThatPlayer);
             }
         }
-        let from = eat_optional_from_zone(ts, false);
+        let (from, exclude_from) = eat_optional_from_zone(ts, false);
+        let mut entry_cond: Option<ConditionExpr> = None;
+        let tapped_opt = if ts.eat_word("untapped") {
+            Some(false)
+        } else if ts.eat_word("tapped") {
+            Some(true)
+        } else {
+            None
+        };
+        if let Some(is_tapped) = tapped_opt {
+            if let Some(flt) = subject_filter_mut(&mut subject)
+                && flt.tapped.is_none()
+            {
+                flt.tapped = Some(is_tapped);
+            } else {
+                let cond_subj = if matches!(subject, SubjectRef::SelfObject) {
+                    SubjectRef::SelfObject
+                } else {
+                    SubjectRef::Anaphora(AnaphoraRef::It)
+                };
+                entry_cond = Some(ConditionExpr::SubjectState {
+                    subject: Box::new(cond_subj),
+                    state: if is_tapped {
+                        ObjectStateKind::Tapped
+                    } else {
+                        ObjectStateKind::Untapped
+                    },
+                });
+            }
+        }
+        if ts.eat_word("transformed") {
+            if let Some(flt) = subject_filter_mut(&mut subject) {
+                flt.flags = flt.flags.union(FilterFlags::TRANSFORMED);
+            } else {
+                let cond_subj = if matches!(subject, SubjectRef::SelfObject) {
+                    SubjectRef::SelfObject
+                } else {
+                    SubjectRef::Anaphora(AnaphoraRef::It)
+                };
+                let tr_cond = ConditionExpr::SubjectMatches {
+                    subject: Box::new(cond_subj),
+                    filter: Box::new(ObjectFilter {
+                        flags: FilterFlags::TRANSFORMED,
+                        ..Default::default()
+                    }),
+                };
+                entry_cond = Some(super::merge_cond(entry_cond, tr_cond));
+            }
+        }
+        if ts.eat_word("attacking") {
+            if let Some(flt) = subject_filter_mut(&mut subject)
+                && flt.combat.is_none()
+            {
+                flt.combat = Some(CombatState::Attacking);
+            } else {
+                let cond_subj = if matches!(subject, SubjectRef::SelfObject) {
+                    SubjectRef::SelfObject
+                } else {
+                    SubjectRef::Anaphora(AnaphoraRef::It)
+                };
+                let atk_cond = ConditionExpr::SubjectState {
+                    subject: Box::new(cond_subj),
+                    state: ObjectStateKind::Attacking,
+                };
+                entry_cond = Some(super::merge_cond(entry_cond, atk_cond));
+            }
+        }
+        {
+            let acp = ts.checkpoint();
+            if ts.eat_phrase(&["attached", "to"])
+                && let Ok(attach_flt) = try_parse(ts, parse_object_filter)
+            {
+                let cond_subj = if matches!(subject, SubjectRef::SelfObject) {
+                    SubjectRef::SelfObject
+                } else {
+                    SubjectRef::Anaphora(AnaphoraRef::It)
+                };
+                let att_cond = ConditionExpr::SubjectAttachedTo {
+                    subject: Box::new(cond_subj),
+                    target: Box::new(attach_flt),
+                };
+                entry_cond = Some(super::merge_cond(entry_cond, att_cond));
+            } else {
+                ts.restore(acp);
+            }
+        }
+        if ts.eat_phrase(&["without", "being", "played"]) {
+            let not_played = ConditionExpr::Not(Box::new(ConditionExpr::SubjectCheck {
+                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                kind: SubjectConditionKind::WasCast,
+            }));
+            entry_cond = Some(super::merge_cond(entry_cond, not_played));
+        }
         return Ok((
-            TriggerEvent::ZoneChange {
+            vec![TriggerEvent::ZoneChange {
                 from,
+                exclude_from,
                 to: Some(ZoneKind::Battlefield),
                 subject,
-            },
-            None,
+            }],
+            entry_cond,
         ));
     }
     if ts.eat_any_word(&["leaves", "leave"]) {
         if ts.eat_phrase(&["the", "battlefield"]) {
+            let without_dying = ts.eat_phrase(&["without", "dying"]);
+            let extra = without_dying.then(|| {
+                ConditionExpr::Not(Box::new(ConditionExpr::InZone {
+                    subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                    zone: ZoneRef {
+                        zone: ZoneKind::Graveyard,
+                        owner: ZoneOwner::Any,
+                    },
+                }))
+            });
             return Ok((
-                TriggerEvent::ZoneChange {
+                vec![TriggerEvent::ZoneChange {
                     from: Some(ZoneKind::Battlefield),
+                    exclude_from: None,
                     to: None,
                     subject,
-                },
-                None,
+                }],
+                extra,
             ));
         }
         if let Ok(z) = try_parse(ts, parse_zone_ref) {
             return Ok((
-                TriggerEvent::ZoneChange {
+                vec![TriggerEvent::ZoneChange {
                     from: Some(z.zone),
+                    exclude_from: None,
                     to: None,
                     subject,
-                },
+                }],
                 None,
             ));
         }
@@ -127,29 +405,32 @@ pub(super) fn parse_subject_trigger_verb(
             ts.restore(ucp);
         }
         return Ok((
-            TriggerEvent::SubjectState {
+            vec![TriggerEvent::SubjectState {
                 subject,
                 event: SubjectTriggerKind::BecomesUnattached,
-            },
+            }],
             None,
         ));
     }
     if ts.eat_phrase(&["becomes", "attached", "to"]) {
         if ts.eat_tilde() {
             return Ok((
-                TriggerEvent::BecomesAttached {
+                vec![TriggerEvent::BecomesAttached {
                     subject,
                     target: ObjectFilter {
                         any_permanent: true,
                         ..Default::default()
                     },
-                },
+                }],
                 None,
             ));
         }
         let _ = ts.eat_any_word(&["a", "an"]);
         if let Ok(target) = try_parse(ts, parse_object_filter) {
-            return Ok((TriggerEvent::BecomesAttached { subject, target }, None));
+            return Ok((
+                vec![TriggerEvent::BecomesAttached { subject, target }],
+                None,
+            ));
         }
     }
     const SUBJ_STATE_1: &[(&[&str], SubjectTriggerKind)] = &[
@@ -159,11 +440,76 @@ pub(super) fn parse_subject_trigger_verb(
         (&["phase", "out"], SubjectTriggerKind::PhasesOut),
         (&["mutates"], SubjectTriggerKind::Mutates),
         (&["mutate"], SubjectTriggerKind::Mutates),
+        (&["evolves"], SubjectTriggerKind::Evolves),
+        (&["evolve"], SubjectTriggerKind::Evolves),
         (&["crews", "a", "vehicle"], SubjectTriggerKind::CrewsVehicle),
         (&["crew", "a", "vehicle"], SubjectTriggerKind::CrewsVehicle),
+        (&["connives"], SubjectTriggerKind::Connives),
+        (&["connive"], SubjectTriggerKind::Connives),
+        (&["trains"], SubjectTriggerKind::Trains),
+        (&["train"], SubjectTriggerKind::Trains),
+        (&["is", "milled"], SubjectTriggerKind::IsMilled),
+        (&["are", "milled"], SubjectTriggerKind::IsMilled),
+        (
+            &["is", "sacrificed", "or", "destroyed"],
+            SubjectTriggerKind::IsSacrificedOrDestroyed,
+        ),
+        (
+            &["are", "sacrificed", "or", "destroyed"],
+            SubjectTriggerKind::IsSacrificedOrDestroyed,
+        ),
+        (
+            &["is", "destroyed", "or", "sacrificed"],
+            SubjectTriggerKind::IsSacrificedOrDestroyed,
+        ),
+        (
+            &["are", "destroyed", "or", "sacrificed"],
+            SubjectTriggerKind::IsSacrificedOrDestroyed,
+        ),
     ];
     if let Some(event) = super::eat_table(ts, SUBJ_STATE_1) {
-        return Ok((TriggerEvent::SubjectState { subject, event }, None));
+        return Ok((vec![TriggerEvent::SubjectState { subject, event }], None));
+    }
+    if ts.eat_any_word(&["explores", "explore"]) {
+        let extra = if !ts.is_eof()
+            && !matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Comma))
+            && !ts.peek_word().is_some_and(|w| {
+                w.eq_ignore_ascii_case("or")
+                    || w.eq_ignore_ascii_case("and")
+                    || w.eq_ignore_ascii_case("during")
+                    || w.eq_ignore_ascii_case("for")
+                    || w.eq_ignore_ascii_case("this")
+                    || w.eq_ignore_ascii_case("each")
+            })
+            && let Ok(card_flt) = try_parse(ts, parse_object_filter)
+        {
+            Some(ConditionExpr::FilterCheck {
+                filter: Box::new(card_flt),
+                kind: FilterConditionKind::RevealedThisWay,
+                value: 1,
+            })
+        } else {
+            None
+        };
+        return Ok((
+            vec![TriggerEvent::SubjectState {
+                subject,
+                event: SubjectTriggerKind::Explores,
+            }],
+            extra,
+        ));
+    }
+    if ts.eat_any_phrase(&[
+        &["saddles", "a", "mount", "or", "crews", "a", "vehicle"],
+        &["saddle", "a", "mount", "or", "crew", "a", "vehicle"],
+    ]) {
+        return Ok((
+            vec![TriggerEvent::PlayerAction {
+                player: PlayerRef::You,
+                action: PlayerTriggerKind::SaddlesOrCrews,
+            }],
+            None,
+        ));
     }
     {
         let rcp = ts.checkpoint();
@@ -176,28 +522,19 @@ pub(super) fn parse_subject_trigger_verb(
                 &["hand"],
             ])
         {
-            let from = eat_optional_from_zone(ts, false);
+            let (from_zones, exclude_from) = eat_optional_from_zones(ts, false);
             return Ok((
-                TriggerEvent::ZoneChange {
-                    from,
-                    to: Some(ZoneKind::Hand),
-                    subject,
-                },
+                build_zone_change_events(from_zones, exclude_from, Some(ZoneKind::Hand), subject),
                 None,
             ));
         }
         ts.restore(rcp);
     }
-    if ts.eat_any_phrase(&[
-        &["is", "exiled", "from", "the", "battlefield"],
-        &["are", "exiled", "from", "the", "battlefield"],
-    ]) {
+    if ts.eat_any_phrase(&[&["is", "exiled"], &["are", "exiled"]]) {
+        let (from_zones, exclude_from) = eat_optional_from_zones(ts, false);
+        let _ = ts.eat_phrase(&["this", "way"]);
         return Ok((
-            TriggerEvent::ZoneChange {
-                from: Some(ZoneKind::Battlefield),
-                to: Some(ZoneKind::Exile),
-                subject,
-            },
+            build_zone_change_events(from_zones, exclude_from, Some(ZoneKind::Exile), subject),
             None,
         ));
     }
@@ -209,11 +546,11 @@ pub(super) fn parse_subject_trigger_verb(
             && ts.eat_any_phrase(&[&["on", "it"], &["on", "them"]])
         {
             return Ok((
-                TriggerEvent::CounterEvent {
+                vec![TriggerEvent::CounterEvent {
                     subject,
                     kind,
                     event: CounterTriggerKind::HasNone,
-                },
+                }],
                 None,
             ));
         }
@@ -231,66 +568,119 @@ pub(super) fn parse_subject_trigger_verb(
             ])
         {
             return Ok((
-                TriggerEvent::CounterEvent {
+                vec![TriggerEvent::CounterEvent {
                     subject,
                     kind,
                     event: CounterTriggerKind::Threshold {
                         min_count: u16::try_from(n.max(1)).unwrap_or(1),
                     },
-                },
+                }],
                 None,
             ));
         }
         ts.restore(hcp);
     }
     const SUBJ_STATE_2: &[(&[&str], SubjectTriggerKind)] = &[
+        (
+            &[
+                "becomes", "saddled", "for", "the", "first", "time", "each", "turn",
+            ],
+            SubjectTriggerKind::BecomesSaddledFirstTime,
+        ),
+        (
+            &[
+                "become", "saddled", "for", "the", "first", "time", "each", "turn",
+            ],
+            SubjectTriggerKind::BecomesSaddledFirstTime,
+        ),
         (&["becomes", "crewed"], SubjectTriggerKind::BecomesCrewed),
         (
             &["becomes", "monstrous"],
             SubjectTriggerKind::BecomesMonstrous,
         ),
+        (
+            &["becomes", "renowned"],
+            SubjectTriggerKind::BecomesRenowned,
+        ),
+        (&["become", "renowned"], SubjectTriggerKind::BecomesRenowned),
+        (
+            &["enlists", "a", "creature"],
+            SubjectTriggerKind::EnlistsCreature,
+        ),
+        (
+            &["enlist", "a", "creature"],
+            SubjectTriggerKind::EnlistsCreature,
+        ),
     ];
     if let Some(event) = super::eat_table(ts, SUBJ_STATE_2) {
-        return Ok((TriggerEvent::SubjectState { subject, event }, None));
+        return Ok((vec![TriggerEvent::SubjectState { subject, event }], None));
     }
     if ts.eat_phrase(&["becomes", "level"])
         && let Some(level) = ts.next_number(false).and_then(|n| u8::try_from(n).ok())
     {
-        return Ok((TriggerEvent::ClassBecomesLevel { level }, None));
+        return Ok((vec![TriggerEvent::ClassBecomesLevel { level }], None));
     }
     if ts.eat_any_word(&["transforms", "transform"]) {
         let tcp = ts.checkpoint();
-        if !(ts.eat_word("into") && ts.eat_tilde()) {
-            ts.restore(tcp);
+        let mut transform_cond = None;
+        if ts.eat_word("into") {
+            if ts.eat_tilde() {
+                // `transforms into ~`
+            } else if let Ok(into_flt) = try_parse(ts, parse_object_filter) {
+                transform_cond = Some(ConditionExpr::SubjectMatches {
+                    subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                    filter: Box::new(into_flt),
+                });
+            } else {
+                ts.restore(tcp);
+            }
         }
         return Ok((
-            TriggerEvent::SubjectState {
+            vec![TriggerEvent::SubjectState {
                 subject,
                 event: SubjectTriggerKind::Transforms,
-            },
-            None,
+            }],
+            transform_cond,
         ));
     }
-    if ts.eat_any_word(&["exploits", "exploit"]) && ts.eat_phrase(&["a", "creature"]) {
-        return Ok((
-            TriggerEvent::SubjectState {
-                subject,
-                event: SubjectTriggerKind::Exploits,
-            },
-            None,
-        ));
+    if ts.eat_any_word(&["exploits", "exploit"]) {
+        if ts.eat_phrase(&["a", "creature"]) {
+            return Ok((
+                vec![TriggerEvent::SubjectState {
+                    subject,
+                    event: SubjectTriggerKind::Exploits,
+                }],
+                None,
+            ));
+        }
+        if let Ok(exploited_flt) = try_parse(ts, parse_object_filter) {
+            let cond = ConditionExpr::SubjectMatches {
+                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::SacrificedObject)),
+                filter: Box::new(exploited_flt),
+            };
+            return Ok((
+                vec![TriggerEvent::SubjectState {
+                    subject,
+                    event: SubjectTriggerKind::Exploits,
+                }],
+                Some(cond),
+            ));
+        }
     }
     if ts.eat_any_phrase(&[&["is", "cast"], &["are", "cast"]]) {
         let spell = match subject {
-            SubjectRef::Group(f) | SubjectRef::All(f) | SubjectRef::Each(f) => Some(*f),
+            SubjectRef::Group(f)
+            | SubjectRef::All(f)
+            | SubjectRef::Each(f)
+            | SubjectRef::Counted { filter: f, .. } => Some(*f),
             _ => None,
         };
         return Ok((
-            TriggerEvent::SpellCast {
+            vec![TriggerEvent::SpellCast {
                 caster: PlayerRef::AnyPlayer,
                 spell,
                 from_outside_hand: false,
-            },
+            }],
             None,
         ));
     }
@@ -299,16 +689,17 @@ pub(super) fn parse_subject_trigger_verb(
         &["are", "put", "onto", "the", "stack"],
     ]) {
         return Ok((
-            TriggerEvent::ZoneChange {
+            vec![TriggerEvent::ZoneChange {
                 from: None,
+                exclude_from: None,
                 to: Some(ZoneKind::Stack),
                 subject,
-            },
+            }],
             None,
         ));
     }
     if ts.eat_any_word(&["dies", "die"]) {
-        return Ok((TriggerEvent::Dies { subject }, None));
+        return Ok((vec![TriggerEvent::Dies { subject }], None));
     }
     if ts.eat_any_phrase(&[&["is", "put", "into"], &["are", "put", "into"]]) {
         let z = if ts.eat_phrase(&["a", "player's", "graveyard"]) {
@@ -319,13 +710,9 @@ pub(super) fn parse_subject_trigger_verb(
         } else {
             parse_zone_ref(ts)?
         };
-        let from = eat_optional_from_zone(ts, true);
+        let (from_zones, exclude_from) = eat_optional_from_zones(ts, true);
         return Ok((
-            TriggerEvent::ZoneChange {
-                from,
-                to: Some(z.zone),
-                subject,
-            },
+            build_zone_change_events(from_zones, exclude_from, Some(z.zone), subject),
             None,
         ));
     }
@@ -334,16 +721,18 @@ pub(super) fn parse_subject_trigger_verb(
         &["attack", "and", "aren't", "blocked"],
     ]) {
         return Ok((
-            TriggerEvent::SubjectState {
+            vec![TriggerEvent::SubjectState {
                 subject,
                 event: SubjectTriggerKind::AttacksAndNotBlocked,
-            },
+            }],
             None,
         ));
     }
     if ts.eat_any_word(&["attacks", "attack"]) {
         let mut alone = ts.eat_word("alone");
         let mut attacked_player = None;
+        let mut or_planeswalker = false;
+        let mut who_cond: Option<ConditionExpr> = None;
         if !ts.is_eof()
             && !matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Comma))
             && !ts.peek_word().is_some_and(|w| {
@@ -355,10 +744,68 @@ pub(super) fn parse_subject_trigger_verb(
             })
         {
             let pcp = ts.checkpoint();
-            if let Ok(p) = try_parse(ts, parse_player_ref) {
-                if ts.peek_word().is_some_and(|w| {
-                    w.eq_ignore_ascii_case("who") || w.eq_ignore_ascii_case("and/or")
-                }) {
+            if ts.eat_phrase(&["the", "monarch"]) {
+                who_cond = Some(ConditionExpr::PlayerCheck {
+                    player: PlayerRef::DefendingPlayer,
+                    kind: PlayerConditionKind::IsMonarch,
+                });
+            } else if ts.eat_phrase(&["a", "battle"]) {
+                who_cond = Some(ConditionExpr::SubjectCheck {
+                    subject: Box::new(subject.clone()),
+                    kind: SubjectConditionKind::AttackedBattleThisTurn,
+                });
+            } else if ts.eat_phrase(&["one", "or", "more", "players"]) {
+                attacked_player = Some(PlayerRef::AnyPlayer);
+            } else if ts.eat_any_phrase(&[
+                &["one", "or", "more", "of", "your", "opponents"],
+                &["another", "one", "of", "your", "opponents"],
+                &["one", "or", "more", "opponents"],
+            ]) {
+                attacked_player = Some(PlayerRef::AnyOpponent);
+            } else if let Ok(p) = try_parse(ts, parse_player_ref) {
+                if ts.eat_any_phrase(&[
+                    &["or", "a", "planeswalker", "you", "control"],
+                    &["and/or", "a", "planeswalker", "you", "control"],
+                    &[
+                        "and/or",
+                        "one",
+                        "or",
+                        "more",
+                        "planeswalkers",
+                        "you",
+                        "control",
+                    ],
+                    &["or", "one", "or", "more", "planeswalkers", "you", "control"],
+                    &["or", "a", "planeswalker", "they", "control"],
+                    &["and/or", "a", "planeswalker", "they", "control"],
+                    &[
+                        "and/or",
+                        "one",
+                        "or",
+                        "more",
+                        "planeswalkers",
+                        "they",
+                        "control",
+                    ],
+                    &["or", "a", "planeswalker", "that", "player", "controls"],
+                    &["or", "a", "planeswalker", "an", "opponent", "controls"],
+                ]) {
+                    attacked_player = Some(p);
+                    or_planeswalker = true;
+                } else if ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("who"))
+                {
+                    if let Some(wc) = try_parse_player_who_cond(ts, PlayerRef::DefendingPlayer) {
+                        attacked_player = Some(p);
+                        who_cond = Some(wc);
+                    } else {
+                        ts.restore(pcp);
+                    }
+                } else if ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("and/or"))
+                {
                     ts.restore(pcp);
                 } else {
                     attacked_player = Some(p);
@@ -372,30 +819,52 @@ pub(super) fn parse_subject_trigger_verb(
             subject: Box::new(subject.clone()),
             state: ObjectStateKind::AttackingAlone,
         });
+        let attack_cond = match (alone_cond, who_cond) {
+            (Some(a), Some(w)) => Some(super::merge_cond(Some(a), w)),
+            (a, w) => a.or(w),
+        };
         if ts.eat_any_phrase(&[&["and", "isn't", "blocked"], &["and", "aren't", "blocked"]]) {
             return Ok((
-                TriggerEvent::SubjectState {
+                vec![TriggerEvent::SubjectState {
                     subject,
                     event: SubjectTriggerKind::AttacksAndNotBlocked,
-                },
-                alone_cond,
+                }],
+                attack_cond,
             ));
         }
         return Ok((
-            TriggerEvent::Attacks {
+            vec![TriggerEvent::Attacks {
                 subject: Some(subject),
                 player: attacked_player,
-            },
-            alone_cond,
+                or_planeswalker,
+            }],
+            attack_cond,
         ));
     }
     if ts.eat_any_phrase(&[&["becomes", "blocked"], &["become", "blocked"]]) {
         let by = if ts.eat_word("by") {
-            opt(ts, parse_subject_ref).map(Box::new)
+            let ncp = ts.checkpoint();
+            if let Some(n) = ts.next_number(false)
+                && n >= 1
+                && ts.eat_phrase(&["or", "more"])
+                && let Ok(flt) = try_parse(ts, parse_object_filter)
+            {
+                Some(Box::new(SubjectRef::Counted {
+                    filter: Box::new(flt),
+                    count: CountSpec {
+                        count: ValueExpr::Const(n),
+                        up_to: false,
+                        any_number: false,
+                    },
+                }))
+            } else {
+                ts.restore(ncp);
+                opt(ts, parse_subject_ref).map(Box::new)
+            }
         } else {
             None
         };
-        return Ok((TriggerEvent::BecomesBlocked { subject, by }, None));
+        return Ok((vec![TriggerEvent::BecomesBlocked { subject, by }], None));
     }
     if ts.eat_any_word(&["blocks", "block"]) {
         let blocked = if ts.is_eof()
@@ -405,19 +874,36 @@ pub(super) fn parse_subject_trigger_verb(
         {
             None
         } else {
-            opt(ts, parse_subject_ref).map(Box::new)
+            let ncp = ts.checkpoint();
+            if let Some(n) = ts.next_number(false)
+                && n >= 1
+                && ts.eat_phrase(&["or", "more"])
+                && let Ok(flt) = try_parse(ts, parse_object_filter)
+            {
+                Some(Box::new(SubjectRef::Counted {
+                    filter: Box::new(flt),
+                    count: CountSpec {
+                        count: ValueExpr::Const(n),
+                        up_to: false,
+                        any_number: false,
+                    },
+                }))
+            } else {
+                ts.restore(ncp);
+                opt(ts, parse_subject_ref).map(Box::new)
+            }
         };
-        return Ok((TriggerEvent::Blocks { subject, blocked }, None));
+        return Ok((vec![TriggerEvent::Blocks { subject, blocked }], None));
     }
     if ts.eat_any_phrase(&[
         &["is", "turned", "face", "up"],
         &["are", "turned", "face", "up"],
     ]) {
         return Ok((
-            TriggerEvent::SubjectState {
+            vec![TriggerEvent::SubjectState {
                 subject,
                 event: SubjectTriggerKind::TurnedFaceUp,
-            },
+            }],
             None,
         ));
     }
@@ -426,48 +912,120 @@ pub(super) fn parse_subject_trigger_verb(
         &["are", "tapped", "for", "mana"],
     ]) {
         let mut flt = match subject {
-            SubjectRef::Group(f) | SubjectRef::All(f) | SubjectRef::Each(f) => *f,
+            SubjectRef::Group(f)
+            | SubjectRef::All(f)
+            | SubjectRef::Each(f)
+            | SubjectRef::Counted { filter: f, .. } => *f,
             _ => ObjectFilter::default(),
         };
         if ts.eat_phrase(&["of", "the", "chosen", "color"]) {
             flt.predicates.push(FilterPredicate::OfChosenColor);
         }
         return Ok((
-            TriggerEvent::PlayerObjectEvent {
+            vec![TriggerEvent::PlayerObjectEvent {
                 player: PlayerRef::AnyPlayer,
                 kind: PlayerObjectTriggerKind::TappedForMana,
                 filter: Some(flt),
-            },
+            }],
             None,
         ));
     }
     if ts.eat_any_phrase(&[&["becomes", "tapped"], &["become", "tapped"]]) {
+        let tap_cond = {
+            let tcp = ts.checkpoint();
+            if ts.eat_phrase(&["to", "pay"])
+                && ts.eat_any_word(&["a", "an"])
+                && let Ok(kw) = try_parse(ts, parse_keyword_kind)
+                && ts.eat_word("cost")
+            {
+                Some(ConditionExpr::EventCheck(EventCheckKind::KeywordCostPaid(
+                    kw,
+                )))
+            } else {
+                ts.restore(tcp);
+                None
+            }
+        };
         return Ok((
-            TriggerEvent::SubjectState {
+            vec![TriggerEvent::SubjectState {
                 subject,
                 event: SubjectTriggerKind::BecomesTapped,
-            },
-            None,
+            }],
+            tap_cond,
         ));
     }
     if ts.eat_any_phrase(&[&["becomes", "untapped"], &["become", "untapped"]]) {
         return Ok((
-            TriggerEvent::SubjectState {
+            vec![TriggerEvent::SubjectState {
                 subject,
                 event: SubjectTriggerKind::BecomesUntapped,
-            },
+            }],
             None,
         ));
     }
     if ts.eat_any_phrase(&[&["is", "dealt"], &["are", "dealt"]]) {
+        let excess = ts.eat_word("excess");
+        let threshold = if !excess {
+            eat_damage_threshold(ts)
+        } else {
+            None
+        };
         let combat_only = ts.eat_word("combat");
+        let noncombat_only = !combat_only && ts.eat_word("noncombat");
         if ts.eat_word("damage") {
+            let extra_cond = threshold.map(|(op, n)| ConditionExpr::Compare {
+                lhs: Box::new(ValueExpr::PriorActionCount(
+                    PriorActionKind::DealtDamageThisWay,
+                )),
+                op,
+                rhs: Box::new(ValueExpr::Const(n)),
+            });
+            let source_opt = {
+                let bcp = ts.checkpoint();
+                if ts.eat_word("by") {
+                    if ts.eat_phrase(&["a", "single", "source"]) {
+                        Some(SubjectRef::Group(Box::default()))
+                    } else {
+                        let _ = ts.eat_phrase(&["one", "or", "more"]);
+                        if let Ok(src) = try_parse(ts, parse_subject_ref) {
+                            Some(src)
+                        } else {
+                            ts.restore(bcp);
+                            None
+                        }
+                    }
+                } else {
+                    None
+                }
+            };
+            if excess {
+                return Ok((
+                    vec![TriggerEvent::DealsExcessDamage {
+                        combat_only,
+                        noncombat_only,
+                        source: source_opt,
+                        target: Some(subject),
+                    }],
+                    extra_cond,
+                ));
+            }
+            if noncombat_only || source_opt.is_some() {
+                return Ok((
+                    vec![TriggerEvent::DealsDamage {
+                        combat_only,
+                        noncombat_only,
+                        source: source_opt,
+                        target: Some(subject),
+                    }],
+                    extra_cond,
+                ));
+            }
             return Ok((
-                TriggerEvent::DealtDamage {
+                vec![TriggerEvent::DealtDamage {
                     subject,
                     combat_only,
-                },
-                None,
+                }],
+                extra_cond,
             ));
         }
     }
@@ -480,22 +1038,54 @@ pub(super) fn parse_subject_trigger_verb(
             && let Ok(flt) = try_parse(ts, parse_object_filter)
         {
             return Ok((
-                TriggerEvent::BecomesTarget {
+                vec![TriggerEvent::BecomesTarget {
                     subject,
                     source: flt,
-                },
+                }],
+                None,
+            ));
+        }
+        ts.restore(acp);
+        if ts.eat_any_word(&["a", "an"])
+            && let Ok(kw) = try_parse(ts, parse_keyword_kind)
+            && ts.eat_word("ability")
+        {
+            return Ok((
+                vec![TriggerEvent::BecomesTarget {
+                    subject,
+                    source: ObjectFilter {
+                        is_ability: true,
+                        predicates: vec![FilterPredicate::HasNamedAbility(kw)],
+                        ..Default::default()
+                    },
+                }],
                 None,
             ));
         }
         ts.restore(acp);
         let source = parse_object_filter(ts)?;
-        return Ok((TriggerEvent::BecomesTarget { subject, source }, None));
+        return Ok((vec![TriggerEvent::BecomesTarget { subject, source }], None));
     }
     {
         let dcp = ts.checkpoint();
         if ts.eat_word("deals") || ts.eat_word("deal") {
+            let excess = ts.eat_word("excess");
+            let threshold = if !excess {
+                eat_damage_threshold(ts)
+            } else {
+                None
+            };
             let combat_only = ts.eat_word("combat");
+            let noncombat_only = !combat_only && ts.eat_word("noncombat");
             if ts.eat_word("damage") {
+                let mut dmg_who_cond: Option<ConditionExpr> =
+                    threshold.map(|(op, n)| ConditionExpr::Compare {
+                        lhs: Box::new(ValueExpr::PriorActionCount(
+                            PriorActionKind::DealtDamageThisWay,
+                        )),
+                        op,
+                        rhs: Box::new(ValueExpr::Const(n)),
+                    });
                 let target = if ts.eat_word("to") {
                     let _ = ts.eat_phrase(&["one", "or", "more", "of"])
                         || ts.eat_phrase(&["one", "or", "more"]);
@@ -536,23 +1126,101 @@ pub(super) fn parse_subject_trigger_verb(
                             ts.restore(ccp);
                             first_t
                         };
+                        if matches!(tgt, SubjectRef::Player(_))
+                            && ts
+                                .peek_word()
+                                .is_some_and(|w| w.eq_ignore_ascii_case("who"))
+                            && let Some(who) = try_parse_player_who_cond(ts, PlayerRef::ThatPlayer)
+                        {
+                            dmg_who_cond = Some(super::merge_cond(dmg_who_cond, who));
+                        }
                         Some(tgt)
                     }
                 } else {
                     None
                 };
-                return Ok((
-                    TriggerEvent::DealsDamage {
+                {
+                    let eq_cp = ts.checkpoint();
+                    if ts.eat_phrase(&["equal", "to"])
+                        && let Ok(val) = try_parse(ts, parse_value_expr)
+                    {
+                        let eq_cond = ConditionExpr::Compare {
+                            lhs: Box::new(ValueExpr::PriorActionCount(
+                                PriorActionKind::DealtDamageThisWay,
+                            )),
+                            op: CompareOp::Eq,
+                            rhs: Box::new(val),
+                        };
+                        dmg_who_cond = Some(super::merge_cond(dmg_who_cond, eq_cond));
+                    } else {
+                        ts.restore(eq_cp);
+                    }
+                }
+                let ev = if excess {
+                    TriggerEvent::DealsExcessDamage {
                         combat_only,
+                        noncombat_only,
                         source: Some(subject),
                         target,
-                    },
-                    None,
-                ));
+                    }
+                } else {
+                    TriggerEvent::DealsDamage {
+                        combat_only,
+                        noncombat_only,
+                        source: Some(subject),
+                        target,
+                    }
+                };
+                return Ok((vec![ev], dmg_who_cond));
             }
         }
         ts.restore(dcp);
     }
 
     Err(ts.err("expected trigger event verb"))
+}
+
+fn try_parse_player_who_cond(ts: &mut TokenStream<'_>, player: PlayerRef) -> Option<ConditionExpr> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["who", "controls"]) {
+        let ncp = ts.checkpoint();
+        if let Some(n) = ts.next_number(false)
+            && ts.eat_phrase(&["or", "more"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+        {
+            return Some(ConditionExpr::Controls {
+                player,
+                filter: Box::new(flt),
+                min_count: u16::try_from(n.max(1)).unwrap_or(1),
+            });
+        }
+        ts.restore(ncp);
+        if ts.eat_word("more")
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && ts.eat_phrase(&["than", "you"])
+        {
+            return Some(ConditionExpr::ControlsMoreThan {
+                player,
+                other: PlayerRef::You,
+                filter: Box::new(flt),
+            });
+        }
+        ts.restore(cp);
+        return None;
+    }
+    if ts.eat_phrase(&["who", "has", "more", "life", "than", "you"]) {
+        return Some(ConditionExpr::Compare {
+            lhs: Box::new(ValueExpr::PlayerStat {
+                player,
+                stat: PlayerStatKind::LifeTotal,
+            }),
+            op: CompareOp::Gt,
+            rhs: Box::new(ValueExpr::PlayerStat {
+                player: PlayerRef::You,
+                stat: PlayerStatKind::LifeTotal,
+            }),
+        });
+    }
+    ts.restore(cp);
+    None
 }

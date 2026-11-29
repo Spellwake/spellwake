@@ -2203,6 +2203,7 @@ fn ability_change(
     Ok(AbilityChange {
         removal: removal.map(AbilityRemovalWire::native),
         granted_keywords: keyword_set(keywords)?,
+        removed_keywords: BTreeSet::new(),
         suppressed_keywords: keyword_set(suppressed)?,
         grants_unblockable: granted_abilities.0,
         granted_triggers: granted_abilities.1,
@@ -6992,6 +6993,7 @@ impl Condition {
                     player: PlayerRelation::Controller,
                     from_library: true,
                     own_turn_only: false,
+                    exclude_battlefield: false,
                 })
             }
             Self::OwnCreatureCardsPutIntoGraveyardOnOwnTurn {} => {
@@ -7000,6 +7002,7 @@ impl Condition {
                     player: PlayerRelation::Controller,
                     from_library: false,
                     own_turn_only: true,
+                    exclude_battlefield: false,
                 })
             }
             Self::SelfBlocksOrBecomesBlocked {} => TriggerSpec::blocks_or_blocked(
@@ -7328,6 +7331,7 @@ impl Condition {
                     player: PlayerRelation::Opponent,
                     from_library: false,
                     own_turn_only: false,
+                    exclude_battlefield: false,
                 })
                 .only_if(TriggerCondition::SourceCounterAtLeast {
                     kind: spellwake_engine::effects::CounterKind::Quest,
@@ -8246,6 +8250,7 @@ pub fn decode_for_owner(
         .collect::<Result<Vec<_>, String>>()?;
     let program = Program {
         cannot_be_copied: false,
+        any_number_in_deck: false,
         conditional_flash: None,
         activation_cost_reductions: BTreeMap::new(),
         activation_target_cost_reductions: BTreeMap::new(),
@@ -8327,6 +8332,7 @@ pub fn decode_for_owner(
             })
             .collect::<Result<_, String>>()?,
         per_extra_target_cost: None,
+        can_be_commander: false,
         additional_cast_costs: raw
             .additional_cast_costs
             .into_iter()
@@ -8900,6 +8906,9 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
                 ResolvedPart::GrantLoyalty { ability, loyalty, variable_loyalty } => {
                     json!({"tag":"GrantLoyalty","ability":format!("{ability:?}"),"loyalty":loyalty,"variable_loyalty":variable_loyalty})
                 }
+                ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
+                    json!({"tag":"RetainSourceAttachmentOnProtection","source_id":format!("{source_id:?}")})
+                }
             })
             .collect::<Vec<_>>()
     )
@@ -9434,6 +9443,14 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 } => {
                     json!({"tag":"IncreaseSpellCost","id":id.0,"any_player":any_player,"opponents_only":opponents_only,"matching":format!("{matching:?}"),"amount":amount})
                 }
+                SpellCostModifier::IncreaseMana {
+                    any_player,
+                    opponents_only,
+                    matching,
+                    mana,
+                } => {
+                    json!({"tag":"IncreaseSpellManaCost","id":id.0,"any_player":any_player,"opponents_only":opponents_only,"matching":format!("{matching:?}"),"mana":cost(mana)})
+                }
                 SpellCostModifier::FirstSpellRule {
                     filter,
                     own_turn_only,
@@ -9461,6 +9478,14 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     less,
                 } => {
                     json!({"tag":"KeywordCastCost","id":id.0,"keyword":format!("{keyword:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less})
+                }
+                SpellCostModifier::DiscountMana {
+                    any_player,
+                    matching,
+                    mana,
+                    colored_only,
+                } => {
+                    json!({"tag":"DiscountMana","id":id.0,"any_player":any_player,"matching":format!("{matching:?}"),"mana":cost(mana),"colored_only":colored_only})
                 }
             };
         }
@@ -9617,6 +9642,13 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticUntapRule::MayChooseNotToUntapSource => {
                     json!({"tag":"MayChooseNotToUntapSource","id":id.0})
                 }
+                StaticUntapRule::UntapCap {
+                    player,
+                    max,
+                    filter,
+                } => {
+                    json!({"tag":"UntapCap","id":id.0,"player":format!("{player:?}"),"max":max,"filter":format!("{filter:?}")})
+                }
             };
         }
         StaticContinuousAbility::Restriction { id, rule } => {
@@ -9739,6 +9771,15 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     colors,
                 } => {
                     json!({"tag":"CantBeTargetedBy","id":id.0,"selector":format!("{selector:?}"),"auras_only":auras_only,"colors":format!("{colors:?}")})
+                }
+                StaticRestriction::CantBeTargetedByExtended {
+                    selector,
+                    any_spell,
+                    non_colors,
+                    opponent_spells_of_colors,
+                    other_auras,
+                } => {
+                    json!({"tag":"CantBeTargetedByExtended","id":id.0,"selector":format!("{selector:?}"),"any_spell":any_spell,"non_colors":format!("{non_colors:?}"),"opponent_spells_of_colors":format!("{opponent_spells_of_colors:?}"),"other_auras":other_auras})
                 }
                 StaticRestriction::ControllerOneSpellPerTurn => {
                     json!({"tag":"ControllerOneSpellPerTurn","id":id.0})
@@ -9913,8 +9954,16 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     less,
                     scale,
                     minimum_total_mana,
+                    except_mana,
                 } => {
-                    json!({"tag":"ActivatedAbilityCost","id":id.0,"scope":format!("{scope:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less,"scale":scale.as_deref().map(instruction_amount),"minimum_total_mana":minimum_total_mana})
+                    json!({"tag":"ActivatedAbilityCost","id":id.0,"scope":format!("{scope:?}"),"controller":format!("{controller:?}"),"delta":delta,"less":less,"scale":scale.as_deref().map(instruction_amount),"minimum_total_mana":minimum_total_mana,"except_mana":except_mana})
+                }
+                StaticModifierRule::SpendManaAsAnyColor {
+                    player,
+                    filter,
+                    any_type,
+                } => {
+                    json!({"tag":"SpendManaAsAnyColor","id":id.0,"player":format!("{player:?}"),"filter":filter.as_ref().map(|f| format!("{f:?}")),"any_type":any_type})
                 }
             };
         }
@@ -10002,6 +10051,8 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                 StaticPart::GrantFixedColorMana(color) => json!({"tag":"GrantFixedColorMana","color":format!("{color:?}")}),
                 StaticPart::GrantProtectionChosenColor => json!({"tag":"GrantProtectionChosenColor"}),
                 StaticPart::GrantProtectionChosenPlayer => json!({"tag":"GrantProtectionChosenPlayer"}),
+                StaticPart::RetainSourceAttachmentOnProtection => json!({"tag":"RetainSourceAttachmentOnProtection"}),
+                StaticPart::GrantProtectionControlledColors => json!({"tag":"GrantProtectionControlledColors"}),
                 StaticPart::BlockingRestriction(value) => blocking_restriction(value),
                 StaticPart::GrantMana(output) => {
                     json!({"tag":"GrantMana","output":format!("{output:?}")})
@@ -10755,6 +10806,20 @@ pub fn body(value: &ExecutableBody) -> Value {
             StackTargetKind::ControlledAbility { colorless_source } => {
                 json!({"tag":"ControlledAbility","colorless_source":colorless_source})
             }
+            StackTargetKind::FilteredAbility {
+                controller,
+                activated_only,
+                triggered_only,
+                source_types,
+                colorless_source,
+            } => json!({
+                "tag": "FilteredAbility",
+                "controller": format!("{controller:?}"),
+                "activated_only": activated_only,
+                "triggered_only": triggered_only,
+                "source_types": format!("{source_types:?}"),
+                "colorless_source": colorless_source,
+            }),
         },
     };
     let instructions = value
@@ -11275,6 +11340,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                         "first": first.wire_label(),
                         "second": second.wire_label()
                     }),
+                    SearchPairConstraint::DifferentNames => json!({"tag":"DifferentNames"}),
                 });
                 let destination = match filter.destination {
                     SearchDestination::Hand => json!({"tag":"Hand"}),
@@ -11313,6 +11379,12 @@ pub fn body(value: &ExecutableBody) -> Value {
                     SearchSource::TargetOpponentLibrary => "TargetOpponentLibrary".to_owned(),
                     SearchSource::TargetPlayerLibrary => "TargetPlayerLibrary".to_owned(),
                     SearchSource::PlayerLibrary(seat) => format!("PlayerLibrary({})", seat.0),
+                    SearchSource::MultiZone {
+                        owner,
+                        graveyard,
+                        hand,
+                        library,
+                    } => format!("MultiZone({owner:?},gy={graveyard},hand={hand},lib={library})"),
                 };
                 json!({
                     "op":"SearchLibrary",
@@ -11342,8 +11414,8 @@ pub fn body(value: &ExecutableBody) -> Value {
             Instruction::EmitReflexiveTrigger { body: reflexive } => {
                 json!({"op":"EmitReflexiveTrigger","body":body(reflexive)})
             }
-            Instruction::ScheduleDelayedEventTrigger { trigger, body: inner, expires, once } => {
-                json!({"op":"ScheduleDelayedEventTrigger","trigger":format!("{trigger:?}"),"body":body(inner),"expires":format!("{expires:?}"),"once":once})
+            Instruction::ScheduleDelayedEventTrigger { trigger, body: inner, expires, once, bind_target } => {
+                json!({"op":"ScheduleDelayedEventTrigger","trigger":format!("{trigger:?}"),"body":body(inner),"expires":format!("{expires:?}"),"once":once,"bind_target":bind_target})
             }
         })
         .collect::<Vec<_>>();
@@ -13112,6 +13184,13 @@ fn mana_output_view(output: &ManaOutput) -> Value {
             SpecialColorYield::CommanderColorIdentity => json!({"tag":"CommanderColorIdentity"}),
             SpecialColorYield::ChosenPlayerColor => json!({"tag":"ChosenPlayerColor"}),
             SpecialColorYield::OpponentsLandColors => json!({"tag":"OpponentsLandColors"}),
+            SpecialColorYield::ColorsAmong(permanents) => {
+                json!({"tag":"ColorsAmong","permanents":selector(permanents)})
+            }
+            SpecialColorYield::ExiledWithSource => json!({"tag":"ExiledWithSource"}),
+            SpecialColorYield::ColorCombination { amount, colors } => {
+                json!({"tag":"ColorCombination","amount":amount,"colors":colors.iter().map(|kind|format!("{kind:?}")).collect::<Vec<_>>()})
+            }
             SpecialColorYield::EntryChosenColor { fixed } => {
                 json!({"tag":"EntryChosenColor","fixed":format!("{fixed:?}")})
             }
@@ -13563,6 +13642,8 @@ pub fn view(value: &Program) -> Value {
                 match symbol {
                     AttackCostSymbol::OneGeneric | AttackCostSymbol::Generic(_) => "Generic",
                     AttackCostSymbol::WhitePhyrexian => "WhitePhyrexian",
+                    AttackCostSymbol::EnchantmentsControlled => "EnchantmentsControlled",
+                    AttackCostSymbol::DomainCount => "DomainCount",
                 }
             ),
             rule => format!("{rule:?}"),

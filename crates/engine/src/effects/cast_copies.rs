@@ -25,6 +25,7 @@ pub(crate) struct CastCopySource {
     sacrificed_creature_power: Option<RulesInteger>,
     sacrificed_creature_toughness: Option<RulesInteger>,
     exiled_cost_creature: Option<(ObjectId, RulesInteger)>,
+    exiled_cost_mana_value: Option<RulesInteger>,
     sacrificed_creature_subtypes: BTreeSet<CreatureTypeId>,
     sacrificed_lki: Option<Box<crate::characteristics::ObjectCharacteristics>>,
     paid_creature_taps: usize,
@@ -279,6 +280,9 @@ impl EffectWindow {
         let traits = self
             .stack_copiable_traits(original)
             .ok_or(EffectError::InconsistentProgram)?;
+        let copy_mv = self
+            .entry_spell_mana_value(original)
+            .ok_or(EffectError::InconsistentProgram)?;
         let traits = CopiableSpellTraits {
             cannot_be_countered: traits.cannot_be_countered,
             colors: if let Some(program) = permanent.as_ref() {
@@ -291,6 +295,7 @@ impl EffectWindow {
             keywords: traits.keywords.clone(),
             names: traits.names.clone(),
             supertypes: traits.supertypes.clone(),
+            mana_value: copy_mv.clone(),
             card_types: traits.card_types.clone(),
             creature_subtypes: traits.creature_subtypes.clone(),
             spell_subtypes: traits.spell_subtypes.clone(),
@@ -303,15 +308,14 @@ impl EffectWindow {
             _ => None,
         };
         Ok(CastCopySource {
-            mana_value: self
-                .entry_spell_mana_value(original)
-                .ok_or(EffectError::InconsistentProgram)?,
+            mana_value: copy_mv,
             sacrificed_permanent_mana_value: payload
                 .and_then(|p| p.sacrificed_permanent_mana_value.clone()),
             sacrificed_creature_power: payload.and_then(|p| p.sacrificed_creature_power.clone()),
             sacrificed_creature_toughness: payload
                 .and_then(|p| p.sacrificed_creature_toughness.clone()),
             exiled_cost_creature: payload.and_then(|p| p.exiled_cost_creature.clone()),
+            exiled_cost_mana_value: payload.and_then(|p| p.exiled_cost_mana_value.clone()),
             sacrificed_creature_subtypes: payload
                 .map(|p| p.sacrificed_creature_subtypes.clone())
                 .unwrap_or_default(),
@@ -702,6 +706,8 @@ impl EffectWindow {
                 .clone_from(&source.sacrificed_creature_toughness);
             p.exiled_cost_creature
                 .clone_from(&source.exiled_cost_creature);
+            p.exiled_cost_mana_value
+                .clone_from(&source.exiled_cost_mana_value);
             p.sacrificed_creature_subtypes
                 .clone_from(&source.sacrificed_creature_subtypes);
             p.sacrificed_lki.clone_from(&source.sacrificed_lki);

@@ -75,6 +75,13 @@ pub(crate) struct LowerCtx<'a> {
     /// Nesting depth inside structured control flow (`BranchCondition`, etc.) where
     /// `lower_step_with_target_dispatch` must NOT promote `acc` into `FixedTargetClause`.
     pub inside_control_flow_depth: usize,
+    /// True when another ability or static on this face reads cards exiled with this source
+    /// (CR 607 linked abilities, e.g. Imprint / Chrome Mox / Pit of Offerings), so exile ops
+    /// emit `link_to_source: true`.
+    pub link_exiles_to_source: bool,
+    /// Ordered printed kicker costs on this face, used to map `KickedWith(cost)` conditions
+    /// to deterministic `SourceStateExpr::KickedIndex(idx)`.
+    pub kicker_costs: Vec<spellwake_oracle_compiler::v2::ir::Cost>,
 }
 
 /// How `"If you didn't put a card into <zone> this way"` observes whether a prior zone move succeeded.
@@ -118,6 +125,8 @@ impl<'a> LowerCtx<'a> {
             has_only_single_ability: false,
             last_zone_put: None,
             inside_control_flow_depth: 0,
+            link_exiles_to_source: false,
+            kicker_costs: Vec::new(),
         }
     }
 
@@ -343,21 +352,7 @@ impl BodyAcc {
                 self.target_bounds = Some((n, n));
             }
             TargetCount::UpTo(1) => {
-                if matches!(
-                    target,
-                    BodyTarget::Object {
-                        zone: spellwake_engine::program::TargetZone::OwnGraveyard
-                            | spellwake_engine::program::TargetZone::AnyGraveyard { .. }
-                            | spellwake_engine::program::TargetZone::Exile {
-                                owned_flashback_only: false
-                            },
-                        ..
-                    }
-                ) {
-                    self.target_bounds = Some((0, 1));
-                } else {
-                    self.up_to_one = true;
-                }
+                self.up_to_one = true;
             }
             TargetCount::UpTo(n) if n > 1 => {
                 self.target_bounds = Some((0, n));
@@ -387,7 +382,10 @@ impl BodyAcc {
                 body.target,
                 BodyTarget::Object {
                     zone: spellwake_engine::program::TargetZone::OwnGraveyard
-                        | spellwake_engine::program::TargetZone::AnyGraveyard { .. },
+                        | spellwake_engine::program::TargetZone::AnyGraveyard { .. }
+                        | spellwake_engine::program::TargetZone::Exile {
+                            owned_flashback_only: false
+                        },
                     ..
                 }
             ) {

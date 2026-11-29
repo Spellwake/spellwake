@@ -424,6 +424,9 @@ fn matches_world_clause(
         SourceRelation::AttachedToSelf => {
             ctx.state.attachments.get(&ctx.source) == Some(&TargetRef::Object(id))
         }
+        SourceRelation::OtherThanAttachedHost => {
+            ctx.state.attachments.get(&ctx.source) != Some(&TargetRef::Object(id))
+        }
         SourceRelation::OtherThanAbilitySource | SourceRelation::OtherThanTriggerSource => {
             id != ctx.source
         }
@@ -540,6 +543,29 @@ fn matches_world_clause(
                 ctx.combat
                     .is_some_and(|c| c.blocker(id).is_some_and(|b| b.attackers().contains(&host)))
             }),
+        CombatFilter::BlockingTrigger => ctx.trigger_subject.is_some_and(|trig| {
+            ctx.combat
+                .is_some_and(|c| c.blocker(id).is_some_and(|b| b.attackers().contains(&trig)))
+        }),
+        CombatFilter::BlockedByTrigger => ctx.trigger_subject.is_some_and(|trig| {
+            ctx.combat
+                .is_some_and(|c| c.blocker(trig).is_some_and(|b| b.attackers().contains(&id)))
+        }),
+        CombatFilter::BlockingOrBlockedByTrigger => ctx.trigger_subject.is_some_and(|trig| {
+            ctx.combat.is_some_and(|c| {
+                c.blocker(id).is_some_and(|b| b.attackers().contains(&trig))
+                    || c.blocker(trig).is_some_and(|b| b.attackers().contains(&id))
+            })
+        }),
+        CombatFilter::BlockingTarget
+        | CombatFilter::BlockedByTarget
+        | CombatFilter::BlockingOrBlockedByTarget => false,
+        CombatFilter::AttackingRelatedPlayer => ctx.related_player.is_some_and(|seat| {
+            ctx.combat.is_some_and(|c| {
+                c.attacker(id)
+                    .is_some_and(|a| a.defender() == seat && a.defending_planeswalker().is_none())
+            })
+        }),
     };
     if !combat_ok {
         return false;
@@ -586,8 +612,32 @@ fn matches_world_clause(
     {
         return false;
     }
+    if clause.flags.contains(ObjectFilterFlags::NOT_EQUIPPED)
+        && ctx.objects.values().any(|att| {
+            att.zone == ObjectZone::Battlefield
+                && att.attached_to == Some(TargetRef::Object(id))
+                && matches!(
+                    att.attachment_kind,
+                    Some(crate::attachment::AttachmentKind::Equipment)
+                )
+        })
+    {
+        return false;
+    }
     if clause.flags.contains(ObjectFilterFlags::ENCHANTED)
         && !ctx.objects.values().any(|att| {
+            att.zone == ObjectZone::Battlefield
+                && att.attached_to == Some(TargetRef::Object(id))
+                && matches!(
+                    att.attachment_kind,
+                    Some(crate::attachment::AttachmentKind::Aura(_))
+                )
+        })
+    {
+        return false;
+    }
+    if clause.flags.contains(ObjectFilterFlags::NOT_ENCHANTED)
+        && ctx.objects.values().any(|att| {
             att.zone == ObjectZone::Battlefield
                 && att.attached_to == Some(TargetRef::Object(id))
                 && matches!(
@@ -767,6 +817,54 @@ fn matches_world_clause(
         return false;
     }
     if clause.flags.contains(ObjectFilterFlags::HAS_ADVENTURE) && !p.defined.has_adventure {
+        return false;
+    }
+    if !p
+        .printed_text
+        .matches_non_static_keyword_flags(clause.flags)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::HAS_ENCHANT_CREATURE)
+        && !matches!(
+            p.attachment_kind,
+            Some(crate::attachment::AttachmentKind::Aura(
+                crate::attachment::EnchantRestriction::Creature
+                    | crate::attachment::EnchantRestriction::NonblackCreature
+                    | crate::attachment::EnchantRestriction::CreatureYouControl
+                    | crate::attachment::EnchantRestriction::CreatureAnOpponentControls
+            ))
+        )
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::DEALT_DAMAGE_BY_THIS_TURN)
+        && !ctx.state.objects_that_dealt_damage_this_turn.contains(&id)
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::DEALT_DAMAGE_TO_CONTROLLER_THIS_TURN)
+        && !ctx
+            .state
+            .damage_dealt_to_players_this_turn
+            .get(&id)
+            .is_some_and(|players| players.contains(&ctx.controller))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::MATCHES_CHOSEN_EFFECT_COLOR)
+        || clause
+            .flags
+            .contains(ObjectFilterFlags::ATTACHED_TO_LOOP_OBJECT)
+    {
         return false;
     }
     if clause.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !p.defined.has_x_in_cost {
@@ -951,6 +1049,112 @@ fn matches_world_clause(
     {
         return false;
     }
+    if clause.flags.contains(ObjectFilterFlags::ATTACHED_TO_HOST)
+        && !ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| src.attached_to)
+            .is_some_and(|host| p.attached_to == Some(host))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ATTACHED_TO_CREATURE)
+        && !matches!(
+            p.attached_to,
+            Some(TargetRef::Object(host))
+                if ctx
+                    .objects
+                    .get(&host)
+                    .is_some_and(|h| h.zone == ObjectZone::Battlefield && h.is_creature())
+        )
+    {
+        return false;
+    }
+    if clause.flags.contains(ObjectFilterFlags::ATTACHED_TO_LAND)
+        && !matches!(
+            p.attached_to,
+            Some(TargetRef::Object(host))
+                if ctx
+                    .objects
+                    .get(&host)
+                    .is_some_and(|h| h.zone == ObjectZone::Battlefield && h.has_type(CardType::Land))
+        )
+    {
+        return false;
+    }
+    if clause.flags.contains(ObjectFilterFlags::GREATEST_POWER) {
+        let Some(pt) = p.power_toughness.as_ref() else {
+            return false;
+        };
+        let max_p = ctx
+            .objects
+            .values()
+            .filter(|o| {
+                o.zone == p.zone && o.controller == p.controller && o.has_type(CardType::Creature)
+            })
+            .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
+            .max();
+        if max_p != Some(&pt.derived.power) {
+            return false;
+        }
+    }
+    if clause.flags.contains(ObjectFilterFlags::LEAST_POWER) {
+        let Some(pt) = p.power_toughness.as_ref() else {
+            return false;
+        };
+        let min_p = ctx
+            .objects
+            .values()
+            .filter(|o| {
+                o.zone == p.zone && o.controller == p.controller && o.has_type(CardType::Creature)
+            })
+            .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.power))
+            .min();
+        if min_p != Some(&pt.derived.power) {
+            return false;
+        }
+    }
+    if clause.flags.contains(ObjectFilterFlags::GREATEST_TOUGHNESS) {
+        let Some(pt) = p.power_toughness.as_ref() else {
+            return false;
+        };
+        let max_t = ctx
+            .objects
+            .values()
+            .filter(|o| {
+                o.zone == p.zone && o.controller == p.controller && o.has_type(CardType::Creature)
+            })
+            .filter_map(|o| o.power_toughness.as_ref().map(|s| &s.derived.toughness))
+            .max();
+        if max_t != Some(&pt.derived.toughness) {
+            return false;
+        }
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::GREATEST_MANA_VALUE)
+    {
+        let Some(my_mv) = object_mana_value(ctx, p) else {
+            return false;
+        };
+        let max_mv = ctx
+            .objects
+            .values()
+            .filter(|o| {
+                o.zone == p.zone
+                    && o.controller == p.controller
+                    && clause.any_types.matches_any(&o.current_types)
+                    && clause.required_types.matches_all(&o.current_types)
+                    && clause.forbidden_types.matches_none(&o.current_types)
+            })
+            .filter_map(|o| object_mana_value(ctx, o))
+            .max();
+        if max_mv.as_ref() != Some(&my_mv) {
+            return false;
+        }
+    }
     if clause
         .flags
         .contains(ObjectFilterFlags::SHARES_COLOR_WITH_TRIGGER)
@@ -1050,6 +1254,180 @@ fn matches_world_clause(
             .get(&ctx.source)
             .and_then(|src| src.entry_creature_type)
             .is_some_and(|kind| p.current_creature_subtypes.contains(&kind))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::NOT_MATCHES_SOURCE_ENTRY_TYPE)
+        && ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| src.entry_creature_type)
+            .is_some_and(|kind| p.current_creature_subtypes.contains(&kind))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::ATTACHED_TO_CONTROLLER)
+        && p.attached_to != Some(TargetRef::Player(ctx.controller))
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::SAME_NAME_AS_OWN_GRAVEYARD_CARD)
+        && !ctx.objects.values().any(|other| {
+            other.zone == ObjectZone::Graveyard(ctx.controller)
+                && ctx
+                    .name_rules
+                    .shares_name(&p.current_names, &other.current_names)
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::SAME_NAME_AS_OBJECT_CONTROLLER_GRAVEYARD_CARD)
+    {
+        let seat = p.controller.unwrap_or(p.owner);
+        if !ctx.objects.values().any(|other| {
+            other.zone == ObjectZone::Graveyard(seat)
+                && ctx
+                    .name_rules
+                    .shares_name(&p.current_names, &other.current_names)
+        }) {
+            return false;
+        }
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::SAME_NAME_AS_CONTROLLED_PERMANENT)
+        && !ctx.objects.values().any(|other| {
+            other.zone == ObjectZone::Battlefield
+                && other.controller == Some(ctx.controller)
+                && ctx
+                    .name_rules
+                    .shares_name(&p.current_names, &other.current_names)
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::SAME_NAME_AS_CONTROLLED_LEGENDARY_PERMANENT)
+        && !ctx.objects.values().any(|other| {
+            other.zone == ObjectZone::Battlefield
+                && other.controller == Some(ctx.controller)
+                && other
+                    .current_supertypes
+                    .contains(&crate::program::Supertype::Legendary)
+                && ctx
+                    .name_rules
+                    .shares_name(&p.current_names, &other.current_names)
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::SAME_NAME_AS_ANY_NONTOKEN_PERMANENT)
+        && !ctx.objects.values().any(|other| {
+            other.zone == ObjectZone::Battlefield
+                && !other.is_token
+                && ctx
+                    .name_rules
+                    .shares_name(&p.current_names, &other.current_names)
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::SAME_NAME_AS_LINKED_EXILE)
+        && !ctx.state.linked_exiles.get(&ctx.source).is_some_and(|ids| {
+            ids.iter().filter_map(|oid| ctx.objects.get(oid)).any(|ex| {
+                ctx.name_rules
+                    .shares_name(&p.current_names, &ex.current_names)
+            })
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_CONTROLLED_CREATURE)
+        && !ctx.objects.values().any(|other| {
+            other.zone == ObjectZone::Battlefield
+                && other.controller == Some(ctx.controller)
+                && other.is_creature()
+                && p.current_creature_subtypes
+                    .iter()
+                    .any(|st| other.current_creature_subtypes.contains(st))
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::SHARES_CREATURE_TYPE_WITH_HOST)
+        && !ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| match src.attached_to {
+                Some(TargetRef::Object(host)) => ctx.objects.get(&host),
+                _ => None,
+            })
+            .is_some_and(|host| {
+                p.current_creature_subtypes
+                    .iter()
+                    .any(|st| host.current_creature_subtypes.contains(st))
+            })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::SHARES_COLOR_WITH_CONTROLLED_LEGENDARY_CREATURE)
+        && !ctx.objects.values().any(|other| {
+            other.zone == ObjectZone::Battlefield
+                && other.controller == Some(ctx.controller)
+                && other.is_creature()
+                && other
+                    .current_supertypes
+                    .contains(&crate::program::Supertype::Legendary)
+                && p.current_colors
+                    .iter()
+                    .any(|c| other.current_colors.contains(c))
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::NO_SHARED_LAND_TYPE_WITH_CONTROLLED_LAND)
+        && ctx.objects.values().any(|other| {
+            other.zone == ObjectZone::Battlefield
+                && other.controller == Some(ctx.controller)
+                && other.has_type(CardType::Land)
+                && p.current_land_subtypes
+                    .iter()
+                    .any(|lt| other.current_land_subtypes.contains(lt))
+        })
+    {
+        return false;
+    }
+    if clause
+        .flags
+        .contains(ObjectFilterFlags::SAME_NAME_AS_OTHER_CARD_IN_SAME_ZONE)
+        && !ctx.objects.values().any(|other| {
+            other.object != id
+                && other.zone == p.zone
+                && ctx
+                    .name_rules
+                    .shares_name(&p.current_names, &other.current_names)
+        })
     {
         return false;
     }
@@ -1158,12 +1536,162 @@ fn matches_world_clause(
                         .as_ref()
                         .map(|pt| pt.derived.toughness.clone())
                 }),
+            DynamicStatAnchor::ObjectControllerGraveyardCount => {
+                let seat = p.controller.unwrap_or(p.owner);
+                Some(RulesInteger::from_usize(
+                    ctx.objects
+                        .values()
+                        .filter(|o| o.zone == ObjectZone::Graveyard(seat))
+                        .count(),
+                ))
+            }
+            DynamicStatAnchor::ControllerGreatestCreaturePower => Some(
+                ctx.objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.has_type(CardType::Creature)
+                    })
+                    .filter_map(|o| {
+                        o.power_toughness
+                            .as_ref()
+                            .map(|pt| pt.derived.power.clone())
+                    })
+                    .max()
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            DynamicStatAnchor::ControllerGraveyardTypeCount(ct) => Some(RulesInteger::from_usize(
+                ctx.objects
+                    .values()
+                    .filter(|o| o.zone == ObjectZone::Graveyard(ctx.controller) && o.has_type(ct))
+                    .count(),
+            )),
+            DynamicStatAnchor::ControllerGreatestAttackingPower => Some(
+                ctx.objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.has_type(CardType::Creature)
+                            && ctx.combat.is_some_and(|c| c.attacker(o.object).is_some())
+                    })
+                    .filter_map(|o| {
+                        o.power_toughness
+                            .as_ref()
+                            .map(|pt| pt.derived.power.clone())
+                    })
+                    .max()
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            DynamicStatAnchor::AttachedEquipmentGreatestManaValue => Some(
+                ctx.objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.attached_to == Some(TargetRef::Object(ctx.source))
+                            && o.current_artifact_subtypes
+                                .contains(&crate::program::ArtifactSubtype::Equipment)
+                    })
+                    .filter_map(|o| object_mana_value(ctx, o))
+                    .max()
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            DynamicStatAnchor::ControllerTotalCounters => {
+                let mut total = RulesInteger::from(0);
+                for o in ctx.objects.values() {
+                    if o.zone == ObjectZone::Battlefield && o.controller == Some(ctx.controller) {
+                        total = total.plus(&ctx.state.total_permanent_counters(o.object));
+                    }
+                }
+                Some(total)
+            }
+            DynamicStatAnchor::ControllerLandSubtypeCount(lt) => Some(RulesInteger::from_usize(
+                ctx.objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.current_land_subtypes.contains(&lt)
+                    })
+                    .count(),
+            )),
+            DynamicStatAnchor::ColorsSpentToCast => ctx
+                .state
+                .cast_summaries
+                .get(&ctx.source)
+                .map(|s| RulesInteger::from_usize(s.colors_spent.len())),
+            DynamicStatAnchor::ControllerLifeGainedThisTurn => Some(
+                ctx.state
+                    .life_gained_this_turn
+                    .get(&ctx.controller)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            DynamicStatAnchor::ControllerLifeLostThisTurn => Some(
+                ctx.state
+                    .life_lost_this_turn
+                    .get(&ctx.controller)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
+            ),
+            DynamicStatAnchor::ControllerPlayerCounters(kind) => Some(match kind {
+                crate::effects::CounterKind::Experience => ctx
+                    .state
+                    .experience
+                    .get(&ctx.controller)
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
+                _ => ctx
+                    .state
+                    .player_counters
+                    .get(&kind)
+                    .and_then(|m| m.get(&ctx.controller))
+                    .cloned()
+                    .unwrap_or_else(|| 0.into()),
+            }),
+            DynamicStatAnchor::TriggerSubjectTotalCounters => ctx
+                .trigger_subject
+                .map(|tid| ctx.state.total_permanent_counters(tid)),
+            DynamicStatAnchor::ControllerGreatestOtherManaValuePlusOne => {
+                let max_mv = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.object != ctx.source
+                    })
+                    .filter_map(|o| object_mana_value(ctx, o))
+                    .max()
+                    .unwrap_or_else(|| 0.into());
+                Some(max_mv.plus(&1.into()))
+            }
+            DynamicStatAnchor::ObjectControllerControlledCount(ct) => {
+                let seat = p.controller.unwrap_or(p.owner);
+                Some(RulesInteger::from_usize(
+                    ctx.objects
+                        .values()
+                        .filter(|o| {
+                            o.zone == ObjectZone::Battlefield
+                                && o.controller == Some(seat)
+                                && o.has_type(ct)
+                        })
+                        .count(),
+                ))
+            }
             DynamicStatAnchor::TargetToughness
             | DynamicStatAnchor::TargetManaValue
             | DynamicStatAnchor::LastSacrificedPower
             | DynamicStatAnchor::LastSacrificedToughness
             | DynamicStatAnchor::LastSacrificedManaValue
-            | DynamicStatAnchor::LastMovedCount => None,
+            | DynamicStatAnchor::LastSacrificedManaValuePlusOne
+            | DynamicStatAnchor::LastMovedCount
+            | DynamicStatAnchor::TriggeringDamage
+            | DynamicStatAnchor::LastActionCount
+            | DynamicStatAnchor::RevealedCostCardManaValue
+            | DynamicStatAnchor::LastMovedManaValue
+            | DynamicStatAnchor::ChosenXPlusOne => None,
         }
     };
     if let PowerFilter::CompareAnchor { op, anchor } = clause.power
@@ -1834,6 +2362,13 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
             SourceStateExpr::DonorControlledByController => {
                 i64::from(ctx.related_player == Some(ctx.controller)).into()
             }
+            SourceStateExpr::KickedIndex(idx) => i64::from(
+                ctx.state
+                    .cast_summaries
+                    .get(&ctx.source)
+                    .is_some_and(|s| s.kicker_indices_paid.contains(idx)),
+            )
+            .into(),
         },
         ValueExpr::CountOtherSharingSourceSubtype => {
             let subtypes = ctx
@@ -1884,6 +2419,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         ctx.state
                             .permanent_counter_count(o.object, CounterKind::Loyalty),
                     ),
+                    ObjectStatKind::ColorCount => {
+                        Some(RulesInteger::from_usize(o.current_colors.len()))
+                    }
                 }
             });
             op.evaluate(values)
@@ -1906,6 +2444,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         ctx.state
                             .permanent_counter_count(o.object, CounterKind::Loyalty),
                     ),
+                    ObjectStatKind::ColorCount => {
+                        Some(RulesInteger::from_usize(o.current_colors.len()))
+                    }
                 })
                 .unwrap_or_else(|| 0.into()),
             ValueObjectRef::AttachedHost => ctx
@@ -1929,6 +2470,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         ctx.state
                             .permanent_counter_count(o.object, CounterKind::Loyalty),
                     ),
+                    ObjectStatKind::ColorCount => {
+                        Some(RulesInteger::from_usize(o.current_colors.len()))
+                    }
                 })
                 .unwrap_or_else(|| 0.into()),
             ValueObjectRef::TriggerSubject
@@ -1951,6 +2495,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                         ctx.state
                             .permanent_counter_count(o.object, CounterKind::Loyalty),
                     ),
+                    ObjectStatKind::ColorCount => {
+                        Some(RulesInteger::from_usize(o.current_colors.len()))
+                    }
                 })
                 .unwrap_or_else(|| 0.into()),
             _ => 0.into(),
@@ -2139,6 +2686,35 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .is_some_and(|s| s.cast_from_exile),
             )
             .into(),
+            EventValueKind::DistinctCardTypesCastThisTurn => RulesInteger::from_usize(
+                ctx.state
+                    .cast_spell_types_this_turn
+                    .get(&ctx.controller)
+                    .map_or(0, BTreeMap::len),
+            ),
+            EventValueKind::DistinctCardTypesSacrificedThisTurn => {
+                let mut types = BTreeSet::new();
+                if let Some(records) = ctx.state.sacrificed_this_turn.get(&ctx.controller) {
+                    for rec in records {
+                        for ct in [
+                            CardType::Artifact,
+                            CardType::Battle,
+                            CardType::Creature,
+                            CardType::Enchantment,
+                            CardType::Instant,
+                            CardType::Kindred,
+                            CardType::Land,
+                            CardType::Planeswalker,
+                            CardType::Sorcery,
+                        ] {
+                            if rec.types.contains(ct) {
+                                types.insert(ct);
+                            }
+                        }
+                    }
+                }
+                RulesInteger::from_usize(types.len())
+            }
             EventValueKind::CastFromGraveyard => i64::from(
                 ctx.state
                     .cast_summaries
@@ -2212,6 +2788,18 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 .trigger_subject
                 .and_then(|id| ctx.state.cast_summaries.get(&id))
                 .map_or_else(|| 0.into(), |s| s.total_mana.clone()),
+            EventValueKind::TriggeringSpellTreasureManaSpent => ctx
+                .trigger_subject
+                .and_then(|id| ctx.state.cast_summaries.get(&id))
+                .map_or_else(|| 0.into(), |s| s.treasure_mana.clone()),
+            EventValueKind::TriggeringSpellSnowManaSpent => ctx
+                .trigger_subject
+                .and_then(|id| ctx.state.cast_summaries.get(&id))
+                .map_or_else(|| 0.into(), |s| s.snow_mana.clone()),
+            EventValueKind::TriggeringSpellCreatureManaSpent => ctx
+                .trigger_subject
+                .and_then(|id| ctx.state.cast_summaries.get(&id))
+                .map_or_else(|| 0.into(), |s| s.creature_mana.clone()),
             EventValueKind::AdditionalCostPaid => i64::from(
                 ctx.state
                     .cast_summaries
@@ -2413,6 +3001,20 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                 .iter()
                 .filter(|(p, _)| **p != ctx.controller)
                 .fold(0.into(), |acc: RulesInteger, (_, v)| acc.plus(v)),
+            PlayerStatExpr::OpponentLostLifeLastTurn => ctx
+                .state
+                .life_lost_last_turn
+                .iter()
+                .filter(|(p, _)| **p != ctx.controller)
+                .fold(0.into(), |acc: RulesInteger, (_, v)| acc.plus(v)),
+            PlayerStatExpr::OpponentsCardsDrawnThisTurn => ctx
+                .state
+                .cards_drawn_this_turn_counts
+                .iter()
+                .filter(|(p, _)| **p != ctx.controller)
+                .fold(0.into(), |acc: RulesInteger, (_, v)| {
+                    acc.plus(&i64::from(*v).into())
+                }),
             PlayerStatExpr::CardsDrawnThisTurn => i64::from(
                 ctx.state
                     .cards_drawn_this_turn_counts
@@ -2421,6 +3023,29 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     .unwrap_or(0),
             )
             .into(),
+            PlayerStatExpr::PlayerCardsDrawnThisTurn(role) => resolve_world_player(ctx, *role)
+                .map_or_else(
+                    || 0.into(),
+                    |seat| {
+                        i64::from(
+                            ctx.state
+                                .cards_drawn_this_turn_counts
+                                .get(&seat)
+                                .copied()
+                                .unwrap_or(0),
+                        )
+                        .into()
+                    },
+                ),
+            PlayerStatExpr::CommanderCastCount(role) => resolve_world_player(ctx, *role)
+                .and_then(|seat| ctx.state.commander_casts_by_seat.get(&seat).cloned())
+                .unwrap_or_else(|| 0.into()),
+            PlayerStatExpr::OpponentMaxGraveyardSize => RulesInteger::from_usize(
+                opponents()
+                    .map(|opp| ctx.cards.graveyard(opp).len())
+                    .max()
+                    .unwrap_or(0),
+            ),
             PlayerStatExpr::LargestHandSize => {
                 let mut sizes: BTreeMap<SeatId, usize> = BTreeMap::new();
                 for o in ctx.cards.iter() {
@@ -3037,6 +3662,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                             ctx.state
                                 .permanent_counter_count(o.object, CounterKind::Loyalty),
                         ),
+                        ObjectStatKind::ColorCount => {
+                            Some(RulesInteger::from_usize(o.current_colors.len()))
+                        }
                     };
                     let Some(val) = val else {
                         continue;
@@ -3154,6 +3782,491 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     }
                 }
                 RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::ControlledDistinctCreaturePowers(role) => {
+                let Some(seat) = resolve_world_player(ctx, *role) else {
+                    return 0.into();
+                };
+                let powers: BTreeSet<RulesInteger> = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(seat)
+                            && o.has_type(CardType::Creature)
+                    })
+                    .filter_map(|o| {
+                        o.power_toughness
+                            .as_ref()
+                            .map(|pt| pt.derived.power.clone())
+                    })
+                    .collect();
+                RulesInteger::from_usize(powers.len())
+            }
+            PlayerStatExpr::ControlledDistinctNames { player, filter } => {
+                let Some(seat) = resolve_world_player(ctx, *player) else {
+                    return 0.into();
+                };
+                let mut distinct_groups: Vec<&spellwake_contracts::names::ObjectNames> = Vec::new();
+                for o in ctx.objects.values() {
+                    if o.zone == ObjectZone::Battlefield
+                        && o.controller == Some(seat)
+                        && matches_world_object_filter(ctx, **filter, o)
+                        && !distinct_groups
+                            .iter()
+                            .any(|prev| ctx.name_rules.shares_name(prev, &o.current_names))
+                    {
+                        distinct_groups.push(&o.current_names);
+                    }
+                }
+                RulesInteger::from_usize(distinct_groups.len())
+            }
+            PlayerStatExpr::FilteredEnteredThisTurn { player, filter } => {
+                let Some(seat) = resolve_world_player(ctx, *player) else {
+                    return 0.into();
+                };
+                let count = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(seat)
+                            && ctx.state.entered_objects_this_turn.contains(&o.object)
+                            && matches_world_object_filter(ctx, **filter, o)
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::OpponentsWithMoreLandsThanController => {
+                let my_lands = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.has_type(CardType::Land)
+                    })
+                    .count();
+                let count = opponents()
+                    .filter(|&opp| {
+                        let opp_lands = ctx
+                            .objects
+                            .values()
+                            .filter(|o| {
+                                o.zone == ObjectZone::Battlefield
+                                    && o.controller == Some(opp)
+                                    && o.has_type(CardType::Land)
+                            })
+                            .count();
+                        opp_lands > my_lands
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::OpponentsDealtDamageThisTurn => {
+                let count = opponents()
+                    .filter(|opp| ctx.state.players_dealt_damage_this_turn.contains(opp))
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::OpponentsDrewAtLeastThisTurn(min_cards) => {
+                let min_v = u16::from(*min_cards);
+                let count = opponents()
+                    .filter(|opp| {
+                        ctx.state
+                            .cards_drawn_this_turn_counts
+                            .get(opp)
+                            .copied()
+                            .unwrap_or(0)
+                            >= min_v
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::OpponentsLandsEnteredAtLeastThisTurn(min_lands) => {
+                let min_v = u16::from(*min_lands);
+                let count = opponents()
+                    .filter(|opp| {
+                        ctx.state
+                            .lands_entered_this_turn
+                            .get(opp)
+                            .copied()
+                            .unwrap_or(0)
+                            >= min_v
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::FilteredCounterTotal { filter, kind } => {
+                let mut total = RulesInteger::from(0);
+                for (&id, obj) in ctx.objects {
+                    if obj.zone == ObjectZone::Battlefield
+                        && matches_world_object_filter(ctx, **filter, obj)
+                    {
+                        let c = match kind {
+                            Some(k) => ctx.state.permanent_counter_count(id, *k),
+                            None => ctx.state.total_permanent_counters(id),
+                        };
+                        total = total.plus(&c);
+                    }
+                }
+                total
+            }
+            PlayerStatExpr::OpponentsWithFewerCreaturesThanController => {
+                let my_creatures = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.is_creature()
+                    })
+                    .count();
+                let count = opponents()
+                    .filter(|&opp| {
+                        let opp_creatures = ctx
+                            .objects
+                            .values()
+                            .filter(|o| {
+                                o.zone == ObjectZone::Battlefield
+                                    && o.controller == Some(opp)
+                                    && o.is_creature()
+                            })
+                            .count();
+                        opp_creatures < my_creatures
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::OpponentsWithMoreCardsInHandThanController => {
+                let my_hand = ctx
+                    .cards
+                    .iter()
+                    .filter(|c| c.zone() == ObjectZone::Hand(ctx.controller))
+                    .count();
+                let count = opponents()
+                    .filter(|&opp| {
+                        ctx.cards
+                            .iter()
+                            .filter(|c| c.zone() == ObjectZone::Hand(opp))
+                            .count()
+                            > my_hand
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::OpponentsDealtCombatDamageThisTurn => {
+                let count = opponents()
+                    .filter(|opp| {
+                        ctx.state
+                            .players_dealt_combat_damage_this_turn
+                            .contains(opp)
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::PlayersBeingAttacked => {
+                let defenders: BTreeSet<SeatId> = ctx
+                    .combat
+                    .map(|c| {
+                        c.attackers()
+                            .filter(|a| a.defending_planeswalker().is_none())
+                            .map(crate::combat::AttackingCreature::defender)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                RulesInteger::from_usize(defenders.len())
+            }
+            PlayerStatExpr::PlayersWithMoreLandsThanController => {
+                let my_lands = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.has_type(CardType::Land)
+                    })
+                    .count();
+                let count = ctx
+                    .participants
+                    .iter()
+                    .copied()
+                    .filter(|&seat| {
+                        let seat_lands = ctx
+                            .objects
+                            .values()
+                            .filter(|o| {
+                                o.zone == ObjectZone::Battlefield
+                                    && o.controller == Some(seat)
+                                    && o.has_type(CardType::Land)
+                            })
+                            .count();
+                        seat_lands > my_lands
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::DistinctManaValuesMatching { zone, filter } => {
+                let target_zones: Vec<ObjectZone> = match zone {
+                    ValueZone::Battlefield => vec![ObjectZone::Battlefield],
+                    ValueZone::Graveyard(rp) => resolve_world_player(ctx, *rp)
+                        .map(|s| vec![ObjectZone::Graveyard(s)])
+                        .unwrap_or_default(),
+                    ValueZone::Hand(rp) => resolve_world_player(ctx, *rp)
+                        .map(|s| vec![ObjectZone::Hand(s)])
+                        .unwrap_or_default(),
+                    ValueZone::Library(rp) => resolve_world_player(ctx, *rp)
+                        .map(|s| vec![ObjectZone::Library(s)])
+                        .unwrap_or_default(),
+                    ValueZone::AllGraveyards => ctx
+                        .participants
+                        .iter()
+                        .copied()
+                        .map(ObjectZone::Graveyard)
+                        .collect(),
+                    ValueZone::AllHands => ctx
+                        .participants
+                        .iter()
+                        .copied()
+                        .map(ObjectZone::Hand)
+                        .collect(),
+                    ValueZone::OpponentsHands => opponents().map(ObjectZone::Hand).collect(),
+                    ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                };
+                let owner_filter = match zone {
+                    ValueZone::Exile(Some(rp)) => resolve_world_player(ctx, *rp),
+                    _ => None,
+                };
+                let linked_only = matches!(zone, ValueZone::LinkedExile);
+                let mut distinct: BTreeSet<RulesInteger> = BTreeSet::new();
+                for o in ctx.objects.values() {
+                    if !target_zones.contains(&o.zone) {
+                        continue;
+                    }
+                    if let Some(req_owner) = owner_filter
+                        && o.owner != req_owner
+                    {
+                        continue;
+                    }
+                    if linked_only
+                        && !ctx
+                            .state
+                            .linked_exiles
+                            .get(&ctx.source)
+                            .is_some_and(|ids| ids.contains(&o.object))
+                    {
+                        continue;
+                    }
+                    if !matches_world_object_filter(ctx, **filter, o) {
+                        continue;
+                    }
+                    if let Some(mv) = object_mana_value(ctx, o) {
+                        distinct.insert(mv);
+                    }
+                }
+                RulesInteger::from_usize(distinct.len())
+            }
+            PlayerStatExpr::DistinctCardTypesMatching { zone, filter } => {
+                let target_zones: Vec<ObjectZone> = match zone {
+                    ValueZone::Battlefield => vec![ObjectZone::Battlefield],
+                    ValueZone::Graveyard(rp) => resolve_world_player(ctx, *rp)
+                        .map(|s| vec![ObjectZone::Graveyard(s)])
+                        .unwrap_or_default(),
+                    ValueZone::Hand(rp) => resolve_world_player(ctx, *rp)
+                        .map(|s| vec![ObjectZone::Hand(s)])
+                        .unwrap_or_default(),
+                    ValueZone::Library(rp) => resolve_world_player(ctx, *rp)
+                        .map(|s| vec![ObjectZone::Library(s)])
+                        .unwrap_or_default(),
+                    ValueZone::AllGraveyards => ctx
+                        .participants
+                        .iter()
+                        .copied()
+                        .map(ObjectZone::Graveyard)
+                        .collect(),
+                    ValueZone::AllHands => ctx
+                        .participants
+                        .iter()
+                        .copied()
+                        .map(ObjectZone::Hand)
+                        .collect(),
+                    ValueZone::OpponentsHands => opponents().map(ObjectZone::Hand).collect(),
+                    ValueZone::Exile(_) | ValueZone::LinkedExile => vec![ObjectZone::Exile],
+                };
+                let owner_filter = match zone {
+                    ValueZone::Exile(Some(rp)) => resolve_world_player(ctx, *rp),
+                    _ => None,
+                };
+                let linked_only = matches!(zone, ValueZone::LinkedExile);
+                let mut distinct: BTreeSet<CardType> = BTreeSet::new();
+                for o in ctx.objects.values() {
+                    if !target_zones.contains(&o.zone) {
+                        continue;
+                    }
+                    if let Some(req_owner) = owner_filter
+                        && o.owner != req_owner
+                    {
+                        continue;
+                    }
+                    if linked_only
+                        && !(ctx
+                            .state
+                            .linked_exiles
+                            .get(&ctx.source)
+                            .is_some_and(|ids| ids.contains(&o.object))
+                            || ctx
+                                .state
+                                .imprinted_cards
+                                .get(&ctx.source)
+                                .is_some_and(|ids| ids.contains(&o.object))
+                            || ctx
+                                .state
+                                .ability_donors_in_exile
+                                .get(&ctx.source)
+                                .is_some_and(|ids| ids.contains(&o.object)))
+                    {
+                        continue;
+                    }
+                    if !matches_world_object_filter(ctx, **filter, o) {
+                        continue;
+                    }
+                    distinct.extend(o.current_types.iter().copied());
+                }
+                RulesInteger::from_usize(distinct.len())
+            }
+            PlayerStatExpr::OpponentsAttackedThisCombat => {
+                let opp_set: BTreeSet<SeatId> = opponents().collect();
+                let defenders: BTreeSet<SeatId> = ctx
+                    .combat
+                    .map(|c| {
+                        c.attackers()
+                            .filter(|a| {
+                                opp_set.contains(&a.defender())
+                                    && ctx
+                                        .objects
+                                        .get(&a.combatant().object())
+                                        .is_some_and(|o| o.controller == Some(ctx.controller))
+                            })
+                            .map(crate::combat::AttackingCreature::defender)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                RulesInteger::from_usize(defenders.len())
+            }
+            PlayerStatExpr::OpponentsBelowHalfStartingLife => {
+                let Some(life) = ctx.life else {
+                    return 0.into();
+                };
+                let count = opponents()
+                    .filter(|&opp| {
+                        let Some(cur) = life.get(opp) else {
+                            return false;
+                        };
+                        let Some(start) = life.starting_total(opp) else {
+                            return false;
+                        };
+                        cur.times(&2.into()) < *start
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::PlayersWithAtLeastTwoMoreLandsThanController => {
+                let my_lands = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.has_type(CardType::Land)
+                    })
+                    .count();
+                let count = ctx
+                    .participants
+                    .iter()
+                    .copied()
+                    .filter(|&seat| {
+                        let seat_lands = ctx
+                            .objects
+                            .values()
+                            .filter(|o| {
+                                o.zone == ObjectZone::Battlefield
+                                    && o.controller == Some(seat)
+                                    && o.has_type(CardType::Land)
+                            })
+                            .count();
+                        seat_lands >= my_lands + 2
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::OpponentsWithMoreCreaturesThanController => {
+                let my_creatures = ctx
+                    .objects
+                    .values()
+                    .filter(|o| {
+                        o.zone == ObjectZone::Battlefield
+                            && o.controller == Some(ctx.controller)
+                            && o.has_type(CardType::Creature)
+                    })
+                    .count();
+                let count = opponents()
+                    .filter(|&opp| {
+                        let opp_creatures = ctx
+                            .objects
+                            .values()
+                            .filter(|o| {
+                                o.zone == ObjectZone::Battlefield
+                                    && o.controller == Some(opp)
+                                    && o.has_type(CardType::Creature)
+                            })
+                            .count();
+                        opp_creatures > my_creatures
+                    })
+                    .count();
+                RulesInteger::from_usize(count)
+            }
+            PlayerStatExpr::PlayerCounterTotal { players, kind } => {
+                let seat_count = |seat: SeatId| match kind {
+                    CounterKind::Experience => ctx
+                        .state
+                        .experience
+                        .get(&seat)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into()),
+                    _ => ctx
+                        .state
+                        .player_counters
+                        .get(kind)
+                        .and_then(|m| m.get(&seat))
+                        .cloned()
+                        .unwrap_or_else(|| 0.into()),
+                };
+                let mut total = RulesInteger::from(0);
+                match players {
+                    crate::program::AffectedPlayers::EachPlayer => {
+                        for &seat in ctx.participants {
+                            total = total.plus(&seat_count(seat));
+                        }
+                    }
+                    crate::program::AffectedPlayers::EachOpponent => {
+                        for seat in opponents() {
+                            total = total.plus(&seat_count(seat));
+                        }
+                    }
+                    crate::program::AffectedPlayers::EachOtherPlayer => {
+                        for &seat in ctx.participants {
+                            if seat != ctx.controller {
+                                total = total.plus(&seat_count(seat));
+                            }
+                        }
+                    }
+                    crate::program::AffectedPlayers::One(role) => {
+                        if let Some(seat) = resolve_world_player(ctx, *role) {
+                            total = total.plus(&seat_count(seat));
+                        }
+                    }
+                }
+                total
             }
         },
     }

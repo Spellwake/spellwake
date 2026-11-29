@@ -22,7 +22,9 @@ mod world;
 mod world_eval;
 
 pub use colors::{Color, ColorFilter, ColorOperation, StaticColorOperand};
-pub(crate) use evaluation::{count_permanents, evaluate, selector_matches_permanent};
+pub(crate) use evaluation::{
+    colors_among_permanents, count_permanents, evaluate, selector_matches_permanent,
+};
 pub use static_rules::*;
 pub use types::*;
 pub(crate) use world_eval::{
@@ -194,6 +196,9 @@ pub(crate) struct CharacteristicState {
     pub(crate) activated_sources_this_turn: BTreeMap<ObjectId, u16>,
     pub(crate) ability_resolutions_by_source_this_turn: BTreeMap<ObjectId, u16>,
     pub(crate) players_dealt_damage_this_turn: BTreeSet<SeatId>,
+    pub(crate) players_dealt_combat_damage_this_turn: BTreeSet<SeatId>,
+    /// Total number of times each player has cast a commander from the command zone this game.
+    pub(crate) commander_casts_by_seat: BTreeMap<SeatId, RulesInteger>,
     pub(crate) players_dealt_noncombat_damage_this_turn: BTreeSet<SeatId>,
     pub(crate) object_damage_taken_this_turn: BTreeMap<ObjectId, RulesInteger>,
     /// Filtered spell-cast history per seat this turn (cleared at turn start).
@@ -216,6 +221,10 @@ pub(crate) struct CharacteristicState {
     pub(crate) damage_dealt_this_turn_by: BTreeMap<ObjectId, RulesInteger>,
     /// Opponents dealt damage by each source object this turn.
     pub(crate) damage_dealt_to_opponents_this_turn: BTreeMap<ObjectId, BTreeSet<SeatId>>,
+    /// Source objects that dealt any positive damage this turn.
+    pub(crate) objects_that_dealt_damage_this_turn: BTreeSet<ObjectId>,
+    /// Players dealt any positive damage by each source object this turn.
+    pub(crate) damage_dealt_to_players_this_turn: BTreeMap<ObjectId, BTreeSet<SeatId>>,
     /// Source objects that dealt combat damage to a player this turn.
     pub(crate) combat_damage_dealt_to_player_this_turn: BTreeSet<ObjectId>,
     /// Permanent objects that received excess damage this turn.
@@ -374,6 +383,8 @@ impl Default for CharacteristicState {
             activated_sources_this_turn: BTreeMap::new(),
             ability_resolutions_by_source_this_turn: BTreeMap::new(),
             players_dealt_damage_this_turn: BTreeSet::new(),
+            players_dealt_combat_damage_this_turn: BTreeSet::new(),
+            commander_casts_by_seat: BTreeMap::new(),
             cast_spells_this_turn: BTreeMap::new(),
             activated_graveyard_ability_this_turn: BTreeSet::new(),
             life_lost_last_turn: BTreeMap::new(),
@@ -384,6 +395,8 @@ impl Default for CharacteristicState {
             track_damage_dealt_by: false,
             damage_dealt_this_turn_by: BTreeMap::new(),
             damage_dealt_to_opponents_this_turn: BTreeMap::new(),
+            objects_that_dealt_damage_this_turn: BTreeSet::new(),
+            damage_dealt_to_players_this_turn: BTreeMap::new(),
             combat_damage_dealt_to_player_this_turn: BTreeSet::new(),
             excess_damage_received_this_turn: BTreeSet::new(),
             entered_from_zone: BTreeMap::new(),

@@ -2163,7 +2163,7 @@ pub(super) fn compile(
             program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::DamageRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticDamageRule::ReplaceSubtypeCombatWithMill(vocabulary.resolve_label("Zombie")?) });
             add_trigger(
                 &mut program,
-                spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PutIntoGraveyard { subject: spellwake_engine::program::ObjectFilter::creature(), player: PlayerRelation::Opponent, from_library: true, own_turn_only: false }),
+                spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::PutIntoGraveyard { subject: spellwake_engine::program::ObjectFilter::creature(), player: PlayerRelation::Opponent, from_library: true, own_turn_only: false, exclude_battlefield: false }),
                 BodyTarget::None,
                 vec![
                     crate::keyword_creatures::toolbox_emit::zone_op(

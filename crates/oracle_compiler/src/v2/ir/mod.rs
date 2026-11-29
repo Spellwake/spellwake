@@ -33,6 +33,16 @@ pub enum Duration {
     Permanent,
 }
 
+/// Typed color domain for dynamically-restricted mana production.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ManaColorDomain {
+    CommanderColorIdentity,
+    Among(Box<ObjectFilter>),
+    ExiledWithSelf,
+    OpponentsLandCouldProduce,
+    ProducedBySubject(Box<SubjectRef>),
+}
+
 /// Typed mana production specification.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ManaSpec {
@@ -41,6 +51,14 @@ pub enum ManaSpec {
     AnyColor {
         amount: ValueExpr,
         single_color: bool,
+    },
+    ColorFromDomain {
+        amount: ValueExpr,
+        domain: ManaColorDomain,
+    },
+    AnyCombination {
+        amount: ValueExpr,
+        choices: Vec<ManaCost>,
     },
     DifferentColors(ValueExpr),
     ChosenColor(ValueExpr),
@@ -52,13 +70,15 @@ pub enum ManaSpec {
     },
 }
 
-/// Typed mana spend purpose for `Spend this mana only to ...`.
+/// Typed mana spend purpose for `Spend this mana only to ...` or `Spend this mana only on ...`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ManaSpendPurpose {
     CastSpells(Option<ObjectFilter>),
     CastFromZone(ZoneKind),
     ActivateAbilities(Option<ObjectFilter>),
     Foretell,
+    CostsContainingX,
+    CostsContainingColorless,
     AnyOf(Vec<ManaSpendPurpose>),
 }
 
@@ -229,6 +249,8 @@ pub enum Cost {
         subject: Option<SubjectRef>,
     },
     Behold(ObjectFilter),
+    RevealChosenPlayer,
+    UnattachEquipment,
     Or(Box<Cost>, Box<Cost>),
 }
 
@@ -251,6 +273,7 @@ pub enum ActivationRestriction {
     DuringEndOfCombat,
     BeforeAttackers,
     OnceEachTurn,
+    MaxTimesPerTurn(u8),
     Once,
     OnlyIf(Box<ConditionExpr>),
     AllowedPlayer(PlayerRef),
@@ -405,6 +428,7 @@ pub enum ObjectMutation {
         controller: PlayerRef,
     },
     AttachTo(Box<SubjectRef>),
+    Unattach,
     ApplyRule(RuleRestrictionKind),
     CantBeRegenerated,
     StateAction(ObjectStateAction),
@@ -538,6 +562,11 @@ pub enum ChoiceCount {
     OneOrMore,
     VariableX,
     AnyNumber,
+    UniqueOne,
+    UniqueOnePerTurn,
+    Repeatable(u8),
+    RepeatableX,
+    OneOrBothWithCommander,
 }
 
 /// Typed characteristic choice category.
@@ -553,6 +582,9 @@ pub enum CharacteristicKind {
     OddOrEven,
     BinaryMode,
     Number,
+    LandType,
+    ColorWord,
+    NonbasicLandCardName,
 }
 
 /// One mode in a modal spell/ability.
@@ -618,6 +650,7 @@ pub enum StepOwner {
     The,
     EachPlayer,
     EachOpponent,
+    EachOtherPlayer,
     ThatPlayer,
     DefendingPlayer,
     EnchantedController,
@@ -756,6 +789,13 @@ pub enum Effect {
     ExchangeControl {
         subject: SubjectRef,
     },
+    Meld,
+    SameIsTrueFor {
+        keywords: Vec<KeywordSpec>,
+    },
+    LicidAttach {
+        end_cost: Cost,
+    },
     Restriction(Vec<ActivationRestriction>),
 }
 
@@ -769,6 +809,7 @@ pub enum RuleRestrictionKind {
     CantAttackOrBlock,
     CantBeBlocked,
     CantBeCountered,
+    CantBeCopied,
     CantBeCast,
     CantBeTargetedBy(Box<ObjectFilter>),
     CantBeBlockedBy(Box<ObjectFilter>),
@@ -782,7 +823,7 @@ pub enum RuleRestrictionKind {
     CantAttackOrBlockUnless(Box<ConditionExpr>),
     CanBlockOnly(Box<ObjectFilter>),
     DamageCantBePrevented,
-    ActivatedAbilitiesCantBeActivated,
+    ActivatedAbilitiesCantBeActivated { except_mana: bool },
     MustBeBlocked,
     AreGoaded,
     CantAttackAlone,
@@ -791,24 +832,74 @@ pub enum RuleRestrictionKind {
     CantBecomeUntapped,
     CantBeEnchantedBy(Box<ObjectFilter>),
     CantPhaseOut,
+    CantEnterBattlefield { from_zones: Vec<ZoneKind> },
+    CantHaveCountersPutOn,
+    CanBeTargetedWithoutHexproof,
+    CantCauseSacrificeOrExile { player: PlayerRef },
 }
 
 /// Typed player-level static restriction kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PlayerRestrictionKind {
     CantCastSpells,
-    CantActivateAbilities,
+    CantActivateAbilities { except_mana: bool },
     CastOnlyAsSorcery,
     PlaysWithHandRevealed,
     CantGainLife,
     CantSearchLibraries,
     CantDrawMoreThanOne,
+    CantDrawCards,
     CantCastMoreThanOnePerTurn,
-    CantUntapMoreThan(u8),
     NoMaxHandSize,
     CantWinGame,
     CantLoseGame,
     CantPlayFromHand,
+    DontLoseUnspentMana(ColorMask),
+    ConvertUnspentMana(ColorMask),
+    CantCastDuringEarlyTurns { max_turn: u8 },
+}
+
+/// Category of keyworded or named activated abilities for [`ActivationCostScope`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ActivationAbilityCategory {
+    Equip,
+    Boast,
+    Cycling,
+    Ninjutsu,
+    Unearth,
+    Encore,
+    Loyalty,
+    Exhaust,
+    PowerUp,
+}
+
+/// Scope of activated abilities affected by [`StaticAbility::ActivationCostModifier`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ActivationCostScope {
+    /// Inline cost modifier applying only to the enclosing ability (`This ability costs ...`).
+    ThisAbility,
+    /// Self permanent's equip ability (`~'s equip ability costs {M} less to activate [if it targets <flt>]`).
+    SelfEquip {
+        target_filter: Option<Box<ObjectFilter>>,
+    },
+    /// Any activated ability (`Activated abilities cost ...`).
+    Any { except_mana: bool },
+    /// Activated abilities of objects matching `filter` (`Activated abilities of <flt> cost ...`).
+    OfObjects {
+        filter: Box<ObjectFilter>,
+        except_mana: bool,
+    },
+    /// Activated abilities of a specific keyword/category (`Equip`, `Cycling`, `Boast`, etc.).
+    Category {
+        kind: ActivationAbilityCategory,
+        source_filter: Option<Box<ObjectFilter>>,
+    },
+    /// Activated abilities that target an object matching `target_filter`.
+    Targeting {
+        equip_only: bool,
+        source_filter: Option<Box<ObjectFilter>>,
+        target_filter: Box<ObjectFilter>,
+    },
 }
 
 /// Zone/card visibility rule kind.
@@ -844,6 +935,12 @@ pub enum CastPermissionMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TriggerModifierKind {
     AdditionalTriggers,
+    AdditionalOnEnters,
+    AdditionalOnDies,
+    AdditionalOnEntersOrLeaves,
+    AdditionalOnAttacks,
+    AdditionalOnSpellCastOrCopy,
+    AdditionalOnCombatDamageToPlayer,
     EntersDontTrigger,
     AdditionalOnAbility,
 }
@@ -877,10 +974,18 @@ pub enum SubjectStaticRule {
     IgnoreKeywordForBlocking(KeywordKind),
     CopyActivatedAbilities(ObjectFilter),
     RemoveTypes(CardTypeMask),
+    SetSupertypes {
+        supertypes: SupertypeMask,
+        keep_existing: bool,
+    },
+    LoseAllLandTypes,
+    LoseAllCreatureTypes,
     SetColors {
         colors: ColorMask,
         keep_existing: bool,
     },
+    LoseKeywords(Vec<KeywordSpec>),
+    CantHaveOrGainKeywords(Vec<KeywordSpec>),
 }
 
 /// Zero-argument or scalar global static card flag.
@@ -918,6 +1023,7 @@ pub enum FilterStaticKind {
     AlsoAttacksIfAble,
     ActivateAbilitiesAsHaste,
     SpendManaAsAnyColor,
+    SpendManaAsAnyColorForAbilities,
     AttachmentRestriction,
 }
 
@@ -969,15 +1075,29 @@ pub enum StaticAbility {
         subtypes: Vec<String>,
         keep_existing: bool,
     },
+    SetCardTypes {
+        subject: SubjectRef,
+        card_types: CardTypeMask,
+        keep_existing: bool,
+    },
+    Conditional {
+        condition: ConditionExpr,
+        inner: Box<StaticAbility>,
+    },
     RemoveAllAbilities {
         subject: SubjectRef,
+        except_mana: bool,
     },
     SetBasePT {
         subject: SubjectRef,
         power: i32,
         toughness: i32,
     },
-    AdditionalCost(Vec<Cost>),
+    AdditionalCost {
+        costs: Vec<Cost>,
+        optional: bool,
+        spell_filter: Option<ObjectFilter>,
+    },
     AlternativeCost(Vec<Cost>),
     DynamicBasePT {
         power: Option<ValueExpr>,
@@ -994,13 +1114,23 @@ pub enum StaticAbility {
         controller: PlayerRef,
     },
     ActivationCostModifier {
+        scope: ActivationCostScope,
+        activator: Option<PlayerRef>,
         delta: ManaCost,
         less: bool,
         scale: Option<ValueExpr>,
+        min_mana: Option<u8>,
+        condition: Option<ConditionExpr>,
+    },
+    CantUntapMoreThan {
+        player: PlayerRef,
+        max: u8,
+        filter: Option<ObjectFilter>,
         condition: Option<ConditionExpr>,
     },
     PreventDamageStatic {
         combat_only: bool,
+        noncombat_only: bool,
         source: Option<SubjectRef>,
         target: Option<SubjectRef>,
     },
@@ -1072,6 +1202,13 @@ pub enum StaticAbility {
         filter: ObjectFilter,
         kind: FilterStaticKind,
     },
+    SameIsTrueFor {
+        keywords: Vec<KeywordSpec>,
+    },
+    KeywordCostFormula {
+        keyword: KeywordKind,
+        extra_cost: Option<Vec<Cost>>,
+    },
     Compound(Vec<StaticAbility>),
 }
 
@@ -1090,6 +1227,11 @@ pub enum TokenReplacementKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DamageReplacement {
     ModifyDynamic {
+        source: Option<ObjectFilter>,
+        target: Option<SubjectRef>,
+        add: ValueExpr,
+    },
+    ModifyNoncombat {
         source: Option<ObjectFilter>,
         target: Option<SubjectRef>,
         add: ValueExpr,
@@ -1133,16 +1275,57 @@ pub enum DamageReplacement {
         target: Option<SubjectRef>,
         instead: Vec<Effect>,
     },
+    DoubleCombatToPlayer {
+        source: Option<ObjectFilter>,
+        target: Option<SubjectRef>,
+    },
+    PreventSourceWithRider {
+        source: ObjectFilter,
+        target: Option<SubjectRef>,
+        combat_only: bool,
+        rider: Vec<Effect>,
+    },
+    PreventCombatFixed {
+        source: Option<ObjectFilter>,
+        target: Option<SubjectRef>,
+        amount: ValueExpr,
+    },
 }
 
 /// Player-targeted replacement rule kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PlayerReplacementKind {
-    SkipStep { step: TurnStepAst, optional: bool },
+    SkipStep {
+        step: TurnStepAst,
+        optional: bool,
+    },
     SkipExtraTurn,
-    LoseLifeMultiply { factor: u8, during_your_turn: bool },
-    ModifyLifeGain { add: i16, factor: u8 },
-    MultiplyMill { factor: u8 },
+    LoseLifeMultiply {
+        factor: u8,
+        during_your_turn: bool,
+    },
+    ModifyLifeGain {
+        add: i16,
+        factor: u8,
+    },
+    MultiplyMill {
+        factor: u8,
+    },
+    SkipDraw,
+    DrawMultiply {
+        factor: u8,
+        except_first_draw_step: bool,
+    },
+    SplitOpponentsMultipleDraw,
+    ExileDrawnCardsFaceUp,
+    DrawExceptFirstInstead {
+        instead: Vec<Effect>,
+    },
+    TapLandManaMultiply {
+        basic_only: bool,
+        factor: u8,
+    },
+    RollDicePlusOneIgnoreLowest,
 }
 
 /// Miscellaneous typed replacement rules.
@@ -1163,6 +1346,7 @@ pub enum ReplacementRuleKind {
     ManaOverride(ManaCost),
     LifeFloor(i32),
     ExploreAgain(ObjectFilter),
+    HalveOpponentCounters,
 }
 
 /// Typed replacement effect.
@@ -1183,6 +1367,12 @@ pub enum Replacement {
         filter: ObjectFilter,
         exceptions: Vec<CopyException>,
     },
+    EnterAsCopyWithRider {
+        optional: bool,
+        filter: ObjectFilter,
+        exceptions: Vec<CopyException>,
+        rider: Vec<Effect>,
+    },
     LoseLifeInsteadOfGain(PlayerRef),
     ModifyDamage {
         source: Option<ObjectFilter>,
@@ -1197,6 +1387,7 @@ pub enum Replacement {
     },
     CounterRule {
         filter: ObjectFilter,
+        include_players: bool,
         kind: Option<CounterKind>,
         add: i16,
         factor: u8,
@@ -1239,6 +1430,19 @@ pub enum PlayerTriggerKind {
     IsAttacked,
     WinClash,
     WinCoinFlip,
+    LoyaltyAbilityActivated,
+    CountersSpell,
+    SaddlesOrCrews,
+    SagaFinalChapterResolved,
+    Proliferates,
+    ForetellsCard,
+    Discovers,
+    Clashes,
+    ActivatesBoast,
+    GainsControlOfSelf,
+    FinishesVoting,
+    Forages,
+    InvestigatesFirstTime,
 }
 
 /// Single-subject state-transition trigger kind.
@@ -1258,6 +1462,16 @@ pub enum SubjectTriggerKind {
     CrewsVehicle,
     PhasesIn,
     PhasesOut,
+    Exerted,
+    Connives,
+    Explores,
+    Trains,
+    IsMilled,
+    IsSacrificedOrDestroyed,
+    BecomesRenowned,
+    EnlistsCreature,
+    BecomesSaddledFirstTime,
+    Evolves,
 }
 
 /// Player + filtered-object trigger kind.
@@ -1294,6 +1508,7 @@ pub enum GlobalTriggerKind {
 pub enum TriggerEvent {
     ZoneChange {
         from: Option<ZoneKind>,
+        exclude_from: Option<ZoneKind>,
         to: Option<ZoneKind>,
         subject: SubjectRef,
     },
@@ -1312,9 +1527,17 @@ pub enum TriggerEvent {
     Attacks {
         subject: Option<SubjectRef>,
         player: Option<PlayerRef>,
+        or_planeswalker: bool,
     },
     DealsDamage {
         combat_only: bool,
+        noncombat_only: bool,
+        source: Option<SubjectRef>,
+        target: Option<SubjectRef>,
+    },
+    DealsExcessDamage {
+        combat_only: bool,
+        noncombat_only: bool,
         source: Option<SubjectRef>,
         target: Option<SubjectRef>,
     },
@@ -1385,6 +1608,7 @@ pub enum TriggerEvent {
     },
     PlayerAttacksWith {
         player: PlayerRef,
+        defender: Option<PlayerRef>,
         filter: ObjectFilter,
         min_count: u8,
     },
@@ -1423,6 +1647,22 @@ pub enum TriggerEvent {
         player: PlayerRef,
         kind: PlayerObjectTriggerKind,
         filter: Option<ObjectFilter>,
+    },
+    LandAbilityAddsMana {
+        player: PlayerRef,
+        chosen_color_only: bool,
+    },
+    TargetsOnlySelf {
+        source: ObjectFilter,
+    },
+    StateTrigger {
+        condition: Box<ConditionExpr>,
+    },
+    KeywordCostPaid {
+        keyword: KeywordKind,
+    },
+    PlayerShufflesLibrary {
+        player: PlayerRef,
     },
     Global(GlobalTriggerKind),
 }

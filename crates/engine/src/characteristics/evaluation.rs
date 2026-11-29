@@ -347,6 +347,11 @@ pub(crate) fn evaluate(
             cannot_be_targeted_by_auras: false,
             cannot_be_targeted_by_colors: crate::program::ColorMask::EMPTY,
             cannot_be_targeted_by_spells_of_colors: crate::program::ColorMask::EMPTY,
+            cannot_be_targeted_by_spells: false,
+            cannot_be_targeted_by_non_colors: Vec::new(),
+            cannot_be_targeted_by_opponent_spells_of_colors: crate::program::ColorMask::EMPTY,
+            cannot_be_enchanted_by_other_auras: BTreeSet::new(),
+            protection_exempt_attachments: BTreeSet::new(),
             hexproof_ignored_by: BTreeSet::new(),
             power_toughness,
         };
@@ -765,6 +770,13 @@ pub(crate) fn evaluate(
                 auras_only: bool,
                 colors: crate::program::ColorMask,
             },
+            CantBeTargetedByExtended {
+                source_id: ObjectId,
+                any_spell: bool,
+                non_colors: crate::program::ColorMask,
+                opponent_spells_of_colors: crate::program::ColorMask,
+                other_auras: bool,
+            },
         }
         let mut stamped: Vec<(ObjectId, RestrictionFlag)> = Vec::new();
         let collect_restriction =
@@ -796,6 +808,22 @@ pub(crate) fn evaluate(
                             colors: *colors,
                         },
                     ),
+                    StaticRestriction::CantBeTargetedByExtended {
+                        selector: sel,
+                        any_spell,
+                        non_colors,
+                        opponent_spells_of_colors,
+                        other_auras,
+                    } => (
+                        sel.as_ref(),
+                        RestrictionFlag::CantBeTargetedByExtended {
+                            source_id,
+                            any_spell: *any_spell,
+                            non_colors: *non_colors,
+                            opponent_spells_of_colors: *opponent_spells_of_colors,
+                            other_auras: *other_auras,
+                        },
+                    ),
                     _ => return,
                 };
                 let affected = select_affected(
@@ -817,6 +845,19 @@ pub(crate) fn evaluate(
                         RestrictionFlag::CantBeTargetedBy { auras_only, colors } => {
                             RestrictionFlag::CantBeTargetedBy { auras_only, colors }
                         }
+                        RestrictionFlag::CantBeTargetedByExtended {
+                            source_id,
+                            any_spell,
+                            non_colors,
+                            opponent_spells_of_colors,
+                            other_auras,
+                        } => RestrictionFlag::CantBeTargetedByExtended {
+                            source_id,
+                            any_spell,
+                            non_colors,
+                            opponent_spells_of_colors,
+                            other_auras,
+                        },
                     };
                     stamped.push((target_id, flag));
                 }
@@ -877,6 +918,26 @@ pub(crate) fn evaluate(
                         }
                         target.cannot_be_targeted_by_colors =
                             target.cannot_be_targeted_by_colors.union(colors);
+                    }
+                    RestrictionFlag::CantBeTargetedByExtended {
+                        source_id,
+                        any_spell,
+                        non_colors,
+                        opponent_spells_of_colors,
+                        other_auras,
+                    } => {
+                        if any_spell {
+                            target.cannot_be_targeted_by_spells = true;
+                        }
+                        if !non_colors.is_empty() {
+                            target.cannot_be_targeted_by_non_colors.push(non_colors);
+                        }
+                        target.cannot_be_targeted_by_opponent_spells_of_colors = target
+                            .cannot_be_targeted_by_opponent_spells_of_colors
+                            .union(opponent_spells_of_colors);
+                        if other_auras {
+                            target.cannot_be_enchanted_by_other_auras.insert(source_id);
+                        }
                     }
                 }
             }
@@ -1314,6 +1375,20 @@ fn select_affected(
                                 .is_some_and(|b| b.attackers().contains(id))
                     }),
                     CombatSelector::NotAttacking => !object.attacking,
+                    CombatSelector::AttackingController => combat.is_some_and(|c| {
+                        c.attacker(*id).is_some_and(|a| {
+                            a.defender() == controller && a.defending_planeswalker().is_none()
+                        })
+                    }),
+                    CombatSelector::AttackingEnchantedPlayer => combat.is_some_and(|c| {
+                        c.attacker(*id).is_some_and(|a| {
+                            a.defending_planeswalker().is_none()
+                                && objects.get(&source).is_some_and(|aura| {
+                                    aura.attached_to
+                                        == Some(crate::targets::TargetRef::Player(a.defender()))
+                                })
+                        })
+                    }),
                 })
                 && (!selector.requires_untapped || object.tapped == Some(false))
                 && (!selector.requires_tapped || object.tapped == Some(true))
@@ -1368,6 +1443,73 @@ fn select_affected(
                         .as_ref()
                         .is_some_and(|pt| pt.derived.power <= max.into())
                 }))
+                && selector.power_anchor.is_none_or(|(op, anchor)| {
+                    let bound: Option<RulesInteger> = match anchor {
+                        crate::program::DynamicStatAnchor::SourcePower => objects
+                            .get(&source)
+                            .and_then(|s| s.power_toughness.as_ref())
+                            .map(|pt| pt.derived.power.clone()),
+                        crate::program::DynamicStatAnchor::SourceToughness => objects
+                            .get(&source)
+                            .and_then(|s| s.power_toughness.as_ref())
+                            .map(|pt| pt.derived.toughness.clone()),
+                        crate::program::DynamicStatAnchor::ControllerHandSize => {
+                            Some(RulesInteger::from_usize(
+                                objects
+                                    .values()
+                                    .filter(|o| o.zone == ObjectZone::Hand(controller))
+                                    .count(),
+                            ))
+                        }
+                        crate::program::DynamicStatAnchor::ControllerGraveyardCount => {
+                            Some(RulesInteger::from_usize(
+                                objects
+                                    .values()
+                                    .filter(|o| o.zone == ObjectZone::Graveyard(controller))
+                                    .count(),
+                            ))
+                        }
+                        crate::program::DynamicStatAnchor::ControllerControlledCount(ct) => {
+                            Some(RulesInteger::from_usize(
+                                battlefield
+                                    .iter()
+                                    .filter_map(|bid| objects.get(bid))
+                                    .filter(|o| o.controller == Some(controller) && o.has_type(ct))
+                                    .count(),
+                            ))
+                        }
+                        crate::program::DynamicStatAnchor::ControllerLandSubtypeCount(lt) => {
+                            Some(RulesInteger::from_usize(
+                                battlefield
+                                    .iter()
+                                    .filter_map(|bid| objects.get(bid))
+                                    .filter(|o| {
+                                        o.controller == Some(controller)
+                                            && o.current_land_subtypes.contains(&lt)
+                                    })
+                                    .count(),
+                            ))
+                        }
+                        crate::program::DynamicStatAnchor::ControllerSubtypeCount(sub) => {
+                            Some(RulesInteger::from_usize(
+                                battlefield
+                                    .iter()
+                                    .filter_map(|bid| objects.get(bid))
+                                    .filter(|o| {
+                                        o.controller == Some(controller)
+                                            && o.current_creature_subtypes.contains(&sub)
+                                    })
+                                    .count(),
+                            ))
+                        }
+                        _ => None,
+                    };
+                    object
+                        .power_toughness
+                        .as_ref()
+                        .zip(bound)
+                        .is_some_and(|(pt, b)| op.evaluate(&pt.derived.power, &b))
+                })
                 && (selector.min_toughness.is_none_or(|min| {
                     object
                         .power_toughness
@@ -1391,6 +1533,14 @@ fn select_affected(
                 && selector
                     .max_mana_value
                     .is_none_or(|max| object.defined.mana_value <= i64::from(max).into())
+                && (!selector.no_abilities || object.has_no_abilities())
+                && selector.forbidden_counter_kind.is_none_or(|kind| {
+                    if let Some(st) = state {
+                        !st.permanent_counter_count(*id, kind).is_positive()
+                    } else {
+                        !object.present_counter_kinds.contains(&kind)
+                    }
+                })
                 && (!selector.requires_enchanted
                     || battlefield
                         .iter()
@@ -1398,6 +1548,25 @@ fn select_affected(
                         .any(|aura| {
                             aura.attached_to == Some(crate::targets::TargetRef::Object(*id))
                                 && aura.has_type(CardType::Enchantment)
+                        }))
+                && (!selector.forbids_enchanted
+                    || !battlefield
+                        .iter()
+                        .filter_map(|aid| objects.get(aid))
+                        .any(|aura| {
+                            aura.attached_to == Some(crate::targets::TargetRef::Object(*id))
+                                && aura.has_type(CardType::Enchantment)
+                        }))
+                && (!selector.forbids_equipped
+                    || !battlefield
+                        .iter()
+                        .filter_map(|eid| objects.get(eid))
+                        .any(|equipment| {
+                            equipment.attached_to == Some(crate::targets::TargetRef::Object(*id))
+                                && equipment.has_type(CardType::Artifact)
+                                && equipment
+                                    .current_artifact_subtypes
+                                    .contains(&crate::program::ArtifactSubtype::Equipment)
                         }))
                 && (selector.equipped_by_at_least == 0
                     || battlefield
@@ -2086,7 +2255,8 @@ fn numeric(
                             crate::program::ObjectStatKind::Power => &pt.derived.power,
                             crate::program::ObjectStatKind::Toughness => &pt.derived.toughness,
                             crate::program::ObjectStatKind::ManaValue
-                            | crate::program::ObjectStatKind::Loyalty => return acc,
+                            | crate::program::ObjectStatKind::Loyalty
+                            | crate::program::ObjectStatKind::ColorCount => return acc,
                         };
                         acc.plus(val)
                     })
@@ -2101,7 +2271,8 @@ fn numeric(
                                 pt.derived.toughness.clone()
                             }
                             crate::program::ObjectStatKind::ManaValue
-                            | crate::program::ObjectStatKind::Loyalty => 0.into(),
+                            | crate::program::ObjectStatKind::Loyalty
+                            | crate::program::ObjectStatKind::ColorCount => 0.into(),
                         },
                     )
             }
@@ -2365,6 +2536,42 @@ pub(crate) fn selector_matches_permanent(
         None,
     )
     .contains(&candidate)
+}
+/// Collect all colored mana types present among battlefield permanents matching `selector`.
+pub(crate) fn colors_among_permanents(
+    cards: &GameObjects,
+    evaluated: &EvaluatedCharacteristics,
+    source: ObjectId,
+    controller: SeatId,
+    selector: &PermanentSelector,
+    name_rules: &NameRules,
+) -> BTreeSet<crate::mana::ManaType> {
+    let battlefield = cards
+        .iter()
+        .filter(|card| card.zone() == ObjectZone::Battlefield)
+        .map(|card| card.id())
+        .collect();
+    select_affected(
+        selector,
+        source,
+        controller,
+        &evaluated.objects,
+        &battlefield,
+        name_rules,
+        None,
+        None,
+    )
+    .into_iter()
+    .filter_map(|id| evaluated.objects.get(&id))
+    .flat_map(|obj| obj.current_colors.iter().copied())
+    .map(|color| match color {
+        Color::White => crate::mana::ManaType::White,
+        Color::Blue => crate::mana::ManaType::Blue,
+        Color::Black => crate::mana::ManaType::Black,
+        Color::Red => crate::mana::ManaType::Red,
+        Color::Green => crate::mana::ManaType::Green,
+    })
+    .collect()
 }
 fn last_imprinted_creature(
     source: ObjectId,
@@ -2807,6 +3014,33 @@ fn generate(
                                 ))
                             });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
+                        }
+                        StaticPart::RetainSourceAttachmentOnProtection => {
+                            ResolvedPart::RetainSourceAttachmentOnProtection(sentinel)
+                        }
+                        StaticPart::GrantProtectionControlledColors => {
+                            let ctrl = Some(controller);
+                            let mut kws = Vec::new();
+                            if let Some(seat) = ctrl {
+                                let mut colors = BTreeSet::new();
+                                for perm in objects.values() {
+                                    if perm.zone == ObjectZone::Battlefield
+                                        && perm.controller == Some(seat)
+                                    {
+                                        colors.extend(perm.current_colors.iter().copied());
+                                    }
+                                }
+                                for c in colors {
+                                    kws.push(match c {
+                                        Color::White => KeywordAbility::ProtectionFromWhite,
+                                        Color::Blue => KeywordAbility::ProtectionFromBlue,
+                                        Color::Black => KeywordAbility::ProtectionFromBlack,
+                                        Color::Red => KeywordAbility::ProtectionFromRed,
+                                        Color::Green => KeywordAbility::ProtectionFromGreen,
+                                    });
+                                }
+                            }
+                            ResolvedPart::Abilities(AbilityChange::grant_keywords(kws))
                         }
                         StaticPart::GrantFixedColorMana(color) => {
                             ResolvedPart::GrantFixedColorMana(*color)
@@ -3325,6 +3559,33 @@ fn generate(
                             });
                             ResolvedPart::Abilities(AbilityChange::grant_keywords(kw))
                         }
+                        StaticPart::RetainSourceAttachmentOnProtection => {
+                            ResolvedPart::RetainSourceAttachmentOnProtection(source)
+                        }
+                        StaticPart::GrantProtectionControlledColors => {
+                            let ctrl = objects.get(&source).and_then(|o| o.controller);
+                            let mut kws = Vec::new();
+                            if let Some(seat) = ctrl {
+                                let mut colors = BTreeSet::new();
+                                for perm in objects.values() {
+                                    if perm.zone == ObjectZone::Battlefield
+                                        && perm.controller == Some(seat)
+                                    {
+                                        colors.extend(perm.current_colors.iter().copied());
+                                    }
+                                }
+                                for c in colors {
+                                    kws.push(match c {
+                                        Color::White => KeywordAbility::ProtectionFromWhite,
+                                        Color::Blue => KeywordAbility::ProtectionFromBlue,
+                                        Color::Black => KeywordAbility::ProtectionFromBlack,
+                                        Color::Red => KeywordAbility::ProtectionFromRed,
+                                        Color::Green => KeywordAbility::ProtectionFromGreen,
+                                    });
+                                }
+                            }
+                            ResolvedPart::Abilities(AbilityChange::grant_keywords(kws))
+                        }
                         StaticPart::GrantFixedColorMana(color) => {
                             ResolvedPart::GrantFixedColorMana(*color)
                         }
@@ -3531,6 +3792,9 @@ fn apply_part(
         ResolvedPart::GrantRestriction(restriction) => {
             object.granted_restrictions.push((**restriction).clone());
         }
+        ResolvedPart::RetainSourceAttachmentOnProtection(source_id) => {
+            object.protection_exempt_attachments.insert(*source_id);
+        }
         ResolvedPart::Abilities(change) => {
             if change.removal == Some(AbilityRemoval::Flying) {
                 object.keywords.remove(&KeywordAbility::Flying);
@@ -3582,6 +3846,11 @@ fn apply_part(
             object
                 .suppressed_keywords
                 .extend(&change.suppressed_keywords);
+            if !change.removed_keywords.is_empty() {
+                object
+                    .keywords
+                    .retain(|keyword| !change.removed_keywords.contains(keyword));
+            }
             object.keywords.extend(&change.granted_keywords);
             object
                 .keywords

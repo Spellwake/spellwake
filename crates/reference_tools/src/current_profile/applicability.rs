@@ -969,6 +969,7 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::TypeWithSubtypes { .. }
         | ResolvedPart::BlockingRestriction(_)
         | ResolvedPart::GrantRestriction(_)
+        | ResolvedPart::RetainSourceAttachmentOnProtection(_)
         | ResolvedPart::CompoundAbilities(_) => Err(ApplicabilityError),
         ResolvedPart::Abilities(change) => change.check_current10(),
         ResolvedPart::Control(_)
@@ -1026,7 +1027,7 @@ native!(TriggerCauseSet, self, {
             | TriggerRelated::DamageReceived { .. }
             | TriggerRelated::CombatDamageToPlayer { .. }
             | TriggerRelated::AbilityForCopy(_)
-            | TriggerRelated::SpellCopied(_)
+            | TriggerRelated::SpellCopied { .. }
             | TriggerRelated::TargetingEntry(_)
             | TriggerRelated::TargetedPermanent(_)
             | TriggerRelated::DamageSource(_)

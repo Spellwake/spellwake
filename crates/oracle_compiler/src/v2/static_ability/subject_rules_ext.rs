@@ -243,6 +243,39 @@ pub(super) fn parse_static_subject_tail(
             }
             ts.restore(has_cp);
         }
+        // `[it/they] loses/lose all creature types` (`Curse of Conformity`)
+        {
+            let lose_ct_cp = ts.checkpoint();
+            let _ = ts.eat_any_word(&["it", "they"]);
+            if ts.eat_any_word(&["loses", "lose"]) && ts.eat_phrase(&["all", "creature", "types"]) {
+                parts.push(StaticAbility::SubjectRule {
+                    subject: subject.clone(),
+                    rule: SubjectStaticRule::LoseAllCreatureTypes,
+                    condition: condition.clone(),
+                });
+                continue;
+            }
+            ts.restore(lose_ct_cp);
+        }
+        // `[it/they] loses/lose <kws>` (distinct from `loses all ...`)
+        {
+            let lose_cp = ts.checkpoint();
+            let _ = ts.eat_any_word(&["it", "they"]);
+            if ts.eat_any_word(&["loses", "lose"])
+                && !ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("all"))
+                && let Ok((kws, _)) = try_parse(ts, parse_keyword_list)
+            {
+                parts.push(StaticAbility::SubjectRule {
+                    subject: subject.clone(),
+                    rule: SubjectStaticRule::LoseKeywords(kws),
+                    condition: condition.clone(),
+                });
+                continue;
+            }
+            ts.restore(lose_cp);
+        }
         // Bare quoted ability after `,` or `and`
         if let Some(quoted) = ts.next_quoted()
             && let Some(st) = try_compile_quoted_grant(ts, quoted, subject, condition, true)
@@ -301,9 +334,11 @@ pub(super) fn parse_static_subject_tail(
         let _ = ts.eat_comma();
         let _ = ts.eat_word("and");
         // Trailing `[, ] [and] equip [<subtype|type>] {M}` after `"<quoted>"`
+        // Guard against hijacking `and equip abilities you activate cost ...` (`Nahiri, Storm of Stone`).
         if ts
             .peek_word()
             .is_some_and(|w| w.eq_ignore_ascii_case("equip"))
+            && !ts.peek_phrase(&["equip", "abilities"])
         {
             if let Ok((keywords, _)) = try_parse(ts, parse_keyword_list) {
                 parts.push(StaticAbility::GrantKeywords {
@@ -479,8 +514,10 @@ pub(super) fn parse_static_subject_tail(
                 let _ = ts.eat_word("other");
                 ts.eat_word("abilities")
             } {
+                let except_mana = super::eat_except_mana_abilities(ts);
                 parts.push(StaticAbility::RemoveAllAbilities {
                     subject: subject.clone(),
+                    except_mana,
                 });
                 continue;
             }
@@ -495,7 +532,7 @@ pub(super) fn parse_static_subject_tail(
             let _ = ts.eat_word("a") || ts.eat_word("an");
             let mut colors = ColorMask::EMPTY;
             let mut subtypes = Vec::new();
-            let mut saw_type = false;
+            let mut card_types = crate::ast::CardTypeMask::EMPTY;
             while let Some(w) = ts.peek_word() {
                 let low = w.to_ascii_lowercase();
                 if let Some(c) = crate::vocab::lookup_color(&low) {
@@ -504,14 +541,14 @@ pub(super) fn parse_static_subject_tail(
                 } else if let Some(sub) = ts.vocab.lookup_subtype(&low) {
                     ts.next_word();
                     subtypes.push(sub.to_string());
-                } else if crate::vocab::lookup_card_type(&low).is_some() {
+                } else if let Some(ct) = crate::vocab::lookup_card_type(&low) {
                     ts.next_word();
-                    saw_type = true;
+                    card_types = card_types.union(ct);
                 } else {
                     break;
                 }
             }
-            if !subtypes.is_empty() || !colors.is_empty() || saw_type {
+            if !subtypes.is_empty() || !colors.is_empty() || !card_types.is_empty() {
                 let keep_existing = ts.eat_in_addition_to_other_types();
                 if !colors.is_empty() {
                     parts.push(StaticAbility::SubjectRule {
@@ -523,7 +560,14 @@ pub(super) fn parse_static_subject_tail(
                         condition: condition.clone(),
                     });
                 }
-                if !subtypes.is_empty() || saw_type {
+                if !card_types.is_empty() {
+                    parts.push(StaticAbility::SetCardTypes {
+                        subject: subject.clone(),
+                        card_types,
+                        keep_existing,
+                    });
+                }
+                if !subtypes.is_empty() {
                     parts.push(StaticAbility::SetSubtypes {
                         subject: subject.clone(),
                         subtypes,
@@ -544,6 +588,30 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
     if ts.eat_phrase(&["become", "untapped"]) {
         return Ok(RuleRestrictionKind::CantBecomeUntapped);
     }
+    if ts.eat_word("cause") {
+        let ccp = ts.checkpoint();
+        if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && ts.eat_word("to")
+            && ts.eat_word("sacrifice")
+        {
+            let _ = ts.eat_phrase(&["or", "exile"]);
+            if try_parse(ts, parse_object_filter).is_ok() {
+                return Ok(RuleRestrictionKind::CantCauseSacrificeOrExile { player });
+            }
+        }
+        ts.restore(ccp);
+    }
+    if ts.eat_phrase(&["have", "counters", "put", "on"])
+        && (ts.eat_any_word(&["it", "them"]) || ts.eat_tilde())
+    {
+        return Ok(RuleRestrictionKind::CantHaveCountersPutOn);
+    }
+    if ts.eat_phrase(&["get", "counters"]) {
+        return Ok(RuleRestrictionKind::CantHaveCountersPutOn);
+    }
+    if ts.eat_phrase(&["be", "copied"]) {
+        return Ok(RuleRestrictionKind::CantBeCopied);
+    }
     if ts.eat_phrase(&["phase", "out"]) {
         return Ok(RuleRestrictionKind::CantPhaseOut);
     }
@@ -563,7 +631,19 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
     if ts.eat_phrase(&["be", "the", "targets", "of"])
         || ts.eat_phrase(&["be", "the", "target", "of"])
     {
-        let src = parse_object_filter(ts)?;
+        let mut src = parse_object_filter(ts)?;
+        let ocp = ts.checkpoint();
+        if ts.eat_phrase(&["or", "abilities", "from"])
+            && let Ok(mut src2) = try_parse(ts, parse_object_filter)
+        {
+            src2.is_ability = true;
+            src = ObjectFilter {
+                predicates: vec![crate::v2::ir::FilterPredicate::AnyOf(vec![src, src2])],
+                ..Default::default()
+            };
+        } else {
+            ts.restore(ocp);
+        }
         return Ok(RuleRestrictionKind::CantBeTargetedBy(Box::new(src)));
     }
     if ts.eat_phrase(&["attack", "or", "block"]) {
@@ -601,9 +681,20 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
                 || w.eq_ignore_ascii_case("with")
         }) && let Ok(mut tgt) = try_parse(ts, parse_subject_ref)
         {
+            if let SubjectRef::Compound(ref mut items) = tgt
+                && let Some(SubjectRef::Group(flt)) = items.last_mut()
+                && ts.eat_phrase(&["its", "owner", "controls"])
+            {
+                flt.controller = Some(crate::ast::ControllerRelation::OwnerThatPlayer);
+            }
             let or_cp = ts.checkpoint();
             if ts.eat_word("or") {
-                if let Ok(tgt2) = try_parse(ts, parse_subject_ref) {
+                if let Ok(mut tgt2) = try_parse(ts, parse_subject_ref) {
+                    if let SubjectRef::Group(ref mut flt) = tgt2
+                        && ts.eat_phrase(&["its", "owner", "controls"])
+                    {
+                        flt.controller = Some(crate::ast::ControllerRelation::OwnerThatPlayer);
+                    }
                     tgt = SubjectRef::Compound(vec![tgt, tgt2]);
                 } else {
                     ts.restore(or_cp);
@@ -670,6 +761,22 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
     }
     if ts.eat_phrase(&["be", "cast"]) {
         return Ok(RuleRestrictionKind::CantBeCast);
+    }
+    if ts.eat_any_phrase(&[&["enter", "the", "battlefield"], &["enter"]]) {
+        let mut from_zones = Vec::new();
+        if ts.eat_word("from")
+            && let Ok(z1) = try_parse(ts, crate::v2::filter::parse_zone_ref)
+        {
+            from_zones.push(z1.zone);
+            while ts.eat_any_word(&["or", "and"]) {
+                if let Ok(z2) = try_parse(ts, crate::v2::filter::parse_zone_ref) {
+                    from_zones.push(z2.zone);
+                } else {
+                    break;
+                }
+            }
+        }
+        return Ok(RuleRestrictionKind::CantEnterBattlefield { from_zones });
     }
     Err(ts.err("expected restriction after `can't`"))
 }

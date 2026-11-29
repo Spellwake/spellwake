@@ -3,7 +3,7 @@
 //! Handles evergreen, deciduous, and named MTG keyword abilities plus their typed parameters
 //! (costs, numbers, filters, color masks, and `everything`).
 
-use crate::ast::{CardTypeMask, ColorMask, CompareOp, ControllerRelation, StatKind};
+use crate::ast::{CardTypeMask, ColorMask, CompareOp, ControllerRelation, StatKind, SupertypeMask};
 use crate::v2::cost::parse_cost_list;
 use crate::v2::filter::{parse_object_filter, parse_subject_ref};
 use crate::v2::ir::{
@@ -12,7 +12,7 @@ use crate::v2::ir::{
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
-use crate::vocab::{lookup_card_type, lookup_color};
+use crate::vocab::{lookup_card_type, lookup_color, lookup_supertype};
 
 /// Parse a typed [`KeywordKind`] (multi-word and single-word CR 702 keywords).
 pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
@@ -61,6 +61,30 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
             }
             return Ok(kind);
         }
+    }
+    // Multi-word `<type/supertype> <type>cycling` (`artifact landcycling`, `legendary landcycling`, etc.)
+    {
+        let tc2_cp = ts.checkpoint();
+        if let Some(w1) = ts.peek_word() {
+            let low1 = w1.to_ascii_lowercase();
+            let is_mod = lookup_card_type(&low1).is_some()
+                || (low1 != "basic" && lookup_supertype(&low1).is_some());
+            if is_mod {
+                ts.next_word();
+                if let Some(w2) = ts.peek_word() {
+                    let low2 = w2.to_ascii_lowercase();
+                    if low2.ends_with("cycling")
+                        && low2.len() > "cycling".len()
+                        && parse_typecycling_prefix(&low2[..low2.len() - "cycling".len()], ts.vocab)
+                            .is_some()
+                    {
+                        ts.next_word();
+                        return Ok(KeywordKind::Typecycling);
+                    }
+                }
+            }
+        }
+        ts.restore(tc2_cp);
     }
     // Multi-word landwalk variants (`snow forestwalk`, `snow swampwalk`, `snow landwalk`,
     // `nonbasic landwalk`, `legendary landwalk`, `artifact landwalk`, `basic landwalk`)
@@ -266,7 +290,12 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
         {
             KeywordKind::Offering
         }
-        other if other.ends_with("cycling") && other.len() > "cycling".len() => {
+        other
+            if other.ends_with("cycling")
+                && other.len() > "cycling".len()
+                && parse_typecycling_prefix(&other[..other.len() - "cycling".len()], ts.vocab)
+                    .is_some() =>
+        {
             KeywordKind::Typecycling
         }
         other if other.ends_with("walk") && other.len() > "walk".len() => KeywordKind::Landwalk,
@@ -278,15 +307,204 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
     Ok(kind)
 }
 
+fn parse_typecycling_prefix(
+    prefix: &str,
+    vocab: &crate::vocab::Vocabulary,
+) -> Option<ObjectFilter> {
+    if let Some(ct) = lookup_card_type(prefix) {
+        return Some(ObjectFilter {
+            any_types: ct,
+            ..Default::default()
+        });
+    }
+    if let Some(sub) = vocab.lookup_subtype(prefix) {
+        return Some(ObjectFilter {
+            subtypes: vec![sub.to_string()],
+            ..Default::default()
+        });
+    }
+    None
+}
+
+fn parse_landwalk_prefix(
+    mod_word: Option<&str>,
+    walk_stem: &str,
+    vocab: &crate::vocab::Vocabulary,
+) -> Option<ObjectFilter> {
+    let mut flt = ObjectFilter::default();
+    match walk_stem {
+        "land" => {
+            flt.any_types = CardTypeMask::LAND;
+        }
+        other => {
+            let sub = vocab.lookup_subtype(other)?;
+            flt.subtypes.push(sub.to_string());
+        }
+    }
+    if let Some(m) = mod_word {
+        match m {
+            "nonbasic" => {
+                flt.forbidden_supertypes = flt.forbidden_supertypes.union(SupertypeMask::BASIC);
+            }
+            "basic" => {
+                flt.required_supertypes = flt.required_supertypes.union(SupertypeMask::BASIC);
+            }
+            "legendary" => {
+                flt.required_supertypes = flt.required_supertypes.union(SupertypeMask::LEGENDARY);
+            }
+            "snow" => {
+                flt.required_supertypes = flt.required_supertypes.union(SupertypeMask::SNOW);
+            }
+            "artifact" => {
+                flt.all_types = CardTypeMask::ARTIFACT.union(flt.any_types);
+                flt.any_types = CardTypeMask::EMPTY;
+            }
+            _ => return None,
+        }
+    }
+    Some(flt)
+}
+
 /// Parse a keyword specification including optional typed parameter.
 pub fn parse_keyword_spec(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
+    // Capture multi-word `<type/supertype> <type>cycling <cost>` (e.g. `Artifact landcycling {2}`)
+    // losslessly into `KeywordParam::FilterAndCost`.
+    {
+        let tc2_cp = ts.checkpoint();
+        if let Some(w1) = ts.peek_word() {
+            let low1 = w1.to_ascii_lowercase();
+            let mod_ct = lookup_card_type(&low1);
+            let mod_st = if low1 != "basic" {
+                lookup_supertype(&low1)
+            } else {
+                None
+            };
+            if mod_ct.is_some() || mod_st.is_some() {
+                ts.next_word();
+                if let Some(w2) = ts.peek_word() {
+                    let low2 = w2.to_ascii_lowercase();
+                    if low2.ends_with("cycling")
+                        && low2.len() > "cycling".len()
+                        && let Some(mut flt) = parse_typecycling_prefix(
+                            &low2[..low2.len() - "cycling".len()],
+                            ts.vocab,
+                        )
+                    {
+                        ts.next_word();
+                        if let Some(ct) = mod_ct {
+                            flt.all_types = flt.all_types.union(ct).union(flt.any_types);
+                            flt.any_types = CardTypeMask::EMPTY;
+                        }
+                        if let Some(st) = mod_st {
+                            flt.required_supertypes = flt.required_supertypes.union(st);
+                        }
+                        let _ = ts.eat_em_dash();
+                        let param = opt(ts, parse_cost_list)
+                            .map(|costs| KeywordParam::FilterAndCost(Box::new(flt.clone()), costs))
+                            .or_else(|| Some(KeywordParam::Filter(Box::new(flt))));
+                        return Ok(KeywordSpec {
+                            kind: KeywordKind::Typecycling,
+                            param,
+                        });
+                    }
+                }
+            }
+        }
+        ts.restore(tc2_cp);
+    }
+    // Capture `<type>cycling <cost>` prefix losslessly into `KeywordParam::FilterAndCost`.
+    {
+        let tc_cp = ts.checkpoint();
+        if let Some(w) = ts.peek_word() {
+            let low = w.to_ascii_lowercase();
+            if low.ends_with("cycling")
+                && low.len() > "cycling".len()
+                && let Some(flt) =
+                    parse_typecycling_prefix(&low[..low.len() - "cycling".len()], ts.vocab)
+            {
+                ts.next_word();
+                let _ = ts.eat_em_dash();
+                let param = opt(ts, parse_cost_list)
+                    .map(|costs| KeywordParam::FilterAndCost(Box::new(flt.clone()), costs))
+                    .or_else(|| Some(KeywordParam::Filter(Box::new(flt))));
+                return Ok(KeywordSpec {
+                    kind: KeywordKind::Typecycling,
+                    param,
+                });
+            }
+        }
+        ts.restore(tc_cp);
+    }
+    // Capture typed non-basic landwalk variants (`Desertwalk`, `Nonbasic landwalk`, `Snow forestwalk`,
+    // `Snow swampwalk`, `Snow landwalk`, `Legendary landwalk`, `Artifact landwalk`) losslessly.
+    {
+        let lw_cp = ts.checkpoint();
+        if let Some(w1) = ts.peek_word() {
+            let low1 = w1.to_ascii_lowercase();
+            if matches!(
+                low1.as_str(),
+                "snow" | "nonbasic" | "legendary" | "artifact" | "basic"
+            ) {
+                ts.next_word();
+                if let Some(w2) = ts.peek_word() {
+                    let low2 = w2.to_ascii_lowercase();
+                    if low2.ends_with("walk")
+                        && low2.len() > "walk".len()
+                        && let Some(flt) = parse_landwalk_prefix(
+                            Some(&low1),
+                            &low2[..low2.len() - "walk".len()],
+                            ts.vocab,
+                        )
+                    {
+                        ts.next_word();
+                        return Ok(KeywordSpec {
+                            kind: KeywordKind::Landwalk,
+                            param: Some(KeywordParam::Filter(Box::new(flt))),
+                        });
+                    }
+                }
+            } else if low1.ends_with("walk")
+                && low1.len() > "walk".len()
+                && !matches!(
+                    low1.as_str(),
+                    "plainswalk"
+                        | "islandwalk"
+                        | "swampwalk"
+                        | "mountainwalk"
+                        | "forestwalk"
+                        | "landwalk"
+                )
+                && let Some(flt) =
+                    parse_landwalk_prefix(None, &low1[..low1.len() - "walk".len()], ts.vocab)
+            {
+                ts.next_word();
+                return Ok(KeywordSpec {
+                    kind: KeywordKind::Landwalk,
+                    param: Some(KeywordParam::Filter(Box::new(flt))),
+                });
+            }
+        }
+        ts.restore(lw_cp);
+    }
     let kind = parse_keyword_kind(ts)?;
     let param = match kind {
         KeywordKind::Equip => {
-            // `Equip {2}`, `Equip Soldier {1}`, `Equip legendary creature {2}`
+            // `Equip {2}`, `Equip Soldier {1}`, `Equip legendary creature {2}`, `Equip worthy {1}`
             let _ = ts.eat_em_dash();
             if let Ok(costs) = try_parse(ts, parse_cost_list) {
                 Some(KeywordParam::Cost(costs))
+            } else if ts.eat_word("worthy")
+                && let Ok(costs) = try_parse(ts, parse_cost_list)
+            {
+                // CR `worthy` creature batch: legendary non-Villain creature that's red and/or white.
+                let worthy = ObjectFilter {
+                    any_types: CardTypeMask::CREATURE,
+                    required_supertypes: SupertypeMask::LEGENDARY,
+                    forbidden_subtypes: vec!["Villain".to_string()],
+                    any_colors: ColorMask::RED.union(ColorMask::WHITE),
+                    ..Default::default()
+                };
+                Some(KeywordParam::FilterAndCost(Box::new(worthy), costs))
             } else if let Ok(flt) = try_parse(ts, parse_object_filter)
                 && let Ok(costs) = try_parse(ts, parse_cost_list)
             {
@@ -465,9 +683,26 @@ pub fn parse_keyword_spec(ts: &mut TokenStream<'_>) -> PResult<KeywordSpec> {
             }
         }
         KeywordKind::Craft => {
-            // `Craft with <artifact / a Dinosaur, a Merfolk, a Pirate, and a Vampire> {cost}`
+            // `Craft with [one or more | two | four or more] [<filter>, ...] {cost}`
             if ts.eat_word("with") {
-                let first_flt = opt(ts, parse_object_filter).unwrap_or_default();
+                let count_cp = ts.checkpoint();
+                if ts.next_number(false).is_some() {
+                    let _ = ts.eat_phrase(&["or", "more"]);
+                } else {
+                    ts.restore(count_cp);
+                }
+                let first_flt = if ts.eat_phrase(&["that", "share", "a", "card", "type"]) {
+                    ObjectFilter {
+                        predicates: vec![FilterPredicate::SharesPropertyWith {
+                            property: SharedProperty::CardType,
+                            reference: Box::new(SubjectRef::Each(Box::default())),
+                            negated: false,
+                        }],
+                        ..Default::default()
+                    }
+                } else {
+                    opt(ts, parse_object_filter).unwrap_or_default()
+                };
                 let mut flts = vec![first_flt];
                 loop {
                     let ccp = ts.checkpoint();
@@ -751,10 +986,17 @@ fn parse_from_clause(ts: &mut TokenStream<'_>) -> Option<KeywordParam> {
         if let Some(c) = lookup_color(&w.to_ascii_lowercase()) {
             ts.next_word();
             colors = colors.union(c);
-            let _ = ts.eat_comma();
-            if ts.eat_any_phrase(&[&["and", "from"], &["from"], &["and"]]) {
+            let sep_cp = ts.checkpoint();
+            let had_comma = ts.eat_comma();
+            let had_sep = ts.eat_any_phrase(&[&["and", "from"], &["from"], &["and"]]);
+            if (had_comma || had_sep)
+                && ts
+                    .peek_word()
+                    .is_some_and(|nw| lookup_color(&nw.to_ascii_lowercase()).is_some())
+            {
                 continue;
             }
+            ts.restore(sep_cp);
             break;
         }
         break;
@@ -796,8 +1038,23 @@ fn parse_from_clause(ts: &mut TokenStream<'_>) -> Option<KeywordParam> {
 
 /// Parse a comma/semicolon/`and`/`or`-separated list of keywords (`flying, deathtouch, or hexproof`).
 pub fn parse_keyword_list(ts: &mut TokenStream<'_>) -> PResult<(Vec<KeywordSpec>, bool)> {
-    let first = parse_keyword_spec(ts)?;
-    let mut kws = vec![first];
+    // Special compound keyword: `Modular-Sunburst` (CR 702.43a + 702.44a, Arcbound Wanderer).
+    // Emits `Modular(0)` (dies-transfer trigger only) paired with `Sunburst` (entry counters).
+    let mut kws = Vec::new();
+    let ms_cp = ts.checkpoint();
+    if ts.eat_word("modular") && ts.eat_em_dash() && ts.eat_word("sunburst") {
+        kws.push(KeywordSpec {
+            kind: KeywordKind::Modular,
+            param: Some(KeywordParam::Number(0)),
+        });
+        kws.push(KeywordSpec {
+            kind: KeywordKind::Sunburst,
+            param: None,
+        });
+    } else {
+        ts.restore(ms_cp);
+        kws.push(parse_keyword_spec(ts)?);
+    }
     let mut is_or = false;
     loop {
         let cp = ts.checkpoint();

@@ -167,6 +167,7 @@ fn permanent(
 ) -> Program {
     Program {
         cannot_be_copied: false,
+        any_number_in_deck: false,
         conditional_flash: None,
         activation_cost_reductions: BTreeMap::new(),
         activation_target_cost_reductions: BTreeMap::new(),
@@ -215,6 +216,7 @@ fn permanent(
         flashback_life: 0,
         additional_cast_costs: vec![],
         per_extra_target_cost: None,
+        can_be_commander: false,
         activation_restrictions: Default::default(),
         activation_hybrid_symbols: Default::default(),
         extra_activation_costs: Default::default(),

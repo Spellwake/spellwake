@@ -548,6 +548,12 @@ pub enum PriorActionKind {
     LookedAtScryingThisWay,
     CountersRemovedThisWay,
     LifePaidAsEntered,
+    LifeGainedThisWay,
+    LifeLostThisWay,
+    DifferenceThisWay,
+    DieRollResult,
+    ChosenThisWay,
+    NotChosenThisWay,
     ThatMany,
 }
 
@@ -588,6 +594,8 @@ pub enum FilterPredicate {
     Exclude(Box<SubjectRef>),
     TargetsSubject(Box<SubjectRef>),
     AttackedPlayerThisTurn(PlayerRef),
+    DealtDamageToPlayerThisTurn(PlayerRef),
+    ControlledByDifferentPlayers,
     FromOutsideHand,
     NotOwnedByController,
     NotManaAbility,
@@ -608,6 +616,7 @@ pub enum FilterPredicate {
     Named(String),
     DealtDamageBySelfThisTurn,
     KickedWith(ManaCost),
+    Modal,
     GreatestStat {
         stat: StatKind,
         scope: Box<ObjectFilter>,
@@ -740,6 +749,10 @@ pub enum SubjectRef {
     SelfObject,
     Anaphora(AnaphoraRef),
     AnyTarget,
+    AnyTargetCounted {
+        count: TargetCount,
+        another: bool,
+    },
     TargetPlayer {
         opponent_only: bool,
         count: TargetCount,
@@ -862,6 +875,11 @@ pub enum ValueExpr {
     HighestLifeTotal,
     ConvokedCount,
     VisitedAttractionsThisTurn,
+    DifferenceBetween(Box<ValueExpr>, Box<ValueExpr>),
+    CountPlayersWithCondition {
+        opponents_only: bool,
+        condition: Box<ConditionExpr>,
+    },
     Add(Box<ValueExpr>, Box<ValueExpr>),
     Sub(Box<ValueExpr>, Box<ValueExpr>),
     Mul(Box<ValueExpr>, Box<ValueExpr>),
@@ -931,6 +949,14 @@ pub enum ConditionFlag {
     WasKicked,
     WasCastFromHand,
     YouCastIt,
+    CastDuringYourMainPhase,
+    CastAsInstantOnly,
+    SpellWarpedThisTurn,
+    IsTheirTurn,
+    IsNotTheirTurn,
+    EvidenceWasCollected,
+    ControlledTargetPermanent,
+    CreatureCardPutIntoGraveyardThisTurn,
 }
 
 /// Player-scoped boolean condition predicate.
@@ -959,6 +985,8 @@ pub enum PlayerConditionKind {
     LifeAboveStarting { margin: i32 },
     AttackedWithCount { min_count: u16 },
     AttackedWithTotalPower { min_power: i32 },
+    SurveilledThisTurn,
+    LifeAtMostHalfStarting,
 }
 
 /// Subject-scoped boolean condition predicate.
@@ -1091,6 +1119,14 @@ pub enum ConditionExpr {
         zone: ZoneRef,
         min_count: u16,
     },
+    TopCardMatches {
+        zone: ZoneRef,
+        filter: Box<ObjectFilter>,
+    },
+    LibraryHasAtMost {
+        count: u16,
+    },
+    DealtExcessDamageThisWay,
     ZoneMetric {
         zone: ZoneRef,
         kind: ZoneMetricKind,

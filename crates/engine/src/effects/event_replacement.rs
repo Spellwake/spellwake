@@ -2146,7 +2146,7 @@ impl EffectWindow {
         let after = prev.plus(amount);
         match kind {
             CounterKind::Poison => {
-                self.poison.insert(player, after.clone());
+                self.set_poison_counters(player, after.clone());
             }
             CounterKind::Experience => {
                 self.characteristics

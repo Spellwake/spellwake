@@ -2838,7 +2838,7 @@ impl GameState {
                             .consume_skipped_step(active_player, skipped)?;
                     }
                     if matches!(turn.position().step, Step::EndCombat | Step::PostcombatMain)
-                        && self.execution.take_additional_combat()
+                        && self.execution.take_additional_combat(turn.position().step)
                     {
                         next = next.begin_additional_combat();
                     }
