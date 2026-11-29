@@ -691,17 +691,18 @@ function answer(method: string, url: URL, body: unknown, bearer: string) {
       items: [...lots]
         .sort((a, b) => a.id.localeCompare(b.id))
         .map((lot) => ({
-          ...lot,
+          id: lot.id,
+          seller: null,
+          assetId: lot.assetId,
+          asset: lot.asset,
+          quantity: lot.quantity,
+          remainingQuantity: lot.quantity,
+          totalPrice: lot.totalPrice,
+          feeCoins: "0",
           state: "listed",
-          // Your own lots come with their (empty) participation record.
-          participant: owned
-            ? {
-                buyer: null,
-                paidCoins: null,
-                completedAt: null,
-                settlement: null,
-              }
-            : null,
+          revision: lot.revision,
+          isOwnListing: lot.seller.id === person.accountId,
+          participant: null,
         })),
       nextCursor: null,
     });
@@ -2127,7 +2128,8 @@ try {
   await check(
     "market: a purchase whose answer is lost waits for Check status, which settles that same purchase",
     async () => {
-      await trader2.getByText("Seller: Mira").waitFor();
+      await trader2.getByText("Lightning Bolt").first().waitFor();
+      await trader2.getByText("Seller: Marketplace seller").first().waitFor();
       // The service records no listing time, so Newest is not offered.
       await trader2.getByRole("combobox", { name: "Sort listings" }).click();
       const sorts = await trader2.getByRole("option").allTextContents();

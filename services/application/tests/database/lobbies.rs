@@ -93,7 +93,8 @@ async fn room_creation_is_source_bound_atomic_and_rejects_invalid_configuration(
     let f = lobby(&c).await?;
     let request = Uuid::new_v4();
     let sql = "SELECT app.create_room($1,$2,$3,$4,$5,'public',$6)";
-    let accepted: Value = c
+    // Tier 2 hardening: private/manual rooms cannot enable competitive rewards or ranking.
+    let private_comp_err = c
         .query_one(
             sql,
             &[
@@ -102,6 +103,21 @@ async fn room_creation_is_source_bound_atomic_and_rejects_invalid_configuration(
                 &f.profile,
                 &"collection",
                 &true,
+                &Uuid::new_v4(),
+            ],
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(private_comp_err.code(), Some(&SqlState::CHECK_VIOLATION));
+    let accepted: Value = c
+        .query_one(
+            sql,
+            &[
+                &f.host,
+                &f.format,
+                &f.profile,
+                &"collection",
+                &false,
                 &request,
             ],
         )
@@ -116,7 +132,7 @@ async fn room_creation_is_source_bound_atomic_and_rejects_invalid_configuration(
                 &f.format,
                 &f.profile,
                 &"collection",
-                &true,
+                &false,
                 &request
             ]
         )

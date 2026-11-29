@@ -1,5 +1,5 @@
 //! Session-bound economy bridge over synthetic authority and actual guarded writers.
-use super::{TestResult, connection, pricing::buyer, social::friend};
+use super::{TestResult, connection, pricing::mature_buyer as buyer, social::friend};
 use serde_json::{Value, json};
 use tokio_postgres::{Client, GenericClient};
 use uuid::Uuid;
@@ -75,7 +75,7 @@ async fn coin(client: &Client) -> Result<Uuid, tokio_postgres::Error> {
         .get(0))
 }
 fn trade(peer: Uuid, coin: Uuid) -> Value {
-    json!({"kind":"trade_create","command":{"requestId":Uuid::new_v4(),"recipientId":peer,"give":[{"assetId":coin,"quantity":"100"}],"request":[{"assetId":coin,"quantity":"100"}]}})
+    json!({"kind":"trade_create","command":{"requestId":Uuid::new_v4(),"recipientId":peer,"give":[{"assetId":coin,"quantity":"100"}],"request":[]}})
 }
 fn resource(value: &Value) -> Uuid {
     assert_eq!(value["status"], "success", "{value}");

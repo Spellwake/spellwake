@@ -1,0 +1,922 @@
+//! Live PostgreSQL integration tests for Zero-Upkeep Automation RPCs,
+//! RLS enforcement, AI hidden `system_pool` legality pruning, calendar
+//! materialization, and v5 7-slot (`3 Premier + 2 Supplemental + 2 Deep-Cut`)
+//! proportional approval supply ballots.
+use super::{TestResult, account, connection, game_scope, pricing, set_auth_claims};
+use serde_json::{Value, json};
+use tokio_postgres::error::SqlState;
+use uuid::Uuid;
+
+const HASH: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn automation_sync_leases_single_flight_failure_counters_and_alert_dedup() -> TestResult {
+    let c = connection().await?;
+    let (_, subject) = account(&c).await?;
+
+    // Unprivileged roles cannot execute internal sync RPCs or read sync/alert tables.
+    for role in ["anon", "authenticated"] {
+        c.batch_execute(&format!("SET ROLE {role}")).await?;
+        assert_eq!(
+            c.query_one(
+                "SELECT app.acquire_automation_sync_lease('scryfall_catalog','probe',60)",
+                &[],
+            )
+            .await
+            .unwrap_err()
+            .code(),
+            Some(&SqlState::INSUFFICIENT_PRIVILEGE)
+        );
+        assert_eq!(
+            c.query_one(
+                "SELECT app.record_automation_alert('fp:1','ops','warning','t','{}'::jsonb,NULL,NULL)",
+                &[],
+            )
+            .await
+            .unwrap_err()
+            .code(),
+            Some(&SqlState::INSUFFICIENT_PRIVILEGE)
+        );
+        assert_eq!(
+            c.query("SELECT domain FROM app.automation_sync_state", &[])
+                .await
+                .unwrap_err()
+                .code(),
+            Some(&SqlState::INSUFFICIENT_PRIVILEGE)
+        );
+        assert_eq!(
+            c.query("SELECT fingerprint FROM app.automation_alert_log", &[])
+                .await
+                .unwrap_err()
+                .code(),
+            Some(&SqlState::INSUFFICIENT_PRIVILEGE)
+        );
+        c.batch_execute("RESET ROLE").await?;
+    }
+
+    // Service role acquires single-flight lease cleanly.
+    c.batch_execute("SET ROLE service_role").await?;
+    let domain = "scryfall_catalog";
+    assert!(
+        c.query_one(
+            "SELECT app.acquire_automation_sync_lease($1,'worker-a',300)",
+            &[&domain],
+        )
+        .await?
+        .get::<_, bool>(0)
+    );
+    // Competing worker cannot take an active lease.
+    assert!(
+        !c.query_one(
+            "SELECT app.acquire_automation_sync_lease($1,'worker-b',300)",
+            &[&domain],
+        )
+        .await?
+        .get::<_, bool>(0)
+    );
+
+    // First failure increments consecutive_failures to 1 and releases lease.
+    let fail_1: i32 = c
+        .query_one(
+            "SELECT app.finish_automation_sync_lease($1,'worker-a',false,NULL,NULL,'upstream 503')",
+            &[&domain],
+        )
+        .await?
+        .get(0);
+    assert_eq!(fail_1, 1);
+
+    // Second worker can now acquire, and a second consecutive failure reaches alert threshold (2).
+    assert!(
+        c.query_one(
+            "SELECT app.acquire_automation_sync_lease($1,'worker-b',300)",
+            &[&domain],
+        )
+        .await?
+        .get::<_, bool>(0)
+    );
+    let fail_2: i32 = c
+        .query_one(
+            "SELECT app.finish_automation_sync_lease($1,'worker-b',false,NULL,NULL,'upstream timeout')",
+            &[&domain],
+        )
+        .await?
+        .get(0);
+    assert_eq!(fail_2, 2);
+
+    // Success resets consecutive_failures back to 0 and records ETag.
+    assert!(
+        c.query_one(
+            "SELECT app.acquire_automation_sync_lease($1,'worker-c',300)",
+            &[&domain],
+        )
+        .await?
+        .get::<_, bool>(0)
+    );
+    let reset: i32 = c
+        .query_one(
+            "SELECT app.finish_automation_sync_lease($1,'worker-c',true,'etag-v42','2026-11-29T12:00:00Z',NULL)",
+            &[&domain],
+        )
+        .await?
+        .get(0);
+    assert_eq!(reset, 0);
+
+    // Alert log deduplicates identical fingerprints.
+    let fp = format!("ops-sync-failure:{}", Uuid::new_v4());
+    let first_alert: bool = c
+        .query_one(
+            "SELECT app.record_automation_alert($1,'ops_sync_failure','critical','Scryfall sync failed',$2,42,'resend_abc')",
+            &[&fp, &json!({"domain": domain, "failures": 2})],
+        )
+        .await?
+        .get(0);
+    assert!(first_alert);
+    let duplicate_alert: bool = c
+        .query_one(
+            "SELECT app.record_automation_alert($1,'ops_sync_failure','critical','Scryfall sync failed',$2,42,'resend_abc')",
+            &[&fp, &json!({"domain": domain, "failures": 3})],
+        )
+        .await?
+        .get(0);
+    assert!(!duplicate_alert);
+    c.batch_execute("RESET ROLE").await?;
+
+    // Sanity check authenticated session still cannot inspect automation_sync_state.
+    set_auth_claims(&c, subject).await?;
+    assert!(
+        c.query("SELECT domain FROM app.automation_sync_state", &[])
+            .await
+            .is_err()
+    );
+    c.batch_execute("RESET ROLE").await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn card_sets_release_schedules_and_calendar_horizon_materialize_cleanly() -> TestResult {
+    let c = connection().await?;
+    let (_, subject) = account(&c).await?;
+    let ext_ref = format!("test-set-{}", Uuid::new_v4());
+    let set_id: Uuid = c
+        .query_one(
+            "INSERT INTO app.card_set(external_set_ref,name) VALUES($1,'Test Horizon Set') RETURNING id",
+            &[&ext_ref],
+        )
+        .await?
+        .get(0);
+
+    c.batch_execute("SET ROLE service_role").await?;
+    let updated: i32 = c
+        .query_one(
+            "SELECT app.upsert_card_sets_metadata($1)",
+            &[&json!([
+                {
+                    "externalSetRef": ext_ref,
+                    "code": "ZUP",
+                    "setType": "expansion",
+                    "releasedAt": "2026-12-18",
+                    "keyArtUrl": "https://cards.scryfall.io/art_crop/front/a/b/abcd.jpg",
+                    "iconSvgUrl": "https://svgs.scryfall.io/sets/zup.svg"
+                }
+            ])],
+        )
+        .await?
+        .get(0);
+    assert_eq!(updated, 1);
+
+    // Upsert an automated release schedule with a >120-char set name whose Pre-Prerelease Thursday
+    // falls 3 days from today so `materialize_collection_calendar_horizon(14)` materializes all 3 prerelease kinds.
+    let long_name = format!("Universes Beyond: {} Chronicle", "A".repeat(140));
+    let release_date: String = c
+        .query_one(
+            "SELECT (((clock_timestamp() AT TIME ZONE 'UTC')::date + 11))::text",
+            &[],
+        )
+        .await?
+        .get(0);
+    let expected_pre: String = c
+        .query_one(
+            "SELECT (((clock_timestamp() AT TIME ZONE 'UTC')::date + 3))::text",
+            &[],
+        )
+        .await?
+        .get(0);
+    let set_code = format!(
+        "Z{}",
+        Uuid::new_v4().simple().to_string()[..5].to_uppercase()
+    );
+    let upserted: i32 = c
+        .query_one(
+            "SELECT app.upsert_automated_release_schedules($1)",
+            &[&json!([
+                {
+                    "setCode": set_code,
+                    "setName": long_name,
+                    "setType": "expansion",
+                    "globalReleaseDate": release_date,
+                    "supplyTier": "standard_premier",
+                    "relativeSupplyRatioBps": 10000,
+                    "spoiledCardCount": 260,
+                    "expectedSetSize": 270,
+                    "hasVerifiedCollationSheets": true,
+                    "phase": "pre_prerelease_live"
+                }
+            ])],
+        )
+        .await?
+        .get(0);
+    assert_eq!(upserted, 1);
+    c.batch_execute("RESET ROLE").await?;
+
+    // Verify metadata persisted and `pre_prerelease_at` generated column equals `global_release_date - 8 days 00:00 UTC`.
+    let set_row = c
+        .query_one(
+            "SELECT code,set_type,key_art_url,icon_svg_url FROM app.card_set WHERE id=$1",
+            &[&set_id],
+        )
+        .await?;
+    assert_eq!(set_row.get::<_, Option<String>>(0).as_deref(), Some("ZUP"));
+    assert_eq!(
+        set_row.get::<_, Option<String>>(1).as_deref(),
+        Some("expansion")
+    );
+    assert!(
+        set_row
+            .get::<_, Option<String>>(2)
+            .unwrap()
+            .starts_with("https://")
+    );
+    let pre_day: String = c
+        .query_one(
+            "SELECT to_char(pre_prerelease_at AT TIME ZONE 'UTC','YYYY-MM-DD') FROM app.automated_release_schedule WHERE set_code=$1",
+            &[&set_code],
+        )
+        .await?
+        .get(0);
+    assert_eq!(pre_day, expected_pre);
+
+    // Materialize 14-day calendar horizon (verifying >120-char set name truncates cleanly and Sealed/Draft/2HG prereleases emit).
+    let materialized: i32 = c
+        .query_one(
+            "SELECT app.materialize_collection_calendar_horizon(14)",
+            &[],
+        )
+        .await?
+        .get(0);
+    assert!(
+        materialized >= 3,
+        "expected at least 3 prerelease occurrences, got {materialized}"
+    );
+
+    let prerelease_kinds: Vec<String> = c
+        .query(
+            "SELECT DISTINCT event_kind FROM app.collection_scheduled_occurrence WHERE set_code=$1 ORDER BY event_kind",
+            &[&set_code],
+        )
+        .await?
+        .into_iter()
+        .map(|r| r.get(0))
+        .collect();
+    assert_eq!(
+        prerelease_kinds,
+        vec![
+            "quarterly_prerelease_draft".to_owned(),
+            "quarterly_prerelease_sealed".to_owned(),
+            "quarterly_prerelease_two_headed_giant".to_owned(),
+        ]
+    );
+
+    // Authenticated reader can query `read_collection_event_calendar`; anon is denied.
+    c.batch_execute("SET ROLE anon").await?;
+    assert_eq!(
+        c.query_one("SELECT app.read_collection_event_calendar(NULL,NULL)", &[])
+            .await
+            .unwrap_err()
+            .code(),
+        Some(&SqlState::INSUFFICIENT_PRIVILEGE)
+    );
+    c.batch_execute("RESET ROLE").await?;
+    set_auth_claims(&c, subject).await?;
+    let cal: Value = c
+        .query_one("SELECT app.read_collection_event_calendar(NULL,NULL)", &[])
+        .await?
+        .get(0);
+    assert_eq!(cal["status"], "success", "{cal}");
+    assert!(cal["data"]["occurrences"].as_array().unwrap().len() >= 3);
+    c.batch_execute("RESET ROLE").await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn commander_brackets_and_canlander_manifests_publish_and_read_authenticated() -> TestResult {
+    let c = connection().await?;
+    let (_, subject) = account(&c).await?;
+
+    let digest_v1 = format!(
+        "sha256:{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
+    let digest_v2 = format!(
+        "sha256:{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
+    let combos = json!([{"cards": ["Thassa's Oracle", "Demonic Consultation"], "earlyGame": true}]);
+
+    c.batch_execute("SET ROLE service_role").await?;
+    let id1: Uuid = c
+        .query_one(
+            "SELECT app.publish_commander_bracket_manifest($1,$2,$3,$4,$5,$6,clock_timestamp(),clock_timestamp())",
+            &[
+                &digest_v1,
+                &vec!["Armageddon".to_owned()],
+                &vec!["Time Warp".to_owned()],
+                &vec!["Demonic Tutor".to_owned()],
+                &combos,
+                &40_i32,
+            ],
+        )
+        .await?
+        .get(0);
+    // Re-publishing same digest is idempotent.
+    let id1_replay: Uuid = c
+        .query_one(
+            "SELECT app.publish_commander_bracket_manifest($1,$2,$3,$4,$5,$6,clock_timestamp(),clock_timestamp())",
+            &[
+                &digest_v1,
+                &vec!["Armageddon".to_owned()],
+                &vec!["Time Warp".to_owned()],
+                &vec!["Demonic Tutor".to_owned()],
+                &combos,
+                &40_i32,
+            ],
+        )
+        .await?
+        .get(0);
+    assert_eq!(id1, id1_replay);
+
+    let id2: Uuid = c
+        .query_one(
+            "SELECT app.publish_commander_bracket_manifest($1,$2,$3,$4,$5,$6,clock_timestamp(),clock_timestamp())",
+            &[
+                &digest_v2,
+                &vec!["Armageddon".to_owned(), "Ravages of War".to_owned()],
+                &vec!["Time Warp".to_owned()],
+                &vec!["Demonic Tutor".to_owned(), "Vampiric Tutor".to_owned()],
+                &combos,
+                &45_i32,
+            ],
+        )
+        .await?
+        .get(0);
+    assert_ne!(id1, id2);
+
+    // Record CanLander sync run with a populated legality revision and pointed card.
+    c.batch_execute("RESET ROLE").await?;
+    let cl_fmt: Uuid = c
+        .query_one(
+            "INSERT INTO app.format(key,name) VALUES('canadian-highlander','Canadian Highlander') ON CONFLICT (key) DO UPDATE SET name=EXCLUDED.name RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    let cl_legality: Uuid = c
+        .query_one(
+            "INSERT INTO app.legality_revision(source_ref,effective_at,imported_at) VALUES('fixture:canlander-read',clock_timestamp(),clock_timestamp()) RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    let sol_def: Uuid = c
+        .query_one(
+            "INSERT INTO app.card_definition(oracle_ref,name) VALUES($1,'Sol Ring') RETURNING id",
+            &[&Uuid::new_v4().to_string()],
+        )
+        .await?
+        .get(0);
+    c.execute(
+        "INSERT INTO app.format_card_points(format_id,legality_revision_id,definition_id,points) VALUES($1,$2,$3,4)",
+        &[&cl_fmt, &cl_legality, &sol_def],
+    )
+    .await?;
+    c.batch_execute("SET ROLE service_role").await?;
+    let canlander_digest = format!(
+        "sha256:{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
+    let run_id: Uuid = c
+        .query_one(
+            "SELECT app.record_canlander_sync_run('https://canadianhighlander.ca/points-list/',$1,25,'published',$2)",
+            &[&canlander_digest, &cl_legality],
+        )
+        .await?
+        .get(0);
+    assert_ne!(run_id, Uuid::nil());
+    c.batch_execute("RESET ROLE").await?;
+
+    // Authenticated session reads latest Commander Bracket manifest (v2) and CanLander points cleanly.
+    set_auth_claims(&c, subject).await?;
+    let bracket_resp: Value = c
+        .query_one("SELECT app.read_active_commander_bracket_manifest()", &[])
+        .await?
+        .get(0);
+    assert_eq!(bracket_resp["status"], "success", "{bracket_resp}");
+    assert_eq!(bracket_resp["data"]["manifest"]["sourceDigest"], digest_v2);
+    assert_eq!(bracket_resp["data"]["manifest"]["gameChangerCount"], 45);
+    assert_eq!(
+        bracket_resp["data"]["manifest"]["mldCardNames"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    let canlander_resp: Value = c
+        .query_one("SELECT app.read_active_canlander_points()", &[])
+        .await?
+        .get(0);
+    assert_eq!(canlander_resp["status"], "success", "{canlander_resp}");
+    assert_eq!(
+        canlander_resp["data"]["manifest"]["contentDigest"],
+        canlander_digest
+    );
+    let cl_entries = canlander_resp["data"]["manifest"]["entries"]
+        .as_array()
+        .unwrap();
+    assert!(
+        cl_entries
+            .iter()
+            .any(|e| e["cardName"] == "Sol Ring" && e["points"] == 4),
+        "expected Sol Ring = 4 in {cl_entries:?}"
+    );
+
+    // Anon is denied both read RPCs.
+    c.batch_execute("RESET ROLE; SET ROLE anon").await?;
+    for fn_call in [
+        "SELECT app.read_active_commander_bracket_manifest()",
+        "SELECT app.read_active_canlander_points()",
+    ] {
+        assert_eq!(
+            c.query_one(fn_call, &[]).await.unwrap_err().code(),
+            Some(&SqlState::INSUFFICIENT_PRIVILEGE)
+        );
+    }
+    c.batch_execute("RESET ROLE").await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_decks() -> TestResult
+{
+    let c = connection().await?;
+    let (_, subject) = account(&c).await?;
+
+    // Hidden `ai_system_pool_entry` denies direct access to anon and authenticated.
+    for role in ["anon", "authenticated"] {
+        c.batch_execute(&format!("SET ROLE {role}")).await?;
+        assert_eq!(
+            c.query("SELECT deck_id FROM app.ai_system_pool_entry", &[])
+                .await
+                .unwrap_err()
+                .code(),
+            Some(&SqlState::INSUFFICIENT_PRIVILEGE)
+        );
+        c.batch_execute("RESET ROLE").await?;
+    }
+    set_auth_claims(&c, subject).await?;
+    assert_eq!(
+        c.query("SELECT deck_id FROM app.ai_system_pool_entry", &[])
+            .await
+            .unwrap_err()
+            .code(),
+        Some(&SqlState::INSUFFICIENT_PRIVILEGE)
+    );
+    c.batch_execute("RESET ROLE").await?;
+
+    // Seed formats, cosmetics, set, cards, legality revisions, and 5 system_pool decks.
+    let std_fmt: Uuid = c
+        .query_one(
+            "INSERT INTO app.format(key,name) VALUES('standard','Standard') ON CONFLICT (key) DO UPDATE SET name=EXCLUDED.name RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    let vintage_fmt: Uuid = c
+        .query_one(
+            "INSERT INTO app.format(key,name) VALUES('vintage','Vintage') ON CONFLICT (key) DO UPDATE SET name=EXCLUDED.name RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    let canlander_fmt: Uuid = c
+        .query_one(
+            "INSERT INTO app.format(key,name) VALUES('canadian-highlander','Canadian Highlander') ON CONFLICT (key) DO UPDATE SET name=EXCLUDED.name RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+
+    let mut cosmetics = Vec::with_capacity(3);
+    for kind in ["back", "sleeve", "dice"] {
+        let id: Uuid = c
+            .query_one(
+                "INSERT INTO app.cosmetic(kind,asset_ref,state,is_free) VALUES($1,'fixture:pool','active',true) RETURNING id",
+                &[&kind],
+            )
+            .await?
+            .get(0);
+        cosmetics.push(id);
+    }
+    let set_id: Uuid = c
+        .query_one(
+            "INSERT INTO app.card_set(external_set_ref,name) VALUES($1,'Pool Set') RETURNING id",
+            &[&Uuid::new_v4().to_string()],
+        )
+        .await?
+        .get(0);
+
+    let mut defs = Vec::with_capacity(4);
+    let mut printings = Vec::with_capacity(4);
+    for label in ["LegalCard", "BannedCard", "RestrictedCard", "PointedLotus"] {
+        let def: Uuid = c
+            .query_one(
+                "INSERT INTO app.card_definition(oracle_ref,name) VALUES($1,$2) RETURNING id",
+                &[&Uuid::new_v4().to_string(), &label],
+            )
+            .await?
+            .get(0);
+        let pr: Uuid = c
+            .query_one(
+                "INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish,image_ref) VALUES($1,$2,$3,'rare','nonfoil','fixture') RETURNING id",
+                &[&def, &set_id, &Uuid::new_v4().to_string()],
+            )
+            .await?
+            .get(0);
+        defs.push(def);
+        printings.push(pr);
+    }
+    let (legal_def, banned_def, restricted_def, pointed_def) = (defs[0], defs[1], defs[2], defs[3]);
+    let (legal_pr, banned_pr, restricted_pr, pointed_pr) =
+        (printings[0], printings[1], printings[2], printings[3]);
+
+    let rev_std: Uuid = c
+        .query_one(
+            "INSERT INTO app.legality_revision(source_ref,effective_at,imported_at) VALUES('fixture:std-rev',clock_timestamp(),clock_timestamp()) RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    let rev_empty: Uuid = c
+        .query_one(
+            "INSERT INTO app.legality_revision(source_ref,effective_at,imported_at) VALUES('fixture:empty-rev',clock_timestamp(),clock_timestamp()) RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    c.execute(
+        "INSERT INTO app.card_legality(definition_id,format_id,legality_revision_id,status) VALUES($1,$4,$5,'legal'),($2,$4,$5,'banned'),($3,$4,$5,'restricted')",
+        &[&legal_def, &banned_def, &restricted_def, &std_fmt, &rev_std],
+    )
+    .await?;
+
+    let rev_cl: Uuid = c
+        .query_one(
+            "INSERT INTO app.legality_revision(source_ref,effective_at,imported_at) VALUES('fixture:cl-rev',clock_timestamp(),clock_timestamp()) RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    // Canadian Highlander evaluates base legality against Vintage + 10-point budget.
+    c.execute(
+        "INSERT INTO app.card_legality(definition_id,format_id,legality_revision_id,status) VALUES($1,$3,$4,'legal'),($2,$3,$4,'legal')",
+        &[&legal_def, &pointed_def, &vintage_fmt, &rev_cl],
+    )
+    .await?;
+    c.execute(
+        "INSERT INTO app.format_card_points(format_id,legality_revision_id,definition_id,points) VALUES($1,$2,$3,6)",
+        &[&canlander_fmt, &rev_cl, &pointed_def],
+    )
+    .await?;
+
+    // Seed system_pool decks & ai_system_pool_entry rows.
+    type PoolDeckSpec<'a> = (&'a str, &'a str, Uuid, Uuid, Vec<(Uuid, Uuid, i64)>);
+    let specs: &[PoolDeckSpec<'_>] = &[
+        (
+            "std_legal",
+            "standard",
+            std_fmt,
+            rev_std,
+            vec![(legal_def, legal_pr, 4), (restricted_def, restricted_pr, 1)],
+        ),
+        (
+            "std_banned",
+            "standard",
+            std_fmt,
+            rev_std,
+            vec![(legal_def, legal_pr, 4), (banned_def, banned_pr, 1)],
+        ),
+        (
+            "std_over_restricted",
+            "standard",
+            std_fmt,
+            rev_std,
+            vec![(restricted_def, restricted_pr, 2)],
+        ),
+        (
+            "cl_legal_6pt",
+            "canadian-highlander",
+            canlander_fmt,
+            rev_cl,
+            vec![(legal_def, legal_pr, 1), (pointed_def, pointed_pr, 1)],
+        ),
+        (
+            "cl_over_12pt",
+            "canadian-highlander",
+            canlander_fmt,
+            rev_cl,
+            vec![(pointed_def, pointed_pr, 2)],
+        ),
+    ];
+    let mut entry_ids = Vec::new();
+    for (name, fmt_key, fmt_id, seed_rev, cards) in specs {
+        let deck_id = Uuid::new_v4();
+        let deck_rev = Uuid::new_v4();
+        c.batch_execute("BEGIN").await?;
+        c.execute(
+            "INSERT INTO app.deck(id,source_kind,system_pool_ref,source_manifest_ref,mode,format_id,name,back_id,sleeve_id,dice_id) VALUES($1,'system_pool','pool:'||$1::uuid::text,'manifest:'||$1::uuid::text,'collection',$2,$3,$4,$5,$6)",
+            &[&deck_id, fmt_id, name, &cosmetics[0], &cosmetics[1], &cosmetics[2]],
+        )
+        .await?;
+        c.execute(
+            "INSERT INTO app.deck_revision(id,deck_id,revision_number,created_at) VALUES($1,$2,1,clock_timestamp())",
+            &[&deck_rev, &deck_id],
+        )
+        .await?;
+        for (def_id, pr_id, qty) in cards {
+            c.execute(
+                "INSERT INTO app.deck_entry(revision_id,definition_id,printing_id,section,quantity) VALUES($1,$2,$3,'main',$4::bigint)",
+                &[&deck_rev, def_id, pr_id, qty],
+            )
+            .await?;
+        }
+        c.execute(
+            "UPDATE app.deck_revision SET sealed_at=clock_timestamp() WHERE id=$1",
+            &[&deck_rev],
+        )
+        .await?;
+        c.execute(
+            "UPDATE app.deck SET current_revision_id=$1 WHERE id=$2",
+            &[&deck_rev, &deck_id],
+        )
+        .await?;
+        c.execute(
+            "INSERT INTO app.ai_system_pool_entry(deck_id,format_key,source_provider,source_deck_ref,tier,stage2_verified,active,legality_revision_id) VALUES($1,$2,'mtgjson_precon',$3,'competitive',true,true,$4)",
+            &[&deck_id, fmt_key, &format!("src:{name}:{deck_id}"), seed_rev],
+        )
+        .await?;
+        c.batch_execute("COMMIT").await?;
+        entry_ids.push((*name, deck_id));
+    }
+
+    c.batch_execute("SET ROLE service_role").await?;
+    // Empty legality revision must refuse to prune and return 0 without deactivating legal decks.
+    let pruned_empty: i32 = c
+        .query_one(
+            "SELECT app.prune_illegal_ai_system_pool_decks($1,$2)",
+            &[&std_fmt, &rev_empty],
+        )
+        .await?
+        .get(0);
+    assert_eq!(pruned_empty, 0);
+
+    let pruned_std: i32 = c
+        .query_one(
+            "SELECT app.prune_illegal_ai_system_pool_decks($1,$2)",
+            &[&std_fmt, &rev_std],
+        )
+        .await?
+        .get(0);
+    assert_eq!(
+        pruned_std, 2,
+        "must prune std_banned and std_over_restricted"
+    );
+
+    let pruned_cl: i32 = c
+        .query_one(
+            "SELECT app.prune_illegal_ai_system_pool_decks($1,$2)",
+            &[&canlander_fmt, &rev_cl],
+        )
+        .await?
+        .get(0);
+    assert_eq!(pruned_cl, 1, "must prune cl_over_12pt (2x 6pt > 10)");
+    c.batch_execute("RESET ROLE").await?;
+
+    let expected_active = [
+        ("std_legal", true),
+        ("std_banned", false),
+        ("std_over_restricted", false),
+        ("cl_legal_6pt", true),
+        ("cl_over_12pt", false),
+    ];
+    for ((name, deck_id), (_, want_active)) in entry_ids.iter().zip(expected_active.iter()) {
+        let actual: bool = c
+            .query_one(
+                "SELECT active FROM app.ai_system_pool_entry WHERE deck_id=$1",
+                &[deck_id],
+            )
+            .await?
+            .get(0);
+        assert_eq!(actual, *want_active, "unexpected active state for {name}");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> TestResult {
+    let c = connection().await?;
+
+    // Sweep must succeed even when called on an empty/minimal `app.season` table (IF FOUND guard).
+    let sweep_empty: Value = c
+        .query_one("SELECT app.sweep_quarterly_seasons_and_supply()", &[])
+        .await?
+        .get(0);
+    assert!(sweep_empty.is_object(), "{sweep_empty}");
+
+    // Build a v5 7-slot ballot: 4 premier candidates (3 winners), 3 supplemental (2 winners), 3 deep_cut (2 winners).
+    let slot_kinds = [
+        "premier",
+        "premier",
+        "premier",
+        "premier",
+        "supplemental",
+        "supplemental",
+        "supplemental",
+        "deep_cut",
+        "deep_cut",
+        "deep_cut",
+    ];
+    let mut candidates = Vec::new();
+    let mut sets = Vec::new();
+    for slot_kind in slot_kinds {
+        let p = pricing::product(&c, true).await?;
+        let set_id: Uuid = c
+            .query_one(
+                "SELECT set_id FROM app.booster_product WHERE id=$1",
+                &[&p.product],
+            )
+            .await?
+            .get(0);
+        sets.push(set_id);
+        candidates.push(json!({
+            "setId": set_id,
+            "slotKind": slot_kind,
+            "products": [{
+                "recipeId": p.recipe,
+                "weight": "1",
+                "normalQuantity": "100",
+                "modifierN": "1",
+                "modifierD": "1",
+                "modifierRef": HASH
+            }]
+        }));
+    }
+    let manifest = json!({
+        "version": "supply-ballot-v1",
+        "supplyCoefficient": "70",
+        "sourceRef": HASH,
+        "tieSeed": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "candidates": candidates
+    });
+
+    // Verify `open_supply_ballot` accepts v5 `slotKind` candidates on the upcoming quarter.
+    let upcoming_season: Uuid = c
+        .query_one(
+            "INSERT INTO app.season(year,quarter,start_at,end_at,policy_ref,state) SELECT extract(year FROM start_value)::bigint,extract(quarter FROM start_value)::bigint,start_value AT TIME ZONE 'UTC',(start_value+interval '3 months') AT TIME ZONE 'UTC','fixture:v5-open','planned' FROM (SELECT date_trunc('quarter',clock_timestamp() AT TIME ZONE 'UTC')+interval '3 months' AS start_value) q ON CONFLICT (year,quarter) DO UPDATE SET policy_ref=EXCLUDED.policy_ref RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    let opened: Value = c
+        .query_one(
+            "SELECT app.open_supply_ballot($1,$2)",
+            &[&upcoming_season, &manifest],
+        )
+        .await?
+        .get(0);
+    assert_eq!(opened["status"], "success", "{opened}");
+
+    // Seed a closed historical season (2012 Q1) with an accepted v5 ballot opening receipt so
+    // `finalize_quarterly_supply` runs immediately through `check_quarterly_drop_source`.
+    let season: Uuid = c
+        .query_one(
+            "INSERT INTO app.season(year,quarter,start_at,end_at,policy_ref,state) VALUES(2012,1,'2012-01-01T00:00:00Z','2012-04-01T00:00:00Z','fixture:v5','planned') RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    let open_receipt: Uuid = c
+        .query_one(
+            "INSERT INTO app.command_receipt(principal_key,scope,target_ref,request_ref,payload_hash,state,result_ref,normalized_source) VALUES('supply-season:'||$1::uuid::text,'supply_ballot_open_v1',$1::uuid::text,'initial',app.auth_json_hash($2),'pending','',$2::jsonb||jsonb_build_object('openedAt','2011-10-01T00:00:00.000000Z')) RETURNING id",
+            &[&season, &manifest],
+        )
+        .await?
+        .get(0);
+    c.query_one(
+        "SELECT app.finish_account_command($1,true,jsonb_build_object('resourceId',$2::uuid))",
+        &[&open_receipt, &season],
+    )
+    .await?;
+
+    // Seed 3 distinct voters with completed real games in 2011-11 (prior quarter) -> total_population = 3, quantity = 70.
+    let mut voters = Vec::new();
+    for _ in 0..3 {
+        let f = game_scope::seed(&c).await?;
+        c.execute(
+            "UPDATE app.game SET state='completed' WHERE id=$1",
+            &[&f.game],
+        )
+        .await?;
+        c.execute(
+            "INSERT INTO app.game_participation(game_id,match_seat_id,account_id,own_turns,real_game,reason,completed_at,accepted_revision) VALUES($1,$2,$3,3,true,'fixture:v5-vote','2011-11-15T00:00:00Z',0)",
+            &[&f.game, &f.seat, &f.account],
+        )
+        .await?;
+        voters.push(f.account);
+    }
+
+    // Exercise live `replace_supply_ballot` on the open upcoming season (triggers active), then
+    // seed historical `2012 Q1` ballot rows under replica role since `guard_ballot_history` freezes
+    // past quarters; `finalize_quarterly_supply` below still runs under normal `origin` enforcement.
+    let live_vote: Value = c
+        .query_one(
+            "SELECT app.replace_supply_ballot($1,$2,$3,$4)",
+            &[
+                &voters[0],
+                &upcoming_season,
+                &vec![sets[0]],
+                &Uuid::new_v4(),
+            ],
+        )
+        .await?
+        .get(0);
+    assert_eq!(live_vote["status"], "success", "{live_vote}");
+
+    // Voter 0 approves only sets[0] (weight = 2520/1 = 2520); Voter 1 approves 7 sets (weight = 2520/7 = 360 each).
+    c.batch_execute("BEGIN; SET LOCAL session_replication_role = 'replica';")
+        .await?;
+    c.execute(
+        "INSERT INTO app.set_ballot(season_id,account_id,set_id,revision) VALUES($1,$2,$3,1)",
+        &[&season, &voters[0], &sets[0]],
+    )
+    .await?;
+    for pick in [
+        sets[0], sets[1], sets[2], sets[4], sets[5], sets[7], sets[8],
+    ] {
+        c.execute(
+            "INSERT INTO app.set_ballot(season_id,account_id,set_id,revision) VALUES($1,$2,$3,1)",
+            &[&season, &voters[1], &pick],
+        )
+        .await?;
+    }
+    c.batch_execute("COMMIT").await?;
+
+    let finalized: Value = c
+        .query_one("SELECT app.finalize_quarterly_supply($1)", &[&season])
+        .await?
+        .get(0);
+    assert_eq!(finalized["status"], "success", "{finalized}");
+
+    // Verify exact 7-slot drop committed (`quarterly-real-game-v5`) and `check_quarterly_drop_source` passed at COMMIT!
+    let drops = c
+        .query(
+            "SELECT set_id, quantity::text AS quantity_text, policy_ref FROM app.supply_drop WHERE season_id=$1 ORDER BY quantity DESC, set_id ASC",
+            &[&season],
+        )
+        .await?;
+    assert_eq!(
+        drops.len(),
+        7,
+        "v5 ballot must commit exactly 7 winning sets"
+    );
+    assert!(
+        drops
+            .iter()
+            .all(|r| r.get::<_, String>(2) == "quarterly-real-game-v5")
+    );
+    // sets[0] received 2520 + 360 = 2880 weight, strictly greater than every other winner (360 each).
+    assert_eq!(drops[0].get::<_, Uuid>(0), sets[0]);
+    let top_qty: i64 = drops[0].get::<_, String>(1).parse()?;
+    let second_qty: i64 = drops[1].get::<_, String>(1).parse()?;
+    assert!(
+        top_qty > second_qty,
+        "1/m proportional weighting must allocate strictly more supply to sets[0] ({top_qty} vs {second_qty})"
+    );
+    Ok(())
+}

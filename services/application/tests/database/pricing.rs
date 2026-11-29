@@ -134,6 +134,14 @@ pub(super) async fn buyer(
     buyer_with_age(client, 0).await
 }
 
+pub(super) async fn mature_buyer(
+    client: &Client,
+) -> Result<(Uuid, Uuid), Box<dyn std::error::Error + Send + Sync>> {
+    let (actor, subject) = buyer_with_age(client, 8 * 86400).await?;
+    super::mature_account(client, actor).await?;
+    Ok((actor, subject))
+}
+
 pub(super) async fn buyer_with_age(
     client: &Client,
     age_seconds: i64,
@@ -264,10 +272,12 @@ async fn sequential_pack_purchase_is_atomic_source_unique_and_stale_quotes_fail(
     changed["total"] = json!("1");
     assert!(buy(&client, actor, &changed, request).await.is_err());
     let terminal = quote(&client, product.recipe, 2).await?;
-    assert_eq!(terminal["total"], "3250");
+    // Smooth v2 curve (W=4, N=4): r=2 -> 1500, r=1 -> ceil(1000*(21*16 - 66*4 + 100)/(6*16)) = 1792 -> total 3292.
+    assert_eq!(terminal["total"], "3292");
     resource(buy(&client, actor, &terminal, Uuid::new_v4()).await?);
     let sold_out = quote(&client, product.recipe, 1).await?;
-    assert_eq!(sold_out["unitPrice"], "2000");
+    // Smooth v2 peak at r=0 is 3.5x base price (3500 coins).
+    assert_eq!(sold_out["unitPrice"], "3500");
     assert_eq!(sold_out["purpose"], "valuation_only");
     assert!(sold_out["total"].is_null());
     assert_eq!(

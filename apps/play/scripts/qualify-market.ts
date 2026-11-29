@@ -306,16 +306,18 @@ await withPlayE2eRuntime(
             items: [...lots]
               .sort((a, b) => a.id.localeCompare(b.id))
               .map((lot) => ({
-                ...lot,
+                id: lot.id,
+                seller: null,
+                assetId: lot.assetId,
+                asset: lot.asset,
+                quantity: lot.quantity,
+                remainingQuantity: lot.quantity,
+                totalPrice: lot.totalPrice,
+                feeCoins: "0",
                 state: "listed",
-                participant: owned
-                  ? {
-                      buyer: null,
-                      paidCoins: null,
-                      completedAt: null,
-                      settlement: null,
-                    }
-                  : null,
+                revision: lot.revision,
+                isOwnListing: lot.seller.id === ACCOUNT,
+                participant: null,
               })),
             nextCursor: null,
           });
@@ -438,7 +440,8 @@ await withPlayE2eRuntime(
       async () => {
         await withMarketScenario({}, async ({ page, sent, setFault }) => {
           await page.goto(`${runtime.origin}/market/listings`);
-          await page.getByText("Seller: Mira").waitFor();
+          await page.getByText("Lightning Bolt").first().waitFor();
+          await page.getByText("Seller: Marketplace seller").first().waitFor();
           const before = sent("/v1/economy/commands").length;
           setFault({ loseNext: true, holdDisposition: true });
           await page.getByRole("button", { name: "Buy", exact: true }).click();
@@ -469,7 +472,8 @@ await withPlayE2eRuntime(
       async () => {
         await withMarketScenario({}, async ({ page }) => {
           await page.goto(`${runtime.origin}/market/listings`);
-          await page.getByText("Seller: Mira").waitFor();
+          await page.getByText("Lightning Bolt").first().waitFor();
+          await page.getByText("Seller: Marketplace seller").first().waitFor();
           await page.getByRole("button", { name: "Create listing" }).click();
           const create = page.getByRole("dialog", { name: "Create listing" });
           await create.locator("label:has(input[type=radio])").first().click();

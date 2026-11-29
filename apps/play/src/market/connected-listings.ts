@@ -234,11 +234,14 @@ export function useConnectedListings(): ListingsSource {
             total: exact(record.totalPrice),
             totalText: record.totalPrice,
             seller: {
-              id: record.seller.id,
-              name:
-                record.seller.id === accountId ? "You" : record.seller.username,
+              id:
+                record.seller?.id ??
+                (record.isOwnListing ? (accountId ?? "self") : "anonymous"),
+              name: record.isOwnListing
+                ? "You"
+                : (record.seller?.username ?? "Marketplace seller"),
             },
-            isMine: record.seller.id === accountId,
+            isMine: record.isOwnListing,
             listedAt: null,
           },
         ];

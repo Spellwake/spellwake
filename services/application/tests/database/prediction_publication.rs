@@ -2,7 +2,7 @@
 use super::{
     TestResult, connection,
     prediction_commands::execute_for_actor,
-    pricing::{buyer, product},
+    pricing::{mature_buyer as buyer, product},
     set_auth_claims,
 };
 use serde_json::{Value, json};
