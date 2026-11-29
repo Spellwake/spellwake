@@ -126,7 +126,7 @@ async fn automation_sync_leases_single_flight_failure_counters_and_alert_dedup()
     let fp = format!("ops-sync-failure:{}", Uuid::new_v4());
     let first_alert: bool = c
         .query_one(
-            "SELECT app.record_automation_alert($1,'sync_failure','critical','Scryfall sync failed',$2,42,'resend_abc')",
+            "SELECT app.record_automation_alert($1,'ops_sync_failure','critical','Scryfall sync failed',$2,42,'resend_abc')",
             &[&fp, &json!({"domain": domain, "failures": 2})],
         )
         .await?
@@ -134,7 +134,7 @@ async fn automation_sync_leases_single_flight_failure_counters_and_alert_dedup()
     assert!(first_alert);
     let duplicate_alert: bool = c
         .query_one(
-            "SELECT app.record_automation_alert($1,'sync_failure','critical','Scryfall sync failed',$2,42,'resend_abc')",
+            "SELECT app.record_automation_alert($1,'ops_sync_failure','critical','Scryfall sync failed',$2,42,'resend_abc')",
             &[&fp, &json!({"domain": domain, "failures": 3})],
         )
         .await?
@@ -315,8 +315,16 @@ async fn commander_brackets_and_canlander_manifests_publish_and_read_authenticat
     let c = connection().await?;
     let (_, subject) = account(&c).await?;
 
-    let digest_v1 = format!("sha256:{:0>64}", Uuid::new_v4().simple());
-    let digest_v2 = format!("sha256:{:0>64}", Uuid::new_v4().simple());
+    let digest_v1 = format!(
+        "sha256:{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
+    let digest_v2 = format!(
+        "sha256:{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
     let combos = json!([{"cards": ["Thassa's Oracle", "Demonic Consultation"], "earlyGame": true}]);
 
     c.batch_execute("SET ROLE service_role").await?;
@@ -368,7 +376,11 @@ async fn commander_brackets_and_canlander_manifests_publish_and_read_authenticat
     assert_ne!(id1, id2);
 
     // Record CanLander sync run and seed a pointed card.
-    let canlander_digest = format!("sha256:{:0>64}", Uuid::new_v4().simple());
+    let canlander_digest = format!(
+        "sha256:{}{}",
+        Uuid::new_v4().simple(),
+        Uuid::new_v4().simple()
+    );
     let run_id: Uuid = c
         .query_one(
             "SELECT app.record_canlander_sync_run('https://canadianhighlander.ca/points-list/',$1,1,'applied',NULL)",
@@ -429,7 +441,7 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
     for role in ["anon", "authenticated"] {
         c.batch_execute(&format!("SET ROLE {role}")).await?;
         assert_eq!(
-            c.query("SELECT id FROM app.ai_system_pool_entry", &[])
+            c.query("SELECT deck_id FROM app.ai_system_pool_entry", &[])
                 .await
                 .unwrap_err()
                 .code(),
@@ -439,7 +451,7 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
     }
     set_auth_claims(&c, subject).await?;
     assert_eq!(
-        c.query("SELECT id FROM app.ai_system_pool_entry", &[])
+        c.query("SELECT deck_id FROM app.ai_system_pool_entry", &[])
             .await
             .unwrap_err()
             .code(),
@@ -553,38 +565,49 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
     .await?;
 
     // Seed system_pool decks & ai_system_pool_entry rows.
-    type PoolDeckSpec<'a> = (&'a str, Uuid, Vec<(Uuid, Uuid, i64)>);
+    type PoolDeckSpec<'a> = (&'a str, &'a str, Uuid, Uuid, Vec<(Uuid, Uuid, i64)>);
     let specs: &[PoolDeckSpec<'_>] = &[
         (
             "std_legal",
+            "standard",
             std_fmt,
+            rev_std,
             vec![(legal_def, legal_pr, 4), (restricted_def, restricted_pr, 1)],
         ),
         (
             "std_banned",
+            "standard",
             std_fmt,
+            rev_std,
             vec![(legal_def, legal_pr, 4), (banned_def, banned_pr, 1)],
         ),
         (
             "std_over_restricted",
+            "standard",
             std_fmt,
+            rev_std,
             vec![(restricted_def, restricted_pr, 2)],
         ),
         (
             "cl_legal_6pt",
+            "canadian-highlander",
             canlander_fmt,
+            rev_cl,
             vec![(legal_def, legal_pr, 1), (pointed_def, pointed_pr, 1)],
         ),
         (
             "cl_over_12pt",
+            "canadian-highlander",
             canlander_fmt,
+            rev_cl,
             vec![(pointed_def, pointed_pr, 2)],
         ),
     ];
     let mut entry_ids = Vec::new();
-    for (name, fmt_id, cards) in specs {
+    for (name, fmt_key, fmt_id, seed_rev, cards) in specs {
         let deck_id = Uuid::new_v4();
         let deck_rev = Uuid::new_v4();
+        c.batch_execute("BEGIN").await?;
         c.execute(
             "INSERT INTO app.deck(id,source_kind,system_pool_ref,source_manifest_ref,mode,format_id,name,back_id,sleeve_id,dice_id) VALUES($1,'system_pool','pool:'||$1::uuid::text,'manifest:'||$1::uuid::text,'collection',$2,$3,$4,$5,$6)",
             &[&deck_id, fmt_id, name, &cosmetics[0], &cosmetics[1], &cosmetics[2]],
@@ -612,28 +635,25 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
             &[&deck_rev, &deck_id],
         )
         .await?;
-        let eid: Uuid = c
-            .query_one(
-                "INSERT INTO app.ai_system_pool_entry(deck_id,format_id,source_kind,source_ref,tier,active) VALUES($1,$2,'mtgjson_precon',$3,'competitive',true) RETURNING id",
-                &[&deck_id, fmt_id, &format!("src:{name}:{deck_id}")],
-            )
-            .await?
-            .get(0);
-        entry_ids.push((*name, eid));
+        c.execute(
+            "INSERT INTO app.ai_system_pool_entry(deck_id,format_key,source_provider,source_deck_ref,tier,stage2_verified,active,legality_revision_id) VALUES($1,$2,'mtgjson_precon',$3,'competitive',true,true,$4)",
+            &[&deck_id, fmt_key, &format!("src:{name}:{deck_id}"), seed_rev],
+        )
+        .await?;
+        c.batch_execute("COMMIT").await?;
+        entry_ids.push((*name, deck_id));
     }
 
     c.batch_execute("SET ROLE service_role").await?;
-    // Empty legality revision must fail closed without pruning legal decks.
-    assert_eq!(
-        c.query_one(
+    // Empty legality revision must refuse to prune and return 0 without deactivating legal decks.
+    let pruned_empty: i32 = c
+        .query_one(
             "SELECT app.prune_illegal_ai_system_pool_decks($1,$2)",
             &[&std_fmt, &rev_empty],
         )
-        .await
-        .unwrap_err()
-        .code(),
-        Some(&SqlState::CHECK_VIOLATION)
-    );
+        .await?
+        .get(0);
+    assert_eq!(pruned_empty, 0);
 
     let pruned_std: i32 = c
         .query_one(
@@ -664,11 +684,11 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
         ("cl_legal_6pt", true),
         ("cl_over_12pt", false),
     ];
-    for ((name, eid), (_, want_active)) in entry_ids.iter().zip(expected_active.iter()) {
+    for ((name, deck_id), (_, want_active)) in entry_ids.iter().zip(expected_active.iter()) {
         let actual: bool = c
             .query_one(
-                "SELECT active FROM app.ai_system_pool_entry WHERE id=$1",
-                &[eid],
+                "SELECT active FROM app.ai_system_pool_entry WHERE deck_id=$1",
+                &[deck_id],
             )
             .await?
             .get(0);

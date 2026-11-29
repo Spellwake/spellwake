@@ -290,12 +290,25 @@ async fn seed_auth_authority(
 /// human opponents (each with a committed `match_result` so no open obligations linger) so
 /// `app.account_trade_restricted(actor)` evaluates to `false`.
 async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
-    client
-        .execute(
-            "UPDATE app.account SET created_at = least(created_at, clock_timestamp() - interval '8 days') WHERE id = $1",
+    let needs_age: bool = client
+        .query_one(
+            "SELECT created_at > clock_timestamp() - interval '7 days 1 hour' FROM app.account WHERE id = $1",
             &[&actor],
         )
-        .await?;
+        .await?
+        .get(0);
+    if needs_age {
+        client
+            .batch_execute("BEGIN; SET LOCAL session_replication_role = 'replica';")
+            .await?;
+        client
+            .execute(
+                "UPDATE app.account SET created_at = clock_timestamp() - interval '8 days' WHERE id = $1",
+                &[&actor],
+            )
+            .await?;
+        client.batch_execute("COMMIT").await?;
+    }
     let format: Uuid = client
         .query_one(
             "INSERT INTO app.format(key, name) VALUES($1, 'Maturity Fixture Format') RETURNING id",
@@ -365,17 +378,11 @@ async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
         .get(0);
     let actor_rev: Uuid = client
         .query_one(
-            "INSERT INTO app.deck_revision(deck_id, revision_number, created_at) VALUES($1, 1, clock_timestamp()) RETURNING id",
+            "INSERT INTO app.deck_revision(deck_id, revision_number, created_at, sealed_at) VALUES($1, 1, clock_timestamp(), clock_timestamp()) RETURNING id",
             &[&actor_deck],
         )
         .await?
         .get(0);
-    client
-        .execute(
-            "UPDATE app.deck_revision SET sealed_at = clock_timestamp() WHERE id = $1",
-            &[&actor_rev],
-        )
-        .await?;
     for idx in 0..10_i32 {
         let (opp, _) = account(client).await?;
         let opp_deck: Uuid = client
@@ -387,17 +394,11 @@ async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
             .get(0);
         let opp_rev: Uuid = client
             .query_one(
-                "INSERT INTO app.deck_revision(deck_id, revision_number, created_at) VALUES($1, 1, clock_timestamp()) RETURNING id",
+                "INSERT INTO app.deck_revision(deck_id, revision_number, created_at, sealed_at) VALUES($1, 1, clock_timestamp(), clock_timestamp()) RETURNING id",
                 &[&opp_deck],
             )
             .await?
             .get(0);
-        client
-            .execute(
-                "UPDATE app.deck_revision SET sealed_at = clock_timestamp() WHERE id = $1",
-                &[&opp_rev],
-            )
-            .await?;
         let a_alt = queue_intent_integrity::alternatives(profile, actor_rev, "duel", "0");
         let b_alt = queue_intent_integrity::alternatives(profile, opp_rev, "duel", "0");
         let a_entry: Uuid = queue_intent_integrity::enqueue(client, actor, &a_alt, Uuid::new_v4())
@@ -604,7 +605,7 @@ async fn schema_permissions_and_exact_owned_quantities() -> TestResult {
     let client = connection().await?;
     let counts = client.query_one("SELECT (SELECT count(*) FROM pg_tables WHERE schemaname='app')::bigint,(SELECT count(*) FROM pg_views WHERE schemaname='app')::bigint", &[]).await?;
     assert_eq!(counts.get::<_, i64>(0), APPLICATION_TABLE_COUNT);
-    assert_eq!(counts.get::<_, i64>(1), 10);
+    assert_eq!(counts.get::<_, i64>(1), 12);
     let (owner, subject, asset) = fixture(&client).await?;
     let (_, other_subject) = account(&client).await?;
     client.batch_execute("SET ROLE authenticated").await?;

@@ -37,7 +37,8 @@ pub(super) async fn room_with_capacity(
     competitive: bool,
     capacity: i64,
 ) -> FixtureResult<Room> {
-    let f = admission_integrity::fixture_with_capacity(c, "collection", true, 0, capacity).await?;
+    let mut f =
+        admission_integrity::fixture_with_capacity(c, "collection", true, 0, capacity).await?;
     let meta = c
         .query_one(
             "SELECT format_id,legality_revision_id FROM app.match WHERE id=$1",
@@ -85,11 +86,14 @@ pub(super) async fn room_with_capacity(
                 }
             ]
         });
-        c.execute(
-            "UPDATE app.table_profile_revision SET matchmaking_config=$1 WHERE id=$2",
-            &[&mm_config, &f.profile],
-        )
-        .await?;
+        let mm_profile: Uuid = c
+            .query_one(
+                "INSERT INTO app.table_profile_revision(key,revision_ref,rules_ref,minimum_seats,seat_capacity,admission_qualification_ref,matchmaking_config) SELECT $1,revision_ref,rules_ref,minimum_seats,seat_capacity,admission_qualification_ref,$2 FROM app.table_profile_revision WHERE id=$3 RETURNING id",
+                &[&Uuid::new_v4().to_string(), &mm_config, &f.profile],
+            )
+            .await?
+            .get(0);
+        f.profile = mm_profile;
         let a_alt = super::queue_intent_integrity::alternatives(f.profile, f.revision, "duel", "0");
         let b_alt = super::queue_intent_integrity::alternatives(f.profile, revision, "duel", "0");
         let a_enq: Value = c

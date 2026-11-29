@@ -23,7 +23,7 @@ async fn all_application_relations_deny_raw_mutation_and_personal_recreation() -
             .iter()
             .filter(|row| row.get::<_, String>(2) == "v")
             .count(),
-        10
+        12
     );
     for role in [
         "anon",

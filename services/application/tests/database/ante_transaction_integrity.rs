@@ -39,8 +39,8 @@ async fn reserve_match_with_maturity(
             .get(0);
         let legality: Uuid = c
             .query_one(
-                "SELECT legality_revision_id FROM app.match WHERE id=$1",
-                &[&src.match_id],
+                "INSERT INTO app.legality_revision(source_ref, effective_at, imported_at) VALUES('fixture:ai-ante-legality', clock_timestamp(), clock_timestamp()) RETURNING id",
+                &[],
             )
             .await?
             .get(0);
@@ -56,6 +56,7 @@ async fn reserve_match_with_maturity(
         .await?;
         let pool_deck = Uuid::new_v4();
         let pool_rev = Uuid::new_v4();
+        c.batch_execute("BEGIN").await?;
         c.execute(
             "INSERT INTO app.deck(id, source_kind, system_pool_ref, source_manifest_ref, mode, format_id, name, back_id, sleeve_id, dice_id) SELECT $1, 'system_pool', 'fixture:ai-ante:' || $1::uuid::text, 'fixture:ai-ante-manifest:' || $1::uuid::text, d.mode, $3, 'AI Ante Pool Deck', d.back_id, d.sleeve_id, d.dice_id FROM app.deck d JOIN app.deck_revision r ON r.deck_id=d.id WHERE r.id=$2",
             &[&pool_deck, &src.revision, &std_fmt],
@@ -81,6 +82,7 @@ async fn reserve_match_with_maturity(
             &[&pool_rev, &pool_deck],
         )
         .await?;
+        c.batch_execute("COMMIT").await?;
         let created: Value = c
             .query_one(
                 "SELECT app.create_room($1, $2, $3, 'collection', false, 'public', $4)",
