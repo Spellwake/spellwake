@@ -375,7 +375,35 @@ async fn commander_brackets_and_canlander_manifests_publish_and_read_authenticat
         .get(0);
     assert_ne!(id1, id2);
 
-    // Record CanLander sync run and seed a pointed card.
+    // Record CanLander sync run with a populated legality revision and pointed card.
+    c.batch_execute("RESET ROLE").await?;
+    let cl_fmt: Uuid = c
+        .query_one(
+            "INSERT INTO app.format(key,name) VALUES('canadian-highlander','Canadian Highlander') ON CONFLICT (key) DO UPDATE SET name=EXCLUDED.name RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    let cl_legality: Uuid = c
+        .query_one(
+            "INSERT INTO app.legality_revision(source_ref,effective_at,imported_at) VALUES('fixture:canlander-read',clock_timestamp(),clock_timestamp()) RETURNING id",
+            &[],
+        )
+        .await?
+        .get(0);
+    let sol_def: Uuid = c
+        .query_one(
+            "INSERT INTO app.card_definition(oracle_ref,name) VALUES($1,'Sol Ring') RETURNING id",
+            &[&Uuid::new_v4().to_string()],
+        )
+        .await?
+        .get(0);
+    c.execute(
+        "INSERT INTO app.format_card_points(format_id,legality_revision_id,definition_id,points) VALUES($1,$2,$3,4)",
+        &[&cl_fmt, &cl_legality, &sol_def],
+    )
+    .await?;
+    c.batch_execute("SET ROLE service_role").await?;
     let canlander_digest = format!(
         "sha256:{}{}",
         Uuid::new_v4().simple(),
@@ -383,8 +411,8 @@ async fn commander_brackets_and_canlander_manifests_publish_and_read_authenticat
     );
     let run_id: Uuid = c
         .query_one(
-            "SELECT app.record_canlander_sync_run('https://canadianhighlander.ca/points-list/',$1,25,'published',NULL)",
-            &[&canlander_digest],
+            "SELECT app.record_canlander_sync_run('https://canadianhighlander.ca/points-list/',$1,25,'published',$2)",
+            &[&canlander_digest, &cl_legality],
         )
         .await?
         .get(0);
@@ -398,10 +426,10 @@ async fn commander_brackets_and_canlander_manifests_publish_and_read_authenticat
         .await?
         .get(0);
     assert_eq!(bracket_resp["status"], "success", "{bracket_resp}");
-    assert_eq!(bracket_resp["data"]["sourceDigest"], digest_v2);
-    assert_eq!(bracket_resp["data"]["gameChangerCount"], 45);
+    assert_eq!(bracket_resp["data"]["manifest"]["sourceDigest"], digest_v2);
+    assert_eq!(bracket_resp["data"]["manifest"]["gameChangerCount"], 45);
     assert_eq!(
-        bracket_resp["data"]["mldCardNames"]
+        bracket_resp["data"]["manifest"]["mldCardNames"]
             .as_array()
             .unwrap()
             .len(),
@@ -413,7 +441,19 @@ async fn commander_brackets_and_canlander_manifests_publish_and_read_authenticat
         .await?
         .get(0);
     assert_eq!(canlander_resp["status"], "success", "{canlander_resp}");
-    assert_eq!(canlander_resp["data"]["contentDigest"], canlander_digest);
+    assert_eq!(
+        canlander_resp["data"]["manifest"]["contentDigest"],
+        canlander_digest
+    );
+    let cl_entries = canlander_resp["data"]["manifest"]["entries"]
+        .as_array()
+        .unwrap();
+    assert!(
+        cl_entries
+            .iter()
+            .any(|e| e["cardName"] == "Sol Ring" && e["points"] == 4),
+        "expected Sol Ring = 4 in {cl_entries:?}"
+    );
 
     // Anon is denied both read RPCs.
     c.batch_execute("RESET ROLE; SET ROLE anon").await?;

@@ -468,18 +468,30 @@ async fn mature_account(client: &Client, actor: Uuid) -> TestResult {
             .await?;
         let seat_a: Uuid = client
             .query_one(
-                "INSERT INTO app.match_seat(match_id, account_id, seat_index, controller_kind, source_revision_id, deck_snapshot_ref, deck_accepted_at) VALUES($1, $2, 0, 'human', $3, 'fixture:mature-snapshot', clock_timestamp()) RETURNING id",
-                &[&match_id, &actor, &actor_rev],
+                "INSERT INTO app.match_seat(match_id, account_id, seat_index, controller_kind) VALUES($1, $2, 0, 'human') RETURNING id",
+                &[&match_id, &actor],
             )
             .await?
             .get(0);
         let seat_b: Uuid = client
             .query_one(
-                "INSERT INTO app.match_seat(match_id, account_id, seat_index, controller_kind, source_revision_id, deck_snapshot_ref, deck_accepted_at) VALUES($1, $2, 1, 'human', $3, 'fixture:mature-snapshot', clock_timestamp()) RETURNING id",
-                &[&match_id, &opp, &opp_rev],
+                "INSERT INTO app.match_seat(match_id, account_id, seat_index, controller_kind) VALUES($1, $2, 1, 'human') RETURNING id",
+                &[&match_id, &opp],
             )
             .await?
             .get(0);
+        client
+            .execute(
+                "UPDATE app.match_seat SET source_revision_id = $2, deck_snapshot_ref = 'fixture:mature-snapshot', deck_accepted_at = clock_timestamp() WHERE id = $1",
+                &[&seat_a, &actor_rev],
+            )
+            .await?;
+        client
+            .execute(
+                "UPDATE app.match_seat SET source_revision_id = $2, deck_snapshot_ref = 'fixture:mature-snapshot', deck_accepted_at = clock_timestamp() WHERE id = $1",
+                &[&seat_b, &opp_rev],
+            )
+            .await?;
         let mut last_game_result = Uuid::nil();
         let mut game_ids = Vec::with_capacity(games as usize);
         let mut game_results = Vec::with_capacity(games as usize);
