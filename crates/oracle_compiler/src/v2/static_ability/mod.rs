@@ -160,9 +160,12 @@ fn parse_activation_cost_modifier_static(
     }
     ts.restore(cp);
 
-    // 2. `~'s equip ability costs {M} less/more to activate [if it targets <flt>]`
+    // 2. `~'s equip ability costs / equip abilities cost {M} less/more to activate [if it targets <flt>]`
     if ts.eat_tilde()
-        && ts.eat_phrase(&["'s", "equip", "ability", "costs"])
+        && ts.eat_any_phrase(&[
+            &["'s", "equip", "ability", "costs"],
+            &["'s", "equip", "abilities", "cost"],
+        ])
         && let Some(delta) = ts.eat_mana_cost()
     {
         let less = if ts.eat_phrase(&["less", "to", "activate"]) {
@@ -684,12 +687,61 @@ fn try_trailing_unless(
     }
 }
 
+fn bind_active_player_anaphora(st: &mut StaticAbility) {
+    match st {
+        StaticAbility::ZoneCastPermission { player, filter, .. } => {
+            if *player == PlayerRef::ThatPlayer {
+                *player = PlayerRef::ActivePlayer;
+            }
+            if let Some(f) = filter
+                && f.controller == Some(crate::ast::ControllerRelation::ThatPlayer)
+            {
+                f.controller = Some(crate::ast::ControllerRelation::ActivePlayer);
+            }
+        }
+        StaticAbility::FilterRule { filter, .. } => {
+            if filter.controller == Some(crate::ast::ControllerRelation::ThatPlayer) {
+                filter.controller = Some(crate::ast::ControllerRelation::ActivePlayer);
+            }
+        }
+        StaticAbility::PlayerRestriction { player, .. }
+        | StaticAbility::VisibilityRule { player, .. }
+        | StaticAbility::AdditionalLandPlayStatic { player, .. } => {
+            if *player == PlayerRef::ThatPlayer {
+                *player = PlayerRef::ActivePlayer;
+            }
+        }
+        StaticAbility::Compound(parts) => {
+            for p in parts {
+                bind_active_player_anaphora(p);
+            }
+        }
+        StaticAbility::Conditional { inner, .. } | StaticAbility::BindVariable { inner, .. } => {
+            bind_active_player_anaphora(inner);
+        }
+        _ => {}
+    }
+}
+
 pub fn parse_static_ability(ts: &mut TokenStream<'_>) -> PResult<StaticAbility> {
+    let mut during_each_players_turn = false;
+    let mut st = parse_static_ability_inner(ts, &mut during_each_players_turn)?;
+    if during_each_players_turn {
+        bind_active_player_anaphora(&mut st);
+    }
+    Ok(st)
+}
+
+fn parse_static_ability_inner(
+    ts: &mut TokenStream<'_>,
+    during_each_players_turn: &mut bool,
+) -> PResult<StaticAbility> {
     // Optional leading (possibly stacked!) `During your turn, `, `As long as <condition>, `, or `If <condition>, `
     let mut condition: Option<ConditionExpr> = None;
     loop {
         let lcp = ts.checkpoint();
         if ts.eat_phrase(&["during", "each", "player's", "turn"]) && ts.eat_comma() {
+            *during_each_players_turn = true;
             continue;
         }
         ts.restore(lcp);
@@ -1287,6 +1339,7 @@ fn lookup_cost_formula_keyword(word: &str) -> Option<crate::v2::ir::KeywordKind>
         "harmonize" => Some(KeywordKind::Harmonize),
         "sneak" => Some(KeywordKind::Sneak),
         "warp" => Some(KeywordKind::Warp),
+        "embalm" => Some(KeywordKind::Embalm),
         _ => None,
     }
 }

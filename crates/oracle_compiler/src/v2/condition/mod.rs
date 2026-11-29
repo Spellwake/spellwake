@@ -137,7 +137,7 @@ pub fn parse_condition(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
     let mut cond = parse_condition_atom(ts)?;
     loop {
         let cp = ts.checkpoint();
-        let _ = ts.eat_comma();
+        let had_comma = ts.eat_comma();
         if ts.eat_word("and") {
             let _ = ts.eat_word("if");
             if let Ok(rhs) = try_parse(ts, parse_condition_atom) {
@@ -182,6 +182,33 @@ pub fn parse_condition(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
             }
             ts.restore(cp);
             break;
+        }
+        // 3+-way Oxford comma-separated `and` conjunction: `A, B[, ...], and C`
+        if had_comma {
+            let mut mids = Vec::new();
+            let mut final_rhs = None;
+            while let Ok(mid) = try_parse(ts, parse_condition_atom) {
+                if !ts.eat_comma() {
+                    break;
+                }
+                mids.push(mid);
+                if ts.eat_word("and") {
+                    let _ = ts.eat_word("if");
+                    if let Ok(last) = try_parse(ts, parse_condition_atom)
+                        && at_cond_boundary(ts)
+                    {
+                        final_rhs = Some(last);
+                    }
+                    break;
+                }
+            }
+            if let Some(last) = final_rhs {
+                for mid in mids {
+                    cond = ConditionExpr::And(Box::new(cond), Box::new(mid));
+                }
+                cond = ConditionExpr::And(Box::new(cond), Box::new(last));
+                continue;
+            }
         }
         ts.restore(cp);
         break;
@@ -561,6 +588,15 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
     }
     {
         let pcp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "player", "hasn't", "played", "the", "card"])
+            && at_cond_boundary(ts)
+        {
+            return Ok(ConditionExpr::SubjectCheck {
+                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::ThatCard)),
+                kind: SubjectConditionKind::RemainsExiled,
+            });
+        }
+        ts.restore(pcp);
         if ts.eat_word("you")
             && ts.eat_any_word(&["haven't", "didn't"])
             && ts.eat_any_word(&["cast", "played"])
@@ -1492,6 +1528,80 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         }
         ts.restore(ecp);
     }
+    // `they didn't put the card on top of their library`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["they", "didn't", "put"],
+            &["they", "don't", "put"],
+            &["that", "player", "didn't", "put"],
+        ]) && ts.eat_any_phrase(&[&["the", "card"], &["that", "card"], &["it"]])
+            && let Ok((dest, mods)) = try_parse(ts, crate::v2::filter::parse_zone_dest)
+            && mods == crate::v2::ir::EntryModifiers::default()
+            && dest.zone == ZoneKind::Library
+            && dest.library_position == Some(crate::v2::ir::LibraryPosition::Top)
+            && dest.library_order.is_none()
+            && dest.under_control.is_none()
+        {
+            return Ok(ConditionExpr::EventCheck(EventCheckKind::DidntPutInZone(
+                ZoneKind::Library,
+            )));
+        }
+        ts.restore(cp);
+    }
+    // `you own <flt> in <z1>, [in <z2>, ...] and (in <zN> | on the battlefield)`
+    {
+        let hcp = ts.checkpoint();
+        if ts.eat_phrase(&["you", "own"])
+            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+            && flt.zones.len() >= 2
+        {
+            let mut zones = std::mem::take(&mut flt.zones);
+            let tail_cp = ts.checkpoint();
+            let _ = ts.eat_comma();
+            if ts.eat_word("and") {
+                if ts.eat_phrase(&["on", "the", "battlefield"]) {
+                    zones.push(ZoneRef {
+                        zone: ZoneKind::Battlefield,
+                        owner: ZoneOwner::Any,
+                    });
+                } else if ts.eat_word("in")
+                    && let Ok(z) = try_parse(ts, parse_zone_ref)
+                {
+                    zones.push(z);
+                } else {
+                    ts.restore(tail_cp);
+                }
+            } else {
+                ts.restore(tail_cp);
+            }
+            flt.owner = Some(ControllerRelation::OwnerYou);
+            let mut iter = zones.into_iter().map(|mut z| {
+                if z.zone == ZoneKind::Exile && z.owner == ZoneOwner::Default {
+                    z.owner = ZoneOwner::Any;
+                }
+                let mut branch_flt = flt.clone();
+                if z.zone == ZoneKind::Battlefield {
+                    z.owner = ZoneOwner::Any;
+                    branch_flt.any_card = false;
+                    branch_flt.any_permanent = true;
+                    branch_flt.token = Some(false);
+                }
+                ConditionExpr::ZoneHasCount {
+                    filter: Box::new(branch_flt),
+                    zone: z,
+                    min_count: 1,
+                }
+            });
+            if let Some(first) = iter.next() {
+                let combined = iter.fold(first, |acc, item| {
+                    ConditionExpr::And(Box::new(acc), Box::new(item))
+                });
+                return Ok(combined);
+            }
+        }
+        ts.restore(hcp);
+    }
     // `you don't/didn't put (it | them | that card | the card | the revealed card | a card) <zone_dest> [this way]`
     {
         let cp = ts.checkpoint();
@@ -2108,11 +2218,13 @@ fn parse_condition_atom(ts: &mut TokenStream<'_>) -> PResult<ConditionExpr> {
         }
         ts.restore(ocp);
     }
-    // `an opponent drew <N> or more cards this turn`
+    // `an opponent (has drawn | drew) <N> or more cards this turn`
     {
         let dcp = ts.checkpoint();
-        if ts.eat_phrase(&["an", "opponent", "drew"])
-            && let Some(n) = ts.next_number(false)
+        if ts.eat_any_phrase(&[
+            &["an", "opponent", "has", "drawn"],
+            &["an", "opponent", "drew"],
+        ]) && let Some(n) = ts.next_number(false)
             && ts.eat_phrase(&["or", "more", "cards", "this", "turn"])
         {
             return Ok(ConditionExpr::PlayerTurnEvent {

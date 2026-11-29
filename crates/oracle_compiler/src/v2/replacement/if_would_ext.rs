@@ -535,6 +535,30 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                     }
                 }
                 if !except_first_draw_step {
+                    // `instead (that player skips | they skip | you skip) that draw and <effs>` (`Plagiarize`)
+                    let sk_cp = ts.checkpoint();
+                    if ts.eat_word("instead")
+                        && (ts.eat_any_phrase(&[
+                            &["that", "player", "skips", "that", "draw", "and"],
+                            &["they", "skip", "that", "draw", "and"],
+                        ]) || (player == PlayerRef::You
+                            && ts.eat_phrase(&["you", "skip", "that", "draw", "and"])))
+                        && let Some(instead) = parse_effect_sentences_commit(ts)
+                        && !instead.is_empty()
+                    {
+                        return Ok(wrap_while_cond(
+                            while_cond,
+                            Replacement::EventInstead {
+                                event: TriggerEvent::PlayerAction {
+                                    player,
+                                    action: PlayerTriggerKind::CardDrawn,
+                                },
+                                instead,
+                            },
+                        ));
+                    }
+                    ts.restore(sk_cp);
+
                     // Mandatory skip draw (`that player skips that draw instead`, `skip that draw instead`)
                     let s_cp = ts.checkpoint();
                     let skipped = ts.eat_any_phrase(&[
@@ -1425,6 +1449,86 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                         });
                     }
                 }
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // 1g13. `If a spell or ability you control would counter a spell, instead exile that spell and you may play that card without paying its mana cost.` (`Guile`)
+    {
+        let cp = ts.checkpoint();
+        let counter_player = if ts.eat_phrase(&["a", "spell", "or", "ability"]) {
+            if ts.eat_phrase(&["you", "control"]) {
+                Some(PlayerRef::You)
+            } else if ts.eat_phrase(&["an", "opponent", "controls"]) {
+                Some(PlayerRef::AnyOpponent)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(player) = counter_player
+            && ts.eat_phrase(&["would", "counter", "a", "spell"])
+            && ts.eat_comma()
+            && ts.eat_word("instead")
+            && ts.eat_word("exile")
+            && let Ok(exile_subj) = try_parse(ts, parse_subject_ref)
+            && ts.eat_word("and")
+            && let Ok(play_actor) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && ts.eat_word("may")
+        {
+            let cast_only = if ts.eat_word("cast") {
+                Some(true)
+            } else if ts.eat_word("play") {
+                Some(false)
+            } else {
+                None
+            };
+            if let Some(cast_only) = cast_only
+                && let Ok(card_subj) = try_parse(ts, parse_subject_ref)
+                && ts.eat_phrase(&["without", "paying", "its", "mana", "cost"])
+                && eat_period_eof(ts)
+            {
+                return Ok(Replacement::EventInstead {
+                    event: TriggerEvent::PlayerAction {
+                        player,
+                        action: PlayerTriggerKind::CountersSpell,
+                    },
+                    instead: vec![
+                        crate::v2::ir::Effect::ZoneOp {
+                            actor: player,
+                            op: crate::v2::ir::ZoneOpKind::Exile {
+                                face_down: false,
+                                counters: None,
+                            },
+                            subject: exile_subj,
+                            from: Vec::new(),
+                            to: Some(crate::v2::ir::ZoneDest {
+                                zone: crate::v2::ir::ZoneKind::Exile,
+                                owner: crate::v2::ir::ZoneOwner::Default,
+                                library_position: None,
+                                library_order: None,
+                                under_control: None,
+                            }),
+                            modifiers: crate::v2::ir::EntryModifiers::default(),
+                            except: None,
+                            count: None,
+                        },
+                        crate::v2::ir::Effect::Optional {
+                            actor: play_actor,
+                            body: vec![crate::v2::ir::Effect::MutatePlayer {
+                                player: play_actor,
+                                mutation: crate::v2::ir::PlayerMutation::GrantPlayPermission {
+                                    cast_only,
+                                    subject: Box::new(card_subj),
+                                    free: true,
+                                },
+                                duration: crate::v2::ir::Duration::Instant,
+                            }],
+                        },
+                    ],
+                });
             }
         }
         ts.restore(cp);

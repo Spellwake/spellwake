@@ -823,6 +823,42 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
         ts.restore(cp);
     }
 
+    // 0b3. `You may look at an additional <N> cards each time you surveil.` (`Enhanced Surveillance`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["you", "may", "look", "at", "an", "additional"])
+            && let Some(n) = ts.next_number(false)
+            && n >= 1
+            && ts.eat_any_word(&["cards", "card"])
+            && ts.eat_phrase(&["each", "time", "you", "surveil"])
+            && eat_period_eof(ts)
+        {
+            return Ok(Replacement::EventInstead {
+                event: TriggerEvent::PlayerAction {
+                    player: PlayerRef::You,
+                    action: PlayerTriggerKind::Surveil,
+                },
+                instead: vec![crate::v2::ir::Effect::Optional {
+                    actor: PlayerRef::You,
+                    body: vec![crate::v2::ir::Effect::MutatePlayer {
+                        player: PlayerRef::You,
+                        mutation: crate::v2::ir::PlayerMutation::ScaledAction {
+                            kind: crate::v2::ir::ScaledPlayerAction::Surveil,
+                            amount: ValueExpr::Add(
+                                Box::new(ValueExpr::PriorActionCount(
+                                    crate::v2::ir::PriorActionKind::ThatMany,
+                                )),
+                                Box::new(ValueExpr::Const(n)),
+                            ),
+                        },
+                        duration: crate::v2::ir::Duration::Instant,
+                    }],
+                }],
+            });
+        }
+        ts.restore(cp);
+    }
+
     // 0c. `[All] damage that would ...`
     {
         let cp = ts.checkpoint();

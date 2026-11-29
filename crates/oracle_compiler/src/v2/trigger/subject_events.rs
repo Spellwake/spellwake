@@ -1070,11 +1070,14 @@ pub(super) fn parse_subject_trigger_verb(
                 if ts.eat_word("by") {
                     if ts.eat_phrase(&["a", "single", "source"]) {
                         Some(SubjectRef::Group(Box::default()))
-                    } else if let Ok(src) = try_parse(ts, parse_subject_ref) {
-                        Some(src)
                     } else {
-                        ts.restore(bcp);
-                        None
+                        let _ = ts.eat_phrase(&["one", "or", "more"]);
+                        if let Ok(src) = try_parse(ts, parse_subject_ref) {
+                            Some(src)
+                        } else {
+                            ts.restore(bcp);
+                            None
+                        }
                     }
                 } else {
                     None

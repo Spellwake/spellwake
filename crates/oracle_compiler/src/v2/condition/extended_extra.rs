@@ -1220,20 +1220,61 @@ fn parse_die_roll_condition(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
         let _ = ts.eat_any_word(&["a", "an"]);
         true
     });
-    if matched_head && let Some(n) = ts.next_number(false) {
-        let op = if ts.eat_any_phrase(&[&["or", "higher"], &["or", "greater"], &["or", "more"]]) {
-            CompareOp::Ge
-        } else if ts.eat_any_phrase(&[&["or", "lower"], &["or", "less"], &["or", "fewer"]]) {
-            CompareOp::Le
+    if matched_head {
+        if let Some(n) = ts.next_number(false) {
+            let op = if ts.eat_any_phrase(&[&["or", "higher"], &["or", "greater"], &["or", "more"]])
+            {
+                CompareOp::Ge
+            } else if ts.eat_any_phrase(&[&["or", "lower"], &["or", "less"], &["or", "fewer"]]) {
+                CompareOp::Le
+            } else {
+                CompareOp::Eq
+            };
+            if at_cond_boundary(ts) {
+                return Some(cmp_cond(
+                    ValueExpr::PriorActionCount(PriorActionKind::DieRollResult),
+                    op,
+                    ValueExpr::Const(n),
+                ));
+            }
         } else {
-            CompareOp::Eq
-        };
-        if at_cond_boundary(ts) {
-            return Some(cmp_cond(
-                ValueExpr::PriorActionCount(PriorActionKind::DieRollResult),
-                op,
-                ValueExpr::Const(n),
-            ));
+            let cmp_op = if ts.eat_phrase(&["equal", "to", "or", "greater", "than"]) {
+                Some(CompareOp::Ge)
+            } else if ts.eat_phrase(&["equal", "to", "or", "less", "than"]) {
+                Some(CompareOp::Le)
+            } else if ts.eat_phrase(&["greater", "than"]) {
+                Some(CompareOp::Gt)
+            } else if ts.eat_phrase(&["less", "than"]) {
+                Some(CompareOp::Lt)
+            } else if ts.eat_phrase(&["equal", "to"]) {
+                Some(CompareOp::Eq)
+            } else {
+                None
+            };
+            if let Some(op) = cmp_op {
+                let rhs_cp = ts.checkpoint();
+                let rhs = if ts.eat_tilde() && {
+                    let _ = ts.eat_word("'s");
+                    ts.eat_phrase(&["mana", "value"])
+                } {
+                    Some(ValueExpr::ObjectStat {
+                        subject: Box::new(SubjectRef::SelfObject),
+                        stat: StatKind::ManaValue,
+                    })
+                } else {
+                    ts.restore(rhs_cp);
+                    try_parse(ts, crate::v2::value::parse_value_expr).ok()
+                };
+                if let Some(rhs) = rhs
+                    && at_cond_boundary(ts)
+                {
+                    return Some(cmp_cond(
+                        ValueExpr::PriorActionCount(PriorActionKind::DieRollResult),
+                        op,
+                        rhs,
+                    ));
+                }
+            }
         }
     }
     ts.restore(cp);

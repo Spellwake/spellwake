@@ -74,7 +74,7 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
         .split('\n')
         .map(strip_reminder)
         .filter(|l| !l.is_empty())
-        .map(|l| normalize_self(&l, face.name, face.type_line))
+        .map(|l| normalize_self_v2(&l, face.name, face.type_line, vocab))
         .collect();
 
     let mut pending_spell_bind_x: Option<(ValueExpr, String)> = None;
@@ -321,6 +321,9 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
             || low_line.contains("~ costs ")
             || low_line.starts_with("this spell can't be countered")
             || low_line.starts_with("~ can't be countered")
+            || low_line.starts_with("~ is all colors")
+            || low_line.starts_with("this spell is all colors")
+            || low_line.contains("from your opening hand")
             || low_line.contains("as though it had flash")
             || low_line.contains("rather than pay")
             || (low_line.starts_with("if ") && low_line.contains("without paying its mana cost")))
@@ -602,7 +605,10 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
         // 6. Triggered ability (`When/Whenever/At ..., <body>`, including inline modals, reflexive modals, and Haunt triggers on spells)
         if is_trigger_line(line) {
             if is_spell {
-                if let Ok(ab) = parse_triggered_line(line, vocab) {
+                if !low_line.starts_with("when you next ")
+                    && !low_line.starts_with("when you cast your next ")
+                    && let Ok(ab) = parse_triggered_line(line, vocab)
+                {
                     out.abilities.push(ab);
                     i += 1;
                     continue;
@@ -752,6 +758,14 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                 && let Some(expr) = parse_standalone_x_is_expr(line, vocab)
             {
                 pending_spell_bind_x = Some((expr, line.to_string()));
+                i += 1;
+                continue;
+            }
+            if crate::v2::clause::try_expand_do_all_of_the_above_str(
+                &mut out.spell_effects,
+                line,
+                vocab,
+            ) {
                 i += 1;
                 continue;
             }
@@ -1968,16 +1982,34 @@ fn zone_cast_trigger_events(st: &StaticAbility) -> Option<Vec<TriggerEvent>> {
                     | CastPermissionMode::OncePerTurn { .. }
             ) || filter.as_ref().is_some_and(|f| f.any_spell);
             if allows_lands {
+                let land_filter = if allows_spells {
+                    let mut f = filter.clone().unwrap_or_default();
+                    if f.any_types.is_empty() && f.all_types.is_empty() {
+                        f.any_types = CardTypeMask::LAND;
+                    }
+                    Some(f)
+                } else {
+                    filter.clone()
+                };
                 evs.push(TriggerEvent::PlayerObjectEvent {
                     player: *player,
                     kind: PlayerObjectTriggerKind::CardPlayed,
-                    filter: filter.clone(),
+                    filter: land_filter,
                 });
             }
             if allows_spells || evs.is_empty() {
+                let spell_filter = if allows_lands {
+                    let mut f = filter.clone().unwrap_or_default();
+                    if f.any_types.is_empty() && f.all_types.is_empty() {
+                        f.any_spell = true;
+                    }
+                    Some(f)
+                } else {
+                    filter.clone()
+                };
                 evs.push(TriggerEvent::SpellCast {
                     caster: *player,
-                    spell: filter.clone(),
+                    spell: spell_filter,
                     from_outside_hand,
                 });
             }
@@ -1986,6 +2018,9 @@ fn zone_cast_trigger_events(st: &StaticAbility) -> Option<Vec<TriggerEvent>> {
         StaticAbility::Compound(parts) => {
             let mut evs = Vec::new();
             for p in parts {
+                if matches!(p, StaticAbility::FilterRule { .. }) {
+                    continue;
+                }
                 evs.extend(zone_cast_trigger_events(p)?);
             }
             (!evs.is_empty()).then_some(evs)
@@ -2033,7 +2068,7 @@ fn is_when_you_do_prefix(toks: &[crate::v2::lexer::Token<'_>]) -> bool {
         return false;
     }
     matches!(&toks[0].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("when"))
-        && matches!(&toks[1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("you"))
+        && matches!(&toks[1].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("you") || w.eq_ignore_ascii_case("they"))
         && matches!(&toks[2].kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("do"))
         && matches!(&toks[3].kind, TokenKind::Comma)
 }
@@ -2657,4 +2692,189 @@ fn parse_triggered_line(line: &str, vocab: &Vocabulary) -> Result<Ability, Vec<P
     }
     let body = parse_effect_body_str(body_str, vocab)?;
     Ok(Ability::Triggered { trigger, body })
+}
+
+/// Self-reference normalization for `v2` that preserves subtype/planeswalker-type
+/// occurrences in subtype positions and ends `named <CardName>` spans at `": "`.
+fn normalize_self_v2(text: &str, face_name: &str, type_line: &str, vocab: &Vocabulary) -> String {
+    if !face_name.is_empty() && !face_name.contains(':') {
+        let low = text.to_ascii_lowercase();
+        if low.contains("named ") && text.contains(": ") {
+            let mut out = String::with_capacity(text.len());
+            let mut start = 0usize;
+            let bytes = text.as_bytes();
+            let mut idx = 0usize;
+            while idx + 1 < bytes.len() {
+                if bytes[idx] == b':'
+                    && bytes[idx + 1] == b' '
+                    && low[start..idx].contains("named ")
+                {
+                    out.push_str(&normalize_self_segment(
+                        &text[start..idx],
+                        face_name,
+                        type_line,
+                        vocab,
+                    ));
+                    out.push_str(": ");
+                    start = idx + 2;
+                    idx += 2;
+                    continue;
+                }
+                idx += 1;
+            }
+            if start > 0 {
+                out.push_str(&normalize_self_segment(
+                    &text[start..],
+                    face_name,
+                    type_line,
+                    vocab,
+                ));
+                return out;
+            }
+        }
+    }
+    normalize_self_segment(text, face_name, type_line, vocab)
+}
+
+fn normalize_self_segment(
+    text: &str,
+    face_name: &str,
+    type_line: &str,
+    vocab: &Vocabulary,
+) -> String {
+    let candidates = collect_self_subtype_candidates(face_name, type_line, vocab);
+    if candidates.is_empty() {
+        return normalize_self(text, face_name, type_line);
+    }
+    let bytes = text.as_bytes();
+    let is_word_char = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut protected: Vec<(usize, usize)> = Vec::new();
+    for cand in &candidates {
+        let mut search = 0usize;
+        while let Some(rel) = text[search..].find(cand) {
+            let start = search + rel;
+            let end = start + cand.len();
+            let left_ok = start == 0 || !is_word_char(bytes[start - 1]);
+            let right_ok = end == bytes.len() || !is_word_char(bytes[end]);
+            let is_part_of_full_name = *cand != face_name && text[start..].starts_with(face_name);
+            let overlaps = protected.iter().any(|&(s, e)| start < e && end > s);
+            if left_ok
+                && right_ok
+                && !is_part_of_full_name
+                && !overlaps
+                && is_subtype_preceded(&text[..start], vocab)
+            {
+                protected.push((start, end));
+            }
+            search = end;
+        }
+    }
+    if protected.is_empty() {
+        return normalize_self(text, face_name, type_line);
+    }
+    protected.sort_unstable_by_key(|&(s, _)| s);
+    let mut masked = String::with_capacity(text.len() + protected.len() * 6);
+    let mut placeholders: Vec<(String, &str)> = Vec::with_capacity(protected.len());
+    let mut cursor = 0usize;
+    for (idx, (s, e)) in protected.into_iter().enumerate() {
+        masked.push_str(&text[cursor..s]);
+        let ph = format!("\u{E000}{idx}\u{E001}");
+        masked.push_str(&ph);
+        placeholders.push((ph, &text[s..e]));
+        cursor = e;
+    }
+    masked.push_str(&text[cursor..]);
+    let mut normalized = normalize_self(&masked, face_name, type_line);
+    for (ph, orig) in placeholders {
+        normalized = normalized.replace(&ph, orig);
+    }
+    normalized
+}
+
+fn collect_self_subtype_candidates<'a>(
+    face_name: &'a str,
+    type_line: &str,
+    vocab: &Vocabulary,
+) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let mut push_if_subtype = |cand: &'a str| {
+        let trimmed = cand.trim();
+        if trimmed.len() >= 2
+            && vocab
+                .lookup_subtype(&trimmed.to_ascii_lowercase())
+                .is_some()
+            && !out.contains(&trimmed)
+        {
+            out.push(trimmed);
+        }
+    };
+    push_if_subtype(face_name);
+    if let Some((short, _)) = face_name.split_once(',') {
+        push_if_subtype(short);
+    } else if type_line.contains("Legendary") {
+        let earliest = [" of ", " the ", " the,", " and ", " and the "]
+            .into_iter()
+            .filter_map(|delim| face_name.find(delim).map(|pos| (pos, &face_name[..pos])))
+            .min_by_key(|(pos, _)| *pos);
+        if let Some((_, short)) = earliest {
+            push_if_subtype(short);
+        } else if (type_line.contains("Creature") || type_line.contains("Planeswalker"))
+            && let Some((first, rest)) = face_name.split_once(' ')
+            && !rest.is_empty()
+            && first.len() >= 4
+        {
+            push_if_subtype(first);
+        }
+        if let Some((prefix, _)) = face_name.rsplit_once(' ') {
+            push_if_subtype(prefix);
+        }
+    } else if let Some((short, _)) = face_name.split_once(" and the ") {
+        push_if_subtype(short);
+    }
+    out.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    out
+}
+
+fn is_subtype_preceded(before: &str, vocab: &Vocabulary) -> bool {
+    if !before
+        .as_bytes()
+        .last()
+        .is_some_and(u8::is_ascii_whitespace)
+    {
+        return false;
+    }
+    let trimmed = before.trim_end();
+    let start = trimmed
+        .bytes()
+        .rposition(|b| !(b.is_ascii_alphabetic() || b == b'-' || b == b'\''))
+        .map_or(0, |i| i + 1);
+    let prev = &trimmed[start..];
+    if prev.is_empty() {
+        return false;
+    }
+    let low = prev.to_ascii_lowercase();
+    matches!(
+        low.as_str(),
+        "a" | "an"
+            | "each"
+            | "other"
+            | "another"
+            | "every"
+            | "all"
+            | "empower"
+            | "named"
+            | "attacking"
+            | "blocking"
+            | "tapped"
+            | "untapped"
+            | "target"
+            | "nontoken"
+            | "token"
+            | "colorless"
+            | "multicolored"
+            | "monocolored"
+    ) || lookup_color(&low).is_some()
+        || crate::vocab::lookup_supertype(&low).is_some()
+        || crate::vocab::lookup_card_type(&low).is_some()
+        || vocab.lookup_subtype(&low).is_some()
 }

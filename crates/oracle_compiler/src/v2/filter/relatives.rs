@@ -487,6 +487,8 @@ pub(super) fn try_parse_extended_post_modifier(
             && !ts.peek_phrase(&["the", "cards"])
             && !ts.peek_phrase(&["cards", "revealed"])
             && !ts.peek_phrase(&["cards", "exiled"])
+            && !ts.peek_phrase(&["cards", "you", "own", "outside", "the", "game"])
+            && !ts.peek_phrase(&["cards", "outside", "the", "game"])
             && !ts.peek_phrase(&["them"])
             && let Ok(src_flt) = try_parse(ts, parse_object_filter)
         {
@@ -645,13 +647,47 @@ pub(super) fn try_parse_extended_post_modifier(
         ts.restore(wcp);
     }
 
-    // 6-7. Extended `[and] with` / `that's` / `that` clauses
+    // 6-7. Extended `[and] with` / `and has/have <stat> <cmp>` / `which has/have the same name as ...` / `that's` / `that` clauses
     {
         let aw_cp = ts.checkpoint();
         if ts.eat_phrase(&["and", "with"]) && try_parse_extended_with_body(ts, flt)? {
             return Ok(true);
         }
         ts.restore(aw_cp);
+    }
+    {
+        let ah_cp = ts.checkpoint();
+        if ts.eat_word("and")
+            && ts.eat_any_word(&["has", "have"])
+            && let Some(stat) = parse_single_stat_kind(ts)
+            && let Ok((op, val)) = try_parse(ts, parse_stat_comparison)
+        {
+            push_stat_bound(flt, stat, op, val);
+            return Ok(true);
+        }
+        ts.restore(ah_cp);
+    }
+    {
+        let wcp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["which", "have", "the", "same", "name", "as"],
+            &["which", "has", "the", "same", "name", "as"],
+        ]) {
+            if ts.eat_phrase(&["the", "chosen", "land"]) {
+                push_shares_property(
+                    flt,
+                    SharedProperty::Name,
+                    SubjectRef::Anaphora(AnaphoraRef::ThatLand),
+                    false,
+                );
+                return Ok(true);
+            }
+            if let Ok(ref_subj) = try_parse(ts, parse_subject_ref) {
+                push_shares_property(flt, SharedProperty::Name, ref_subj, false);
+                return Ok(true);
+            }
+        }
+        ts.restore(wcp);
     }
     type RelParser = fn(&mut TokenStream<'_>, &mut ObjectFilter) -> PResult<bool>;
     const REL_DISPATCH: &[(&str, RelParser)] = &[
@@ -1367,6 +1403,11 @@ fn try_parse_thats_predicate(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -
         }
         if let Some(w) = ts.peek_word() {
             let low = w.to_ascii_lowercase();
+            if let Some(st) = crate::vocab::lookup_supertype(&low) {
+                ts.next_word();
+                flt.forbidden_supertypes = flt.forbidden_supertypes.union(st);
+                return Ok(true);
+            }
             if let Some(ct) = lookup_card_type(&low) {
                 ts.next_word();
                 flt.forbidden_types = flt.forbidden_types.union(ct);
@@ -1503,6 +1544,13 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         }
         if ts.eat_any_phrase(&[&["a", "token"], &["tokens"]]) {
             flt.token = Some(false);
+            return Ok(true);
+        }
+        if let Some(w) = ts.peek_word()
+            && let Some(st) = crate::vocab::lookup_supertype(&w.to_ascii_lowercase())
+        {
+            ts.next_word();
+            flt.forbidden_supertypes = flt.forbidden_supertypes.union(st);
             return Ok(true);
         }
         if ts.eat_phrase(&["all", "colors"]) {

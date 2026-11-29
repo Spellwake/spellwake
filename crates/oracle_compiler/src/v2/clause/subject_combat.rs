@@ -260,12 +260,20 @@ pub(super) fn parse_subject_cant(
             };
             let acp = ts.checkpoint();
             let _ = ts.eat_comma();
-            if ts.eat_word("and")
-                && let Ok(more) = try_parse(ts, parse_subject_verb_frame)
+            if ts.eat_phrase(&["and", "can't"])
+                && let Ok(more) = try_parse(ts, |s| parse_subject_cant(s, subject.clone()))
             {
                 out.extend(more);
             } else {
                 ts.restore(acp);
+                let _ = ts.eat_comma();
+                if ts.eat_word("and")
+                    && let Ok(more) = try_parse(ts, parse_subject_verb_frame)
+                {
+                    out.extend(more);
+                } else {
+                    ts.restore(acp);
+                }
             }
             return Ok(out);
         }
@@ -281,14 +289,35 @@ pub(super) fn parse_subject_cant(
         ObjectMutation::ApplyRule(RuleRestrictionKind::CantAttackOrBlock)
     } else if ts.eat_word("attack") {
         let tcp = ts.checkpoint();
-        if let Ok(tgt) = try_parse(ts, parse_subject_ref) {
+        let next_is_duration = ts.peek_phrase(&["this", "turn"])
+            || ts.peek_phrase(&["this", "combat"])
+            || ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("until"));
+        let first_tgt = if next_is_duration {
+            None
+        } else if let Ok(tgt) = try_parse(ts, parse_subject_ref) {
+            Some(tgt)
+        } else if let Ok(flt) = try_parse(ts, crate::v2::filter::parse_object_filter) {
+            Some(SubjectRef::All(Box::new(flt)))
+        } else {
+            None
+        };
+        if let Some(tgt) = first_tgt {
             let ocp = ts.checkpoint();
-            if ts.eat_word("or")
-                && let Ok(tgt2) = try_parse(ts, parse_subject_ref)
-            {
-                ObjectMutation::ApplyRule(RuleRestrictionKind::CantAttackTarget(Box::new(
-                    SubjectRef::Compound(vec![tgt, tgt2]),
-                )))
+            if ts.eat_word("or") {
+                if let Ok(tgt2) = try_parse(ts, parse_subject_ref) {
+                    ObjectMutation::ApplyRule(RuleRestrictionKind::CantAttackTarget(Box::new(
+                        SubjectRef::Compound(vec![tgt, tgt2]),
+                    )))
+                } else if let Ok(flt2) = try_parse(ts, crate::v2::filter::parse_object_filter) {
+                    ObjectMutation::ApplyRule(RuleRestrictionKind::CantAttackTarget(Box::new(
+                        SubjectRef::Compound(vec![tgt, SubjectRef::All(Box::new(flt2))]),
+                    )))
+                } else {
+                    ts.restore(ocp);
+                    ObjectMutation::ApplyRule(RuleRestrictionKind::CantAttackTarget(Box::new(tgt)))
+                }
             } else {
                 ts.restore(ocp);
                 ObjectMutation::ApplyRule(RuleRestrictionKind::CantAttackTarget(Box::new(tgt)))
@@ -377,6 +406,49 @@ pub(super) fn parse_subject_cant(
             ));
         } else {
             ts.restore(hcp);
+        }
+    }
+    // Optional `and becomes/become a[n] <subtype/type> [in addition to its/their other types] [dur]`
+    {
+        let bcp = ts.checkpoint();
+        if ts.eat_any_phrase(&[&["and", "becomes"], &["and", "become"]]) {
+            let _ = ts.eat_any_word(&["a", "an"]);
+            let (add_types, colors, mut subtypes) =
+                eat_type_color_subtype_run(ts, true, false, false);
+            if add_types.is_empty() && colors.is_empty() && subtypes.is_empty() && ts.eat_tilde() {
+                subtypes.push("~".to_string());
+            }
+            if !subtypes.is_empty() || !add_types.is_empty() || !colors.is_empty() {
+                let keep_existing_types = super::eat_in_addition_to_other_types_any(ts);
+                let d2 = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+                if !colors.is_empty() {
+                    out.push(mutate_obj(
+                        SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It),
+                        ObjectMutation::BecomeColors {
+                            colors,
+                            keep_existing_colors: keep_existing_types,
+                        },
+                        d2.clone(),
+                    ));
+                }
+                if !subtypes.is_empty() || !add_types.is_empty() {
+                    out.push(mutate_obj(
+                        SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It),
+                        ObjectMutation::BecomeCreatureTypes {
+                            subtypes,
+                            add_types,
+                            keep_existing_types,
+                            base_pt: None,
+                            keywords: Vec::new(),
+                        },
+                        d2,
+                    ));
+                }
+            } else {
+                ts.restore(bcp);
+            }
+        } else {
+            ts.restore(bcp);
         }
     }
     Ok(out)
@@ -1136,6 +1208,29 @@ pub(super) fn parse_extra_subject_predicates(
                         denom: 3,
                         rounding,
                     },
+                    op: crate::v2::ir::LifeOp::Lose,
+                }]);
+            }
+            if matches!(
+                subject,
+                SubjectRef::Player(_) | SubjectRef::TargetPlayer { .. }
+            ) && let Ok(amt) = try_parse(ts, parse_value_expr)
+                && ts.eat_word("life")
+            {
+                let p = match subject {
+                    SubjectRef::Player(p) => p,
+                    SubjectRef::TargetPlayer { opponent_only, .. } => {
+                        if opponent_only {
+                            PlayerRef::TargetOpponent
+                        } else {
+                            PlayerRef::TargetPlayer
+                        }
+                    }
+                    _ => player,
+                };
+                return Ok(vec![Effect::AdjustLife {
+                    player: p,
+                    amount: amt,
                     op: crate::v2::ir::LifeOp::Lose,
                 }]);
             }

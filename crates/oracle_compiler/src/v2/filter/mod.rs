@@ -98,9 +98,14 @@ const PLAYER_REF_HEAD: &[(&[&[&str]], PlayerRef)] = &[
         PlayerRef::HighestLifePlayer,
     ),
     (
-        &[&[
-            "the", "player", "with", "the", "most", "cards", "in", "hand",
-        ]],
+        &[
+            &[
+                "the", "player", "with", "the", "most", "cards", "in", "hand",
+            ],
+            &[
+                "the", "player", "who", "has", "the", "most", "cards", "in", "hand",
+            ],
+        ],
         PlayerRef::MostObjectsPlayer,
     ),
 ];
@@ -983,6 +988,17 @@ fn color_arity_word(low: &str) -> Option<ColorArity> {
 /// `any_types` (OR), typed stat bounds, `"power or toughness"` disjunction, `"differently named"`,
 /// controller/owner, multi-zone sources, and relational relative clauses.
 pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
+    parse_object_filter_opts(ts, true)
+}
+
+pub(super) fn parse_object_filter_branch(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
+    parse_object_filter_opts(ts, false)
+}
+
+fn parse_object_filter_opts(
+    ts: &mut TokenStream<'_>,
+    allow_comma_or: bool,
+) -> PResult<ObjectFilter> {
     let start_cp = ts.checkpoint();
     let mut flt = ObjectFilter::default();
 
@@ -1052,7 +1068,8 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
                 continue;
             }
             // Allow Oxford comma in spell/ability lists (`instant spell, sorcery spell, activated ability, or triggered ability`)
-            if (flt.any_spell || flt.is_ability)
+            if allow_comma_or
+                && (flt.any_spell || flt.is_ability)
                 && (ts.peek_word().is_some_and(|w| {
                     let low = w.to_ascii_lowercase();
                     matches!(low.as_str(), "activated" | "triggered")
@@ -1074,7 +1091,7 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
                 continue;
             }
             // Allow Oxford comma inside card-type + subtype lists (`artifact, creature, or enchantment`, `artifacts, enchantments, and/or tokens`)
-            if !card_types_seen.is_empty() {
+            if allow_comma_or && !card_types_seen.is_empty() {
                 if ts.peek_word().is_some_and(|w| {
                     w.eq_ignore_ascii_case("or") || w.eq_ignore_ascii_case("and/or")
                 }) && ts.peek_n(1).is_some_and(|t| {
@@ -1127,7 +1144,7 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
                 }
             }
             // Allow Oxford comma inside subtype lists (`Elf, Warrior, or Tyvar`, `Knight, Aura, Equipment, or legendary artifact`)
-            if saw_subtype {
+            if allow_comma_or && saw_subtype {
                 if ts.peek_word().is_some_and(|w| {
                     w.eq_ignore_ascii_case("or") || w.eq_ignore_ascii_case("and/or")
                 }) && ts.peek_n(1).is_some_and(|t| {
@@ -1424,8 +1441,11 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
                 flt.token = Some(false);
             }
             "tapped" => {
-                // Leave `tapped this way` for `parse_filter_post_modifiers`!
-                if ts.peek_phrase(&["tapped", "this", "way"]) {
+                // Leave `tapped this way` and `tapped to pay ...` for `parse_filter_post_modifiers`!
+                if ts.peek_phrase(&["tapped", "this", "way"])
+                    || (has_filter_head(&flt, &card_types_seen, saw_subtype)
+                        && ts.peek_phrase(&["tapped", "to", "pay"]))
+                {
                     break;
                 }
                 ts.next_word();
@@ -1613,11 +1633,59 @@ pub fn parse_object_filter(ts: &mut TokenStream<'_>) -> PResult<ObjectFilter> {
     // counter predicates, keywords, relative clauses).
     parse_filter_post_modifiers(ts, &mut flt)?;
 
+    // Heterogeneous 3+-branch Oxford disjunctive list: `<flt1>, <flt2>[, ...], or <fltN>`
+    // (e.g. `artifact, non-Aura enchantment, or land`, `enchantment, tapped artifact, or tapped creature`,
+    // `Forest, green enchantment, or green planeswalker`) without flattening branch-specific modifiers.
+    if allow_comma_or {
+        let ox_cp = ts.checkpoint();
+        let mut branches = Vec::new();
+        let mut saw_or = false;
+        loop {
+            let icp = ts.checkpoint();
+            if !ts.eat_comma() {
+                ts.restore(icp);
+                break;
+            }
+            if ts.eat_word("or") {
+                if !branches.is_empty()
+                    && let Ok(last_branch) = try_parse(ts, parse_object_filter_branch)
+                {
+                    branches.push(last_branch);
+                    saw_or = true;
+                    break;
+                }
+                ts.restore(icp);
+                break;
+            }
+            if !ts
+                .peek_word()
+                .is_some_and(|w| w.eq_ignore_ascii_case("and") || w.eq_ignore_ascii_case("and/or"))
+                && let Ok(mid_branch) = try_parse(ts, parse_object_filter_branch)
+                && matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Comma))
+            {
+                branches.push(mid_branch);
+                continue;
+            }
+            ts.restore(icp);
+            break;
+        }
+        if saw_or && branches.len() >= 2 {
+            let mut all_branches = Vec::with_capacity(1 + branches.len());
+            all_branches.push(flt);
+            all_branches.extend(branches);
+            return Ok(ObjectFilter {
+                predicates: vec![FilterPredicate::AnyOf(all_branches)],
+                ..Default::default()
+            });
+        }
+        ts.restore(ox_cp);
+    }
+
     Ok(flt)
 }
 
-/// Look up a one-word, two-word (e.g. `Time Lord` / `Time Lords`), or plural hyphenated
-/// (e.g. `Ring-bearers`) canonical subtype starting at `offset` tokens ahead of the cursor.
+/// Look up a one-word, two-word (e.g. `Time Lord` / `Time Lords`), plural hyphenated
+/// (e.g. `Ring-bearers`), or capitalized plural subtype starting at `offset` tokens ahead of the cursor.
 pub(super) fn lookup_subtype_at(ts: &TokenStream<'_>, offset: usize) -> Option<(String, usize)> {
     let TokenKind::Word(w1) = ts.peek_n(offset)?.kind else {
         return None;
@@ -1632,8 +1700,9 @@ pub(super) fn lookup_subtype_at(ts: &TokenStream<'_>, offset: usize) -> Option<(
     if let Some(sub) = ts.vocab.lookup_subtype(&low1) {
         return Some((sub.to_string(), 1));
     }
-    if low1.contains('-')
+    if (low1.contains('-') || w1.chars().next().is_some_and(char::is_uppercase))
         && let Some(stem) = low1.strip_suffix('s')
+        && stem.len() >= 3
         && let Some(sub) = ts.vocab.lookup_subtype(stem)
     {
         return Some((sub.to_string(), 1));
@@ -1668,10 +1737,10 @@ fn is_filter_modifier_word(w: &str, vocab: &crate::vocab::Vocabulary) -> bool {
         || lookup_card_type(&low).is_some()
         || lookup_supertype(&low).is_some()
         || vocab.lookup_subtype(&low).is_some()
-        || (low.contains('-')
+        || ((low.contains('-') || w.chars().next().is_some_and(char::is_uppercase))
             && low
                 .strip_suffix('s')
-                .is_some_and(|stem| vocab.lookup_subtype(stem).is_some()))
+                .is_some_and(|stem| stem.len() >= 3 && vocab.lookup_subtype(stem).is_some()))
         || low
             .strip_prefix("non-")
             .is_some_and(|rest| vocab.lookup_subtype(rest).is_some())

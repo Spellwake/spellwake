@@ -84,6 +84,17 @@ pub(super) fn try_parse_choose_ext(
 ) -> Option<PResult<(Vec<Effect>, ())>> {
     let choose = |kind| Some(Ok((vec![prompt_choice(actor, kind)], ())));
 
+    // 0. `choose(s) to <player_verb_frame>` (`Covenant of Minds`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_word("to")
+            && let Ok((body, ())) = try_parse(ts, |s| parse_player_verb_frame(s, actor))
+        {
+            return Some(Ok((body, ())));
+        }
+        ts.restore(cp);
+    }
+
     // 1. `choose(s) one of (those|the|their|your) piles [at random]`
     {
         let cp = ts.checkpoint();
@@ -347,6 +358,46 @@ pub(super) fn try_parse_choose_ext(
                     },
                 ))));
             }
+        }
+        ts.restore(cp);
+    }
+
+    // 11c. `choose(s) (one|a) <flt> of each color [from it | from <zone>]` (`Noxious Vapors`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_any_word(&["one", "a"])
+            && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+            && ts.eat_phrase(&["of", "each", "color"])
+        {
+            if ts.eat_phrase(&["from", "it"]) {
+                if flt.zones.is_empty() {
+                    flt.zones.push(ZoneRef {
+                        zone: ZoneKind::Hand,
+                        owner: ZoneOwner::ThatPlayer,
+                    });
+                }
+            } else if ts.eat_word("from")
+                && let Ok(zr) = try_parse(ts, parse_zone_ref)
+            {
+                flt.zones.push(zr);
+            }
+            let mut color_flt = flt.clone();
+            color_flt
+                .predicates
+                .push(crate::v2::ir::FilterPredicate::OfThatColor);
+            return Some(Ok((
+                vec![Effect::ForEach {
+                    over: ForEachDomain::ColorAmong(Box::new(flt)),
+                    body: vec![prompt_choice(
+                        actor,
+                        ChoiceKind::ChooseObject(SubjectRef::Counted {
+                            filter: Box::new(color_flt),
+                            count: exact_count(ValueExpr::Const(1)),
+                        }),
+                    )],
+                }],
+                (),
+            )));
         }
         ts.restore(cp);
     }

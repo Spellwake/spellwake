@@ -105,6 +105,29 @@ fn parse_static_condition_fallback(ts: &mut TokenStream<'_>) -> PResult<Conditio
         });
     }
 
+    // `<player> (has|have) drawn [more than] <N> [or more] (cards|card) this turn` (`Even the Score`)
+    {
+        let dcp = ts.checkpoint();
+        if let Ok(player) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && (ts.eat_any_phrase(&[&["has", "drawn"], &["have", "drawn"]]) || ts.eat_word("drew"))
+        {
+            let more_than = ts.eat_phrase(&["more", "than"]);
+            if let Some(n) = ts.next_number(false) {
+                let _ = ts.eat_phrase(&["or", "more"]);
+                if ts.eat_any_word(&["cards", "card"]) && ts.eat_phrase(&["this", "turn"]) {
+                    let min_val = if more_than { n.saturating_add(1) } else { n };
+                    return Ok(ConditionExpr::PlayerTurnEvent {
+                        player,
+                        event: TurnEventKind::CardDrawn,
+                        filter: None,
+                        min_count: u16::try_from(min_val.max(1)).unwrap_or(u16::MAX),
+                    });
+                }
+            }
+        }
+        ts.restore(dcp);
+    }
+
     // `~'s power is negative`
     if ts.eat_tilde() && ts.eat_phrase(&["'s", "power", "is", "negative"]) {
         return Ok(ConditionExpr::Compare {

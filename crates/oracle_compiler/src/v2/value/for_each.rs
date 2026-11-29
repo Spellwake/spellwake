@@ -73,11 +73,15 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     // `mana from <filter> [that was] spent to (cast <subj> | activate this ability)`
     {
         let cp = ts.checkpoint();
-        if ts.eat_phrase(&["mana", "from"]) {
-            let flt = parse_object_filter(ts)?;
+        if ts.eat_phrase(&["mana", "from"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+        {
             let _ = ts.eat_phrase(&["that", "was"]);
             if (ts.eat_phrase(&["spent", "to", "cast"])
-                && (ts.eat_tilde() || ts.eat_word("it") || ts.eat_word("them")))
+                && (ts.eat_tilde()
+                    || ts.eat_phrase(&["this", "spell"])
+                    || ts.eat_word("it")
+                    || ts.eat_word("them")))
                 || ts.eat_phrase(&["spent", "to", "activate", "this", "ability"])
             {
                 return Ok(ValueExpr::ManaSpentFromFilter(Box::new(flt)));
@@ -496,6 +500,21 @@ fn parse_for_each_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                                 let _ = ts.eat_phrase(&["so", "far"]);
                                 if ts.eat_phrase(&["this", "turn"]) {
                                     return Ok(ValueExpr::DamageDealtToPlayerThisTurn(player));
+                                }
+                                if player == PlayerRef::ThatPlayer
+                                    && (ts.is_eof()
+                                        || matches!(
+                                            ts.peek().map(|t| &t.kind),
+                                            Some(
+                                                TokenKind::Period
+                                                    | TokenKind::Comma
+                                                    | TokenKind::Semicolon
+                                            )
+                                        ))
+                                {
+                                    return Ok(ValueExpr::PriorActionCount(
+                                        PriorActionKind::DealtDamageThisWay,
+                                    ));
                                 }
                             }
                         }

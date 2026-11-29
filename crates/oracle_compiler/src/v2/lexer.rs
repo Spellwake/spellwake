@@ -258,7 +258,7 @@ pub fn tokenize(input: &str) -> Result<Vec<Token<'_>>, ParseError> {
             continue;
         }
 
-        // 5. Base P/T (`2/2`, `0/0`) or unsigned integer (`3`, `10`)
+        // 5. Base P/T (`2/2`, `0/0`) or unsigned integer (`3`, `10`, `1,000`)
         if ch.is_ascii_digit() {
             let mut end = i;
             while end < bytes.len() && bytes[end].is_ascii_digit() {
@@ -294,12 +294,44 @@ pub fn tokenize(input: &str) -> Result<Vec<Token<'_>>, ParseError> {
                 i = end2;
                 continue;
             }
-            let n = input[start..end].parse::<i32>().map_err(|_| ParseError {
-                span: Span { start, end },
-                stage: ParseStage::Lexer,
-                message: "integer literal overflow".to_string(),
-                text: input[start..end].to_string(),
-            })?;
+            let mut has_comma_group = false;
+            if end - start <= 3 {
+                while end + 4 <= bytes.len()
+                    && bytes[end] == b','
+                    && bytes[end + 1].is_ascii_digit()
+                    && bytes[end + 2].is_ascii_digit()
+                    && bytes[end + 3].is_ascii_digit()
+                    && (end + 4 == bytes.len() || !bytes[end + 4].is_ascii_digit())
+                {
+                    has_comma_group = true;
+                    end += 4;
+                }
+            }
+            let n = if has_comma_group {
+                let mut acc: i32 = 0;
+                for &b in &bytes[start..end] {
+                    if b == b',' {
+                        continue;
+                    }
+                    acc = acc
+                        .checked_mul(10)
+                        .and_then(|v| v.checked_add(i32::from(b - b'0')))
+                        .ok_or_else(|| ParseError {
+                            span: Span { start, end },
+                            stage: ParseStage::Lexer,
+                            message: "integer literal overflow".to_string(),
+                            text: input[start..end].to_string(),
+                        })?;
+                }
+                acc
+            } else {
+                input[start..end].parse::<i32>().map_err(|_| ParseError {
+                    span: Span { start, end },
+                    stage: ParseStage::Lexer,
+                    message: "integer literal overflow".to_string(),
+                    text: input[start..end].to_string(),
+                })?
+            };
             tokens.push(Token {
                 kind: TokenKind::Number(n),
                 span: Span { start, end },

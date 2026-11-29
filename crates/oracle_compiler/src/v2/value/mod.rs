@@ -1080,12 +1080,22 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             )),
         ));
     }
-    // `twice <expr>` / `<N> times <expr>` / `half <expr> [, rounded up/down]`
+    // `twice <expr>` / `<N> times <expr>` / `(half | a third of | a tenth of) <expr> [, rounded up/down]`
     if ts.eat_word("twice") {
         let rhs = parse_value_expr(ts)?;
         return Ok(ValueExpr::Mul(Box::new(ValueExpr::Const(2)), Box::new(rhs)));
     }
-    if ts.eat_word("half") {
+    let frac_cp = ts.checkpoint();
+    let frac_denom = if ts.eat_word("half") {
+        Some(2)
+    } else if ts.eat_phrase(&["a", "third", "of"]) {
+        Some(3)
+    } else if ts.eat_phrase(&["a", "tenth", "of"]) {
+        Some(10)
+    } else {
+        None
+    };
+    if let Some(denom) = frac_denom {
         const HALF_LIFE_PLAYERS: &[(&[&str], PlayerRef)] = &[
             (&["your", "life", "total"], PlayerRef::You),
             (&["your", "life"], PlayerRef::You),
@@ -1112,19 +1122,27 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             player_stat(p, PlayerStatKind::LifeTotal)
         } else {
             ts.restore(hcp);
-            parse_value_expr(ts)?
+            match parse_value_expr(ts) {
+                Ok(v) => v,
+                Err(e) => {
+                    ts.restore(frac_cp);
+                    return Err(e);
+                }
+            }
         };
         let rounding = match ts.eat_rounded_modifier() {
             Some(true) => Rounding::Up,
             Some(false) => Rounding::Down,
             None => {
-                let _ = ts.eat_comma();
+                if denom == 2 {
+                    let _ = ts.eat_comma();
+                }
                 Rounding::Down
             }
         };
         return Ok(ValueExpr::Div {
             expr: Box::new(expr),
-            denom: 2,
+            denom,
             rounding,
         });
     }
@@ -1453,23 +1471,33 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     if let Some(player) = eat_table(ts, LIFE_TOTAL_TABLE) {
         return Ok(player_stat(player, PlayerStatKind::LifeTotal));
     }
-    if ts.eat_phrase(&["your", "devotion", "to"]) {
-        let mut mask = ColorMask::EMPTY;
-        loop {
-            if let Some(w) = ts.peek_word()
-                && let Some(c) = crate::vocab::lookup_color(&w.to_ascii_lowercase())
-            {
-                ts.next_word();
-                mask = mask.union(c);
-                let _ = ts.eat_comma();
-                let _ = ts.eat_word("and");
-                continue;
+    {
+        let dev_cp = ts.checkpoint();
+        if ts.eat_phrase(&["your", "devotion", "to"]) {
+            let mut mask = ColorMask::EMPTY;
+            loop {
+                if let Some(w) = ts.peek_word()
+                    && let Some(c) = crate::vocab::lookup_color(&w.to_ascii_lowercase())
+                {
+                    ts.next_word();
+                    mask = mask.union(c);
+                    let sep_cp = ts.checkpoint();
+                    let _ = ts.eat_comma();
+                    let _ = ts.eat_word("and");
+                    if ts.peek_word().is_some_and(|nw| {
+                        crate::vocab::lookup_color(&nw.to_ascii_lowercase()).is_some()
+                    }) {
+                        continue;
+                    }
+                    ts.restore(sep_cp);
+                }
+                break;
             }
-            break;
+            if !mask.is_empty() {
+                return Ok(ValueExpr::Devotion(mask));
+            }
         }
-        if !mask.is_empty() {
-            return Ok(ValueExpr::Devotion(mask));
-        }
+        ts.restore(dev_cp);
     }
 
     // `the amount of {E} paid this way` / `the amount of life <player> gained/lost this turn` / `the amount of damage dealt this way`
@@ -2395,7 +2423,12 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         {
             let dcp = ts.checkpoint();
             if ts.eat_word("cards") {
-                if ts.eat_phrase(&["drawn", "this", "way"]) {
+                if ts.eat_any_phrase(&[
+                    &["drawn", "this", "way"],
+                    &["they", "drew", "this", "way"],
+                    &["you", "drew", "this", "way"],
+                    &["that", "player", "drew", "this", "way"],
+                ]) {
                     return Ok(ValueExpr::PriorActionCount(PriorActionKind::ThatMany));
                 }
                 if let Some(player) = eat_turn_event_actor(ts) {
@@ -2450,7 +2483,29 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                         flt.predicates.push(FilterPredicate::AmongPriorCards);
                     }
                     eat_counted_filter_tails(ts, &mut flt);
-                    return Ok(ValueExpr::DistinctCardTypesAmong(Box::new(flt)));
+                    let domain = if matches!(flt.predicates.last(), Some(FilterPredicate::AnyOf(v)) if v.len() == 1)
+                        && let Some(FilterPredicate::AnyOf(mut v)) = flt.predicates.pop()
+                    {
+                        let flt2 = v.remove(0);
+                        ObjectFilter {
+                            predicates: vec![FilterPredicate::AnyOf(vec![flt, flt2])],
+                            ..Default::default()
+                        }
+                    } else {
+                        let acp = ts.checkpoint();
+                        if ts.eat_any_word(&["and/or", "and"])
+                            && let Ok(flt2) = try_parse(ts, parse_object_filter)
+                        {
+                            ObjectFilter {
+                                predicates: vec![FilterPredicate::AnyOf(vec![flt, flt2])],
+                                ..Default::default()
+                            }
+                        } else {
+                            ts.restore(acp);
+                            flt
+                        }
+                    };
+                    return Ok(ValueExpr::DistinctCardTypesAmong(Box::new(domain)));
                 }
             }
             ts.restore(ctcp);

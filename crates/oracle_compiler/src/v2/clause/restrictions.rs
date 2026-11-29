@@ -331,16 +331,20 @@ pub(super) fn parse_activation_restrictions(
             out.push(ActivationRestriction::DuringCombatStep(
                 CombatStepKind::DeclareAttackers,
             ));
+            push_optional_turn_owner_restriction(ts, &mut out);
         } else if ts.eat_phrase(&["during", "the", "declare", "blockers", "step"]) {
             out.push(ActivationRestriction::DuringCombatStep(
                 CombatStepKind::DeclareBlockers,
             ));
+            push_optional_turn_owner_restriction(ts, &mut out);
         } else if ts.eat_phrase(&["during", "the", "combat", "damage", "step"]) {
             out.push(ActivationRestriction::DuringCombatStep(
                 CombatStepKind::CombatDamage,
             ));
+            push_optional_turn_owner_restriction(ts, &mut out);
         } else if ts.eat_phrase(&["during", "the", "end", "of", "combat", "step"]) {
             out.push(ActivationRestriction::DuringEndOfCombat);
+            push_optional_turn_owner_restriction(ts, &mut out);
         } else if ts.eat_phrase(&["during", "combat", "before", "blockers", "are", "declared"]) {
             out.push(ActivationRestriction::DuringCombat);
             out.push(ActivationRestriction::DuringCombatStep(
@@ -793,7 +797,60 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
         ts.restore(cp);
     }
 
+    // 9. `You can't activate this ability during combat` -> 7-way Or of all non-combat turn steps
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&[
+            "you", "can't", "activate", "this", "ability", "during", "combat",
+        ]) && ts.is_eof()
+        {
+            use crate::ast::TurnStepAst;
+            use crate::v2::ir::{ConditionExpr, EventCheckKind};
+            const NON_COMBAT_STEPS: [TurnStepAst; 7] = [
+                TurnStepAst::UntapStep,
+                TurnStepAst::Upkeep,
+                TurnStepAst::DrawStep,
+                TurnStepAst::PrecombatMain,
+                TurnStepAst::PostcombatMain,
+                TurnStepAst::EndStep,
+                TurnStepAst::CleanupStep,
+            ];
+            let mut steps = NON_COMBAT_STEPS
+                .into_iter()
+                .map(|step| ConditionExpr::EventCheck(EventCheckKind::DuringStep(step)));
+            if let Some(first) = steps.next() {
+                let non_combat_cond = steps.fold(first, |acc, next| {
+                    ConditionExpr::Or(Box::new(acc), Box::new(next))
+                });
+                return Ok(vec![Effect::Restriction(vec![
+                    ActivationRestriction::OnlyIf(Box::new(non_combat_cond)),
+                ])]);
+            }
+        }
+        ts.restore(cp);
+    }
+
     Err(ts.err("not an extended restriction or cost sentence"))
+}
+
+fn push_optional_turn_owner_restriction(
+    ts: &mut TokenStream<'_>,
+    out: &mut Vec<ActivationRestriction>,
+) {
+    if ts.eat_any_phrase(&[
+        &["on", "an", "opponent's", "turn"],
+        &["on", "opponents'", "turns"],
+        &["during", "an", "opponent's", "turn"],
+        &["during", "opponents'", "turns"],
+    ]) {
+        out.push(ActivationRestriction::OnlyIf(Box::new(
+            crate::v2::ir::ConditionExpr::Not(Box::new(crate::v2::ir::ConditionExpr::Flag(
+                crate::v2::ir::ConditionFlag::IsYourTurn,
+            ))),
+        )));
+    } else if ts.eat_any_phrase(&[&["on", "your", "turn"], &["during", "your", "turn"]]) {
+        out.push(ActivationRestriction::DuringYourTurn);
+    }
 }
 
 // ---------------------------------------------------------------------------

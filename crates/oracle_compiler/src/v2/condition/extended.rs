@@ -159,6 +159,39 @@ pub(super) fn parse_there_are_condition(ts: &mut TokenStream<'_>) -> Option<Cond
                 min_count: u16::from(u8::try_from(min_count).unwrap_or(4)),
             });
         }
+        if ts.eat_any_phrase(&[
+            &["card", "types", "among"],
+            &["permanent", "types", "among"],
+        ]) && let Ok(mut flt) = try_parse(ts, parse_object_filter)
+        {
+            let domain = if matches!(flt.predicates.last(), Some(FilterPredicate::AnyOf(v)) if v.len() == 1)
+                && let Some(FilterPredicate::AnyOf(mut v)) = flt.predicates.pop()
+            {
+                let flt2 = v.remove(0);
+                ObjectFilter {
+                    predicates: vec![FilterPredicate::AnyOf(vec![flt, flt2])],
+                    ..Default::default()
+                }
+            } else {
+                let acp = ts.checkpoint();
+                if ts.eat_any_word(&["and/or", "and"])
+                    && let Ok(flt2) = try_parse(ts, parse_object_filter)
+                {
+                    ObjectFilter {
+                        predicates: vec![FilterPredicate::AnyOf(vec![flt, flt2])],
+                        ..Default::default()
+                    }
+                } else {
+                    ts.restore(acp);
+                    flt
+                }
+            };
+            return Some(cmp_cond(
+                ValueExpr::DistinctCardTypesAmong(Box::new(domain)),
+                CompareOp::Ge,
+                ValueExpr::Const(i32::from(min_count)),
+            ));
+        }
         if ts.eat_phrase(&["basic", "land", "types", "among", "lands"])
             && let Ok(player) = try_parse(ts, parse_player_ref)
             && ts.eat_any_word(&["control", "controls"])
@@ -972,7 +1005,9 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
                         has_this_way || (neg && at_cond_boundary(ts))
                     };
                     if ok_tail {
-                        if let Some((op, n)) = count_cmp {
+                        if let Some((op, n)) = count_cmp
+                            && !(op == CompareOp::Ge && n == 1)
+                        {
                             flt.predicates
                                 .push(FilterPredicate::AffectedByPriorAction(action));
                             let base =

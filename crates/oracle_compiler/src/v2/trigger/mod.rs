@@ -73,6 +73,7 @@ pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
         }
         if ts.eat_any_phrase(&[
             &["for", "the", "first", "time", "each", "turn"],
+            &["for", "the", "first", "time", "this", "turn"],
             &[
                 "for", "the", "first", "time", "during", "each", "of", "your", "turns",
             ],
@@ -454,6 +455,17 @@ pub fn parse_step_with_owner(ts: &mut TokenStream<'_>) -> PResult<(TurnStepAst, 
             return Ok((TurnStepAst::EndStep, StepOwner::EnchantedController));
         }
         return Ok((TurnStepAst::EndStep, StepOwner::The));
+    }
+    if ts.eat_phrase(&["the", "declare", "attackers", "step"]) {
+        if ts.eat_phrase(&["on", "your", "next", "turn"]) {
+            return Ok((TurnStepAst::DeclareAttackers, StepOwner::YourNext));
+        }
+        if ts.eat_word("on")
+            && let Some(owner) = parse_turn_owner(ts)
+        {
+            return Ok((TurnStepAst::DeclareAttackers, owner));
+        }
+        return Ok((TurnStepAst::DeclareAttackers, StepOwner::The));
     }
     if ts.eat_phrase(&["the", "next", "combat", "phase"]) {
         let _ = ts.eat_phrase(&["this", "turn"]);
@@ -839,7 +851,10 @@ fn parse_trigger_event_list_with_cond(
             }
             if saw_or
                 && !extra.is_empty()
-                && matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Comma))
+                && (matches!(ts.peek().map(|t| &t.kind), Some(TokenKind::Comma))
+                    || ts.peek_phrase(&["this", "turn"])
+                    || ts.peek_phrase(&["this", "combat"])
+                    || ts.peek_phrase(&["each", "turn"]))
             {
                 evs.extend(extra);
                 if let Some(ec) = extra_cond {
@@ -1567,6 +1582,53 @@ fn parse_trigger_event_list_with_cond(
     };
     let mut events = first_ev;
 
+    // Optional Oxford-comma shared-subject trigger verb list ending in `, or <verb>`
+    // (e.g. `Whenever ~ attacks, blocks, or becomes the target of a spell, ...`)
+    {
+        let list_cp = ts.checkpoint();
+        let mut extra = Vec::new();
+        let mut extra_cond: Option<ConditionExpr> = None;
+        let mut saw_or = false;
+        loop {
+            let step_cp = ts.checkpoint();
+            if !ts.eat_comma() {
+                break;
+            }
+            let had_or = ts.eat_word("or");
+            if !had_or
+                && ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("then") || w.eq_ignore_ascii_case("if"))
+            {
+                ts.restore(step_cp);
+                break;
+            }
+            if let Ok((more_evs, more_cond)) = try_parse(ts, |s| {
+                subject_events::parse_subject_trigger_verb(s, subject.clone())
+            }) {
+                extra.extend(more_evs);
+                if let Some(mc) = more_cond {
+                    extra_cond = Some(merge_cond(extra_cond, mc));
+                }
+                if had_or {
+                    saw_or = true;
+                    break;
+                }
+                continue;
+            }
+            ts.restore(step_cp);
+            break;
+        }
+        if saw_or && !extra.is_empty() {
+            events.extend(extra);
+            if let Some(ec) = extra_cond {
+                cond = Some(merge_cond(cond, ec));
+            }
+        } else {
+            ts.restore(list_cp);
+        }
+    }
+
     // Optional compound trigger verbs sharing the same subject (`enters or attacks`, `enters or the creature it haunts dies`, `attacks or blocks`, `blocks or becomes blocked by ...`)
     loop {
         let cp = ts.checkpoint();
@@ -1640,6 +1702,7 @@ fn try_parse_player_trigger_event_with_cond(
     // Cast triggers with optional spell-cast qualifiers (mana produced by ~, targets, other than first spell).
     {
         let ccp = ts.checkpoint();
+        let _ = ts.eat_word("next");
         if !ts.peek_phrase(&["cast", "or", "copy"])
             && !ts.peek_phrase(&["casts", "or", "copies"])
             && !ts.peek_phrase(&["cast", "or", "cycle"])
@@ -2534,24 +2597,30 @@ fn try_parse_player_trigger_event(
             let combat_only = ts.eat_word("combat");
             let noncombat_only = !combat_only && ts.eat_word("noncombat");
             if ts.eat_word("damage") {
-                if ts.eat_word("by")
-                    && let Ok(src1) = try_parse(ts, parse_subject_ref)
-                {
-                    let mut source = src1;
-                    let ocp = ts.checkpoint();
-                    if ts.eat_phrase(&["or", "by"])
-                        && let Ok(src2) = try_parse(ts, parse_subject_ref)
-                    {
-                        source = SubjectRef::Compound(vec![source, src2]);
-                    } else {
-                        ts.restore(ocp);
+                let by_cp = ts.checkpoint();
+                if ts.eat_word("by") {
+                    let _ = ts.eat_phrase(&["one", "or", "more"]);
+                    if let Ok(src1) = try_parse(ts, parse_subject_ref) {
+                        let mut source = src1;
+                        let ocp = ts.checkpoint();
+                        if ts.eat_phrase(&["or", "by"]) {
+                            let _ = ts.eat_phrase(&["one", "or", "more"]);
+                            if let Ok(src2) = try_parse(ts, parse_subject_ref) {
+                                source = SubjectRef::Compound(vec![source, src2]);
+                            } else {
+                                ts.restore(ocp);
+                            }
+                        } else {
+                            ts.restore(ocp);
+                        }
+                        return Ok(Some(vec![TriggerEvent::DealsDamage {
+                            combat_only,
+                            noncombat_only,
+                            source: Some(source),
+                            target: Some(SubjectRef::Player(player)),
+                        }]));
                     }
-                    return Ok(Some(vec![TriggerEvent::DealsDamage {
-                        combat_only,
-                        noncombat_only,
-                        source: Some(source),
-                        target: Some(SubjectRef::Player(player)),
-                    }]));
+                    ts.restore(by_cp);
                 }
                 if noncombat_only {
                     return Ok(Some(vec![TriggerEvent::DealsDamage {
@@ -3222,6 +3291,20 @@ fn parse_player_cast_trigger(
                 }
             } else {
                 ts.restore(zcp);
+                if ts.eat_word("from")
+                    && let Ok(zone) = try_parse(ts, parse_zone_ref)
+                {
+                    if zone.zone == ZoneKind::Hand {
+                        extra_cond = Some(ConditionExpr::Flag(ConditionFlag::WasCastFromHand));
+                    } else {
+                        extra_cond = Some(ConditionExpr::CastFromZone {
+                            subject: Box::new(SubjectRef::SelfObject),
+                            zone,
+                        });
+                    }
+                } else {
+                    ts.restore(zcp);
+                }
             }
         }
         if ts.eat_phrase(&["or", "cycle"]) && ts.eat_tilde() {

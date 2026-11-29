@@ -2240,6 +2240,33 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
     if ts.eat_phrase(&["would", "enter", "the", "battlefield"])
         || ts.eat_phrase(&["would", "enter"])
     {
+        if let SubjectRef::Group(ref mut flt) = subj
+            && flt.controller.is_none()
+        {
+            let ucp = ts.checkpoint();
+            if ts.eat_word("under") {
+                let rel = if ts.eat_phrase(&["your", "control"]) {
+                    Some(crate::ast::ControllerRelation::You)
+                } else if ts.eat_phrase(&["an", "opponent's", "control"]) {
+                    Some(crate::ast::ControllerRelation::Opponent)
+                } else if ts.eat_phrase(&["opponents'", "control"])
+                    || ts.eat_phrase(&["your", "opponents'", "control"])
+                {
+                    Some(crate::ast::ControllerRelation::Opponents)
+                } else if ts.eat_phrase(&["that", "player's", "control"])
+                    || ts.eat_phrase(&["their", "control"])
+                {
+                    Some(crate::ast::ControllerRelation::ThatPlayer)
+                } else {
+                    None
+                };
+                if let Some(ctrl) = rel {
+                    flt.controller = Some(ctrl);
+                } else {
+                    ts.restore(ucp);
+                }
+            }
+        }
         let _ = ts.eat_phrase(&["this", "turn"]);
         let enter_cond = if ts.eat_any_phrase(&[
             &["and", "it", "wasn't", "cast"],
@@ -2330,6 +2357,57 @@ pub(super) fn parse_if_would_replacement(ts: &mut TokenStream<'_>) -> PResult<Re
                     return Ok(wrap_while_cond(enter_cond, ev_rep));
                 }
                 ts.restore(sv_cp);
+            }
+            // `it enters [the battlefield] under (your|an opponent's|that player's|their) control instead` (`Gather Specimens`)
+            {
+                let gs_cp = ts.checkpoint();
+                if (ts.eat_word("it") || ts.eat_tilde())
+                    && (ts.eat_phrase(&["enters", "the", "battlefield"]) || ts.eat_word("enters"))
+                    && ts.eat_word("under")
+                {
+                    let ctrl_opt = if ts.eat_phrase(&["your", "control"]) {
+                        Some((PlayerRef::You, crate::v2::ir::ZoneOwner::You))
+                    } else if ts.eat_phrase(&["an", "opponent's", "control"]) {
+                        Some((PlayerRef::AnyOpponent, crate::v2::ir::ZoneOwner::Opponent))
+                    } else if ts.eat_phrase(&["that", "player's", "control"])
+                        || ts.eat_phrase(&["their", "control"])
+                    {
+                        Some((PlayerRef::ThatPlayer, crate::v2::ir::ZoneOwner::ThatPlayer))
+                    } else {
+                        None
+                    };
+                    if let Some((actor, under_owner)) = ctrl_opt
+                        && ts.eat_word("instead")
+                        && eat_period_eof(ts)
+                    {
+                        let ev_rep = Replacement::EventInstead {
+                            event: TriggerEvent::ZoneChange {
+                                from: None,
+                                exclude_from: None,
+                                to: Some(ZoneKind::Battlefield),
+                                subject: subj,
+                            },
+                            instead: vec![crate::v2::ir::Effect::ZoneOp {
+                                actor,
+                                op: crate::v2::ir::ZoneOpKind::Move,
+                                subject: SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It),
+                                from: Vec::new(),
+                                to: Some(crate::v2::ir::ZoneDest {
+                                    zone: ZoneKind::Battlefield,
+                                    owner: crate::v2::ir::ZoneOwner::Default,
+                                    library_position: None,
+                                    library_order: None,
+                                    under_control: Some(under_owner),
+                                }),
+                                modifiers: crate::v2::ir::EntryModifiers::default(),
+                                except: None,
+                                count: None,
+                            }],
+                        };
+                        return Ok(wrap_while_cond(enter_cond, ev_rep));
+                    }
+                }
+                ts.restore(gs_cp);
             }
             let instead = parse_instead_clause(ts)?;
             let _ = ts.eat_period();

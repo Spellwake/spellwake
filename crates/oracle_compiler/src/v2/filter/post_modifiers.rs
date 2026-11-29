@@ -125,6 +125,10 @@ const CTRL_MID: &[(&[&str], ControllerRelation)] = &[
     ),
     (&["opponents", "control"], ControllerRelation::Opponents),
     (
+        &["each", "opponent", "controls"],
+        ControllerRelation::Opponents,
+    ),
+    (
         &["an", "opponent", "controls"],
         ControllerRelation::Opponent,
     ),
@@ -312,6 +316,14 @@ const PRIOR_ACTION_TAIL: &[(&[&str], PriorActionKind)] = &[
     ),
     (&["created", "this", "way"], PriorActionKind::CreatedThisWay),
     (&["cast", "this", "way"], PriorActionKind::CastThisWay),
+    (
+        &["not", "chosen", "by", "any", "player", "this", "way"],
+        PriorActionKind::NotChosenThisWay,
+    ),
+    (
+        &["not", "chosen", "by", "a", "player", "this", "way"],
+        PriorActionKind::NotChosenThisWay,
+    ),
     (
         &["not", "chosen", "this", "way"],
         PriorActionKind::NotChosenThisWay,
@@ -1059,6 +1071,11 @@ pub(super) fn parse_filter_post_modifiers(
             flt.owner = Some(ControllerRelation::NotYou);
             continue;
         }
+        if ts.eat_phrase(&["you", "own", "but", "don't", "control"]) {
+            flt.owner = Some(ControllerRelation::OwnerYou);
+            flt.controller = Some(ControllerRelation::NotYou);
+            continue;
+        }
         if ts.eat_phrase(&["but", "don't", "own"]) {
             flt.owner = Some(ControllerRelation::NotYou);
             continue;
@@ -1092,6 +1109,14 @@ pub(super) fn parse_filter_post_modifiers(
                 (&["you", "own"], ControllerRelation::OwnerYou),
                 (&["an", "opponent", "owns"], ControllerRelation::Opponent),
                 (&["opponents", "own"], ControllerRelation::Opponent),
+                (
+                    &["target", "player", "owns"],
+                    ControllerRelation::TargetPlayer,
+                ),
+                (
+                    &["target", "opponent", "owns"],
+                    ControllerRelation::TargetOpponent,
+                ),
             ],
         ) {
             flt.owner = Some(owner);
@@ -2147,6 +2172,22 @@ pub(super) fn parse_filter_post_modifiers(
                 .push(FilterPredicate::AffectedByPriorAction(kind));
             continue;
         }
+        // `tapped to pay (~'s | this spell's | its) additional cost`
+        {
+            let tcp = ts.checkpoint();
+            if ts.eat_phrase(&["tapped", "to", "pay"])
+                && ((ts.eat_tilde() && ts.eat_word("'s"))
+                    || ts.eat_phrase(&["this", "spell's"])
+                    || ts.eat_word("its"))
+                && ts.eat_phrase(&["additional", "cost"])
+            {
+                flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+                    PriorActionKind::TappedThisWay,
+                ));
+                continue;
+            }
+            ts.restore(tcp);
+        }
 
         {
             let tb_cp = ts.checkpoint();
@@ -2257,6 +2298,7 @@ pub(super) fn parse_filter_post_modifiers(
                         zone: ZoneKind::Exile,
                         owner: ZoneOwner::You,
                     });
+                    flt.owner = Some(ControllerRelation::OwnerYou);
                     continue;
                 }
             }
@@ -2281,6 +2323,17 @@ pub(super) fn parse_filter_post_modifiers(
                     let had_conj = ts.eat_any_word(&["and", "or", "and/or"]);
                     if had_conj || had_comma {
                         let had_prep = ts.eat_word(&prep) || ts.eat_any_word(&["from", "in"]);
+                        if had_conj
+                            && had_prep
+                            && ts.eat_phrase(&["among", "cards", "you", "own", "in", "exile"])
+                        {
+                            flt.zones.push(ZoneRef {
+                                zone: ZoneKind::Exile,
+                                owner: ZoneOwner::You,
+                            });
+                            flt.owner = Some(ControllerRelation::OwnerYou);
+                            continue;
+                        }
                         let had_top = had_conj && ts.eat_phrase(&["the", "top", "of"]);
                         if let Ok(mut z2) = try_parse(ts, parse_zone_ref) {
                             let is_exile_verb = !had_prep
