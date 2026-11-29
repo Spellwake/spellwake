@@ -939,6 +939,28 @@ impl StackWindow {
             shuffled.record,
         ))
     }
+    pub(crate) fn move_library_card_to_top(
+        &self,
+        player: SeatId,
+        selected: ObjectId,
+    ) -> Result<Self, StackWindowError> {
+        if !matches!(self.status, Status::Resolving { .. }) {
+            return Err(StackWindowError::NotResolving);
+        }
+        let revision = self.next_revision(self.revision)?;
+        let library = self.cards.library(player);
+        let mut order = Vec::with_capacity(library.len());
+        order.push(selected);
+        order.extend(library.iter().copied().filter(|&id| id != selected));
+        let cards = self
+            .cards
+            .reorder_library(self.cards.revision(), player, order)?;
+        Ok(Self {
+            revision,
+            cards,
+            ..self.clone()
+        })
+    }
     pub(crate) fn opening_bottom_with_movements(
         &self,
         expected: u64,

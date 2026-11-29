@@ -713,6 +713,16 @@ fn matches_evaluated_permanent(
         if !source_ok {
             return false;
         }
+        let enchanted_player = match after
+            .characteristics
+            .attachments
+            .get(&source.object.id())
+            .copied()
+            .or(source.attached_to)
+        {
+            Some(crate::targets::TargetRef::Player(seat)) => Some(seat),
+            _ => None,
+        };
         let controller_ok = match c.controller {
             crate::program::ControllerFilter::Any => true,
             crate::program::ControllerFilter::You => candidate.controller == Some(controller),
@@ -728,6 +738,9 @@ fn matches_evaluated_permanent(
             | crate::program::ControllerFilter::ActivePlayer
             | crate::program::ControllerFilter::DefendingPlayer
             | crate::program::ControllerFilter::FirstTargetController => false,
+            crate::program::ControllerFilter::EnchantedPlayer => {
+                enchanted_player.is_some_and(|seat| candidate.controller == Some(seat))
+            }
             crate::program::ControllerFilter::Player(seat) => candidate.controller == Some(seat),
         };
         if !controller_ok {
@@ -747,6 +760,9 @@ fn matches_evaluated_permanent(
             | crate::program::ControllerFilter::ActivePlayer
             | crate::program::ControllerFilter::DefendingPlayer
             | crate::program::ControllerFilter::FirstTargetController => false,
+            crate::program::ControllerFilter::EnchantedPlayer => {
+                enchanted_player == Some(candidate.owner)
+            }
             crate::program::ControllerFilter::Player(seat) => candidate.owner == seat,
         };
         if !owner_ok {
@@ -957,10 +973,7 @@ fn matches_evaluated_permanent(
             Some(candidate.defined.mana_value.clone())
         })
     };
-    match filter {
-        ObjectFilter::Clause(a) => clause_ok(a),
-        ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
-    }
+    filter.any_clause(|&clause| clause_ok(clause))
 }
 
 trait AppearanceFilterExt {
@@ -1077,10 +1090,7 @@ impl AppearanceFilterExt for ObjectFilter {
             }
             ObjectFilter::Clause(clause).matches_appearance(source, controller, object)
         };
-        match self {
-            ObjectFilter::Clause(a) => clause_ok(a),
-            ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
-        }
+        self.any_clause(|&clause| clause_ok(clause))
     }
 }
 
@@ -3018,7 +3028,7 @@ pub(super) fn match_trigger_event(
                             SubtypeFilter::Any => true,
                             _ => false,
                         },
-                        ObjectFilter::Either(_, _) => false,
+                        ObjectFilter::Either(_, _) | ObjectFilter::AnyOf { .. } => false,
                     };
                     if subtype_ok {
                         let related = match damage.source.id() {
@@ -4912,7 +4922,7 @@ pub(super) fn match_trigger_event(
                                 SubtypeFilter::Any => true,
                                 _ => false,
                             },
-                            ObjectFilter::Either(_, _) => false,
+                            ObjectFilter::Either(_, _) | ObjectFilter::AnyOf { .. } => false,
                         }
                 }
             };
@@ -5279,10 +5289,7 @@ fn matches_cast_spell_filter(
         }
         .matches_spell_appearance(cast.spell())
     };
-    let spell_ok = match filter.object {
-        ObjectFilter::Clause(c) => clause_matches_spell(c),
-        ObjectFilter::Either(a, b) => clause_matches_spell(a) || clause_matches_spell(b),
-    };
+    let spell_ok = filter.object.any_clause(|&c| clause_matches_spell(c));
     if !spell_ok {
         return false;
     }

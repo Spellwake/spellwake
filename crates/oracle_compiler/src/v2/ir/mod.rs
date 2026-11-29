@@ -1050,6 +1050,8 @@ pub enum StaticAbility {
     },
     CostModifier {
         subject: ObjectFilter,
+        #[serde(default)]
+        self_spell: bool,
         delta: ManaCost,
         less: bool,
         scale: Option<ValueExpr>,

@@ -69,6 +69,22 @@ const CTRL_EARLY: &[(&[&str], ControllerRelation)] = &[
         &["defending", "player", "controls"],
         ControllerRelation::DefendingPlayer,
     ),
+    (
+        &["enchanted", "player", "controls"],
+        ControllerRelation::EnchantedPlayer,
+    ),
+    (
+        &["enchanted", "opponent", "controls"],
+        ControllerRelation::EnchantedPlayer,
+    ),
+    (
+        &["under", "enchanted", "player's", "control"],
+        ControllerRelation::EnchantedPlayer,
+    ),
+    (
+        &["under", "enchanted", "opponent's", "control"],
+        ControllerRelation::EnchantedPlayer,
+    ),
 ];
 
 const COMBAT_PHRASES: &[(&[&str], CombatState)] = &[
@@ -326,6 +342,81 @@ const PRIOR_ACTION_TAIL: &[(&[&str], PriorActionKind)] = &[
     ),
     (&["chosen", "this", "way"], PriorActionKind::ChosenThisWay),
 ];
+
+/// Parse post-nominal `blocking [or [being] blocked by] (~|<subj>)`,
+/// `[being] blocked by [or blocking] (~|<subj>)` combat relations on `flt`.
+pub(super) fn try_eat_blocking_combat_relation(
+    ts: &mut TokenStream<'_>,
+    flt: &mut ObjectFilter,
+) -> bool {
+    {
+        let bcp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["blocking", "or", "being", "blocked", "by"],
+            &["blocking", "or", "blocked", "by"],
+            &["being", "blocked", "by", "or", "blocking"],
+            &["blocked", "by", "or", "blocking"],
+        ]) && ts.eat_tilde()
+        {
+            flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
+            return true;
+        }
+        ts.restore(bcp);
+    }
+    {
+        let bcp = ts.checkpoint();
+        if let Some(combat) = eat_phrase_table(
+            ts,
+            &[
+                (&["blocking"], CombatState::BlockingSelf),
+                (&["being", "blocked", "by"], CombatState::BlockedBySelf),
+                (&["blocked", "by"], CombatState::BlockedBySelf),
+            ],
+        ) && ts.eat_tilde()
+        {
+            flt.combat = Some(combat);
+            return true;
+        }
+        ts.restore(bcp);
+    }
+    {
+        let bcp = ts.checkpoint();
+        if let Some(combat) = eat_phrase_table(
+            ts,
+            &[
+                (
+                    &["blocking", "or", "being", "blocked", "by"],
+                    CombatState::BlockingOrBlockedBy,
+                ),
+                (
+                    &["blocking", "or", "blocked", "by"],
+                    CombatState::BlockingOrBlockedBy,
+                ),
+                (
+                    &["being", "blocked", "by", "or", "blocking"],
+                    CombatState::BlockingOrBlockedBy,
+                ),
+                (
+                    &["blocked", "by", "or", "blocking"],
+                    CombatState::BlockingOrBlockedBy,
+                ),
+                (&["blocking"], CombatState::Blocking),
+                (&["being", "blocked", "by"], CombatState::Blocked),
+                (&["blocked", "by"], CombatState::Blocked),
+            ],
+        ) && (combat != CombatState::Blocking
+            || !ts.peek_word().is_some_and(|w| w.eq_ignore_ascii_case("or")))
+            && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+        {
+            flt.combat = Some(combat);
+            flt.predicates
+                .push(FilterPredicate::TargetsSubject(Box::new(ref_subj)));
+            return true;
+        }
+        ts.restore(bcp);
+    }
+    false
+}
 
 fn try_eat_counter_kind_on(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> bool {
     let cp = ts.checkpoint();
@@ -671,50 +762,8 @@ pub(super) fn parse_filter_post_modifiers(
             ));
             continue;
         }
-        {
-            let bcp = ts.checkpoint();
-            if ts.eat_any_phrase(&[
-                &["blocking", "or", "being", "blocked", "by"],
-                &["blocking", "or", "blocked", "by"],
-            ]) && ts.eat_tilde()
-            {
-                flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
-                continue;
-            }
-            ts.restore(bcp);
-        }
-        {
-            let bcp = ts.checkpoint();
-            if let Some(combat) = eat_phrase_table(
-                ts,
-                &[
-                    (&["blocking"], CombatState::BlockingSelf),
-                    (&["being", "blocked", "by"], CombatState::BlockedBySelf),
-                    (&["blocked", "by"], CombatState::BlockedBySelf),
-                ],
-            ) && ts.eat_tilde()
-            {
-                flt.combat = Some(combat);
-                continue;
-            }
-            ts.restore(bcp);
-        }
-        {
-            let bcp = ts.checkpoint();
-            if let Some(combat) = eat_phrase_table(
-                ts,
-                &[
-                    (&["blocking"], CombatState::Blocking),
-                    (&["blocked", "by"], CombatState::Blocked),
-                ],
-            ) && let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
-            {
-                flt.combat = Some(combat);
-                flt.predicates
-                    .push(FilterPredicate::TargetsSubject(Box::new(ref_subj)));
-                continue;
-            }
-            ts.restore(bcp);
+        if try_eat_blocking_combat_relation(ts, flt) {
+            continue;
         }
         if ts.eat_any_phrase(&[&["chosen", "at", "random"], &["at", "random"]]) {
             flt.flags = flt.flags.union(FilterFlags::AT_RANDOM);
@@ -846,12 +895,22 @@ pub(super) fn parse_filter_post_modifiers(
             if ts.eat_any_phrase(&[
                 &["that", "blocked", "or", "was", "blocked", "by"],
                 &["that", "blocked", "or", "were", "blocked", "by"],
-            ]) && ts.eat_tilde()
-                && !ts.peek_phrase(&["this", "turn"])
-            {
-                let _ = ts.eat_phrase(&["this", "combat"]);
-                flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
-                continue;
+            ]) {
+                if ts.eat_tilde() {
+                    if !ts.peek_phrase(&["this", "turn"]) {
+                        let _ = ts.eat_phrase(&["this", "combat"]);
+                        flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
+                        continue;
+                    }
+                } else if let Ok(ref_subj) = try_parse(ts, parse_subject_ref)
+                    && !ts.peek_phrase(&["this", "turn"])
+                {
+                    let _ = ts.eat_phrase(&["this", "combat"]);
+                    flt.combat = Some(CombatState::BlockingOrBlockedBy);
+                    flt.predicates
+                        .push(FilterPredicate::TargetsSubject(Box::new(ref_subj)));
+                    continue;
+                }
             }
             ts.restore(bcp);
         }
@@ -1146,6 +1205,14 @@ pub(super) fn parse_filter_post_modifiers(
                 (
                     &["target", "opponent", "owns"],
                     ControllerRelation::TargetOpponent,
+                ),
+                (
+                    &["enchanted", "player", "owns"],
+                    ControllerRelation::EnchantedPlayer,
+                ),
+                (
+                    &["enchanted", "opponent", "owns"],
+                    ControllerRelation::EnchantedPlayer,
                 ),
             ],
         ) {

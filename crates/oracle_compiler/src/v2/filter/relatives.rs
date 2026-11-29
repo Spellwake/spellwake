@@ -14,6 +14,7 @@ use crate::vocab::lookup_card_type;
 
 use super::post_modifiers::{
     parse_filter_keyword_list, parse_single_stat_kind, parse_stat_comparison,
+    try_eat_blocking_combat_relation,
 };
 use super::{
     eat_phrase_groups, eat_phrase_table, parse_counter_kind, parse_object_filter, parse_player_ref,
@@ -67,6 +68,13 @@ pub(super) fn try_parse_extended_post_modifier(
             ],
             ControllerRelation::ThatPlayer,
         ),
+        (
+            &[
+                &["enchanted", "player", "controlled"],
+                &["enchanted", "opponent", "controlled"],
+            ],
+            ControllerRelation::EnchantedPlayer,
+        ),
     ];
     if let Some(ctrl) = eat_phrase_groups(ts, PAST_CTRL) {
         flt.controller = Some(ctrl);
@@ -82,6 +90,13 @@ pub(super) fn try_parse_extended_post_modifier(
         (
             &[&["they", "owned"], &["that", "player", "owned"]],
             ControllerRelation::OwnerThatPlayer,
+        ),
+        (
+            &[
+                &["enchanted", "player", "owned"],
+                &["enchanted", "opponent", "owned"],
+            ],
+            ControllerRelation::EnchantedPlayer,
         ),
     ];
     if let Some(owner) = eat_phrase_groups(ts, PAST_OWNER) {
@@ -107,12 +122,18 @@ pub(super) fn try_parse_extended_post_modifier(
             ControllerRelation::ThatPlayerOrPlaneswalkerController,
         ),
         (
-            &[
-                &["that", "player", "casts"],
-                &["they", "cast"],
-                &["enchanted", "player", "casts"],
-            ],
+            &[&["that", "player", "casts"], &["they", "cast"]],
             ControllerRelation::ThatPlayer,
+        ),
+        (
+            &[
+                &["enchanted", "player", "casts"],
+                &["enchanted", "opponent", "casts"],
+                &["enchanted", "player", "plays"],
+                &["played", "by", "enchanted", "player"],
+                &["played", "by", "enchanted", "opponent"],
+            ],
+            ControllerRelation::EnchantedPlayer,
         ),
         (
             &[&["a", "player", "casts"], &["players", "cast"]],
@@ -464,6 +485,8 @@ pub(super) fn try_parse_extended_post_modifier(
         if ts.eat_any_phrase(&[
             &["blocking", "or", "being", "blocked", "by"],
             &["blocking", "or", "blocked", "by"],
+            &["being", "blocked", "by", "or", "blocking"],
+            &["blocked", "by", "or", "blocking"],
         ]) && ts.eat_tilde()
         {
             flt.combat = Some(CombatState::BlockingOrBlockedBySelf);
@@ -1356,13 +1379,8 @@ fn try_parse_extended_with_body(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter
 }
 
 fn try_parse_thats_predicate(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> PResult<bool> {
-    {
-        let ccp = ts.checkpoint();
-        if ts.eat_word("blocking") && ts.eat_tilde() {
-            flt.combat = Some(CombatState::BlockingSelf);
-            return Ok(true);
-        }
-        ts.restore(ccp);
+    if try_eat_blocking_combat_relation(ts, flt) {
+        return Ok(true);
     }
     if ts.eat_phrase(&["tapped", "and", "attacking"]) {
         flt.tapped = Some(true);
@@ -1372,6 +1390,10 @@ fn try_parse_thats_predicate(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -
     const BARE_COMBAT: &[(&[&str], CombatState)] = &[
         (
             &["attacking", "or", "blocking"],
+            CombatState::AttackingOrBlocking,
+        ),
+        (
+            &["blocking", "or", "attacking"],
             CombatState::AttackingOrBlocking,
         ),
         (&["attacking"], CombatState::Attacking),
@@ -1699,6 +1721,13 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
             &[&["they", "control"], &["that", "player", "controls"]],
             ControllerRelation::ThatPlayer,
         ),
+        (
+            &[
+                &["enchanted", "player", "controls"],
+                &["enchanted", "opponent", "controls"],
+            ],
+            ControllerRelation::EnchantedPlayer,
+        ),
     ];
     if let Some(ctrl) = eat_phrase_groups(ts, THAT_CTRL) {
         flt.controller = Some(ctrl);
@@ -1709,6 +1738,13 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         (
             &[&["they", "own"], &["that", "player", "owns"]],
             ControllerRelation::OwnerThatPlayer,
+        ),
+        (
+            &[
+                &["enchanted", "player", "owns"],
+                &["enchanted", "opponent", "owns"],
+            ],
+            ControllerRelation::EnchantedPlayer,
         ),
     ];
     if let Some(owner) = eat_phrase_groups(ts, THAT_OWNER) {
@@ -2011,6 +2047,20 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
                 ],
                 ControllerRelation::ThatPlayer,
             ),
+            (
+                &[
+                    &["under", "enchanted", "player's", "control", "this", "turn"],
+                    &[
+                        "under",
+                        "enchanted",
+                        "opponent's",
+                        "control",
+                        "this",
+                        "turn",
+                    ],
+                ],
+                ControllerRelation::EnchantedPlayer,
+            ),
         ];
         if let Some(ctrl) = eat_phrase_groups(ts, ENTERED_UNDER) {
             flt.controller = Some(ctrl);
@@ -2031,6 +2081,7 @@ fn player_ref_to_controller(p: PlayerRef) -> ControllerRelation {
         PlayerRef::DefendingPlayer => ControllerRelation::DefendingPlayer,
         PlayerRef::ActivePlayer => ControllerRelation::ActivePlayer,
         PlayerRef::ChosenPlayer => ControllerRelation::ChosenPlayer,
+        PlayerRef::EnchantedPlayer => ControllerRelation::EnchantedPlayer,
         PlayerRef::EachOtherPlayer => ControllerRelation::NotYou,
         _ => ControllerRelation::ThatPlayer,
     }
@@ -2043,6 +2094,7 @@ fn player_ref_to_owner(p: PlayerRef) -> ControllerRelation {
         | PlayerRef::EachOtherOpponent
         | PlayerRef::AnyOpponent
         | PlayerRef::TargetOpponent => ControllerRelation::OwnerOpponent,
+        PlayerRef::EnchantedPlayer => ControllerRelation::EnchantedPlayer,
         PlayerRef::EachOtherPlayer => ControllerRelation::NotYou,
         _ => ControllerRelation::OwnerThatPlayer,
     }

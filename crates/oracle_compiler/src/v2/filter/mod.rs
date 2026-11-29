@@ -1543,11 +1543,18 @@ fn parse_object_filter_opts(
                 }
             }
             "enchanted" => {
-                // Leave `a creature enchanted player controls` for `parse_filter_post_modifiers`!
+                // Leave `a creature enchanted player/opponent controls` for `parse_filter_post_modifiers`!
                 if has_filter_head(&flt, &card_types_seen, saw_subtype)
-                    && ts.peek_n(1).is_some_and(
-                        |t| matches!(t.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("player")),
-                    )
+                    && ts.peek_n(1).is_some_and(|t| {
+                        matches!(
+                            t.kind,
+                            TokenKind::Word(w)
+                                if w.eq_ignore_ascii_case("player")
+                                    || w.eq_ignore_ascii_case("opponent")
+                                    || w.eq_ignore_ascii_case("player's")
+                                    || w.eq_ignore_ascii_case("opponent's")
+                        )
+                    })
                 {
                     break;
                 }

@@ -110,6 +110,7 @@ pub enum ControllerRelation {
     TargetPlayer,
     ThatPlayer,
     DefendingPlayer,
+    EnchantedPlayer,
     ItsController,
     OwnerYou,
     OwnerOpponent,
@@ -133,6 +134,7 @@ pub enum CombatState {
     BlockingSelf,
     BlockedBySelf,
     BlockingOrBlockedBySelf,
+    BlockingOrBlockedBy,
     NotAttacking,
 }
 

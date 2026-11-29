@@ -729,6 +729,11 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         Some(PlayerRef::ThatPlayer)
     } else if ts.eat_phrase(&["your", "hand"]) {
         Some(PlayerRef::You)
+    } else if ts.eat_any_phrase(&[
+        &["enchanted", "player's", "hand"],
+        &["enchanted", "opponent's", "hand"],
+    ]) {
+        Some(PlayerRef::EnchantedPlayer)
     } else {
         None
     };

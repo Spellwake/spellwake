@@ -1163,6 +1163,8 @@ fn build_predefined_token_program(
                                     post_entry: SearchBattlefieldPostEntry::None,
                                 },
                                 reveal: false,
+                                shuffle: true,
+                                conjunctive_slots: Vec::new(),
                             }),
                         }],
                     ),

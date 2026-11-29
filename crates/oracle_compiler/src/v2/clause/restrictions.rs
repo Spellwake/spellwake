@@ -672,6 +672,7 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
                 return Ok(vec![apply_continuous(
                     StaticAbility::CostModifier {
                         subject: ObjectFilter::default(),
+                        self_spell: true,
                         delta,
                         less,
                         scale: None,
@@ -707,6 +708,7 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
                         mods.push(apply_continuous(
                             StaticAbility::CostModifier {
                                 subject: ObjectFilter::default(),
+                                self_spell: true,
                                 delta,
                                 less,
                                 scale: None,

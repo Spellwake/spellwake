@@ -1669,6 +1669,7 @@ pub(super) fn parse_player_static_ability(
                                     predicates: vec![crate::v2::ir::FilterPredicate::NamedSelf],
                                     ..Default::default()
                                 },
+                                self_spell: true,
                                 delta,
                                 less: false,
                                 scale,

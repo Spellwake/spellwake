@@ -23,6 +23,32 @@ impl EffectWindow {
         }
     }
 
+    /// Resolve the player currently enchanted by `source` (or its last known enchanted player if departed).
+    /// Returns `None` when `source` is absent or not attached to a player.
+    pub(super) fn enchanted_player_of(&self, source: Option<ObjectId>) -> Option<SeatId> {
+        let src = source?;
+        let host = self.attachment_host_for_ability(src).or_else(|| {
+            let on_battlefield = self
+                .window
+                .cards()
+                .get(src)
+                .is_some_and(|card| card.zone() == ObjectZone::Battlefield);
+            if on_battlefield {
+                return None;
+            }
+            self.window
+                .resolving()
+                .and_then(|entry| self.execution_bindings(entry.id()))
+                .and_then(|bindings| bindings.trigger.as_ref())
+                .filter(|trigger| trigger.source.object.id() == src)
+                .and_then(|trigger| trigger.source.attached_to)
+        });
+        match host {
+            Some(TargetRef::Player(seat)) => Some(seat),
+            _ => None,
+        }
+    }
+
     pub(super) fn validate_attach_activation(
         &self,
         body: &ExecutableBody,

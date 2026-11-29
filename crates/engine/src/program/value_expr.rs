@@ -2349,15 +2349,14 @@ impl ValueExpr {
                     return Err(DefinitionError::InvalidInstruction);
                 }
                 if *zone == ValueZone::Battlefield {
-                    let (a, b) = filter.clauses();
                     let allowed_any_types = CardTypeMask::PERMANENT
                         .union(CardTypeMask::INSTANT)
                         .union(CardTypeMask::SORCERY);
-                    let invalid_non_perm = |c: super::ObjectClause| {
+                    let invalid_non_perm = |c: &super::ObjectClause| {
                         !c.any_types.is_empty()
                             && (c.any_types.bits() & !allowed_any_types.bits()) != 0
                     };
-                    if invalid_non_perm(a) || b.is_some_and(invalid_non_perm) {
+                    if filter.any_clause(invalid_non_perm) {
                         return Err(DefinitionError::InvalidInstruction);
                     }
                 }

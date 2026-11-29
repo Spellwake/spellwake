@@ -44,7 +44,7 @@ use crate::v2_lowering::{
     ctx::{BodyAcc, LowerCtx},
     effect::lower_effect_body,
     error::{LowerResult, LoweringError},
-    filter::{lower_object_filter, lower_permanent_selector},
+    filter::{coalesce_disjunctive_clauses, lower_object_filter, lower_permanent_selector},
     static_ability::{
         lower_static_into_program, lower_subject_to_permanent_selector, push_static_ability,
     },
@@ -4133,26 +4133,22 @@ fn is_plain_damage_recipient_filter(f: &v2::ObjectFilter) -> bool {
         && f.predicates.is_empty()
 }
 
-fn lower_damage_recipient_permanent_clause(
+fn lower_damage_recipient_permanent_filter(
     part: &v2::SubjectRef,
     ctx: &mut LowerCtx<'_>,
-) -> Option<spellwake_engine::program::ObjectClause> {
-    let filter = match part {
-        v2::SubjectRef::SelfObject => ObjectFilter::self_object(),
+) -> Option<ObjectFilter> {
+    match part {
+        v2::SubjectRef::SelfObject => Some(ObjectFilter::self_object()),
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EquippedCreature,
-        ) => ObjectFilter::creature().attached_to_self(),
+        ) => Some(ObjectFilter::creature().attached_to_self()),
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::EnchantedPermanent) => {
-            ObjectFilter::any().attached_to_self()
+            Some(ObjectFilter::any().attached_to_self())
         }
         v2::SubjectRef::All(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::Group(f) => {
-            lower_object_filter(f, ctx).ok()?
+            lower_object_filter(f, ctx).ok()
         }
-        _ => return None,
-    };
-    match filter {
-        ObjectFilter::Clause(clause) => Some(clause),
-        ObjectFilter::Either(_, _) => None,
+        _ => None,
     }
 }
 
@@ -4220,13 +4216,19 @@ fn lower_compound_damage_recipient(
             return Ok(StaticDamageRecipient::Any);
         }
     }
-    if let (Some(c1), Some(c2)) = (
-        lower_damage_recipient_permanent_clause(a, ctx),
-        lower_damage_recipient_permanent_clause(b, ctx),
+    if let (Some(f1), Some(f2)) = (
+        lower_damage_recipient_permanent_filter(a, ctx),
+        lower_damage_recipient_permanent_filter(b, ctx),
     ) {
-        return Ok(StaticDamageRecipient::MatchingPermanent(
-            ObjectFilter::Either(c1, c2),
-        ));
+        let clauses: Vec<ObjectClause> = f1
+            .iter_clauses()
+            .chain(f2.iter_clauses())
+            .copied()
+            .collect();
+        let coalesced = coalesce_disjunctive_clauses(clauses);
+        if let Some(merged) = ObjectFilter::any_of(&coalesced) {
+            return Ok(StaticDamageRecipient::MatchingPermanent(merged));
+        }
     }
     Err(LoweringError::Unsupported(
         "v2:replacement-damage-compound-recipient",

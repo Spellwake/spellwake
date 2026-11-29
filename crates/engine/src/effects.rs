@@ -8826,6 +8826,9 @@ impl EffectWindow {
             ControllerFilter::DefendingPlayer => self
                 .resolving_player(crate::program::ResolvingPlayer::DefendingPlayer)
                 .is_ok_and(|seat| p.controller == Some(seat)),
+            ControllerFilter::EnchantedPlayer => self
+                .enchanted_player_of(ability_source)
+                .is_some_and(|seat| p.controller == Some(seat)),
             ControllerFilter::Player(seat) => p.controller == Some(seat),
         };
         if !controller_ok {
@@ -8847,6 +8850,9 @@ impl EffectWindow {
             ControllerFilter::DefendingPlayer => self
                 .resolving_player(crate::program::ResolvingPlayer::DefendingPlayer)
                 .is_ok_and(|seat| p.owner == seat),
+            ControllerFilter::EnchantedPlayer => self
+                .enchanted_player_of(ability_source)
+                .is_some_and(|seat| p.owner == seat),
             ControllerFilter::Player(seat) => p.owner == seat,
         };
         if !owner_ok {
@@ -8966,9 +8972,14 @@ impl EffectWindow {
                     .is_some_and(|a| a.defending_planeswalker().is_none())
             }),
             CombatFilter::BlockingAttachedHost => ability_source
-                .and_then(|src| evaluated.get(src))
-                .and_then(|src| match src.attached_to {
-                    Some(TargetRef::Object(host)) => Some(host),
+                .and_then(|src| {
+                    evaluated
+                        .get(src)
+                        .and_then(|v| v.attached_to)
+                        .or_else(|| self.attachment_host_for_ability(src))
+                })
+                .and_then(|host| match host {
+                    TargetRef::Object(host) => Some(host),
                     _ => None,
                 })
                 .is_some_and(|host| {
@@ -8976,6 +8987,45 @@ impl EffectWindow {
                         combat
                             .blocker(id)
                             .is_some_and(|b| b.attackers().contains(&host))
+                    })
+                }),
+            CombatFilter::BlockedByAttachedHost => ability_source
+                .and_then(|src| {
+                    evaluated
+                        .get(src)
+                        .and_then(|v| v.attached_to)
+                        .or_else(|| self.attachment_host_for_ability(src))
+                })
+                .and_then(|host| match host {
+                    TargetRef::Object(host) => Some(host),
+                    _ => None,
+                })
+                .is_some_and(|host| {
+                    self.combat.as_ref().is_some_and(|combat| {
+                        combat
+                            .blocker(host)
+                            .is_some_and(|b| b.attackers().contains(&id))
+                    })
+                }),
+            CombatFilter::BlockingOrBlockedByAttachedHost => ability_source
+                .and_then(|src| {
+                    evaluated
+                        .get(src)
+                        .and_then(|v| v.attached_to)
+                        .or_else(|| self.attachment_host_for_ability(src))
+                })
+                .and_then(|host| match host {
+                    TargetRef::Object(host) => Some(host),
+                    _ => None,
+                })
+                .is_some_and(|host| {
+                    self.combat.as_ref().is_some_and(|combat| {
+                        combat
+                            .blocker(id)
+                            .is_some_and(|b| b.attackers().contains(&host))
+                            || combat
+                                .blocker(host)
+                                .is_some_and(|b| b.attackers().contains(&id))
                     })
                 }),
             CombatFilter::BlockingTrigger => self
@@ -10752,33 +10802,16 @@ impl EffectWindow {
         excluded_subtypes: &BTreeSet<CreatureTypeId>,
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
-        match filter {
-            crate::program::ObjectFilter::Clause(a) => self.matches_object_clause_with_source(
-                a,
+        filter.any_clause(|&clause| {
+            self.matches_object_clause_with_source(
+                clause,
                 p,
                 controller,
                 source,
                 excluded_subtypes,
                 evaluated,
-            ),
-            crate::program::ObjectFilter::Either(a, b) => {
-                self.matches_object_clause_with_source(
-                    a,
-                    p,
-                    controller,
-                    source,
-                    excluded_subtypes,
-                    evaluated,
-                ) || self.matches_object_clause_with_source(
-                    b,
-                    p,
-                    controller,
-                    source,
-                    excluded_subtypes,
-                    evaluated,
-                )
-            }
-        }
+            )
+        })
     }
 
     fn matches_graveyard_card(
@@ -11023,15 +11056,13 @@ impl EffectWindow {
                                 .resolving_player(crate::program::ResolvingPlayer::DefendingPlayer)
                                 .is_ok_and(|seat| owner == seat),
                             ControllerFilter::FirstTargetController => false,
+                            ControllerFilter::EnchantedPlayer => self
+                                .enchanted_player_of(source.id)
+                                .is_some_and(|seat| owner == seat),
                             ControllerFilter::Player(seat) => owner == seat,
                         }
                     };
-                    let owner_matches = match filter {
-                        crate::program::ObjectFilter::Clause(c) => clause_owner_ok(c.owner),
-                        crate::program::ObjectFilter::Either(a, b) => {
-                            clause_owner_ok(a.owner) || clause_owner_ok(b.owner)
-                        }
-                    };
+                    let owner_matches = filter.any_clause(|c| clause_owner_ok(c.owner));
                     if !owner_matches {
                         return false;
                     }
@@ -11192,6 +11223,9 @@ impl EffectWindow {
                             | crate::program::ControllerFilter::NotYou => {
                                 ability.controller() != controller
                             }
+                            crate::program::ControllerFilter::EnchantedPlayer => self
+                                .enchanted_player_of(source.id)
+                                .is_some_and(|seat| ability.controller() == seat),
                             _ => false,
                         };
                         if !ctrl_ok {
@@ -11301,12 +11335,16 @@ impl EffectWindow {
                                     | crate::program::ControllerFilter::NotYou => {
                                         entry.controller() != controller
                                     }
+                                    crate::program::ControllerFilter::EnchantedPlayer => self
+                                        .enchanted_player_of(source.id)
+                                        .is_some_and(|seat| entry.controller() == seat),
                                     crate::program::ControllerFilter::Player(seat) => {
                                         entry.controller() == seat
                                     }
                                     _ => true,
                                 },
-                                crate::program::ObjectFilter::Either(_, _) => true,
+                                crate::program::ObjectFilter::Either(_, _)
+                                | crate::program::ObjectFilter::AnyOf { .. } => true,
                             };
                             return target_ok && controller_ok;
                         }
@@ -11432,6 +11470,9 @@ impl EffectWindow {
                                 crate::program::ControllerFilter::ActivePlayer => {
                                     entry.controller() == self.window.active_player()
                                 }
+                                crate::program::ControllerFilter::EnchantedPlayer => self
+                                    .enchanted_player_of(source.id)
+                                    .is_some_and(|seat| entry.controller() == seat),
                                 crate::program::ControllerFilter::OwnerYou
                                 | crate::program::ControllerFilter::OwnerOpponent
                                 | crate::program::ControllerFilter::RelatedPlayer
@@ -11440,7 +11481,8 @@ impl EffectWindow {
                                 | crate::program::ControllerFilter::DefendingPlayer
                                 | crate::program::ControllerFilter::FirstTargetController => false,
                             },
-                            crate::program::ObjectFilter::Either(_, _) => true,
+                            crate::program::ObjectFilter::Either(_, _)
+                            | crate::program::ObjectFilter::AnyOf { .. } => true,
                         };
                         if !controller_ok {
                             return false;

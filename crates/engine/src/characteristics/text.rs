@@ -741,20 +741,25 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                 if let crate::program::SearchCount::UpToExpr(expr) = &mut filter.count {
                     rewrite_amount(expr);
                 }
-                match &mut filter.matcher {
-                    crate::program::SearchCardMatcher::CreatureSubtype(kind) => {
-                        word(change, kind);
-                    }
-                    crate::program::SearchCardMatcher::Filtered(obj_filter) => {
-                        obj_filter.rewrite_creature_type(change.from, change.to);
-                    }
-                    crate::program::SearchCardMatcher::SameNameAs {
-                        extra: Some(obj_filter),
-                        ..
-                    } => {
-                        obj_filter.rewrite_creature_type(change.from, change.to);
-                    }
-                    _ => {}
+                let rewrite_matcher =
+                    |matcher: &mut crate::program::SearchCardMatcher| match matcher {
+                        crate::program::SearchCardMatcher::CreatureSubtype(kind) => {
+                            word(change, kind);
+                        }
+                        crate::program::SearchCardMatcher::Filtered(obj_filter) => {
+                            obj_filter.rewrite_creature_type(change.from, change.to);
+                        }
+                        crate::program::SearchCardMatcher::SameNameAs {
+                            extra: Some(obj_filter),
+                            ..
+                        } => {
+                            obj_filter.rewrite_creature_type(change.from, change.to);
+                        }
+                        _ => {}
+                    };
+                rewrite_matcher(&mut filter.matcher);
+                for slot in &mut filter.conjunctive_slots {
+                    rewrite_matcher(slot);
                 }
             }
             // These admitted instructions contain no literal creature-type words.

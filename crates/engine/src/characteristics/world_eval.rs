@@ -309,10 +309,7 @@ fn matches_cast_spell_record(
             None,
         )
     };
-    match filter {
-        ObjectFilter::Clause(c) => check(c),
-        ObjectFilter::Either(a, b) => check(a) || check(b),
-    }
+    filter.any_clause(|&c| check(c))
 }
 
 fn matches_zone_move_record(
@@ -332,6 +329,7 @@ fn matches_zone_move_record(
             ControllerFilter::OwnerYou => rec.owner == controller,
             ControllerFilter::OwnerOpponent => opponents.contains(&rec.owner),
             ControllerFilter::Player(seat) => rec.previous_controller == Some(seat),
+            ControllerFilter::EnchantedPlayer => false,
             _ => true,
         };
         let owner_ok = match clause.owner {
@@ -341,6 +339,7 @@ fn matches_zone_move_record(
             | ControllerFilter::NotYou
             | ControllerFilter::OwnerOpponent => opponents.contains(&rec.owner),
             ControllerFilter::Player(seat) => rec.owner == seat,
+            ControllerFilter::EnchantedPlayer => false,
             _ => true,
         };
         ctrl_ok
@@ -354,10 +353,7 @@ fn matches_zone_move_record(
                 Some(&rec.artifact_subtypes),
             )
     };
-    match filter {
-        ObjectFilter::Clause(c) => check(c),
-        ObjectFilter::Either(a, b) => check(a) || check(b),
-    }
+    filter.any_clause(|&c| check(c))
 }
 
 fn resolve_world_affected_players(
@@ -453,6 +449,10 @@ fn matches_world_clause(
         ControllerFilter::DefendingPlayer => ctx
             .defending_player
             .is_some_and(|seat| p.controller == Some(seat)),
+        ControllerFilter::EnchantedPlayer => matches!(
+            ctx.state.attachments.get(&ctx.source),
+            Some(TargetRef::Player(seat)) if p.controller == Some(*seat)
+        ),
         ControllerFilter::FirstTargetController => false,
     };
     if !controller_ok {
@@ -470,6 +470,10 @@ fn matches_world_clause(
         ControllerFilter::Player(seat) => p.owner == seat,
         ControllerFilter::ActivePlayer => p.owner == ctx.active_player,
         ControllerFilter::DefendingPlayer => ctx.defending_player == Some(p.owner),
+        ControllerFilter::EnchantedPlayer => matches!(
+            ctx.state.attachments.get(&ctx.source),
+            Some(TargetRef::Player(seat)) if p.owner == *seat
+        ),
         ControllerFilter::FirstTargetController => false,
     };
     if !owner_ok {
@@ -542,6 +546,30 @@ fn matches_world_clause(
             .is_some_and(|host| {
                 ctx.combat
                     .is_some_and(|c| c.blocker(id).is_some_and(|b| b.attackers().contains(&host)))
+            }),
+        CombatFilter::BlockedByAttachedHost => ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| match src.attached_to {
+                Some(TargetRef::Object(host)) => Some(host),
+                _ => None,
+            })
+            .is_some_and(|host| {
+                ctx.combat
+                    .is_some_and(|c| c.blocker(host).is_some_and(|b| b.attackers().contains(&id)))
+            }),
+        CombatFilter::BlockingOrBlockedByAttachedHost => ctx
+            .objects
+            .get(&ctx.source)
+            .and_then(|src| match src.attached_to {
+                Some(TargetRef::Object(host)) => Some(host),
+                _ => None,
+            })
+            .is_some_and(|host| {
+                ctx.combat.is_some_and(|c| {
+                    c.blocker(id).is_some_and(|b| b.attackers().contains(&host))
+                        || c.blocker(host).is_some_and(|b| b.attackers().contains(&id))
+                })
             }),
         CombatFilter::BlockingTrigger => ctx.trigger_subject.is_some_and(|trig| {
             ctx.combat
@@ -1747,12 +1775,7 @@ pub(crate) fn matches_world_object_filter(
     filter: ObjectFilter,
     p: &ObjectCharacteristics,
 ) -> bool {
-    match filter {
-        ObjectFilter::Clause(a) => matches_world_clause(ctx, a, p),
-        ObjectFilter::Either(a, b) => {
-            matches_world_clause(ctx, a, p) || matches_world_clause(ctx, b, p)
-        }
-    }
+    filter.any_clause(|&clause| matches_world_clause(ctx, clause, p))
 }
 
 fn count_zone_for_seat(

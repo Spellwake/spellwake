@@ -686,6 +686,8 @@ pub enum ControllerFilter {
     DefendingPlayer,
     /// Controlled by the controller of the first target permanent in a fixed-target sequence.
     FirstTargetController,
+    /// Controlled (or owned) by the player enchanted by the ability source Aura.
+    EnchantedPlayer,
     /// Controlled by this exact player.
     Player(SeatId),
 }
@@ -918,6 +920,10 @@ pub enum CombatFilter {
     AttackingPlayer,
     /// Currently blocking the permanent to which the ability source is attached.
     BlockingAttachedHost,
+    /// Currently blocked by the permanent to which the ability source is attached.
+    BlockedByAttachedHost,
+    /// Currently blocking or blocked by the permanent to which the ability source is attached.
+    BlockingOrBlockedByAttachedHost,
     /// Currently blocking the triggering creature.
     BlockingTrigger,
     /// Currently blocked by the triggering creature.
@@ -1408,6 +1414,12 @@ impl ObjectClause {
     }
 
     #[must_use]
+    pub const fn of_enchanted_player(mut self) -> Self {
+        self.controller = ControllerFilter::EnchantedPlayer;
+        self
+    }
+
+    #[must_use]
     pub const fn of_player(mut self, seat: SeatId) -> Self {
         self.controller = ControllerFilter::Player(seat);
         self
@@ -1644,6 +1656,8 @@ impl ObjectClause {
                     | CombatFilter::AttackingOpponentOrPlaneswalker
                     | CombatFilter::AttackingPlayer
                     | CombatFilter::BlockingAttachedHost
+                    | CombatFilter::BlockedByAttachedHost
+                    | CombatFilter::BlockingOrBlockedByAttachedHost
                     | CombatFilter::BlockingTrigger
                     | CombatFilter::BlockedByTrigger
                     | CombatFilter::BlockingOrBlockedByTrigger
@@ -1921,8 +1935,8 @@ impl ObjectClause {
     }
 }
 
-/// Composable object filter supporting one conjunctive clause or a disjunction of two clauses.
-// ObjectFilter is intentionally Copy and zero-allocation; Either holds two inline ObjectClause values.
+/// Composable object filter supporting one conjunctive clause or a disjunction of up to four clauses.
+// ObjectFilter is intentionally Copy and zero-allocation; inline clauses avoid heap traffic on hot paths.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectFilter {
@@ -1930,6 +1944,103 @@ pub enum ObjectFilter {
     Clause(ObjectClause),
     /// Match objects satisfying either of two clauses.
     Either(ObjectClause, ObjectClause),
+    /// Match objects satisfying any of the first `len` clauses (`1..=4`).
+    /// Unused trailing slots hold `ObjectClause::any()` for canonical equality.
+    AnyOf { clauses: [ObjectClause; 4], len: u8 },
+}
+
+macro_rules! map_const_clauses {
+    ($self:expr, $op:ident $(, $arg:expr)*) => {
+        match $self {
+            Self::Clause(a) => Self::Clause(a.$op($($arg),*)),
+            Self::Either(a, b) => Self::Either(a.$op($($arg),*), b.$op($($arg),*)),
+            Self::AnyOf { clauses, len } => {
+                let len = match len {
+                    0..=4 => len,
+                    _ => 4,
+                };
+                let mut out = [ObjectClause::any(); 4];
+                let mut i = 0;
+                while i < len as usize {
+                    out[i] = clauses[i].$op($($arg),*);
+                    i += 1;
+                }
+                Self::AnyOf { clauses: out, len }
+            }
+        }
+    };
+}
+
+macro_rules! map_const_fn {
+    ($self:expr, $func:ident $(, $arg:expr)*) => {
+        match $self {
+            Self::Clause(a) => Self::Clause($func(a $(, $arg)*)),
+            Self::Either(a, b) => Self::Either($func(a $(, $arg)*), $func(b $(, $arg)*)),
+            Self::AnyOf { clauses, len } => {
+                let len = match len {
+                    0..=4 => len,
+                    _ => 4,
+                };
+                let mut out = [ObjectClause::any(); 4];
+                let mut i = 0;
+                while i < len as usize {
+                    out[i] = $func(clauses[i] $(, $arg)*);
+                    i += 1;
+                }
+                Self::AnyOf { clauses: out, len }
+            }
+        }
+    };
+}
+
+macro_rules! any_const_clause {
+    ($self:expr, $pred:ident $(, $arg:expr)*) => {
+        match $self {
+            Self::Clause(a) => $pred(a $(, $arg)*),
+            Self::Either(a, b) => $pred(a $(, $arg)*) || $pred(b $(, $arg)*),
+            Self::AnyOf { clauses, len } => {
+                let len = match len {
+                    0..=4 => len,
+                    _ => 4,
+                };
+                let mut i = 0;
+                let mut matched = false;
+                while i < len as usize {
+                    if $pred(clauses[i] $(, $arg)*) {
+                        matched = true;
+                        break;
+                    }
+                    i += 1;
+                }
+                matched
+            }
+        }
+    };
+}
+
+macro_rules! all_const_clauses {
+    ($self:expr, $pred:ident $(, $arg:expr)*) => {
+        match $self {
+            Self::Clause(a) => $pred(a $(, $arg)*),
+            Self::Either(a, b) => $pred(a $(, $arg)*) && $pred(b $(, $arg)*),
+            Self::AnyOf { clauses, len } => {
+                let len = match len {
+                    0..=4 => len,
+                    _ => 4,
+                };
+                let mut i = 0;
+                let mut matched = len > 0;
+                while i < len as usize {
+                    if !$pred(clauses[i] $(, $arg)*) {
+                        matched = false;
+                        break;
+                    }
+                    i += 1;
+                }
+                matched
+            }
+        }
+    };
 }
 
 impl Default for ObjectFilter {
@@ -1944,6 +2055,91 @@ impl ObjectFilter {
         Self::Clause(ObjectClause::any())
     }
 
+    /// Construct a canonical disjunctive filter from 1 to 4 clauses.
+    /// Returns `Clause` for 1, `Either` for 2, `AnyOf` for 3..=4, and `None` for 0 or >4.
+    #[must_use]
+    pub fn any_of(clauses: &[ObjectClause]) -> Option<Self> {
+        match clauses {
+            [a] => Some(Self::Clause(*a)),
+            [a, b] => Some(Self::Either(*a, *b)),
+            [a, b, c] => Some(Self::AnyOf {
+                clauses: [*a, *b, *c, ObjectClause::any()],
+                len: 3,
+            }),
+            [a, b, c, d] => Some(Self::AnyOf {
+                clauses: [*a, *b, *c, *d],
+                len: 4,
+            }),
+            _ => None,
+        }
+    }
+
+    /// Iterate over every active clause in this filter without allocating.
+    pub fn iter_clauses(&self) -> impl Iterator<Item = &ObjectClause> {
+        let slots: [Option<&ObjectClause>; 4] = match self {
+            Self::Clause(a) => [Some(a), None, None, None],
+            Self::Either(a, b) => [Some(a), Some(b), None, None],
+            Self::AnyOf { clauses, len } => {
+                let n = usize::from(*len).min(4);
+                [
+                    (n > 0).then_some(&clauses[0]),
+                    (n > 1).then_some(&clauses[1]),
+                    (n > 2).then_some(&clauses[2]),
+                    (n > 3).then_some(&clauses[3]),
+                ]
+            }
+        };
+        slots.into_iter().flatten()
+    }
+
+    /// Return `true` if any active clause satisfies `pred`.
+    #[must_use]
+    pub fn any_clause(&self, pred: impl FnMut(&ObjectClause) -> bool) -> bool {
+        self.iter_clauses().any(pred)
+    }
+
+    /// Return `true` if every active clause satisfies `pred`.
+    #[must_use]
+    pub fn all_clauses(&self, pred: impl FnMut(&ObjectClause) -> bool) -> bool {
+        self.iter_clauses().all(pred)
+    }
+
+    /// Transform every active clause in place while preserving the disjunctive shape.
+    #[must_use]
+    pub fn map_clauses(self, mut f: impl FnMut(ObjectClause) -> ObjectClause) -> Self {
+        match self {
+            Self::Clause(a) => Self::Clause(f(a)),
+            Self::Either(a, b) => Self::Either(f(a), f(b)),
+            Self::AnyOf { clauses, len } => {
+                let len = len.min(4);
+                let mut out = [ObjectClause::any(); 4];
+                for (dst, &src) in out.iter_mut().zip(clauses.iter()).take(usize::from(len)) {
+                    *dst = f(src);
+                }
+                Self::AnyOf { clauses: out, len }
+            }
+        }
+    }
+
+    /// Fallibly transform every active clause while preserving the disjunctive shape.
+    pub fn try_map_clauses<E>(
+        self,
+        mut f: impl FnMut(ObjectClause) -> Result<ObjectClause, E>,
+    ) -> Result<Self, E> {
+        match self {
+            Self::Clause(a) => Ok(Self::Clause(f(a)?)),
+            Self::Either(a, b) => Ok(Self::Either(f(a)?, f(b)?)),
+            Self::AnyOf { clauses, len } => {
+                let len = len.min(4);
+                let mut out = [ObjectClause::any(); 4];
+                for (dst, &src) in out.iter_mut().zip(clauses.iter()).take(usize::from(len)) {
+                    *dst = f(src)?;
+                }
+                Ok(Self::AnyOf { clauses: out, len })
+            }
+        }
+    }
+
     /// Match only the ability's own source permanent.
     #[must_use]
     pub const fn self_object() -> Self {
@@ -1953,46 +2149,57 @@ impl ObjectFilter {
     /// Match only the permanent currently enchanted, equipped, or fortified by the source.
     #[must_use]
     pub const fn attached_to_self(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.attached_to_self()),
-            Self::Either(a, b) => Self::Either(a.attached_to_self(), b.attached_to_self()),
-        }
+        map_const_clauses!(self, attached_to_self)
     }
 
     /// Require `kind` among the object's card types (conjunctive with `any_types`).
     #[must_use]
     pub const fn with_required_type(self, kind: CardType) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.required_type(kind)),
-            Self::Either(a, b) => Self::Either(a.required_type(kind), b.required_type(kind)),
-        }
+        map_const_clauses!(self, required_type, kind)
     }
 
-    /// Combine a single-clause filter with `SelfObject` (`self or <filter>`).
+    /// Combine a filter with `SelfObject` (`self or <filter>`).
     #[must_use]
     pub const fn or_self(self) -> Self {
         match self {
             Self::Clause(a) => Self::Either(ObjectClause::any().self_object(), a),
-            Self::Either(a, b) => Self::Either(a, b),
+            Self::Either(a, b) => Self::AnyOf {
+                clauses: [ObjectClause::any().self_object(), a, b, ObjectClause::any()],
+                len: 3,
+            },
+            Self::AnyOf { clauses, len } => {
+                if len < 4 {
+                    let mut out = [ObjectClause::any(); 4];
+                    out[0] = ObjectClause::any().self_object();
+                    let mut i = 0;
+                    while i < len as usize {
+                        out[i + 1] = clauses[i];
+                        i += 1;
+                    }
+                    Self::AnyOf {
+                        clauses: out,
+                        len: len + 1,
+                    }
+                } else {
+                    Self::AnyOf { clauses, len: 4 }
+                }
+            }
         }
     }
 
     /// Restrict to the ability's own source permanent while keeping existing predicates (e.g. creature).
     #[must_use]
     pub const fn of_self(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.self_object()),
-            Self::Either(a, b) => Self::Either(a.self_object(), b.self_object()),
-        }
+        map_const_clauses!(self, self_object)
     }
 
     /// True when any clause of this filter requires `flag`.
     #[must_use]
     pub const fn has_flag(self, flag: ObjectFilterFlags) -> bool {
-        match self {
-            Self::Clause(a) => a.flags.contains(flag),
-            Self::Either(a, b) => a.flags.contains(flag) || b.flags.contains(flag),
+        const fn clause_has_flag(c: ObjectClause, flag: ObjectFilterFlags) -> bool {
+            c.flags.contains(flag)
         }
+        any_const_clause!(self, clause_has_flag, flag)
     }
 
     #[must_use]
@@ -2097,419 +2304,260 @@ impl ObjectFilter {
 
     #[must_use]
     pub const fn controlled(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.controlled()),
-            Self::Either(a, b) => Self::Either(a.controlled(), b.controlled()),
-        }
+        map_const_clauses!(self, controlled)
     }
 
     #[must_use]
     pub const fn opposing(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.opposing()),
-            Self::Either(a, b) => Self::Either(a.opposing(), b.opposing()),
-        }
+        map_const_clauses!(self, opposing)
     }
 
     #[must_use]
     pub const fn not_controlled(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.not_controlled()),
-            Self::Either(a, b) => Self::Either(a.not_controlled(), b.not_controlled()),
-        }
+        map_const_clauses!(self, not_controlled)
     }
 
     #[must_use]
     pub const fn owned(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.owned()),
-            Self::Either(a, b) => Self::Either(a.owned(), b.owned()),
-        }
+        map_const_clauses!(self, owned)
     }
 
     #[must_use]
     pub const fn of_related_player(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.of_related_player()),
-            Self::Either(a, b) => Self::Either(a.of_related_player(), b.of_related_player()),
-        }
+        map_const_clauses!(self, of_related_player)
     }
 
     #[must_use]
     pub const fn of_target_player(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.of_target_player()),
-            Self::Either(a, b) => Self::Either(a.of_target_player(), b.of_target_player()),
-        }
+        map_const_clauses!(self, of_target_player)
     }
 
     #[must_use]
     pub const fn of_target_opponent(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.of_target_opponent()),
-            Self::Either(a, b) => Self::Either(a.of_target_opponent(), b.of_target_opponent()),
-        }
+        map_const_clauses!(self, of_target_opponent)
+    }
+
+    #[must_use]
+    pub const fn of_enchanted_player(self) -> Self {
+        map_const_clauses!(self, of_enchanted_player)
     }
 
     #[must_use]
     pub const fn of_player(self, seat: SeatId) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.of_player(seat)),
-            Self::Either(a, b) => Self::Either(a.of_player(seat), b.of_player(seat)),
-        }
+        map_const_clauses!(self, of_player, seat)
     }
 
     #[must_use]
     pub const fn with_owner(self, owner: ControllerFilter) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.with_owner(owner)),
-            Self::Either(a, b) => Self::Either(a.with_owner(owner), b.with_owner(owner)),
-        }
+        map_const_clauses!(self, with_owner, owner)
     }
 
     #[must_use]
     pub const fn legendary(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.legendary()),
-            Self::Either(a, b) => Self::Either(a.legendary(), b.legendary()),
-        }
+        map_const_clauses!(self, legendary)
     }
 
     #[must_use]
     pub const fn nonlegendary(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.nonlegendary()),
-            Self::Either(a, b) => Self::Either(a.nonlegendary(), b.nonlegendary()),
-        }
+        map_const_clauses!(self, nonlegendary)
     }
 
     #[must_use]
     pub const fn nonenchantment(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.nonenchantment()),
-            Self::Either(a, b) => Self::Either(a.nonenchantment(), b.nonenchantment()),
-        }
+        map_const_clauses!(self, nonenchantment)
     }
 
     #[must_use]
     pub const fn nontoken(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.nontoken()),
-            Self::Either(a, b) => Self::Either(a.nontoken(), b.nontoken()),
-        }
+        map_const_clauses!(self, nontoken)
     }
 
     /// Match only token permanents.
     #[must_use]
     pub const fn token(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.token_only()),
-            Self::Either(a, b) => Self::Either(a.token_only(), b.token_only()),
-        }
+        map_const_clauses!(self, token_only)
     }
 
     #[must_use]
     pub const fn tapped(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.tapped()),
-            Self::Either(a, b) => Self::Either(a.tapped(), b.tapped()),
-        }
+        map_const_clauses!(self, tapped)
     }
 
     #[must_use]
     pub const fn attacking(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.combat(CombatFilter::Attacking)),
-            Self::Either(a, b) => Self::Either(
-                a.combat(CombatFilter::Attacking),
-                b.combat(CombatFilter::Attacking),
-            ),
-        }
+        map_const_clauses!(self, combat, CombatFilter::Attacking)
     }
 
     #[must_use]
     pub const fn attacking_or_blocking(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.combat(CombatFilter::AttackingOrBlocking)),
-            Self::Either(a, b) => Self::Either(
-                a.combat(CombatFilter::AttackingOrBlocking),
-                b.combat(CombatFilter::AttackingOrBlocking),
-            ),
-        }
+        map_const_clauses!(self, combat, CombatFilter::AttackingOrBlocking)
     }
 
     #[must_use]
     pub const fn with_keyword(self, keyword: KeywordAbility) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.with_keyword(keyword)),
-            Self::Either(a, b) => Self::Either(a.with_keyword(keyword), b.with_keyword(keyword)),
-        }
+        map_const_clauses!(self, with_keyword, keyword)
     }
 
     #[must_use]
     pub const fn without_keyword(self, keyword: KeywordAbility) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.without_keyword(keyword)),
-            Self::Either(a, b) => {
-                Self::Either(a.without_keyword(keyword), b.without_keyword(keyword))
-            }
-        }
+        map_const_clauses!(self, without_keyword, keyword)
     }
 
     #[must_use]
     pub const fn with_toughness(self, toughness: ToughnessFilter) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.with_toughness(toughness)),
-            Self::Either(a, b) => {
-                Self::Either(a.with_toughness(toughness), b.with_toughness(toughness))
-            }
-        }
+        map_const_clauses!(self, with_toughness, toughness)
     }
 
     #[must_use]
     pub const fn with_land_subtype(self, kind: LandType) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.with_land_subtype(kind)),
-            Self::Either(a, b) => {
-                Self::Either(a.with_land_subtype(kind), b.with_land_subtype(kind))
-            }
-        }
+        map_const_clauses!(self, with_land_subtype, kind)
     }
 
     #[must_use]
     pub const fn with_artifact_subtype(self, kind: ArtifactSubtype) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.with_artifact_subtype(kind)),
-            Self::Either(a, b) => {
-                Self::Either(a.with_artifact_subtype(kind), b.with_artifact_subtype(kind))
-            }
-        }
+        map_const_clauses!(self, with_artifact_subtype, kind)
     }
 
     #[must_use]
     pub const fn with_enchantment_subtype(self, kind: EnchantmentSubtype) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.with_enchantment_subtype(kind)),
-            Self::Either(a, b) => Self::Either(
-                a.with_enchantment_subtype(kind),
-                b.with_enchantment_subtype(kind),
-            ),
-        }
+        map_const_clauses!(self, with_enchantment_subtype, kind)
     }
 
     #[must_use]
     pub const fn with_planeswalker_subtype(self, kind: super::PlaneswalkerSubtype) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.with_planeswalker_subtype(kind)),
-            Self::Either(a, b) => Self::Either(
-                a.with_planeswalker_subtype(kind),
-                b.with_planeswalker_subtype(kind),
-            ),
-        }
+        map_const_clauses!(self, with_planeswalker_subtype, kind)
     }
 
     #[must_use]
     pub const fn aura(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.aura()),
-            Self::Either(a, b) => Self::Either(a.aura(), b.aura()),
-        }
+        map_const_clauses!(self, aura)
     }
 
     #[must_use]
     pub const fn combat(self, combat: CombatFilter) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.combat(combat)),
-            Self::Either(a, b) => Self::Either(a.combat(combat), b.combat(combat)),
-        }
+        map_const_clauses!(self, combat, combat)
     }
 
     #[must_use]
     pub const fn with_flags(self, flags: ObjectFilterFlags) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.with_flags(flags)),
-            Self::Either(a, b) => Self::Either(a.with_flags(flags), b.with_flags(flags)),
-        }
+        map_const_clauses!(self, with_flags, flags)
     }
 
     #[must_use]
     pub const fn with_subtype(self, kind: CreatureTypeId) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.with_subtype(kind)),
-            Self::Either(a, b) => Self::Either(a.with_subtype(kind), b.with_subtype(kind)),
-        }
+        map_const_clauses!(self, with_subtype, kind)
     }
 
     #[must_use]
     pub const fn without_subtype(self, kind: CreatureTypeId) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.without_subtype(kind)),
-            Self::Either(a, b) => Self::Either(a.without_subtype(kind), b.without_subtype(kind)),
-        }
+        map_const_clauses!(self, without_subtype, kind)
     }
 
     #[must_use]
     pub const fn among_subtypes(self, kinds: [CreatureTypeId; 3]) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.among_subtypes(kinds)),
-            Self::Either(a, b) => Self::Either(a.among_subtypes(kinds), b.among_subtypes(kinds)),
-        }
+        map_const_clauses!(self, among_subtypes, kinds)
     }
 
     #[must_use]
     pub const fn outside_subtypes(self, kinds: [CreatureTypeId; 3]) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.outside_subtypes(kinds)),
-            Self::Either(a, b) => {
-                Self::Either(a.outside_subtypes(kinds), b.outside_subtypes(kinds))
-            }
-        }
+        map_const_clauses!(self, outside_subtypes, kinds)
     }
 
     #[must_use]
     pub const fn except_chosen_slot(self, slot: CreatureTypeSlot) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.except_chosen_slot(slot)),
-            Self::Either(a, b) => {
-                Self::Either(a.except_chosen_slot(slot), b.except_chosen_slot(slot))
-            }
-        }
+        map_const_clauses!(self, except_chosen_slot, slot)
     }
 
     #[must_use]
     pub const fn of_chosen_slot(self, slot: CreatureTypeSlot) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.of_chosen_slot(slot)),
-            Self::Either(a, b) => Self::Either(a.of_chosen_slot(slot), b.of_chosen_slot(slot)),
-        }
+        map_const_clauses!(self, of_chosen_slot, slot)
     }
 
     #[must_use]
     pub const fn outside_named_slots(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.outside_named_slots()),
-            Self::Either(a, b) => Self::Either(a.outside_named_slots(), b.outside_named_slots()),
-        }
+        map_const_clauses!(self, outside_named_slots)
     }
 
     #[must_use]
     pub const fn with_color(self, color: ObjectColorFilter) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.with_color(color)),
-            Self::Either(a, b) => Self::Either(a.with_color(color), b.with_color(color)),
-        }
+        map_const_clauses!(self, with_color, color)
     }
 
     #[must_use]
     pub const fn with_power(self, power: PowerFilter) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.with_power(power)),
-            Self::Either(a, b) => Self::Either(a.with_power(power), b.with_power(power)),
-        }
+        map_const_clauses!(self, with_power, power)
     }
 
     #[must_use]
     pub const fn with_mana_value(self, mv: ManaValueFilter) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.with_mana_value(mv)),
-            Self::Either(a, b) => Self::Either(a.with_mana_value(mv), b.with_mana_value(mv)),
-        }
+        map_const_clauses!(self, with_mana_value, mv)
     }
 
     #[must_use]
     pub const fn other_than_ability_source(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.other_than_ability_source()),
-            Self::Either(a, b) => {
-                Self::Either(a.other_than_ability_source(), b.other_than_ability_source())
-            }
-        }
+        map_const_clauses!(self, other_than_ability_source)
     }
 
     #[must_use]
     pub const fn other_than_trigger_source(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.other_than_trigger_source()),
-            Self::Either(a, b) => {
-                Self::Either(a.other_than_trigger_source(), b.other_than_trigger_source())
-            }
-        }
+        map_const_clauses!(self, other_than_trigger_source)
     }
 
     #[must_use]
     pub const fn other_than(self, id: ObjectId) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.other_than(id)),
-            Self::Either(a, b) => Self::Either(a.other_than(id), b.other_than(id)),
-        }
+        map_const_clauses!(self, other_than, id)
     }
 
     #[must_use]
     pub const fn sharing_name_with_source(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.sharing_name_with_source()),
-            Self::Either(a, b) => {
-                Self::Either(a.sharing_name_with_source(), b.sharing_name_with_source())
-            }
-        }
+        map_const_clauses!(self, sharing_name_with_source)
     }
 
     #[must_use]
     pub const fn non_aura(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.non_aura()),
-            Self::Either(a, b) => Self::Either(a.non_aura(), b.non_aura()),
-        }
+        map_const_clauses!(self, non_aura)
     }
 
     #[must_use]
     pub const fn non_saga(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.non_saga()),
-            Self::Either(a, b) => Self::Either(a.non_saga(), b.non_saga()),
-        }
+        map_const_clauses!(self, non_saga)
     }
 
     #[must_use]
     pub const fn without_counters(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.without_counters()),
-            Self::Either(a, b) => Self::Either(a.without_counters(), b.without_counters()),
-        }
+        map_const_clauses!(self, without_counters)
     }
 
     #[must_use]
     pub const fn entered_this_turn(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.entered_this_turn()),
-            Self::Either(a, b) => Self::Either(a.entered_this_turn(), b.entered_this_turn()),
-        }
+        map_const_clauses!(self, entered_this_turn)
     }
 
     #[must_use]
     pub const fn commander(self) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.commander()),
-            Self::Either(a, b) => Self::Either(a.commander(), b.commander()),
-        }
+        map_const_clauses!(self, commander)
     }
 
-    /// Inspect the clauses contained in this filter (one or two).
+    /// Inspect up to the first two clauses contained in this filter.
+    /// Prefer [`Self::iter_clauses`] when handling N-way `AnyOf` filters.
     #[must_use]
     pub const fn clauses(&self) -> (ObjectClause, Option<ObjectClause>) {
         match *self {
             Self::Clause(a) => (a, None),
             Self::Either(a, b) => (a, Some(b)),
+            Self::AnyOf { clauses, len } => {
+                (clauses[0], if len >= 2 { Some(clauses[1]) } else { None })
+            }
         }
     }
 
     /// True if every clause guarantees a creature object.
     #[must_use]
     pub const fn guarantees_creature(self) -> bool {
-        match self {
-            Self::Clause(a) => a.guarantees_creature(),
-            Self::Either(a, b) => a.guarantees_creature() && b.guarantees_creature(),
+        const fn ok(c: ObjectClause) -> bool {
+            c.guarantees_creature()
         }
+        all_const_clauses!(self, ok)
     }
 
     /// True if every clause only matches damageable permanents (creatures and/or planeswalkers).
@@ -2520,10 +2568,7 @@ impl ObjectFilter {
         const fn ok(c: ObjectClause) -> bool {
             !c.any_types.is_empty() && (c.any_types.0 & !DAMAGEABLE) == 0
         }
-        match self {
-            Self::Clause(a) => ok(a),
-            Self::Either(a, b) => ok(a) && ok(b),
-        }
+        all_const_clauses!(self, ok)
     }
 
     /// True if any clause can match an instant or sorcery card.
@@ -2532,10 +2577,7 @@ impl ObjectFilter {
         const fn allows(c: ObjectClause) -> bool {
             c.any_types.contains(CardType::Instant) || c.any_types.contains(CardType::Sorcery)
         }
-        match self {
-            Self::Clause(a) => allows(a),
-            Self::Either(a, b) => allows(a) || allows(b),
-        }
+        any_const_clause!(self, allows)
     }
 
     /// True if this filter specifically targets opposing permanents with even mana value.
@@ -2572,57 +2614,45 @@ impl ObjectFilter {
     /// True if any clause excludes the ability source directly.
     #[must_use]
     pub const fn excludes_ability_source(self) -> bool {
-        const fn excludes(r: SourceRelation) -> bool {
+        const fn excludes(c: ObjectClause) -> bool {
             matches!(
-                r,
+                c.source_relation,
                 SourceRelation::OtherThanAbilitySource
                     | SourceRelation::OtherThanAbilitySourceSharingName
             )
         }
-        match self {
-            Self::Clause(a) => excludes(a.source_relation),
-            Self::Either(a, b) => excludes(a.source_relation) || excludes(b.source_relation),
-        }
+        any_const_clause!(self, excludes)
     }
 
     /// True if any clause carries an unbound trigger-source exclusion.
     #[must_use]
     pub const fn has_unbound_trigger_exclusion(self) -> bool {
-        match self {
-            Self::Clause(a) => matches!(a.source_relation, SourceRelation::OtherThanTriggerSource),
-            Self::Either(a, b) => {
-                matches!(a.source_relation, SourceRelation::OtherThanTriggerSource)
-                    || matches!(b.source_relation, SourceRelation::OtherThanTriggerSource)
-            }
+        const fn has(c: ObjectClause) -> bool {
+            matches!(c.source_relation, SourceRelation::OtherThanTriggerSource)
         }
+        any_const_clause!(self, has)
     }
 
     /// True if any clause carries an already-bound permanent exclusion.
     #[must_use]
     pub const fn has_bound_exclusion(self) -> bool {
-        match self {
-            Self::Clause(a) => matches!(a.source_relation, SourceRelation::OtherThanBound(_)),
-            Self::Either(a, b) => {
-                matches!(a.source_relation, SourceRelation::OtherThanBound(_))
-                    || matches!(b.source_relation, SourceRelation::OtherThanBound(_))
-            }
+        const fn has(c: ObjectClause) -> bool {
+            matches!(c.source_relation, SourceRelation::OtherThanBound(_))
         }
+        any_const_clause!(self, has)
     }
 
     /// True if any clause requires sharing a name with the ability source.
     #[must_use]
     pub const fn requires_same_name_as_source(self) -> bool {
-        const fn shares(r: SourceRelation) -> bool {
+        const fn shares(c: ObjectClause) -> bool {
             matches!(
-                r,
+                c.source_relation,
                 SourceRelation::SharingNameWithAbilitySource
                     | SourceRelation::OtherThanAbilitySourceSharingName
             )
         }
-        match self {
-            Self::Clause(a) => shares(a.source_relation),
-            Self::Either(a, b) => shares(a.source_relation) || shares(b.source_relation),
-        }
+        any_const_clause!(self, shares)
     }
 
     /// True if any clause binds power to the announced X.
@@ -2649,10 +2679,7 @@ impl ObjectFilter {
                     }
             )
         }
-        match self {
-            Self::Clause(a) => has_x(a),
-            Self::Either(a, b) => has_x(a) || has_x(b),
-        }
+        any_const_clause!(self, has_x)
     }
 
     /// Replace X-bound power/toughness predicates with a concrete bound.
@@ -2702,10 +2729,7 @@ impl ObjectFilter {
             };
             clause
         }
-        match self {
-            Self::Clause(a) => Self::Clause(bind(a, value)),
-            Self::Either(a, b) => Self::Either(bind(a, value), bind(b, value)),
-        }
+        map_const_fn!(self, bind, value)
     }
 
     /// True if any clause binds mana value to the announced X.
@@ -2723,10 +2747,7 @@ impl ObjectFilter {
                     }
             )
         }
-        match self {
-            Self::Clause(a) => has_x(a),
-            Self::Either(a, b) => has_x(a) || has_x(b),
-        }
+        any_const_clause!(self, has_x)
     }
 
     /// Replace X-bound mana value predicates with a concrete bound.
@@ -2752,10 +2773,7 @@ impl ObjectFilter {
             };
             clause
         }
-        match self {
-            Self::Clause(a) => Self::Clause(bind(a, value)),
-            Self::Either(a, b) => Self::Either(bind(a, value), bind(b, value)),
-        }
+        map_const_fn!(self, bind, value)
     }
 
     /// True if any clause references an unbound related player.
@@ -2765,10 +2783,7 @@ impl ObjectFilter {
             matches!(c.controller, ControllerFilter::RelatedPlayer)
                 || matches!(c.owner, ControllerFilter::RelatedPlayer)
         }
-        match self {
-            Self::Clause(a) => has_rp(a),
-            Self::Either(a, b) => has_rp(a) || has_rp(b),
-        }
+        any_const_clause!(self, has_rp)
     }
 
     /// True if any clause filters by the resolving spell or ability's targeted player/opponent.
@@ -2783,10 +2798,7 @@ impl ObjectFilter {
                 ControllerFilter::TargetPlayer | ControllerFilter::TargetOpponent
             )
         }
-        match self {
-            Self::Clause(a) => is_tp(a),
-            Self::Either(a, b) => is_tp(a) || is_tp(b),
-        }
+        any_const_clause!(self, is_tp)
     }
 
     /// True if any clause references `ControllerFilter::FirstTargetController`.
@@ -2796,10 +2808,7 @@ impl ObjectFilter {
             matches!(c.controller, ControllerFilter::FirstTargetController)
                 || matches!(c.owner, ControllerFilter::FirstTargetController)
         }
-        match self {
-            Self::Clause(a) => uses_ftc(a),
-            Self::Either(a, b) => uses_ftc(a) || uses_ftc(b),
-        }
+        any_const_clause!(self, uses_ftc)
     }
 
     /// Bind `ControllerFilter::FirstTargetController` to a concrete player seat.
@@ -2814,10 +2823,7 @@ impl ObjectFilter {
             }
             c
         }
-        match self {
-            Self::Clause(a) => Self::Clause(bind(a, seat)),
-            Self::Either(a, b) => Self::Either(bind(a, seat), bind(b, seat)),
-        }
+        map_const_fn!(self, bind, seat)
     }
 
     /// True if any clause dynamically compares power, toughness, or mana value against the resolving target permanent,
@@ -2869,10 +2875,7 @@ impl ObjectFilter {
                     }
                 )
         }
-        match self {
-            Self::Clause(a) => clause_uses(a),
-            Self::Either(a, b) => clause_uses(a) || clause_uses(b),
-        }
+        any_const_clause!(self, clause_uses)
     }
 
     /// True if every target reference in this filter can resolve against a spell on the stack
@@ -2911,10 +2914,7 @@ impl ObjectFilter {
                     }
                 )
         }
-        match self {
-            Self::Clause(a) => clause_ok(a),
-            Self::Either(a, b) => clause_ok(a) && clause_ok(b),
-        }
+        all_const_clauses!(self, clause_ok)
     }
 
     /// Resolve `DynamicStatAnchor::TargetPower` clauses into concrete static bounds for group selection.
@@ -3028,16 +3028,12 @@ impl ObjectFilter {
                 super::Comparison::NotEqual => mf,
             }
         };
-        let bind_clause = |mut c: ObjectClause| -> ObjectClause {
+        self.map_clauses(|mut c| {
             c.power = bind_power(c.power);
             c.toughness = bind_toughness(c.toughness);
             c.mana_value = bind_mv(c.mana_value);
             c
-        };
-        match self {
-            Self::Clause(a) => Self::Clause(bind_clause(a)),
-            Self::Either(a, b) => Self::Either(bind_clause(a), bind_clause(b)),
-        }
+        })
     }
 
     /// Bind `ControllerFilter::TargetPlayer` / `TargetOpponent` to a concrete player seat.
@@ -3058,10 +3054,7 @@ impl ObjectFilter {
             }
             c
         }
-        match self {
-            Self::Clause(a) => Self::Clause(bind(a, seat)),
-            Self::Either(a, b) => Self::Either(bind(a, seat), bind(b, seat)),
-        }
+        map_const_fn!(self, bind, seat)
     }
 
     /// True if any clause references a concrete player seat.
@@ -3071,89 +3064,75 @@ impl ObjectFilter {
             matches!(c.controller, ControllerFilter::Player(_))
                 || matches!(c.owner, ControllerFilter::Player(_))
         }
-        match self {
-            Self::Clause(a) => has_cp(a),
-            Self::Either(a, b) => has_cp(a) || has_cp(b),
-        }
+        any_const_clause!(self, has_cp)
     }
 
     /// Return the chosen creature-type slot referenced by this filter, if any.
     #[must_use]
     pub const fn chosen_type_slot(self) -> Option<CreatureTypeSlot> {
-        match self {
-            Self::Clause(a) => match a.subtypes {
+        const fn slot_of(c: ObjectClause) -> Option<CreatureTypeSlot> {
+            match c.subtypes {
                 SubtypeFilter::ExceptChosenSlot(slot) | SubtypeFilter::MatchesChosenSlot(slot) => {
                     Some(slot)
                 }
                 _ => None,
+            }
+        }
+        match self {
+            Self::Clause(a) => slot_of(a),
+            Self::Either(a, b) => match slot_of(a) {
+                Some(slot) => Some(slot),
+                None => slot_of(b),
             },
-            Self::Either(a, b) => match (a.subtypes, b.subtypes) {
-                (
-                    SubtypeFilter::ExceptChosenSlot(slot) | SubtypeFilter::MatchesChosenSlot(slot),
-                    _,
-                )
-                | (
-                    _,
-                    SubtypeFilter::ExceptChosenSlot(slot) | SubtypeFilter::MatchesChosenSlot(slot),
-                ) => Some(slot),
-                _ => None,
-            },
+            Self::AnyOf { clauses, len } => {
+                let len = match len {
+                    0..=4 => len,
+                    _ => 4,
+                };
+                let mut i = 0;
+                while i < len as usize {
+                    if let Some(slot) = slot_of(clauses[i]) {
+                        return Some(slot);
+                    }
+                    i += 1;
+                }
+                None
+            }
         }
     }
 
     /// Replace `SubtypeFilter::MatchesChosenSlot` with a concrete creature subtype.
     #[must_use]
     pub fn bind_matching_chosen_slot(self, slot: CreatureTypeSlot, kind: CreatureTypeId) -> Self {
-        fn bind(
-            mut clause: ObjectClause,
-            slot: CreatureTypeSlot,
-            kind: CreatureTypeId,
-        ) -> ObjectClause {
+        self.map_clauses(|mut clause| {
             if let SubtypeFilter::MatchesChosenSlot(current) = clause.subtypes
                 && current == slot
             {
                 clause.subtypes = SubtypeFilter::Has(kind);
             }
             clause
-        }
-        match self {
-            Self::Clause(a) => Self::Clause(bind(a, slot, kind)),
-            Self::Either(a, b) => Self::Either(bind(a, slot, kind), bind(b, slot, kind)),
-        }
+        })
     }
 
     /// True if this filter excludes all creature types named during resolution.
     #[must_use]
     pub const fn uses_outside_named_slots(self) -> bool {
-        match self {
-            Self::Clause(a) => matches!(a.subtypes, SubtypeFilter::OutsideNamedSlots),
-            Self::Either(a, b) => {
-                matches!(a.subtypes, SubtypeFilter::OutsideNamedSlots)
-                    || matches!(b.subtypes, SubtypeFilter::OutsideNamedSlots)
-            }
+        const fn uses(c: ObjectClause) -> bool {
+            matches!(c.subtypes, SubtypeFilter::OutsideNamedSlots)
         }
+        any_const_clause!(self, uses)
     }
 
     /// Bind unbound trigger/ability source exclusions to `source`.
     #[must_use]
     pub const fn with_ability_source(self, source: ObjectId) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.with_ability_source(source)),
-            Self::Either(a, b) => {
-                Self::Either(a.with_ability_source(source), b.with_ability_source(source))
-            }
-        }
+        map_const_clauses!(self, with_ability_source, source)
     }
 
     /// Bind `ControllerFilter::RelatedPlayer` to a concrete player seat.
     #[must_use]
     pub const fn bind_related_player(self, seat: SeatId) -> Self {
-        match self {
-            Self::Clause(a) => Self::Clause(a.bind_related_player(seat)),
-            Self::Either(a, b) => {
-                Self::Either(a.bind_related_player(seat), b.bind_related_player(seat))
-            }
-        }
+        map_const_clauses!(self, bind_related_player, seat)
     }
 
     /// Rewrite printed creature-type words when a text-changing effect applies.
@@ -3175,6 +3154,12 @@ impl ObjectFilter {
             Self::Either(a, b) => {
                 rewrite_clause(a, from, to);
                 rewrite_clause(b, from, to);
+            }
+            Self::AnyOf { clauses, len } => {
+                let n = usize::from(*len).min(4);
+                for clause in &mut clauses[..n] {
+                    rewrite_clause(clause, from, to);
+                }
             }
         }
     }
@@ -3200,13 +3185,10 @@ impl ObjectFilter {
             }
             Ok(())
         }
-        match self {
-            Self::Clause(a) => check_clause(a, vocabulary),
-            Self::Either(a, b) => {
-                check_clause(a, vocabulary)?;
-                check_clause(b, vocabulary)
-            }
+        for &clause in self.iter_clauses() {
+            check_clause(clause, vocabulary)?;
         }
+        Ok(())
     }
 
     /// Players whose permanents are scanned by a whole-group zone action.
@@ -3215,6 +3197,13 @@ impl ObjectFilter {
         let controller = match self {
             Self::Clause(a) => a.controller,
             Self::Either(a, _) => a.controller,
+            Self::AnyOf { clauses, len } => {
+                if len == 0 {
+                    ControllerFilter::Any
+                } else {
+                    clauses[0].controller
+                }
+            }
         };
         match controller {
             ControllerFilter::NotYou => AffectedPlayers::EachOtherPlayer,
@@ -3222,6 +3211,9 @@ impl ObjectFilter {
             ControllerFilter::You => AffectedPlayers::One(super::ResolvingPlayer::Controller),
             ControllerFilter::TargetPlayer | ControllerFilter::TargetOpponent => {
                 AffectedPlayers::One(super::ResolvingPlayer::TargetPlayer)
+            }
+            ControllerFilter::EnchantedPlayer => {
+                AffectedPlayers::One(super::ResolvingPlayer::EnchantedPlayer)
             }
             _ => AffectedPlayers::EachPlayer,
         }
@@ -3242,13 +3234,9 @@ impl ObjectFilter {
                 .get_or_insert_with(|| provider.take().and_then(|f| f()))
                 .clone()
         };
-        match self {
-            Self::Clause(a) => a.matches_static_characteristics(p, excluded_subtypes, &mut get_mv),
-            Self::Either(a, b) => {
-                a.matches_static_characteristics(p, excluded_subtypes, &mut get_mv)
-                    || b.matches_static_characteristics(p, excluded_subtypes, &mut get_mv)
-            }
-        }
+        self.any_clause(|&clause| {
+            clause.matches_static_characteristics(p, excluded_subtypes, &mut get_mv)
+        })
     }
 
     /// Evaluate card-type predicates alone (used for spell copies with only copiable card types).
@@ -3281,10 +3269,7 @@ impl ObjectFilter {
                 && c.required_types.matches_all(types)
                 && c.forbidden_types.matches_none(types)
         }
-        match self {
-            Self::Clause(a) => clause_ok(a, types),
-            Self::Either(a, b) => clause_ok(a, types) || clause_ok(b, types),
-        }
+        self.any_clause(|&clause| clause_ok(clause, types))
     }
 
     /// Evaluate static spell predicates (types, supertypes, subtypes, color, historic) against a cast appearance.
@@ -3399,10 +3384,7 @@ impl ObjectFilter {
                 )
                 .unwrap_or(false)
         }
-        match self {
-            Self::Clause(a) => clause_ok(a, spell),
-            Self::Either(a, b) => clause_ok(a, spell) || clause_ok(b, spell),
-        }
+        self.any_clause(|&clause| clause_ok(clause, spell))
     }
 
     /// Evaluate `self` against a trigger-time [`crate::occurrence::SupportedAppearance`].
@@ -3470,6 +3452,11 @@ impl ObjectFilter {
                 | ControllerFilter::ActivePlayer
                 | ControllerFilter::DefendingPlayer
                 | ControllerFilter::FirstTargetController => false,
+                ControllerFilter::EnchantedPlayer => matches!(
+                    source.attached_to,
+                    Some(crate::targets::TargetRef::Player(seat))
+                        if object.object.controller() == Some(seat)
+                ),
                 ControllerFilter::Player(seat) => object.object.controller() == Some(seat),
             };
             if !controller_ok {
@@ -3489,6 +3476,11 @@ impl ObjectFilter {
                 | ControllerFilter::ActivePlayer
                 | ControllerFilter::DefendingPlayer
                 | ControllerFilter::FirstTargetController => false,
+                ControllerFilter::EnchantedPlayer => matches!(
+                    source.attached_to,
+                    Some(crate::targets::TargetRef::Player(seat))
+                        if object.object.owner() == seat
+                ),
                 ControllerFilter::Player(seat) => object.object.owner() == seat,
             };
             if !owner_ok {
@@ -3734,12 +3726,7 @@ impl ObjectFilter {
                 | ToughnessFilter::CompareAnchor { .. } => false,
             }
         }
-        match self {
-            Self::Clause(a) => clause_ok(a, source, controller, object),
-            Self::Either(a, b) => {
-                clause_ok(a, source, controller, object) || clause_ok(b, source, controller, object)
-            }
-        }
+        self.any_clause(|&clause| clause_ok(clause, source, controller, object))
     }
 }
 
@@ -4037,5 +4024,63 @@ mod wave14_object_filter_tests {
         assert!(lower_key.matches_with_rules(&matching, &rules));
         assert!(lower_key.matches_exact_names(&matching));
         assert!(!lower_key.matches_with_rules(&other, &rules));
+    }
+
+    #[test]
+    fn object_filter_any_of_and_new_filter_variants() {
+        let c1 = ObjectClause::creature();
+        let c2 = ObjectClause::artifact();
+        let c3 = ObjectClause::enchantment();
+        let c4 = ObjectClause::planeswalker();
+        let c5 = ObjectClause::land();
+
+        assert!(ObjectFilter::any_of(&[]).is_none());
+        assert_eq!(ObjectFilter::any_of(&[c1]), Some(ObjectFilter::Clause(c1)));
+        assert_eq!(
+            ObjectFilter::any_of(&[c1, c2]),
+            Some(ObjectFilter::Either(c1, c2))
+        );
+        let three = ObjectFilter::any_of(&[c1, c2, c3]).unwrap();
+        assert!(matches!(three, ObjectFilter::AnyOf { len: 3, .. }));
+        assert_eq!(three.iter_clauses().count(), 3);
+        assert!(three.matches_card_types_only(&BTreeSet::from([CardType::Enchantment])));
+        assert!(!three.matches_card_types_only(&BTreeSet::from([CardType::Land])));
+
+        let four = ObjectFilter::any_of(&[c1, c2, c3, c4]).unwrap();
+        assert!(matches!(four, ObjectFilter::AnyOf { len: 4, .. }));
+        assert_eq!(four.iter_clauses().count(), 4);
+        assert!(ObjectFilter::any_of(&[c1, c2, c3, c4, c5]).is_none());
+
+        let with_self = ObjectFilter::either(c1, c2).or_self();
+        assert!(matches!(with_self, ObjectFilter::AnyOf { len: 3, .. }));
+        assert_eq!(
+            with_self.iter_clauses().next().map(|c| c.source_relation),
+            Some(SourceRelation::SelfObject)
+        );
+
+        let controlled_three = three.controlled();
+        assert!(controlled_three.all_clauses(|c| c.controller == ControllerFilter::You));
+        assert!(
+            controlled_three
+                .map_clauses(ObjectClause::nontoken)
+                .all_clauses(|c| c.token == Some(false))
+        );
+
+        assert!(
+            ObjectClause::any()
+                .combat(CombatFilter::BlockedByAttachedHost)
+                .guarantees_creature()
+        );
+        assert!(
+            ObjectClause::any()
+                .combat(CombatFilter::BlockingOrBlockedByAttachedHost)
+                .guarantees_creature()
+        );
+
+        let enchanted = ObjectFilter::creature().of_enchanted_player();
+        assert_eq!(
+            enchanted.affected_players(),
+            AffectedPlayers::One(super::super::ResolvingPlayer::EnchantedPlayer)
+        );
     }
 }

@@ -165,35 +165,42 @@ fn lower_owner_relation(rel: ast::ControllerRelation) -> LowerResult<ControllerF
         ast::ControllerRelation::TargetOpponent => Ok(ControllerFilter::TargetOpponent),
         ast::ControllerRelation::ActivePlayer => Ok(ControllerFilter::ActivePlayer),
         ast::ControllerRelation::DefendingPlayer => Ok(ControllerFilter::DefendingPlayer),
+        ast::ControllerRelation::EnchantedPlayer => Ok(ControllerFilter::EnchantedPlayer),
         _ => Err(LoweringError::Unsupported("v2:filter:owner-relation")),
     }
 }
 
-fn lower_combat_filter(combat: ast::CombatState) -> CombatFilter {
+fn lower_combat_filter(combat: ast::CombatState) -> LowerResult<CombatFilter> {
     match combat {
-        ast::CombatState::Attacking => CombatFilter::Attacking,
-        ast::CombatState::Blocking => CombatFilter::Blocking,
-        ast::CombatState::AttackingOrBlocking => CombatFilter::AttackingOrBlocking,
-        ast::CombatState::Blocked => CombatFilter::Blocked,
-        ast::CombatState::Unblocked => CombatFilter::Unblocked,
-        ast::CombatState::BlockingSelf => CombatFilter::BlockingSource,
-        ast::CombatState::BlockedBySelf => CombatFilter::BlockedBySource,
-        ast::CombatState::BlockingOrBlockedBySelf => CombatFilter::BlockingOrBlockedBySource,
-        ast::CombatState::NotAttacking => CombatFilter::NotAttacking,
+        ast::CombatState::Attacking => Ok(CombatFilter::Attacking),
+        ast::CombatState::Blocking => Ok(CombatFilter::Blocking),
+        ast::CombatState::AttackingOrBlocking => Ok(CombatFilter::AttackingOrBlocking),
+        ast::CombatState::Blocked => Ok(CombatFilter::Blocked),
+        ast::CombatState::Unblocked => Ok(CombatFilter::Unblocked),
+        ast::CombatState::BlockingSelf => Ok(CombatFilter::BlockingSource),
+        ast::CombatState::BlockedBySelf => Ok(CombatFilter::BlockedBySource),
+        ast::CombatState::BlockingOrBlockedBySelf => Ok(CombatFilter::BlockingOrBlockedBySource),
+        ast::CombatState::BlockingOrBlockedBy => Err(LoweringError::Unsupported(
+            "v2:filter:combat:bare-blocking-or-blocked-by",
+        )),
+        ast::CombatState::NotAttacking => Ok(CombatFilter::NotAttacking),
     }
 }
 
-fn lower_combat_selector(combat: ast::CombatState) -> CombatSelector {
+fn lower_combat_selector(combat: ast::CombatState) -> LowerResult<CombatSelector> {
     match combat {
-        ast::CombatState::Attacking => CombatSelector::Attacking,
-        ast::CombatState::Blocking => CombatSelector::Blocking,
-        ast::CombatState::AttackingOrBlocking => CombatSelector::AttackingOrBlocking,
-        ast::CombatState::Blocked => CombatSelector::Blocked,
-        ast::CombatState::Unblocked => CombatSelector::Unblocked,
-        ast::CombatState::BlockingSelf => CombatSelector::BlockingSource,
-        ast::CombatState::BlockedBySelf => CombatSelector::BlockedBySource,
-        ast::CombatState::BlockingOrBlockedBySelf => CombatSelector::BlockingOrBlockedBySource,
-        ast::CombatState::NotAttacking => CombatSelector::NotAttacking,
+        ast::CombatState::Attacking => Ok(CombatSelector::Attacking),
+        ast::CombatState::Blocking => Ok(CombatSelector::Blocking),
+        ast::CombatState::AttackingOrBlocking => Ok(CombatSelector::AttackingOrBlocking),
+        ast::CombatState::Blocked => Ok(CombatSelector::Blocked),
+        ast::CombatState::Unblocked => Ok(CombatSelector::Unblocked),
+        ast::CombatState::BlockingSelf => Ok(CombatSelector::BlockingSource),
+        ast::CombatState::BlockedBySelf => Ok(CombatSelector::BlockedBySource),
+        ast::CombatState::BlockingOrBlockedBySelf => Ok(CombatSelector::BlockingOrBlockedBySource),
+        ast::CombatState::BlockingOrBlockedBy => Err(LoweringError::Unsupported(
+            "v2:selector:combat:bare-blocking-or-blocked-by",
+        )),
+        ast::CombatState::NotAttacking => Ok(CombatSelector::NotAttacking),
     }
 }
 
@@ -1490,6 +1497,7 @@ fn apply_greatest_or_least_stat(
                 | ControllerFilter::RelatedPlayer
                 | ControllerFilter::ActivePlayer
                 | ControllerFilter::DefendingPlayer
+                | ControllerFilter::EnchantedPlayer
         );
         let single_owner_zone = matches!(
             filter_zones,
@@ -1574,6 +1582,10 @@ fn apply_greatest_or_least_stat(
                     Some(ast::ControllerRelation::DefendingPlayer),
                     ControllerFilter::DefendingPlayer,
                 )
+                | (
+                    Some(ast::ControllerRelation::EnchantedPlayer),
+                    ControllerFilter::EnchantedPlayer,
+                )
         );
         if !controller_matches {
             return Err(LoweringError::Unsupported(err_tag));
@@ -1633,10 +1645,11 @@ fn apply_greatest_or_least_stat(
 
 fn apply_predicates_to_clause(
     clause: &mut ObjectClause,
+    pending_blocking_or_blocked_by: &mut bool,
     predicates: &[v2::FilterPredicate],
     filter_zones: &[v2::ZoneRef],
     ctx: &mut LowerCtx<'_>,
-) -> LowerResult<Option<(ObjectClause, ObjectClause)>> {
+) -> LowerResult<Vec<ObjectClause>> {
     let mut deferred_any_of: Vec<&[v2::ObjectFilter]> = Vec::new();
     let mut deferred_exclude_basic_land = false;
 
@@ -1871,7 +1884,7 @@ fn apply_predicates_to_clause(
                 return Err(LoweringError::Unsupported("v2:filter:pred:nth-spell"));
             }
             v2::FilterPredicate::TargetsSubject(subj) => {
-                apply_combat_targets_subject(clause, subj, ctx)?;
+                apply_combat_targets_subject(clause, pending_blocking_or_blocked_by, subj, ctx)?;
             }
             v2::FilterPredicate::AttackedPlayerThisTurn(player) => {
                 if clause.combat != CombatFilter::Attacking {
@@ -2014,37 +2027,30 @@ fn apply_predicates_to_clause(
         }
     }
 
+    if *pending_blocking_or_blocked_by {
+        return Err(LoweringError::Unsupported(
+            "v2:filter:combat:bare-blocking-or-blocked-by",
+        ));
+    }
+
     // Apply `AnyOf` predicates after all conjunctive predicates so every outer predicate is
-    // faithfully propagated into both branches of `ObjectFilter::Either`.
-    let mut split: Option<(ObjectClause, ObjectClause)> = None;
+    // faithfully propagated into every disjunctive branch of `ObjectFilter`.
+    let mut clauses_out: Vec<ObjectClause> = vec![*clause];
     for subs in deferred_any_of {
         if subs.is_empty() {
             return Err(LoweringError::Unsupported("v2:filter:pred:empty-any-of"));
         }
-        if subs.len() == 1 {
-            let sub_f = lower_object_filter(&subs[0], ctx)?;
-            match (split, sub_f) {
-                (None, EngineObjectFilter::Clause(c)) => {
-                    *clause = merge_clauses(*clause, c)?;
-                }
-                (None, EngineObjectFilter::Either(a, b)) => {
-                    split = Some((merge_clauses(*clause, a)?, merge_clauses(*clause, b)?));
-                }
-                (Some((s1, s2)), EngineObjectFilter::Clause(c)) => {
-                    split = Some((merge_clauses(s1, c)?, merge_clauses(s2, c)?));
-                }
-                (Some(_), EngineObjectFilter::Either(_, _)) => {
-                    return Err(LoweringError::Unsupported("v2:filter:pred:nested-any-of"));
+        let mut next_clauses: Vec<ObjectClause> = Vec::new();
+        for sub in subs {
+            let sub_f = lower_object_filter(sub, ctx)?;
+            for &base in &clauses_out {
+                for &sub_clause in sub_f.iter_clauses() {
+                    next_clauses.push(merge_clauses(base, sub_clause)?);
                 }
             }
-        } else if subs.len() == 2 && split.is_none() {
-            let f1 = lower_object_filter(&subs[0], ctx)?;
-            let f2 = lower_object_filter(&subs[1], ctx)?;
-            let (EngineObjectFilter::Clause(c1), EngineObjectFilter::Clause(c2)) = (f1, f2) else {
-                return Err(LoweringError::Unsupported("v2:filter:pred:nested-any-of"));
-            };
-            split = Some((merge_clauses(*clause, c1)?, merge_clauses(*clause, c2)?));
-        } else {
+        }
+        clauses_out = coalesce_disjunctive_clauses(next_clauses);
+        if clauses_out.len() > 4 {
             return Err(LoweringError::Unsupported("v2:filter:pred:any-of-arity"));
         }
     }
@@ -2060,16 +2066,21 @@ fn apply_predicates_to_clause(
             forbidden_supertypes: lower_supertype_mask(ast::SupertypeMask::BASIC)?,
             ..Default::default()
         };
-        if split.is_some() {
+        if clauses_out.len() * 2 > 4 {
             return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
         }
-        split = Some((
-            merge_clauses(*clause, nonland)?,
-            merge_clauses(*clause, nonbasic_land)?,
-        ));
+        let mut expanded = Vec::with_capacity(clauses_out.len() * 2);
+        for base in clauses_out {
+            expanded.push(merge_clauses(base, nonland)?);
+            expanded.push(merge_clauses(base, nonbasic_land)?);
+        }
+        clauses_out = coalesce_disjunctive_clauses(expanded);
+        if clauses_out.len() > 4 {
+            return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
+        }
     }
 
-    Ok(split)
+    Ok(clauses_out)
 }
 
 fn is_basic_land_only_filter(ex: &v2::ObjectFilter) -> bool {
@@ -2102,7 +2113,29 @@ fn is_self_combat_ref(subj: &v2::SubjectRef, ctx: &LowerCtx<'_>) -> bool {
         subj,
         v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource)
     ) || (!ctx.has_object_target
+        && !ctx.attached_host_antecedent
         && (ctx.self_antecedent || !ctx.in_trigger)
+        && matches!(
+            subj,
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatCreature
+                    | v2::AnaphoraRef::ThatPermanent
+                    | v2::AnaphoraRef::ThatObject
+            )
+        ))
+}
+
+fn is_attached_host_combat_ref(subj: &v2::SubjectRef, ctx: &LowerCtx<'_>) -> bool {
+    matches!(
+        subj,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EnchantedCreature
+                | v2::AnaphoraRef::EnchantedPermanent
+                | v2::AnaphoraRef::EquippedCreature
+        )
+    ) || (!ctx.has_object_target
+        && ctx.attached_host_antecedent
         && matches!(
             subj,
             v2::SubjectRef::Anaphora(
@@ -2196,20 +2229,59 @@ fn is_bare_blocking_combat_filter(f: &v2::ObjectFilter) -> bool {
 
 fn apply_combat_targets_subject(
     clause: &mut ObjectClause,
+    pending_blocking_or_blocked_by: &mut bool,
     subj: &v2::SubjectRef,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if *pending_blocking_or_blocked_by {
+        if is_self_combat_ref(subj, ctx) {
+            clause.combat = CombatFilter::BlockingOrBlockedBySource;
+            *pending_blocking_or_blocked_by = false;
+            return Ok(());
+        }
+        if is_attached_host_combat_ref(subj, ctx) {
+            clause.combat = CombatFilter::BlockingOrBlockedByAttachedHost;
+            *pending_blocking_or_blocked_by = false;
+            return Ok(());
+        }
+        if is_target_combat_ref(subj, ctx) {
+            clause.combat = CombatFilter::BlockingOrBlockedByTarget;
+            *pending_blocking_or_blocked_by = false;
+            return Ok(());
+        }
+        if is_trigger_combat_ref(subj, ctx) {
+            clause.combat = CombatFilter::BlockingOrBlockedByTrigger;
+            *pending_blocking_or_blocked_by = false;
+            return Ok(());
+        }
+        return Err(LoweringError::Unsupported("v2:filter:pred:targets-subject"));
+    }
     match clause.combat {
         CombatFilter::Blocking => {
-            // The v2 grammar conflates "blocking <X>" and "blocking or blocked by <X>"
-            // into CombatState::Blocking + TargetsSubject(X), so fail closed rather than guessing.
-            return Err(LoweringError::Unsupported(
-                "v2:filter:pred:ambiguous-blocking-subject",
-            ));
+            if is_self_combat_ref(subj, ctx) {
+                clause.combat = CombatFilter::BlockingSource;
+                return Ok(());
+            }
+            if is_attached_host_combat_ref(subj, ctx) {
+                clause.combat = CombatFilter::BlockingAttachedHost;
+                return Ok(());
+            }
+            if is_target_combat_ref(subj, ctx) {
+                clause.combat = CombatFilter::BlockingTarget;
+                return Ok(());
+            }
+            if is_trigger_combat_ref(subj, ctx) {
+                clause.combat = CombatFilter::BlockingTrigger;
+                return Ok(());
+            }
         }
         CombatFilter::Blocked => {
             if is_self_combat_ref(subj, ctx) {
                 clause.combat = CombatFilter::BlockedBySource;
+                return Ok(());
+            }
+            if is_attached_host_combat_ref(subj, ctx) {
+                clause.combat = CombatFilter::BlockedByAttachedHost;
                 return Ok(());
             }
             if is_target_combat_ref(subj, ctx) {
@@ -2932,6 +3004,7 @@ fn apply_excluded_group_filter(
             ControllerFilter::Opponent,
         ) => None,
         (Some(ast::ControllerRelation::NotYou), ControllerFilter::NotYou) => None,
+        (Some(ast::ControllerRelation::EnchantedPlayer), ControllerFilter::EnchantedPlayer) => None,
         (other, _) => other,
     };
     let eff_token = if ex.token.is_some() && ex.token == clause.token {
@@ -3359,6 +3432,141 @@ fn merge_clauses(mut base: ObjectClause, extra: ObjectClause) -> LowerResult<Obj
     Ok(base)
 }
 
+fn extract_positive_subtypes(sf: SubtypeFilter) -> Option<Vec<SingleSubtype>> {
+    let mut out = Vec::new();
+    match sf {
+        SubtypeFilter::Has(ct) => out.push(SingleSubtype::Creature(ct)),
+        SubtypeFilter::AnyOf(cts) => {
+            for ct in cts {
+                let s = SingleSubtype::Creature(ct);
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+            }
+        }
+        SubtypeFilter::AnyOfList(list) => {
+            for &s in list.as_slice() {
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+            }
+        }
+        SubtypeFilter::Land(lt) => out.push(SingleSubtype::Land(lt)),
+        SubtypeFilter::AnyLandMask(mask) => {
+            for lt in LandType::ALL {
+                if (mask & lt.bit()) != 0 {
+                    out.push(SingleSubtype::Land(lt));
+                }
+            }
+            if out.is_empty() {
+                return None;
+            }
+        }
+        SubtypeFilter::Artifact(at) => out.push(SingleSubtype::Artifact(at)),
+        SubtypeFilter::Enchantment(et) => out.push(SingleSubtype::Enchantment(et)),
+        SubtypeFilter::Planeswalker(pw) => out.push(SingleSubtype::Planeswalker(pw)),
+        SubtypeFilter::Spell(sp) => out.push(SingleSubtype::Spell(sp)),
+        SubtypeFilter::Aura => out.push(SingleSubtype::Aura),
+        SubtypeFilter::Any
+        | SubtypeFilter::Lacks(_)
+        | SubtypeFilter::NoneOf(_)
+        | SubtypeFilter::AllOfList(_)
+        | SubtypeFilter::NoneOfList(_)
+        | SubtypeFilter::ExceptChosenSlot(_)
+        | SubtypeFilter::MatchesChosenSlot(_)
+        | SubtypeFilter::OutsideNamedSlots
+        | SubtypeFilter::NotLand(_)
+        | SubtypeFilter::NotLandMask(_) => return None,
+    }
+    Some(out)
+}
+
+fn try_coalesce_positive_subtypes(a: SubtypeFilter, b: SubtypeFilter) -> Option<SubtypeFilter> {
+    let mut combined = extract_positive_subtypes(a)?;
+    for s in extract_positive_subtypes(b)? {
+        if !combined.contains(&s) {
+            combined.push(s);
+        }
+    }
+    build_positive_subtype_filter(&combined, true).ok()
+}
+
+fn try_coalesce_two_clauses(a: ObjectClause, b: ObjectClause) -> Option<ObjectClause> {
+    if a == b {
+        return Some(a);
+    }
+    // Exact equivalence: `(P & any_types(A)) | (P & any_types(B)) <=> P & any_types(A | B)`
+    // only when both `any_types` masks are non-empty (empty means unconstrained, not false).
+    if !a.any_types.is_empty() && !b.any_types.is_empty() {
+        let mut lhs = a;
+        let mut rhs = b;
+        lhs.any_types = EngineCardTypeMask::EMPTY;
+        rhs.any_types = EngineCardTypeMask::EMPTY;
+        if lhs == rhs {
+            let mut merged = a;
+            merged.any_types = a.any_types.union(b.any_types);
+            return Some(merged);
+        }
+    }
+    // Exact equivalence: `(P & any_subtypes(A)) | (P & any_subtypes(B)) <=> P & any_subtypes(A | B)`
+    // when both clauses carry positive disjunctive subtype filters that fit inline.
+    if a.subtypes != SubtypeFilter::Any && b.subtypes != SubtypeFilter::Any {
+        let mut lhs = a;
+        let mut rhs = b;
+        lhs.subtypes = SubtypeFilter::Any;
+        rhs.subtypes = SubtypeFilter::Any;
+        if lhs == rhs
+            && let Some(merged_subtypes) = try_coalesce_positive_subtypes(a.subtypes, b.subtypes)
+        {
+            let mut merged = a;
+            merged.subtypes = merged_subtypes;
+            return Some(merged);
+        }
+    }
+    None
+}
+
+/// Losslessly coalesce disjunctive [`ObjectClause`] branches that are identical on every axis
+/// except `any_types` (when both are non-empty) or positive disjunctive `subtypes`.
+#[must_use]
+pub(crate) fn coalesce_disjunctive_clauses(clauses: Vec<ObjectClause>) -> Vec<ObjectClause> {
+    let mut out: Vec<ObjectClause> = Vec::with_capacity(clauses.len());
+    for clause in clauses {
+        let mut merged = false;
+        for existing in &mut out {
+            if let Some(combined) = try_coalesce_two_clauses(*existing, clause) {
+                *existing = combined;
+                merged = true;
+                break;
+            }
+        }
+        if !merged {
+            out.push(clause);
+        }
+    }
+    loop {
+        let mut merged_any = false;
+        let mut i = 0;
+        while i < out.len() {
+            let mut j = i + 1;
+            while j < out.len() {
+                if let Some(combined) = try_coalesce_two_clauses(out[i], out[j]) {
+                    out[i] = combined;
+                    out.remove(j);
+                    merged_any = true;
+                } else {
+                    j += 1;
+                }
+            }
+            i += 1;
+        }
+        if !merged_any {
+            break;
+        }
+    }
+    out
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RequiredKeywordAtom {
     Static(KeywordAbility),
@@ -3451,14 +3659,18 @@ pub(crate) fn lower_object_filter(
     if let Some(rel) = filter.owner {
         clause.owner = lower_owner_relation(rel)?;
     }
+    let mut pending_blocking_or_blocked_by = false;
     if let Some(combat) = filter.combat {
-        clause.combat = lower_combat_filter(combat);
+        if combat == ast::CombatState::BlockingOrBlockedBy {
+            pending_blocking_or_blocked_by = true;
+        } else {
+            clause.combat = lower_combat_filter(combat)?;
+        }
     }
     clause.tapped = filter.tapped;
     clause.token = filter.token;
 
-    // Keywords (handling non-static printed flags and 2-keyword OR via `Either`).
-    let mut keyword_split: Option<(RequiredKeywordAtom, RequiredKeywordAtom)> = None;
+    // Keywords (handling non-static printed flags and disjunctive keywords via `AnyOf`).
     let mut static_req: Vec<KeywordAbility> = Vec::new();
     let mut any_req: Vec<RequiredKeywordAtom> = Vec::new();
     for &kw in &filter.required_keywords {
@@ -3480,33 +3692,40 @@ pub(crate) fn lower_object_filter(
             }
         }
     }
-    if filter.keywords_match_any {
-        match any_req.as_slice() {
-            [] => {}
-            [RequiredKeywordAtom::Flag(flag)] => {
-                clause.flags = clause.flags.union(*flag);
+    let keyword_disjuncts: Vec<RequiredKeywordAtom> = if filter.keywords_match_any {
+        if any_req.is_empty() {
+            Vec::new()
+        } else if any_req.len() == 1 {
+            match any_req[0] {
+                RequiredKeywordAtom::Flag(flag) => {
+                    clause.flags = clause.flags.union(flag);
+                }
+                RequiredKeywordAtom::Static(only) => {
+                    clause.keyword = Some(only);
+                }
             }
-            [RequiredKeywordAtom::Static(only)] => clause.keyword = Some(*only),
-            [a, b] => {
-                keyword_split = Some((*a, *b));
-            }
-            _ => {
-                return Err(LoweringError::Unsupported(
-                    "v2:filter:multiple-required-keywords",
-                ));
-            }
+            Vec::new()
+        } else if any_req.len() <= 4 {
+            any_req
+        } else {
+            return Err(LoweringError::Unsupported(
+                "v2:filter:multiple-required-keywords",
+            ));
         }
     } else {
         match static_req.as_slice() {
-            [] => {}
-            [only] => clause.keyword = Some(*only),
+            [] => Vec::new(),
+            [only] => {
+                clause.keyword = Some(*only);
+                Vec::new()
+            }
             _ => {
                 return Err(LoweringError::Unsupported(
                     "v2:filter:multiple-required-keywords",
                 ));
             }
         }
-    }
+    };
 
     match filter.forbidden_keywords.as_slice() {
         [] => {}
@@ -3521,18 +3740,30 @@ pub(crate) fn lower_object_filter(
     // Stat bounds, flags, and relational predicates.
     apply_stat_bounds_to_clause(&mut clause, &filter.stat_bounds, ctx)?;
     apply_flags_to_clause(&mut clause, filter.flags, ctx.in_trigger)?;
-    let pred_split =
-        apply_predicates_to_clause(&mut clause, &filter.predicates, &filter.zones, ctx)?;
+    let pred_clauses = apply_predicates_to_clause(
+        &mut clause,
+        &mut pending_blocking_or_blocked_by,
+        &filter.predicates,
+        &filter.zones,
+        ctx,
+    )?;
 
-    match (keyword_split, pred_split) {
-        (None, None) => Ok(EngineObjectFilter::Clause(clause)),
-        (Some((r1, r2)), None) => Ok(EngineObjectFilter::Either(
-            apply_required_keyword_atom(clause, r1)?,
-            apply_required_keyword_atom(clause, r2)?,
-        )),
-        (None, Some((c1, c2))) => Ok(EngineObjectFilter::Either(c1, c2)),
-        (Some(_), Some(_)) => Err(LoweringError::Unsupported("v2:filter:double-disjunction")),
-    }
+    let final_clauses = if keyword_disjuncts.is_empty() {
+        pred_clauses
+    } else if pred_clauses.len().saturating_mul(keyword_disjuncts.len()) > 4 {
+        return Err(LoweringError::Unsupported("v2:filter:double-disjunction"));
+    } else {
+        let mut expanded = Vec::with_capacity(pred_clauses.len() * keyword_disjuncts.len());
+        for base in pred_clauses {
+            for &atom in &keyword_disjuncts {
+                expanded.push(apply_required_keyword_atom(base, atom)?);
+            }
+        }
+        coalesce_disjunctive_clauses(expanded)
+    };
+
+    EngineObjectFilter::any_of(&final_clauses)
+        .ok_or(LoweringError::Unsupported("v2:filter:pred:any-of-arity"))
 }
 
 /// Extract a single `FilterPredicate::OfChosenPlayer(player)` qualifier from `filter`,
@@ -3650,6 +3881,9 @@ fn apply_excluded_group_to_selector(
             Some(ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents),
             ControllerSelector::Opponents,
         ) => None,
+        (Some(ast::ControllerRelation::EnchantedPlayer), ControllerSelector::EnchantedPlayer) => {
+            None
+        }
         (other, _) => other,
     };
     let v2::ObjectFilter {
@@ -4099,6 +4333,7 @@ fn lower_filter_to_permanent_selector(
             ast::ControllerRelation::Opponent | ast::ControllerRelation::Opponents => {
                 ControllerSelector::Opponents
             }
+            ast::ControllerRelation::EnchantedPlayer => ControllerSelector::EnchantedPlayer,
             ast::ControllerRelation::OwnerYou => ControllerSelector::OwnerIsSourceController,
             ast::ControllerRelation::OwnerOpponent => ControllerSelector::OwnerIsOpponent,
             _ => return Err(LoweringError::Unsupported("v2:selector:controller")),
@@ -4117,8 +4352,13 @@ fn lower_filter_to_permanent_selector(
     }
 
     // Combat, tap, and token state.
+    let mut pending_blocking_or_blocked_by = false;
     if let Some(combat) = filter.combat {
-        sel.combat_role = Some(lower_combat_selector(combat));
+        if combat == ast::CombatState::BlockingOrBlockedBy {
+            pending_blocking_or_blocked_by = true;
+        } else {
+            sel.combat_role = Some(lower_combat_selector(combat)?);
+        }
     }
     match filter.tapped {
         Some(true) => sel.requires_tapped = true,
@@ -4518,6 +4758,18 @@ fn lower_filter_to_permanent_selector(
                 sel.combat_role = Some(CombatSelector::AttackingOrBlocking);
             }
             v2::FilterPredicate::TargetsSubject(subj)
+                if pending_blocking_or_blocked_by && is_self_combat_ref(subj, ctx) =>
+            {
+                sel.combat_role = Some(CombatSelector::BlockingOrBlockedBySource);
+                pending_blocking_or_blocked_by = false;
+            }
+            v2::FilterPredicate::TargetsSubject(subj)
+                if sel.combat_role == Some(CombatSelector::Blocking)
+                    && is_self_combat_ref(subj, ctx) =>
+            {
+                sel.combat_role = Some(CombatSelector::BlockingSource);
+            }
+            v2::FilterPredicate::TargetsSubject(subj)
                 if sel.combat_role == Some(CombatSelector::Blocked)
                     && is_self_combat_ref(subj, ctx) =>
             {
@@ -4529,6 +4781,12 @@ fn lower_filter_to_permanent_selector(
                 ));
             }
         }
+    }
+
+    if pending_blocking_or_blocked_by {
+        return Err(LoweringError::Unsupported(
+            "v2:selector:combat:bare-blocking-or-blocked-by",
+        ));
     }
 
     Ok(sel)

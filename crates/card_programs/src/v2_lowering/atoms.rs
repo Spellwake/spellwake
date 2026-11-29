@@ -32,7 +32,8 @@ use crate::v2_lowering::{
     ctx::{BodyAcc, LowerCtx},
     error::{LowerResult, LoweringError},
     filter::{
-        lower_object_filter, lower_spell_filter, scan_filter_player_target, split_among_prior_cards,
+        coalesce_disjunctive_clauses, lower_object_filter, lower_spell_filter,
+        scan_filter_player_target, split_among_prior_cards,
     },
     value::{lower_value_const, lower_value_expr, scan_value_expr_player_target},
 };
@@ -2117,6 +2118,7 @@ pub(crate) fn lower_static_controller(
         ast::ControllerRelation::TargetPlayer => Ok(ControllerFilter::TargetPlayer),
         ast::ControllerRelation::ThatPlayer => Ok(ControllerFilter::RelatedPlayer),
         ast::ControllerRelation::DefendingPlayer => Ok(ControllerFilter::DefendingPlayer),
+        ast::ControllerRelation::EnchantedPlayer => Ok(ControllerFilter::EnchantedPlayer),
         ast::ControllerRelation::ActivePlayer => Ok(ControllerFilter::ActivePlayer),
         ast::ControllerRelation::OwnerYou => Ok(ControllerFilter::OwnerYou),
         ast::ControllerRelation::OwnerOpponent => Ok(ControllerFilter::OwnerOpponent),
@@ -3148,37 +3150,6 @@ fn lower_compound_target(
         {
             return Ok((BodyTarget::SINGLE_ANY_TARGET, count));
         }
-
-        // Merge two single-clause object targets in the same zone into `ObjectFilter::Either`.
-        if let (
-            Ok((
-                BodyTarget::Object {
-                    zone: z1,
-                    filter: EngineObjectFilter::Clause(c1),
-                },
-                tc1,
-            )),
-            Ok((
-                BodyTarget::Object {
-                    zone: z2,
-                    filter: EngineObjectFilter::Clause(c2),
-                },
-                tc2,
-            )),
-        ) = (
-            lower_subject_to_target(a, ctx),
-            lower_subject_to_target(b, ctx),
-        ) && z1 == z2
-            && tc1 == tc2
-        {
-            return Ok((
-                BodyTarget::Object {
-                    zone: z1,
-                    filter: EngineObjectFilter::Either(c1, c2),
-                },
-                tc1,
-            ));
-        }
     }
 
     if parts.len() == 3 {
@@ -3194,6 +3165,40 @@ fn lower_compound_target(
                 .and_then(|c12| merge_compound_target_counts(c12, c3))
         {
             return Ok((BodyTarget::SINGLE_ANY_TARGET, count));
+        }
+    }
+
+    // Merge object targets in the same zone with identical counts into a coalesced
+    // `ObjectFilter` (supporting up to four irreducible disjunctive clauses via `AnyOf`).
+    if parts.len() >= 2 {
+        let mut common_zone: Option<TargetZone> = None;
+        let mut common_tc: Option<v2::TargetCount> = None;
+        let mut clauses = Vec::new();
+        let mut all_ok = true;
+        for part in parts {
+            let Ok((BodyTarget::Object { zone, filter }, tc)) = lower_subject_to_target(part, ctx)
+            else {
+                all_ok = false;
+                break;
+            };
+            match (common_zone, common_tc) {
+                (None, None) => {
+                    common_zone = Some(zone);
+                    common_tc = Some(tc);
+                }
+                (Some(z), Some(t)) if z == zone && t == tc => {}
+                _ => {
+                    all_ok = false;
+                    break;
+                }
+            }
+            clauses.extend(filter.iter_clauses().copied());
+        }
+        if all_ok && let (Some(zone), Some(tc)) = (common_zone, common_tc) {
+            let coalesced = coalesce_disjunctive_clauses(clauses);
+            if let Some(filter) = EngineObjectFilter::any_of(&coalesced) {
+                return Ok((BodyTarget::Object { zone, filter }, tc));
+            }
         }
     }
 
@@ -3600,10 +3605,17 @@ pub(crate) fn lower_object_filter_resolving_attached_target(
             }
         }
 
-        // Only CombatState::Blocked + TargetsSubject is unambiguous in the v2 grammar
-        // ("blocked by <target>"); CombatState::Blocking + TargetsSubject conflates
-        // "blocking <X>" and "blocking or blocked by <X>" and must fail closed.
-        if flt.combat == Some(ast::CombatState::Blocked) {
+        // Resolve an embedded single battlefield target inside `blocking <target>`,
+        // `blocked by <target>`, or `blocking or blocked by <target>` by registering the
+        // target (with its full filter predicates) on `acc` and rewriting to `SameTarget`.
+        if matches!(
+            flt.combat,
+            Some(
+                ast::CombatState::Blocked
+                    | ast::CombatState::Blocking
+                    | ast::CombatState::BlockingOrBlockedBy
+            )
+        ) {
             let mut combat_idx: Option<usize> = None;
             for (idx, pred) in flt.predicates.iter().enumerate() {
                 if let v2::FilterPredicate::TargetsSubject(inner) = pred

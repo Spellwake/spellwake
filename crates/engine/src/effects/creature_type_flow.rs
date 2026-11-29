@@ -152,7 +152,7 @@ fn matches_cast_spell_record(
     rec: &crate::characteristics::CastSpellTurnRecord,
     from_zone: Option<crate::program::SourceZoneFilter>,
 ) -> bool {
-    use crate::program::{ObjectFilter, SourceZoneFilter};
+    use crate::program::SourceZoneFilter;
     let zone_ok = match from_zone {
         None => true,
         Some(SourceZoneFilter::Hand) => rec.from_hand,
@@ -182,10 +182,7 @@ fn matches_cast_spell_record(
             None,
         )
     };
-    match filter {
-        ObjectFilter::Clause(c) => check(c),
-        ObjectFilter::Either(a, b) => check(a) || check(b),
-    }
+    filter.any_clause(|&c| check(c))
 }
 
 fn matches_zone_move_record(
@@ -194,7 +191,7 @@ fn matches_zone_move_record(
     controller: SeatId,
     opponents: &[SeatId],
 ) -> bool {
-    use crate::program::{ControllerFilter, ObjectFilter};
+    use crate::program::ControllerFilter;
     let check = |clause: crate::program::ObjectClause| {
         let ctrl_ok = match clause.controller {
             ControllerFilter::Any => true,
@@ -206,6 +203,7 @@ fn matches_zone_move_record(
             ControllerFilter::OwnerYou => rec.owner == controller,
             ControllerFilter::OwnerOpponent => opponents.contains(&rec.owner),
             ControllerFilter::Player(seat) => rec.previous_controller == Some(seat),
+            ControllerFilter::EnchantedPlayer => false,
             _ => true,
         };
         ctrl_ok
@@ -218,10 +216,7 @@ fn matches_zone_move_record(
                 Some(&rec.artifact_subtypes),
             )
     };
-    match filter {
-        ObjectFilter::Clause(c) => check(c),
-        ObjectFilter::Either(a, b) => check(a) || check(b),
-    }
+    filter.any_clause(|&c| check(c))
 }
 
 impl EffectWindow {
@@ -4207,21 +4202,23 @@ impl EffectWindow {
                 let (clause_a, _) = filter.clauses();
                 let matched = match subject {
                     MatchObjectRef::RevealedTop => cursor.is_some_and(|c| {
-                        clause_a
-                            .any_types
-                            .matches_any(&c.results.revealed_top_types)
-                            && !c.results.revealed_top_types.is_empty()
+                        !c.results.revealed_top_types.is_empty()
+                            && filter.any_clause(|cl| {
+                                cl.any_types.matches_any(&c.results.revealed_top_types)
+                            })
                     }),
                     MatchObjectRef::DiscardedCard => cursor.is_some_and(|c| {
-                        clause_a.any_types.matches_any(&c.results.discarded_types)
-                            && !c.results.discarded_types.is_empty()
+                        !c.results.discarded_types.is_empty()
+                            && filter.any_clause(|cl| {
+                                cl.any_types.matches_any(&c.results.discarded_types)
+                            })
                     }),
                     MatchObjectRef::MovedLibraryCard => {
                         let c = cursor.ok_or(EffectError::WrongResolutionFrame)?;
-                        clause_a
-                            .any_types
-                            .matches_any(&c.results.moved_library_types)
-                            && !c.results.moved_library_types.is_empty()
+                        !c.results.moved_library_types.is_empty()
+                            && filter.any_clause(|cl| {
+                                cl.any_types.matches_any(&c.results.moved_library_types)
+                            })
                     }
                     MatchObjectRef::DestructionTarget => {
                         let SubtypeFilter::Has(kind) = clause_a.subtypes else {

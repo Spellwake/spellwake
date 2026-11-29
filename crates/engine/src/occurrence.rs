@@ -4101,6 +4101,7 @@ fn additional_trigger_count(
         candidate: Option<SeatId>,
         owner: Option<SeatId>,
         controller: SeatId,
+        enchanted_player: Option<SeatId>,
     ) -> bool {
         match cf {
             crate::program::ControllerFilter::Any => true,
@@ -4112,6 +4113,9 @@ fn additional_trigger_count(
             crate::program::ControllerFilter::OwnerYou => owner == Some(controller),
             crate::program::ControllerFilter::OwnerOpponent => {
                 owner.is_some_and(|seat| seat != controller)
+            }
+            crate::program::ControllerFilter::EnchantedPlayer => {
+                enchanted_player.is_some_and(|seat| candidate == Some(seat))
             }
             crate::program::ControllerFilter::Player(seat) => candidate == Some(seat),
             crate::program::ControllerFilter::RelatedPlayer
@@ -4126,6 +4130,7 @@ fn additional_trigger_count(
         filter: ObjectFilter,
         mult_source: Option<ObjectId>,
         controller: SeatId,
+        enchanted_player: Option<SeatId>,
         view: &crate::characteristics::ObjectCharacteristics,
     ) -> bool {
         let excluded = BTreeSet::new();
@@ -4149,6 +4154,7 @@ fn additional_trigger_count(
                 view.controller,
                 Some(view.owner),
                 controller,
+                enchanted_player,
             ) {
                 return false;
             }
@@ -4159,6 +4165,9 @@ fn additional_trigger_count(
                 crate::program::ControllerFilter::Opponent
                 | crate::program::ControllerFilter::NotYou
                 | crate::program::ControllerFilter::OwnerOpponent => view.owner != controller,
+                crate::program::ControllerFilter::EnchantedPlayer => {
+                    enchanted_player == Some(view.owner)
+                }
                 crate::program::ControllerFilter::Player(seat) => view.owner == seat,
                 _ => false,
             };
@@ -4167,36 +4176,39 @@ fn additional_trigger_count(
             }
             c.matches_static_characteristics(view, &excluded, mv_fn)
         };
-        match filter {
-            ObjectFilter::Clause(a) => clause_ok(a),
-            ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
-        }
+        filter.any_clause(|&clause| clause_ok(clause))
     }
     fn matches_spell_caster(
         filter: ObjectFilter,
         caster: SeatId,
         owner: Option<SeatId>,
         controller: SeatId,
+        enchanted_player: Option<SeatId>,
     ) -> bool {
         let clause_ok = |c: crate::program::ObjectClause| -> bool {
-            controller_filter_matches(c.controller, Some(caster), owner, controller)
-                && match c.owner {
-                    crate::program::ControllerFilter::Any => true,
-                    crate::program::ControllerFilter::You
-                    | crate::program::ControllerFilter::OwnerYou => owner == Some(controller),
-                    crate::program::ControllerFilter::Opponent
-                    | crate::program::ControllerFilter::NotYou
-                    | crate::program::ControllerFilter::OwnerOpponent => {
-                        owner.is_some_and(|seat| seat != controller)
-                    }
-                    crate::program::ControllerFilter::Player(seat) => owner == Some(seat),
-                    _ => false,
+            controller_filter_matches(
+                c.controller,
+                Some(caster),
+                owner,
+                controller,
+                enchanted_player,
+            ) && match c.owner {
+                crate::program::ControllerFilter::Any => true,
+                crate::program::ControllerFilter::You
+                | crate::program::ControllerFilter::OwnerYou => owner == Some(controller),
+                crate::program::ControllerFilter::Opponent
+                | crate::program::ControllerFilter::NotYou
+                | crate::program::ControllerFilter::OwnerOpponent => {
+                    owner.is_some_and(|seat| seat != controller)
                 }
+                crate::program::ControllerFilter::EnchantedPlayer => {
+                    enchanted_player.is_some_and(|seat| owner == Some(seat))
+                }
+                crate::program::ControllerFilter::Player(seat) => owner == Some(seat),
+                _ => false,
+            }
         };
-        match filter {
-            ObjectFilter::Clause(a) => clause_ok(a),
-            ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
-        }
+        filter.any_clause(|&clause| clause_ok(clause))
     }
     fn check_ev(
         ev: &TriggerMultiplierEvent,
@@ -4207,6 +4219,12 @@ fn additional_trigger_count(
         after: &RulesView<'_>,
         cut: &RulesView<'_>,
     ) -> bool {
+        let enchanted_player = mult_source
+            .and_then(|src| cut.characteristics.attachments.get(&src).copied())
+            .and_then(|host| match host {
+                crate::targets::TargetRef::Player(seat) => Some(seat),
+                _ => None,
+            });
         match ev {
             TriggerMultiplierEvent::Any => true,
             TriggerMultiplierEvent::Enters(filter) => causes.members().iter().any(|m| {
@@ -4220,7 +4238,13 @@ fn additional_trigger_count(
                                 .get(a.object.id())
                                 .or_else(|| cut.evaluated.get(a.object.id()))
                                 .is_some_and(|view| {
-                                    matches_multiplier_object(*filter, mult_source, controller, view)
+                                    matches_multiplier_object(
+                                        *filter,
+                                        mult_source,
+                                        controller,
+                                        enchanted_player,
+                                        view,
+                                    )
                                 })
                 )
             }),
@@ -4235,7 +4259,13 @@ fn additional_trigger_count(
                                 .get(b.object.id())
                                 .or_else(|| cut.evaluated.get(b.object.id()))
                                 .is_some_and(|view| {
-                                    matches_multiplier_object(*filter, mult_source, controller, view)
+                                    matches_multiplier_object(
+                                        *filter,
+                                        mult_source,
+                                        controller,
+                                        enchanted_player,
+                                        view,
+                                    )
                                 })
                 )
             }),
@@ -4250,7 +4280,13 @@ fn additional_trigger_count(
                                 .get(b.object.id())
                                 .or_else(|| cut.evaluated.get(b.object.id()))
                                 .is_some_and(|view| {
-                                    matches_multiplier_object(*filter, mult_source, controller, view)
+                                    matches_multiplier_object(
+                                        *filter,
+                                        mult_source,
+                                        controller,
+                                        enchanted_player,
+                                        view,
+                                    )
                                 })
                 )
             }),
@@ -4267,7 +4303,13 @@ fn additional_trigger_count(
                         .get(*id)
                         .or_else(|| cut.evaluated.get(*id))
                         .is_some_and(|view| {
-                            matches_multiplier_object(*filter, mult_source, controller, view)
+                            matches_multiplier_object(
+                                *filter,
+                                mult_source,
+                                controller,
+                                enchanted_player,
+                                view,
+                            )
                         })
                 })
             }),
@@ -4300,12 +4342,19 @@ fn additional_trigger_count(
                                 cast.controller(),
                                 owner,
                                 controller,
+                                enchanted_player,
                             )
                             && spell_filter.matches_spell_appearance(cast.spell())
                     }
                     TriggerRelated::SpellCopied { card_types, .. } => {
                         m.related_player.is_some_and(|copier| {
-                            matches_spell_caster(spell_filter.object, copier, None, controller)
+                            matches_spell_caster(
+                                spell_filter.object,
+                                copier,
+                                None,
+                                controller,
+                                enchanted_player,
+                            )
                         }) && spell_filter.matches_card_types(card_types)
                     }
                     _ => false,
@@ -4327,6 +4376,7 @@ fn additional_trigger_count(
                         view.and_then(|v| v.controller),
                         view.map(|v| v.owner),
                         controller,
+                        enchanted_player,
                     )
                 };
                 match &m.related {

@@ -2973,6 +2973,7 @@ impl SearchWire {
                 };
                 SearchDestination::Exile { link }
             }
+            Some("BindOnly") => SearchDestination::BindOnly,
             _ => return Err("invalid search destination".into()),
         };
         Ok(LibrarySearch {
@@ -2984,6 +2985,8 @@ impl SearchWire {
             pair_constraint,
             destination,
             reveal: self.reveal,
+            shuffle: true,
+            conjunctive_slots: Vec::new(),
         })
     }
 }
@@ -11372,6 +11375,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                         "link": format!("{link:?}")
                     }),
                     SearchDestination::Graveyard => json!({"tag":"Graveyard"}),
+                    SearchDestination::BindOnly => json!({"tag":"BindOnly"}),
                 };
                 let source = match filter.source {
                     SearchSource::OwnLibrary => "OwnLibrary".to_owned(),

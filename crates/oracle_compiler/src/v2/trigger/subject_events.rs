@@ -258,6 +258,11 @@ pub(super) fn parse_subject_trigger_verb(
                 flt.controller = Some(ControllerRelation::Opponent);
             } else if ts.eat_phrase(&["under", "their", "control"]) {
                 flt.controller = Some(ControllerRelation::ThatPlayer);
+            } else if ts.eat_any_phrase(&[
+                &["under", "enchanted", "player's", "control"],
+                &["under", "enchanted", "opponent's", "control"],
+            ]) {
+                flt.controller = Some(ControllerRelation::EnchantedPlayer);
             }
         }
         let (from, exclude_from) = eat_optional_from_zone(ts, false);

@@ -62,7 +62,260 @@ impl SearchEntryWork {
     }
 }
 
+/// Exact augmenting-path bipartite matching checking whether every selected card row in `adj`
+/// can be injectively assigned to a distinct slot index in `0..slot_count`.
+fn has_injective_slot_assignment(adj: &[Vec<bool>], slot_count: usize) -> bool {
+    if adj.len() > slot_count {
+        return false;
+    }
+    fn dfs(
+        card: usize,
+        adj: &[Vec<bool>],
+        visited: &mut [bool],
+        slot_owner: &mut [Option<usize>],
+    ) -> bool {
+        let Some(row) = adj.get(card) else {
+            return false;
+        };
+        for (slot, &can_match) in row.iter().enumerate() {
+            if !can_match || visited.get(slot).copied().unwrap_or(true) {
+                continue;
+            }
+            if let Some(mark) = visited.get_mut(slot) {
+                *mark = true;
+            }
+            let current_owner = slot_owner.get(slot).copied().flatten();
+            if current_owner.is_none()
+                || current_owner.is_some_and(|prev| dfs(prev, adj, visited, slot_owner))
+            {
+                if let Some(owner) = slot_owner.get_mut(slot) {
+                    *owner = Some(card);
+                }
+                return true;
+            }
+        }
+        false
+    }
+    let mut slot_owner = vec![None; slot_count];
+    for card in 0..adj.len() {
+        let mut visited = vec![false; slot_count];
+        if !dfs(card, adj, &mut visited, &mut slot_owner) {
+            return false;
+        }
+    }
+    true
+}
+
 impl EffectWindow {
+    fn forbidden_curse_names_for_search<'a>(
+        &self,
+        filter: &LibrarySearch,
+        evaluated: &'a EvaluatedCharacteristics,
+    ) -> Result<Vec<&'a spellwake_contracts::names::ObjectNames>, EffectError> {
+        if filter.curse_host() == Some(AuraSearchHost::EnchantedPlayerWithDifferentCurseNames) {
+            let host =
+                self.searched_curse_host(AuraSearchHost::EnchantedPlayerWithDifferentCurseNames)?;
+            Ok(evaluated
+                .objects
+                .values()
+                .filter(|aura| {
+                    host.is_some()
+                        && aura.zone == ObjectZone::Battlefield
+                        && aura.attached_to == host
+                        && aura
+                            .current_enchantment_subtypes
+                            .contains(&crate::program::EnchantmentSubtype::Curse)
+                })
+                .map(|aura| &aura.current_names)
+                .collect())
+        } else {
+            Ok(Vec::new())
+        }
+    }
+
+    fn search_card_matches_matcher(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+        matcher: &SearchCardMatcher,
+        id: ObjectId,
+        current: &ObjectCharacteristics,
+        evaluated: &EvaluatedCharacteristics,
+        forbidden_curse_names: &[&spellwake_contracts::names::ObjectNames],
+    ) -> Result<bool, EffectError> {
+        Ok(match matcher {
+            SearchCardMatcher::Any => true,
+            SearchCardMatcher::Nonland => !current.has_type(CardType::Land),
+            SearchCardMatcher::BasicLand => {
+                current.has_type(CardType::Land)
+                    && current.current_supertypes.contains(&Supertype::Basic)
+            }
+            SearchCardMatcher::LandSubtypes {
+                subtypes,
+                require_land_type,
+            } => {
+                (!require_land_type || current.has_type(CardType::Land))
+                    && !current.current_land_subtypes.is_disjoint(subtypes)
+            }
+            SearchCardMatcher::CardTypes(types) => types.iter().any(|kind| current.has_type(*kind)),
+            SearchCardMatcher::CreatureSubtype(kind) => {
+                current.current_creature_subtypes.contains(kind)
+            }
+            SearchCardMatcher::Equipment => {
+                current
+                    .current_artifact_subtypes
+                    .contains(&crate::program::ArtifactSubtype::Equipment)
+                    || self
+                        .copiable_program(id)
+                        .and_then(Program::permanent)
+                        .is_some_and(|permanent| {
+                            permanent.attachment
+                                == Some(crate::attachment::AttachmentKind::Equipment)
+                        })
+            }
+            SearchCardMatcher::CurseForHost(_) => {
+                current
+                    .current_enchantment_subtypes
+                    .contains(&crate::program::EnchantmentSubtype::Curse)
+                    && !forbidden_curse_names
+                        .iter()
+                        .any(|names| self.name_rules.shares_name(names, &current.current_names))
+            }
+            SearchCardMatcher::AnyOfNames(names) => names
+                .iter()
+                .any(|name| self.name_rules.has_name(&current.current_names, name)),
+            SearchCardMatcher::SameNameAs { reference, extra } => {
+                let ref_names = self.object_names_for_search(entry, *reference, evaluated)?;
+                let name_ok = ref_names.as_ref().is_some_and(|names| {
+                    self.name_rules.shares_name(names, &current.current_names)
+                });
+                let extra_ok = extra.as_deref().is_none_or(|obj_filter| {
+                    let excluded = BTreeSet::new();
+                    obj_filter.matches_static_characteristics(current, &excluded, || {
+                        self.copiable_program(id).map(Program::mana_value)
+                    })
+                });
+                name_ok && extra_ok
+            }
+            SearchCardMatcher::Filtered(obj_filter) => {
+                let excluded = BTreeSet::new();
+                obj_filter.matches_static_characteristics(current, &excluded, || {
+                    self.copiable_program(id).map(Program::mana_value)
+                })
+            }
+        })
+    }
+
+    fn validate_conjunctive_slots(
+        &self,
+        entry: &crate::stack_window::StackEntry,
+        filter: &LibrarySearch,
+        selected: &[ObjectId],
+    ) -> Result<(), EffectError> {
+        if filter.conjunctive_slots.is_empty() {
+            return Ok(());
+        }
+        let unique: BTreeSet<_> = selected.iter().copied().collect();
+        if selected.len() > filter.conjunctive_slots.len() || unique.len() != selected.len() {
+            return Err(EffectError::InvalidLibraryPartition);
+        }
+        if selected.is_empty() {
+            return Ok(());
+        }
+        let evaluated = self.evaluated_characteristics()?;
+        let forbidden_curse_names = self.forbidden_curse_names_for_search(filter, &evaluated)?;
+        let mut adj = Vec::with_capacity(selected.len());
+        for &id in selected {
+            let current = evaluated.get(id).ok_or(EffectError::InconsistentProgram)?;
+            let mut row = Vec::with_capacity(filter.conjunctive_slots.len());
+            for slot in &filter.conjunctive_slots {
+                row.push(self.search_card_matches_matcher(
+                    entry,
+                    slot,
+                    id,
+                    current,
+                    &evaluated,
+                    &forbidden_curse_names,
+                )?);
+            }
+            adj.push(row);
+        }
+        if !has_injective_slot_assignment(&adj, filter.conjunctive_slots.len()) {
+            return Err(EffectError::InvalidLibraryPartition);
+        }
+        Ok(())
+    }
+
+    // Internal bind-only search commit helper forwarding search frame, selection, flags, and entropy.
+    #[allow(clippy::too_many_arguments)]
+    fn commit_bind_only_search(
+        &self,
+        revision: u64,
+        bound: &LibraryTopFrame,
+        actor: SeatId,
+        selected: Vec<ObjectId>,
+        should_shuffle: bool,
+        reveal: bool,
+        entropy: &EntropyTape,
+    ) -> Result<(RuleProgress, Option<(EntropyTape, ShuffleRecord)>), EffectError> {
+        let mut next = self.clone();
+        next.revision = revision;
+        let mut journal = RulesJournal::default();
+        let shuffled = if should_shuffle {
+            let shuffle_before = next.rules_snapshot(None)?;
+            let (window, next_entropy, shuffle) = next
+                .window
+                .search_shuffle(bound.search_exile_owner().unwrap_or(actor), entropy)?;
+            next.window = window;
+            next.emit_from(
+                EventCause::Instruction {
+                    entry: bound.entry(),
+                    instruction: bound.instruction(),
+                },
+                &shuffle_before,
+                None,
+                &mut journal,
+                |_, _, _| Ok(vec![RulesOccurrence::Shuffled(shuffle.clone())]),
+            )?;
+            Some((next_entropy, shuffle))
+        } else {
+            None
+        };
+        let revealed_types = if reveal && selected.len() == 1 {
+            let evaluated = next.evaluated_characteristics()?;
+            evaluated
+                .get(selected[0])
+                .map(|view| view.current_types.clone())
+                .unwrap_or_default()
+        } else {
+            BTreeSet::new()
+        };
+        if let Some(cursor) = next.resolution_cursor_mut() {
+            cursor.results.last_action_count =
+                Some(i64::try_from(selected.len()).unwrap_or(i64::MAX).into());
+            cursor.results.last_action_succeeded = !selected.is_empty();
+            if reveal {
+                if selected.len() == 1 {
+                    cursor.results.revealed_top_card = Some(selected[0]);
+                    cursor.results.revealed_top_types = revealed_types;
+                } else {
+                    cursor.results.revealed_top_card = None;
+                    cursor.results.revealed_top_types.clear();
+                }
+            }
+            cursor.results.last_moved_objects = selected;
+            cursor.results.last_action_lki.clear();
+        }
+        next.advance_instruction()?;
+        let progress = next.progress_rules(
+            DamageJournal::default(),
+            vec![],
+            vec![],
+            DrawJournal::default(),
+            journal,
+        )?;
+        Ok((progress, shuffled))
+    }
+
     fn object_names_for_search(
         &self,
         entry: &crate::stack_window::StackEntry,
@@ -220,26 +473,9 @@ impl EffectWindow {
             None => None,
         };
         let evaluated = self.evaluated_characteristics()?;
-        let forbidden_curse_names = if filter.and_then(LibrarySearch::curse_host)
-            == Some(AuraSearchHost::EnchantedPlayerWithDifferentCurseNames)
-        {
-            let host =
-                self.searched_curse_host(AuraSearchHost::EnchantedPlayerWithDifferentCurseNames)?;
-            evaluated
-                .objects
-                .values()
-                .filter(|aura| {
-                    host.is_some()
-                        && aura.zone == ObjectZone::Battlefield
-                        && aura.attached_to == host
-                        && aura
-                            .current_enchantment_subtypes
-                            .contains(&crate::program::EnchantmentSubtype::Curse)
-                })
-                .map(|aura| &aura.current_names)
-                .collect::<Vec<_>>()
-        } else {
-            Vec::new()
+        let forbidden_curse_names = match filter {
+            Some(search) => self.forbidden_curse_names_for_search(search, &evaluated)?,
+            None => Vec::new(),
         };
         let mut eligible = Vec::new();
         let graveyard = if search_gy {
@@ -263,68 +499,31 @@ impl EffectWindow {
                 eligible.push(id);
                 continue;
             };
-            let base_match = match &search.matcher {
-                SearchCardMatcher::Any => true,
-                SearchCardMatcher::Nonland => !current.has_type(CardType::Land),
-                SearchCardMatcher::BasicLand => {
-                    current.has_type(CardType::Land)
-                        && current.current_supertypes.contains(&Supertype::Basic)
+            let base_match = if search.conjunctive_slots.is_empty() {
+                self.search_card_matches_matcher(
+                    entry,
+                    &search.matcher,
+                    id,
+                    current,
+                    &evaluated,
+                    &forbidden_curse_names,
+                )?
+            } else {
+                let mut matched_any = false;
+                for slot in &search.conjunctive_slots {
+                    if self.search_card_matches_matcher(
+                        entry,
+                        slot,
+                        id,
+                        current,
+                        &evaluated,
+                        &forbidden_curse_names,
+                    )? {
+                        matched_any = true;
+                        break;
+                    }
                 }
-                SearchCardMatcher::LandSubtypes {
-                    subtypes,
-                    require_land_type,
-                } => {
-                    (!require_land_type || current.has_type(CardType::Land))
-                        && !current.current_land_subtypes.is_disjoint(subtypes)
-                }
-                SearchCardMatcher::CardTypes(types) => {
-                    types.iter().any(|kind| current.has_type(*kind))
-                }
-                SearchCardMatcher::CreatureSubtype(kind) => {
-                    current.current_creature_subtypes.contains(kind)
-                }
-                SearchCardMatcher::Equipment => {
-                    current
-                        .current_artifact_subtypes
-                        .contains(&crate::program::ArtifactSubtype::Equipment)
-                        || self
-                            .copiable_program(id)
-                            .and_then(Program::permanent)
-                            .is_some_and(|permanent| {
-                                permanent.attachment
-                                    == Some(crate::attachment::AttachmentKind::Equipment)
-                            })
-                }
-                SearchCardMatcher::CurseForHost(_) => {
-                    current
-                        .current_enchantment_subtypes
-                        .contains(&crate::program::EnchantmentSubtype::Curse)
-                        && !forbidden_curse_names
-                            .iter()
-                            .any(|names| self.name_rules.shares_name(names, &current.current_names))
-                }
-                SearchCardMatcher::AnyOfNames(names) => names
-                    .iter()
-                    .any(|name| self.name_rules.has_name(&current.current_names, name)),
-                SearchCardMatcher::SameNameAs { reference, extra } => {
-                    let ref_names = self.object_names_for_search(entry, *reference, &evaluated)?;
-                    let name_ok = ref_names.as_ref().is_some_and(|names| {
-                        self.name_rules.shares_name(names, &current.current_names)
-                    });
-                    let extra_ok = extra.as_deref().is_none_or(|obj_filter| {
-                        let excluded = BTreeSet::new();
-                        obj_filter.matches_static_characteristics(current, &excluded, || {
-                            self.copiable_program(id).map(Program::mana_value)
-                        })
-                    });
-                    name_ok && extra_ok
-                }
-                SearchCardMatcher::Filtered(obj_filter) => {
-                    let excluded = BTreeSet::new();
-                    obj_filter.matches_static_characteristics(current, &excluded, || {
-                        self.copiable_program(id).map(Program::mana_value)
-                    })
-                }
+                matched_any
             };
             let mv_match = match &search.mana_value {
                 None => true,
@@ -498,14 +697,20 @@ impl EffectWindow {
                                 SearchDestination::Hand
                                     | SearchDestination::Graveyard
                                     | SearchDestination::Exile { .. }
+                                    | SearchDestination::BindOnly
                             ) =>
                         {
-                            Some(
-                                self.resolve_value_expr(entry.controller(), expr)?
-                                    .max(0.into())
-                                    .to_usize()
-                                    .unwrap_or(0),
-                            )
+                            let raw = self
+                                .resolve_value_expr(entry.controller(), expr)?
+                                .max(0.into())
+                                .to_usize()
+                                .unwrap_or(0);
+                            let capped = if search.conjunctive_slots.is_empty() {
+                                raw
+                            } else {
+                                raw.min(search.conjunctive_slots.len())
+                            };
+                            Some(capped)
                         }
                         _ => search.fixed_batch_limit(),
                     },
@@ -559,49 +764,122 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidLibraryPartition);
         }
-        if matches!(
-            self.current_instruction()?,
-            Instruction::SearchLibrary { filter }
-                if filter.destination == SearchDestination::LibraryTop
-        ) {
-            if !colors.is_empty() || !reveals.is_empty() {
-                return Err(EffectError::WrongDecisionKind);
-            }
-            let mut next = self.clone();
-            next.revision = revision;
-            let shuffle_before = next.rules_snapshot(None)?;
-            let (window, entropy, shuffle) = next
-                .window
-                .search_shuffle_to_top(actor, selected, entropy)?;
-            next.window = window;
-            let mut journal = RulesJournal::default();
-            next.emit_from(
-                EventCause::Instruction {
-                    entry: bound.entry(),
-                    instruction: bound.instruction(),
-                },
-                &shuffle_before,
-                None,
-                &mut journal,
-                |_, _, _| Ok(vec![RulesOccurrence::Shuffled(shuffle.clone())]),
-            )?;
-            if let Some(cursor) = next.resolution_cursor_mut() {
-                cursor.results.last_moved_objects.clear();
-                cursor.results.last_action_lki.clear();
-                cursor.results.last_action_count = Some(0.into());
-                cursor.results.last_action_succeeded = false;
-            }
-            next.advance_instruction()?;
-            let progress = next.progress_rules(
-                DamageJournal::default(),
-                vec![],
-                vec![],
-                DrawJournal::default(),
-                journal,
-            )?;
-            return Ok((progress, Some((entropy, shuffle))));
-        }
         if let Instruction::SearchLibrary { filter } = self.current_instruction()? {
+            let entry = self
+                .window
+                .resolving()
+                .ok_or(EffectError::WrongLibraryTopFrame)?;
+            if let Some(id) = selected {
+                self.validate_conjunctive_slots(entry, filter, &[id])?;
+            }
+            if filter.destination == SearchDestination::BindOnly {
+                if !colors.is_empty() || !reveals.is_empty() {
+                    return Err(EffectError::WrongDecisionKind);
+                }
+                return self.commit_bind_only_search(
+                    revision,
+                    bound,
+                    actor,
+                    selected.into_iter().collect(),
+                    filter.shuffle,
+                    filter.reveal,
+                    entropy,
+                );
+            }
+            if filter.destination == SearchDestination::LibraryTop {
+                if !colors.is_empty() || !reveals.is_empty() {
+                    return Err(EffectError::WrongDecisionKind);
+                }
+                let mut next = self.clone();
+                next.revision = revision;
+                let mut journal = RulesJournal::default();
+                let shuffled = if filter.shuffle {
+                    let shuffle_before = next.rules_snapshot(None)?;
+                    let (window, next_entropy, shuffle) = next
+                        .window
+                        .search_shuffle_to_top(actor, selected, entropy)?;
+                    next.window = window;
+                    next.emit_from(
+                        EventCause::Instruction {
+                            entry: bound.entry(),
+                            instruction: bound.instruction(),
+                        },
+                        &shuffle_before,
+                        None,
+                        &mut journal,
+                        |_, _, _| Ok(vec![RulesOccurrence::Shuffled(shuffle.clone())]),
+                    )?;
+                    Some((next_entropy, shuffle))
+                } else {
+                    if let Some(id) = selected {
+                        let owner = bound.search_exile_owner().unwrap_or(actor);
+                        if next.window.cards().library(owner).contains(&id) {
+                            next.window = next.window.move_library_card_to_top(owner, id)?;
+                        } else {
+                            let before = next.rules_snapshot(None)?;
+                            let original = next
+                                .window
+                                .cards()
+                                .get(id)
+                                .ok_or(EffectError::UnknownObject)?
+                                .clone();
+                            next.window = next.window.record_resolution_move(
+                                next.window.revision(),
+                                id,
+                                ObjectDestination::LibraryTop,
+                            )?;
+                            let card =
+                                original.card_id().ok_or(EffectError::InconsistentProgram)?;
+                            let current = next
+                                .window
+                                .cards()
+                                .current_identity(card)
+                                .and_then(|new_id| next.window.cards().get(new_id))
+                                .ok_or(EffectError::InconsistentProgram)?
+                                .clone();
+                            next.emit_from(
+                                EventCause::Instruction {
+                                    entry: bound.entry(),
+                                    instruction: bound.instruction(),
+                                },
+                                &before,
+                                None,
+                                &mut journal,
+                                |previous, current_view, controllers| {
+                                    Ok(vec![zone_occurrence_at(
+                                        previous,
+                                        current_view,
+                                        &crate::object_identity::ObjectMovement {
+                                            before: original,
+                                            after: current,
+                                        },
+                                        ZoneReason::PutIntoOwnersLibrary(
+                                            crate::program::LibraryPlacement::Top,
+                                        ),
+                                        controllers,
+                                    )?])
+                                },
+                            )?;
+                        }
+                    }
+                    None
+                };
+                if let Some(cursor) = next.resolution_cursor_mut() {
+                    cursor.results.last_moved_objects.clear();
+                    cursor.results.last_action_lki.clear();
+                    cursor.results.last_action_count = Some(0.into());
+                    cursor.results.last_action_succeeded = false;
+                }
+                next.advance_instruction()?;
+                let progress = next.progress_rules(
+                    DamageJournal::default(),
+                    vec![],
+                    vec![],
+                    DrawJournal::default(),
+                    journal,
+                )?;
+                return Ok((progress, shuffled));
+            }
             if filter.is_exile_destination() {
                 let moves = selected
                     .into_iter()
@@ -707,21 +985,30 @@ impl EffectWindow {
                 },
             )?;
         }
-        let shuffle_before = next.rules_snapshot(None)?;
-        let (window, entropy, shuffle) = next
-            .window
-            .search_shuffle(bound.search_exile_owner().unwrap_or(actor), entropy)?;
-        next.window = window;
-        next.emit_from(
-            EventCause::Instruction {
-                entry: bound.entry(),
-                instruction: bound.instruction(),
-            },
-            &shuffle_before,
-            None,
-            &mut journal,
-            |_, _, _| Ok(vec![RulesOccurrence::Shuffled(shuffle.clone())]),
-        )?;
+        let should_shuffle = matches!(
+            self.current_instruction()?,
+            Instruction::SearchLibrary { filter } if filter.shuffle
+        );
+        let shuffled = if should_shuffle {
+            let shuffle_before = next.rules_snapshot(None)?;
+            let (window, next_entropy, shuffle) = next
+                .window
+                .search_shuffle(bound.search_exile_owner().unwrap_or(actor), entropy)?;
+            next.window = window;
+            next.emit_from(
+                EventCause::Instruction {
+                    entry: bound.entry(),
+                    instruction: bound.instruction(),
+                },
+                &shuffle_before,
+                None,
+                &mut journal,
+                |_, _, _| Ok(vec![RulesOccurrence::Shuffled(shuffle.clone())]),
+            )?;
+            Some((next_entropy, shuffle))
+        } else {
+            None
+        };
         if let Some(cursor) = next.resolution_cursor_mut() {
             cursor.results.last_moved_objects = moved_id.into_iter().collect();
             cursor.results.last_action_lki.clear();
@@ -736,7 +1023,7 @@ impl EffectWindow {
             DrawJournal::default(),
             journal,
         )?;
-        Ok((progress, Some((entropy, shuffle))))
+        Ok((progress, shuffled))
     }
     /// Commit a split search, its simultaneous departures, and one host-driven shuffle.
     // Public-boundary split-search resume signature kept flat for direct caller ergonomics.
@@ -771,6 +1058,16 @@ impl EffectWindow {
                 .any(|id| !bound.eligible_results().contains(&id))
         {
             return Err(EffectError::InvalidLibraryPartition);
+        }
+        if let Instruction::SearchLibrary { filter } = self.current_instruction()?
+            && !filter.conjunctive_slots.is_empty()
+        {
+            let entry = self
+                .window
+                .resolving()
+                .ok_or(EffectError::WrongLibraryTopFrame)?;
+            let chosen: Vec<ObjectId> = battlefield.into_iter().chain(hand).collect();
+            self.validate_conjunctive_slots(entry, filter, &chosen)?;
         }
         let mut moves = Vec::new();
         if let Some(id) = battlefield {
@@ -819,6 +1116,16 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidLibraryPartition);
         }
+        if let Instruction::SearchLibrary { filter } = self.current_instruction()?
+            && !filter.conjunctive_slots.is_empty()
+        {
+            let entry = self
+                .window
+                .resolving()
+                .ok_or(EffectError::WrongLibraryTopFrame)?;
+            let chosen: Vec<ObjectId> = hand.into_iter().chain(graveyard).collect();
+            self.validate_conjunctive_slots(entry, filter, &chosen)?;
+        }
         let mut moves = Vec::new();
         if let Some(id) = hand {
             moves.push((id, ObjectDestination::Hand));
@@ -861,24 +1168,43 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidLibraryPartition);
         }
-        if let Instruction::SearchLibrary { filter } = self.current_instruction()?
-            && filter.pair_constraint == Some(SearchPairConstraint::DifferentNames)
-            && selected.len() > 1
-        {
-            let evaluated = self.evaluated_characteristics()?;
-            let mut seen_names: Vec<&spellwake_contracts::names::ObjectNames> = Vec::new();
-            for &id in &selected {
-                let names = &evaluated
-                    .get(id)
-                    .ok_or(EffectError::InconsistentProgram)?
-                    .current_names;
-                if seen_names
-                    .iter()
-                    .any(|prev| self.name_rules.shares_name(prev, names))
-                {
-                    return Err(EffectError::InvalidLibraryPartition);
+        if let Instruction::SearchLibrary { filter } = self.current_instruction()? {
+            if !filter.conjunctive_slots.is_empty() {
+                let entry = self
+                    .window
+                    .resolving()
+                    .ok_or(EffectError::WrongLibraryTopFrame)?;
+                self.validate_conjunctive_slots(entry, filter, &selected)?;
+            }
+            if filter.pair_constraint == Some(SearchPairConstraint::DifferentNames)
+                && selected.len() > 1
+            {
+                let evaluated = self.evaluated_characteristics()?;
+                let mut seen_names: Vec<&spellwake_contracts::names::ObjectNames> = Vec::new();
+                for &id in &selected {
+                    let names = &evaluated
+                        .get(id)
+                        .ok_or(EffectError::InconsistentProgram)?
+                        .current_names;
+                    if seen_names
+                        .iter()
+                        .any(|prev| self.name_rules.shares_name(prev, names))
+                    {
+                        return Err(EffectError::InvalidLibraryPartition);
+                    }
+                    seen_names.push(names);
                 }
-                seen_names.push(names);
+            }
+            if filter.destination == SearchDestination::BindOnly {
+                return self.commit_bind_only_search(
+                    revision,
+                    bound,
+                    actor,
+                    selected,
+                    filter.shuffle,
+                    filter.reveal,
+                    entropy,
+                );
             }
         }
         let destination = if bound.is_exile_batch_search() {
@@ -920,20 +1246,40 @@ impl EffectWindow {
         let Instruction::SearchLibrary { filter } = self.current_instruction()? else {
             return Err(EffectError::WrongLibraryTopFrame);
         };
-        let max_selected = match &filter.count {
-            SearchCount::UpTo(n) => usize::from(*n),
-            SearchCount::UpToExpr(expr) => {
-                let entry = self
-                    .window
-                    .resolving()
-                    .ok_or(EffectError::WrongLibraryTopFrame)?;
-                self.resolve_value_expr(entry.controller(), expr)?
-                    .max(0.into())
-                    .to_usize()
-                    .unwrap_or(0)
+        let max_selected = if !filter.conjunctive_slots.is_empty() {
+            let slot_cap = filter.conjunctive_slots.len();
+            match &filter.count {
+                SearchCount::UpTo(n) if *n > 1 => usize::from(*n).min(slot_cap),
+                SearchCount::UpToExpr(expr) => {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongLibraryTopFrame)?;
+                    self.resolve_value_expr(entry.controller(), expr)?
+                        .max(0.into())
+                        .to_usize()
+                        .unwrap_or(0)
+                        .min(slot_cap)
+                }
+                SearchCount::Exact(n) => usize::from(n.get()).min(slot_cap),
+                _ => slot_cap,
             }
-            SearchCount::Exact(n) => usize::from(n.get()),
-            SearchCount::UpToPlayersWithMoreLands => 2,
+        } else {
+            match &filter.count {
+                SearchCount::UpTo(n) => usize::from(*n),
+                SearchCount::UpToExpr(expr) => {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongLibraryTopFrame)?;
+                    self.resolve_value_expr(entry.controller(), expr)?
+                        .max(0.into())
+                        .to_usize()
+                        .unwrap_or(0)
+                }
+                SearchCount::Exact(n) => usize::from(n.get()),
+                SearchCount::UpToPlayersWithMoreLands => 2,
+            }
         };
         let unique: BTreeSet<_> = selected.iter().copied().collect();
         if selected.len() > max_selected
@@ -943,6 +1289,13 @@ impl EffectWindow {
                 .any(|id| !bound.eligible_results().contains(id))
         {
             return Err(EffectError::InvalidLibraryPartition);
+        }
+        if !filter.conjunctive_slots.is_empty() {
+            let entry = self
+                .window
+                .resolving()
+                .ok_or(EffectError::WrongLibraryTopFrame)?;
+            self.validate_conjunctive_slots(entry, filter, &selected)?;
         }
         if selected.len() > 1
             && filter.pair_constraint == Some(SearchPairConstraint::DifferentNames)
@@ -1049,7 +1402,11 @@ impl EffectWindow {
         } else {
             entering.clone()
         };
-        if !affected.is_empty() {
+        let should_shuffle = matches!(
+            self.current_instruction()?,
+            Instruction::SearchLibrary { filter } if filter.shuffle
+        );
+        if should_shuffle && !affected.is_empty() {
             // A later replacement or entry choice must never strand an already
             // accepted search because the host supplied too little entropy.
             // A selected Aura can remain in the library without a legal host.
@@ -1177,7 +1534,7 @@ impl EffectWindow {
             return Ok((progress, None));
         }
         let mut journal = RulesJournal::default();
-        let (entropy, shuffle) = next.commit_search_moves(
+        let shuffled = next.commit_search_moves(
             bound,
             actor,
             &moves,
@@ -1198,7 +1555,7 @@ impl EffectWindow {
             DrawJournal::default(),
             journal,
         )?;
-        Ok((progress, Some((entropy, shuffle))))
+        Ok((progress, shuffled))
     }
 
     fn search_aura_domain(
@@ -1427,7 +1784,7 @@ impl EffectWindow {
             });
         }
         self.pending_work = Some(PendingWork::Resolution(work.cursor));
-        let (entropy, shuffle) = self.commit_search_moves(
+        self.completed_search_shuffle = self.commit_search_moves(
             &work.bound,
             work.actor,
             &work.moves,
@@ -1441,7 +1798,6 @@ impl EffectWindow {
             &work.entropy,
             journal,
         )?;
-        self.completed_search_shuffle = Some((entropy, shuffle));
         Ok(None)
     }
 
@@ -1464,7 +1820,7 @@ impl EffectWindow {
         )],
         entropy: &EntropyTape,
         journal: &mut RulesJournal,
-    ) -> Result<(EntropyTape, ShuffleRecord), EffectError> {
+    ) -> Result<Option<(EntropyTape, ShuffleRecord)>, EffectError> {
         let colors = colors.iter().copied().collect::<BTreeMap<_, _>>();
         let reveals = reveals.iter().copied().collect::<BTreeMap<_, _>>();
         let creature_types = creature_types.iter().copied().collect::<BTreeMap<_, _>>();
@@ -1681,21 +2037,30 @@ impl EffectWindow {
                 },
             )?;
         }
-        let shuffle_before = self.rules_snapshot(None)?;
-        let (window, entropy, shuffle) = self
-            .window
-            .search_shuffle(bound.search_exile_owner().unwrap_or(actor), entropy)?;
-        self.window = window;
-        self.emit_from(
-            EventCause::Instruction {
-                entry: bound.entry(),
-                instruction: bound.instruction(),
-            },
-            &shuffle_before,
-            None,
-            journal,
-            |_, _, _| Ok(vec![RulesOccurrence::Shuffled(shuffle.clone())]),
-        )?;
+        let should_shuffle = matches!(
+            self.current_instruction()?,
+            Instruction::SearchLibrary { filter } if filter.shuffle
+        );
+        let shuffled = if should_shuffle {
+            let shuffle_before = self.rules_snapshot(None)?;
+            let (window, next_entropy, shuffle) = self
+                .window
+                .search_shuffle(bound.search_exile_owner().unwrap_or(actor), entropy)?;
+            self.window = window;
+            self.emit_from(
+                EventCause::Instruction {
+                    entry: bound.entry(),
+                    instruction: bound.instruction(),
+                },
+                &shuffle_before,
+                None,
+                journal,
+                |_, _, _| Ok(vec![RulesOccurrence::Shuffled(shuffle.clone())]),
+            )?;
+            Some((next_entropy, shuffle))
+        } else {
+            None
+        };
         if let Some(object) = found {
             use crate::characteristics::{
                 AbilityChange, ResolvedDuration, ResolvedPart, ResolvedParts,
@@ -1752,7 +2117,7 @@ impl EffectWindow {
             cursor.results.last_action_lki.clear();
         }
         self.advance_instruction()?;
-        Ok((entropy, shuffle))
+        Ok(shuffled)
     }
 
     fn search_entry_colors(
@@ -1805,5 +2170,41 @@ impl EffectWindow {
             }
         }
         Ok(provided)
+    }
+}
+
+#[cfg(test)]
+mod conjunctive_slot_tests {
+    use super::has_injective_slot_assignment;
+
+    #[test]
+    fn bipartite_slot_matching_handles_multicolor_and_rejects_duplicate_slots() {
+        // Empty selection always matches.
+        assert!(has_injective_slot_assignment(&[], 5));
+        // More selected cards than slots is rejected.
+        assert!(!has_injective_slot_assignment(&[vec![true], vec![true]], 1));
+        // Two white-only cards cannot fill two distinct slots in [W, U, B, R, G].
+        let two_white = vec![
+            vec![true, false, false, false, false],
+            vec![true, false, false, false, false],
+        ];
+        assert!(!has_injective_slot_assignment(&two_white, 5));
+        // White/Blue + Blue-only succeeds in either order.
+        let wu_and_u = vec![
+            vec![true, true, false, false, false],
+            vec![false, true, false, false, false],
+        ];
+        assert!(has_injective_slot_assignment(&wu_and_u, 5));
+        let u_and_wu = vec![
+            vec![false, true, false, false, false],
+            vec![true, true, false, false, false],
+        ];
+        assert!(has_injective_slot_assignment(&u_and_wu, 5));
+        // White/Blue + White-only requires augmenting path reassignment from slot 0 to slot 1.
+        let wu_and_w = vec![
+            vec![true, true, false, false, false],
+            vec![true, false, false, false, false],
+        ];
+        assert!(has_injective_slot_assignment(&wu_and_w, 5));
     }
 }

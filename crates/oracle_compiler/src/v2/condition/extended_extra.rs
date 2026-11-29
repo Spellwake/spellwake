@@ -301,6 +301,7 @@ pub(super) fn parse_nth_spell_tail(
             PlayerRef::You => Some(ControllerRelation::You),
             PlayerRef::AnyOpponent | PlayerRef::EachOpponent => Some(ControllerRelation::Opponent),
             PlayerRef::ThatPlayer => Some(ControllerRelation::ThatPlayer),
+            PlayerRef::EnchantedPlayer => Some(ControllerRelation::EnchantedPlayer),
             _ => None,
         }
     } else if let Some((_, last_flt)) = items.last()
@@ -714,6 +715,7 @@ pub(super) fn parse_extended_extra(ts: &mut TokenStream<'_>) -> PResult<Conditio
                         Some(ControllerRelation::Opponent)
                     }
                     PlayerRef::ThatPlayer => Some(ControllerRelation::ThatPlayer),
+                    PlayerRef::EnchantedPlayer => Some(ControllerRelation::EnchantedPlayer),
                     _ => None,
                 };
             }
@@ -886,6 +888,9 @@ pub(super) fn parse_extended_extra(ts: &mut TokenStream<'_>) -> PResult<Conditio
                 Some(PlayerRef::TargetPlayer)
             } else if ts.eat_phrase(&["defending", "player's"]) {
                 Some(PlayerRef::DefendingPlayer)
+            } else if ts.eat_any_phrase(&[&["enchanted", "player's"], &["enchanted", "opponent's"]])
+            {
+                Some(PlayerRef::EnchantedPlayer)
             } else if ts.eat_word("your") {
                 Some(PlayerRef::You)
             } else {

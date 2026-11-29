@@ -1683,6 +1683,7 @@ fn try_parse_flashback_cost_reduction(
             predicates: vec![FilterPredicate::NamedSelf],
             ..Default::default()
         },
+        self_spell: true,
         delta,
         less,
         scale,

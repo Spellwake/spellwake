@@ -835,6 +835,7 @@ fn try_fuse_unless_cost_reduction(current: &mut v2::Effect, next: &v2::Effect) -
     };
     let v2::StaticAbility::CostModifier {
         subject,
+        self_spell: _,
         delta,
         less: true,
         scale,

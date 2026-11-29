@@ -1236,12 +1236,7 @@ fn rewrite_related_player_to_first_target_controller(body: &mut ExecutableBody) 
     } = &mut body.target
         && filter.has_related_player()
     {
-        *filter = match *filter {
-            EngineObjectFilter::Clause(a) => EngineObjectFilter::Clause(map_clause(a)),
-            EngineObjectFilter::Either(a, b) => {
-                EngineObjectFilter::Either(map_clause(a), map_clause(b))
-            }
-        };
+        *filter = filter.map_clauses(map_clause);
     }
 }
 
@@ -4159,6 +4154,9 @@ fn extract_single_search_dest(body: &[v2::Effect]) -> Option<(v2::ZoneDest, v2::
 }
 
 fn is_single_card_search_count(subject: &v2::SubjectRef, count: Option<&v2::CountSpec>) -> bool {
+    if matches!(subject, v2::SubjectRef::Compound(_)) {
+        return false;
+    }
     let eff_count = count.or(match subject {
         v2::SubjectRef::Counted { count: sc, .. } => Some(sc),
         _ => None,
@@ -12012,7 +12010,12 @@ fn outer_antecedent_query_for_delayed(
                     SearchDestination::Graveyard => Some(QueryZone::Graveyard(Box::new(
                         PlayerSelector::Group(AffectedPlayers::EachPlayer),
                     ))),
-                    _ => None,
+                    SearchDestination::Hand
+                    | SearchDestination::LibraryTop
+                    | SearchDestination::SplitBattlefieldTappedAndHand
+                    | SearchDestination::HandOrBattlefieldIfCreatureDied
+                    | SearchDestination::SplitHandAndGraveyard
+                    | SearchDestination::BindOnly => None,
                 };
                 return Some((ObjectQuery::LastMoved, z));
             }

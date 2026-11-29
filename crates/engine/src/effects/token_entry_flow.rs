@@ -196,12 +196,7 @@ impl EffectWindow {
                 | crate::program::ManaValueFilter::CompareAnchor { .. } => false,
             }
         }
-        match filter {
-            crate::program::ObjectFilter::Clause(a) => clause_ok(a, program),
-            crate::program::ObjectFilter::Either(a, b) => {
-                clause_ok(a, program) || clause_ok(b, program)
-            }
-        }
+        filter.any_clause(|&clause| clause_ok(clause, program))
     }
 
     /// Apply active `StaticModifierRule::StealCreatedTokens` replacements (CR 614.1, e.g. Crafty Cutpurse)

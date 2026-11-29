@@ -518,6 +518,7 @@ fn parse_activation_cost_modifier_static(
                             required_keywords: vec![*kw],
                             ..Default::default()
                         },
+                        self_spell: false,
                         delta,
                         less,
                         scale,
@@ -1540,6 +1541,7 @@ pub(crate) fn parse_keyword_cost_formula(ts: &mut TokenStream<'_>) -> Option<Sta
                             required_keywords: vec![keyword],
                             ..Default::default()
                         },
+                        self_spell: false,
                         delta,
                         less: true,
                         scale: None,
@@ -2314,6 +2316,7 @@ fn parse_static_core_inner(
                         any_spell: true,
                         ..Default::default()
                     },
+                    self_spell: false,
                     delta,
                     less,
                     scale: None,

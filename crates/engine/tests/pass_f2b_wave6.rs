@@ -442,6 +442,8 @@ fn search_count_up_to_expr_enforces_dynamic_limit() {
                         pair_constraint: None,
                         destination: SearchDestination::Hand,
                         reveal: false,
+                        shuffle: true,
+                        conjunctive_slots: Vec::new(),
                     }),
                 }],
             ),

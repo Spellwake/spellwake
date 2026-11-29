@@ -938,6 +938,7 @@ pub(crate) fn lower_static_into_program(
         } => lower_grant_ability_into_program(subject, face, condition.as_ref(), program, ctx),
         v2::StaticAbility::CostModifier {
             subject,
+            self_spell,
             delta,
             less,
             scale,
@@ -945,6 +946,7 @@ pub(crate) fn lower_static_into_program(
             condition,
         } => lower_cost_modifier_into_program(
             subject,
+            *self_spell,
             delta,
             *less,
             scale.as_ref(),
@@ -1625,6 +1627,7 @@ pub(crate) fn lower_static_into_program(
             if let [
                 v2::StaticAbility::CostModifier {
                     subject,
+                    self_spell: false,
                     delta,
                     less: true,
                     scale: None,
@@ -2012,6 +2015,7 @@ pub(crate) fn lower_temporary_static(
         }
         v2::StaticAbility::CostModifier {
             subject,
+            self_spell: false,
             delta,
             less,
             scale: None,
@@ -2510,6 +2514,19 @@ fn bind_chosen_player_in_world_expr(expr: &mut EngineValueExpr) {
                 a.controller = ControllerFilter::Any;
                 b.controller = ControllerFilter::Any;
                 *scope = Some(ResolvingPlayer::SourceChosenPlayer);
+            }
+            ObjectFilter::AnyOf { clauses, len } => {
+                let active = &mut clauses[..usize::from(*len).min(4)];
+                if !active.is_empty()
+                    && active
+                        .iter()
+                        .all(|c| c.controller == ControllerFilter::RelatedPlayer)
+                {
+                    for c in active {
+                        c.controller = ControllerFilter::Any;
+                    }
+                    *scope = Some(ResolvingPlayer::SourceChosenPlayer);
+                }
             }
             _ => {}
         },
@@ -4729,6 +4746,7 @@ fn lower_cost_scale_value_expr(
 #[allow(clippy::too_many_arguments)]
 fn lower_cost_modifier_into_program(
     subject: &v2::ObjectFilter,
+    self_spell: bool,
     delta: &v2::ManaCost,
     less: bool,
     scale: Option<&v2::ValueExpr>,
@@ -4743,25 +4761,16 @@ fn lower_cost_modifier_into_program(
         ));
     }
 
-    let is_self_cost_mod = if matches!(program.kind, ProgramKind::Spell(_)) {
-        if !is_bare_any_spell(subject) {
+    let is_self_cost_mod = if self_spell {
+        if !is_bare_any_spell(subject) && *subject != v2::ObjectFilter::default() {
             return Err(LoweringError::Unsupported(
-                "v2:static-spell-cost-modifier-non-self",
+                "v2:static-self-cost-modifier-filtered",
             ));
         }
         true
-    } else if !less
-        && is_bare_any_spell(subject)
-        && matches!(scale, Some(v2::ValueExpr::TargetsBeyondFirst))
-        && condition.is_none()
-    {
-        true
-    } else if is_bare_any_spell(subject) && (scale.is_some() || condition.is_some()) {
-        // v2 IR encodes both "This spell costs ..." and "Spells cost ..." as bare
-        // `ObjectFilter { any_spell: true, controller: None }`, so permanent-level
-        // scaled or conditional bare-spell cost modifiers are ambiguous without a self marker.
+    } else if matches!(program.kind, ProgramKind::Spell(_)) {
         return Err(LoweringError::Unsupported(
-            "v2:static-cost-modifier-ambiguous-self-or-all-spells",
+            "v2:static-spell-cost-modifier-non-self",
         ));
     } else {
         false
@@ -6344,6 +6353,7 @@ fn subst_var_x_in_static(
         }
         v2::StaticAbility::CostModifier {
             subject,
+            self_spell,
             delta,
             less,
             scale,
@@ -6357,6 +6367,7 @@ fn subst_var_x_in_static(
             {
                 return Some(v2::StaticAbility::CostModifier {
                     subject: nf,
+                    self_spell: *self_spell,
                     delta: new_delta,
                     less: *less,
                     scale: Some(expr.clone()),
@@ -6373,6 +6384,7 @@ fn subst_var_x_in_static(
             };
             (cf || cc || csc).then(|| v2::StaticAbility::CostModifier {
                 subject: nf,
+                self_spell: *self_spell,
                 delta: delta.clone(),
                 less: *less,
                 scale: nsc,
@@ -8571,6 +8583,7 @@ fn lower_temp_next_spell_modifier(
         }
         v2::StaticAbility::CostModifier {
             subject,
+            self_spell: false,
             delta,
             less,
             scale: None,
@@ -10400,6 +10413,7 @@ fn lower_permanent_next_spell_modifier(
     match effect {
         v2::StaticAbility::CostModifier {
             subject,
+            self_spell: false,
             delta,
             less,
             scale,

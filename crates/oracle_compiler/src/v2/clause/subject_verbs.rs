@@ -2534,9 +2534,14 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
                             flt.predicates.push(pred);
                         }
                     }
+                    let is_self_spell = matches!(subject, SubjectRef::SelfObject)
+                        && !cast_this_way
+                        && !trailing_this_way
+                        && !cast_by_opp_this_way;
                     return Ok(vec![apply_continuous(
                         StaticAbility::CostModifier {
                             subject: flt,
+                            self_spell: is_self_spell,
                             delta,
                             less,
                             scale,

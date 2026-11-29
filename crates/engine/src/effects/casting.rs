@@ -4204,10 +4204,7 @@ impl EffectWindow {
             }
             true
         };
-        match filter.object {
-            crate::program::ObjectFilter::Clause(c) => clause_ok(c),
-            crate::program::ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
-        }
+        filter.object.any_clause(|&c| clause_ok(c))
     }
 
     fn spell_filter_matches_cast(
@@ -4288,10 +4285,7 @@ impl EffectWindow {
             single.matches_characteristics(spell, aura_or_equipment, source_entry_type)
                 && extra_clause_ok(c)
         };
-        let object_ok = match filter.object {
-            crate::program::ObjectFilter::Clause(c) => clause_ok(c),
-            crate::program::ObjectFilter::Either(a, b) => clause_ok(a) || clause_ok(b),
-        };
+        let object_ok = filter.object.any_clause(|&c| clause_ok(c));
         if !object_ok {
             return false;
         }
@@ -4525,10 +4519,7 @@ impl EffectWindow {
             }
             true
         };
-        match filter.object {
-            crate::program::ObjectFilter::Clause(c) => match_clause(c),
-            crate::program::ObjectFilter::Either(a, b) => match_clause(a) || match_clause(b),
-        }
+        filter.object.any_clause(|&c| match_clause(c))
     }
 
     /// Build the combined executable payload, target clauses, and bound targets for a fused split spell (CR 702.102).

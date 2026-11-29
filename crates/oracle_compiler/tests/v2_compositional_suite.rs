@@ -7484,11 +7484,6 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "This spell can't be countered.\nTrample, haste\nCreature spells you control can't be countered.\nCombat damage can't be prevented.",
         ),
         (
-            "Trial",
-            "Instant",
-            "Return all creatures blocking or blocked by target creature to their owner's hand.",
-        ),
-        (
             "Tales of the Ancestors",
             "Sorcery",
             "Each player with fewer cards in hand than the player with the most cards in hand draws cards equal to the difference.\nForetell {1}{U}",
@@ -7889,6 +7884,37 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             "IR-blocked card `{name}` MUST fail closed (no lossy proxy/discard), got: {card:#?}"
         );
     }
+
+    // Stage 4B B1 positive guard: `Trial` compiles strictly with `CombatState::BlockingOrBlockedBy`
+    let trial = compile_card_v2(
+        &CardInput {
+            oracle_id: "Trial",
+            name: "Trial",
+            layout: "normal",
+            faces: vec![FaceInput {
+                name: "Trial",
+                type_line: "Instant",
+                oracle_text: "Return all creatures blocking or blocked by target creature to their owner's hand.",
+            }],
+        },
+        &vocab,
+    );
+    assert!(
+        trial.strictly_compiled,
+        "Trial must compile strictly with CombatState::BlockingOrBlockedBy"
+    );
+    assert!(
+        matches!(
+            trial.faces[0].spell_effects.as_slice(),
+            [Effect::ZoneOp {
+                op: ZoneOpKind::Move,
+                subject: SubjectRef::All(flt),
+                ..
+            }] if flt.combat == Some(CombatState::BlockingOrBlockedBy)
+        ),
+        "Trial must emit CombatState::BlockingOrBlockedBy, got {:?}",
+        trial.faces[0].spell_effects
+    );
 
     // Round 11 positive deep-IR guards:
     // 1. `Thornbow Archer` binds inner actor to `PlayerRef::ThatPlayer` inside `ForEach(Player(EachOpponent))`
@@ -8316,9 +8342,8 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
         "Ransack must use ZoneOwner::ItsOwner for `on top of the library`: {ransack_json}"
     );
 
-    // 14. `Curse of Conformity` and `Trespasser's Curse` must fail closed until Stage 4B adds true
-    // EnchantedPlayer controller semantics (must NOT mis-scope `enchanted player controls` to
-    // ControllerRelation::Opponent in multiplayer).
+    // 14. Stage 4B B1: `Curse of Conformity` and `Trespasser's Curse` now compile strictly with
+    // true `ControllerRelation::EnchantedPlayer` (never mis-scoped to `ControllerRelation::Opponent`).
     for (name, oracle_text) in [
         (
             "Curse of Conformity",
@@ -8331,7 +8356,7 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
     ] {
         let curse = compile_card_v2(
             &CardInput {
-                oracle_id: "v2-test-curse-fail-closed",
+                oracle_id: "v2-test-curse-enchanted-player",
                 name,
                 layout: "normal",
                 faces: vec![FaceInput {
@@ -8343,8 +8368,14 @@ fn v2_stage4a_exhaustion_and_integrity_deep_ir_assertions() {
             &vocab,
         );
         assert!(
-            !curse.strictly_compiled,
-            "{name} must fail closed until EnchantedPlayer controller relation exists, got: {curse:#?}"
+            curse.strictly_compiled,
+            "{name} must compile strictly with ControllerRelation::EnchantedPlayer, got: {curse:#?}"
+        );
+        let curse_json = serde_json::to_string(&curse).expect("serialize curse IR");
+        assert!(
+            curse_json.contains("\"controller\":\"EnchantedPlayer\"")
+                && !curse_json.contains("\"controller\":\"Opponent\""),
+            "{name} must use ControllerRelation::EnchantedPlayer, not Opponent: {curse_json}"
         );
     }
 }

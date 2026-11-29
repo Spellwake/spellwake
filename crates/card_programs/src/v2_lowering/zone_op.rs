@@ -1155,15 +1155,12 @@ fn lower_search_library(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    if !shuffle {
-        return Err(LoweringError::Unsupported("v2:search-library-no-shuffle"));
-    }
     if except.is_some() {
         return Err(LoweringError::Unsupported("v2:search-library-with-except"));
     }
 
     if try_lower_curse_attach_search(
-        actor, reveal, exact, subject, from, to, modifiers, count, acc, ctx,
+        actor, reveal, shuffle, exact, subject, from, to, modifiers, count, acc, ctx,
     )? {
         return Ok(());
     }
@@ -1171,23 +1168,41 @@ fn lower_search_library(
     let source = lower_search_source(actor, from, acc, ctx)?;
     if search_needs_zone_op_pipeline(to, modifiers, actor, source) {
         return lower_extended_library_search_zone_op(
-            actor, reveal, exact, subject, from, to, modifiers, count, acc, ctx,
+            actor, reveal, shuffle, exact, subject, from, to, modifiers, count, acc, ctx,
         );
     }
     let destination = lower_search_destination(to, modifiers, actor, source)?;
 
-    let (matcher, subj_count, pair_constraint) = lower_search_matcher(subject, acc, ctx)?;
-    let eff_count = count.or(subj_count);
+    let (matcher, conjunctive_slots, eff_count, pair_constraint, conjunctive_count) =
+        if let v2::SubjectRef::Compound(branches) = subject
+            && branches.len() >= 2
+        {
+            let (slots, slot_count) =
+                lower_conjunctive_search_slots(branches, exact, count, destination, acc, ctx)?;
+            (SearchCardMatcher::Any, slots, None, None, Some(slot_count))
+        } else {
+            let (matcher, subj_count, pair_constraint) = lower_search_matcher(subject, acc, ctx)?;
+            (
+                matcher,
+                Vec::new(),
+                count.or(subj_count),
+                pair_constraint,
+                None,
+            )
+        };
 
     if is_multi_player_ref(actor) {
-        let search_count = lower_search_count(
-            eff_count,
-            exact,
-            source,
-            ResolvingPlayer::LoopPlayer,
-            acc,
-            ctx,
-        )?;
+        let search_count = match conjunctive_count {
+            Some(sc) => sc,
+            None => lower_search_count(
+                eff_count,
+                exact,
+                source,
+                ResolvingPlayer::LoopPlayer,
+                acc,
+                ctx,
+            )?,
+        };
         let group_sel = atoms::lower_player_ref(actor, acc, ctx)?;
         let dest_zone = search_dest_zone_kind(destination);
         let search = LibrarySearch {
@@ -1199,6 +1214,8 @@ fn lower_search_library(
             pair_constraint,
             destination,
             reveal,
+            shuffle,
+            conjunctive_slots,
         };
         acc.push(Instruction::ForEachPlayerQuery {
             selector: Box::new(group_sel),
@@ -1220,7 +1237,10 @@ fn lower_search_library(
     }
 
     let searcher = atoms::lower_resolving_player(actor, acc, ctx)?;
-    let search_count = lower_search_count(eff_count, exact, source, searcher, acc, ctx)?;
+    let search_count = match conjunctive_count {
+        Some(sc) => sc,
+        None => lower_search_count(eff_count, exact, source, searcher, acc, ctx)?,
+    };
     let dest_zone = search_dest_zone_kind(destination);
     acc.push(Instruction::SearchLibrary {
         filter: Box::new(LibrarySearch {
@@ -1232,8 +1252,20 @@ fn lower_search_library(
             pair_constraint,
             destination,
             reveal,
+            shuffle,
+            conjunctive_slots,
         }),
     });
+    if destination == SearchDestination::BindOnly {
+        let moved_slot = ctx.alloc_binding()?;
+        let ok_slot = ctx.alloc_binding()?;
+        let mut bind_spec = ZoneOpSpec::move_all(ObjectQuery::LastMoved, EngineZoneDest::None);
+        bind_spec.bind_moved = Some(moved_slot);
+        bind_spec.bind_succeeded = Some(ok_slot);
+        acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
+        ctx.last_moved_binding = Some(moved_slot);
+        ctx.last_succeeded_binding = Some(ok_slot);
+    }
     if let Some(zk) = dest_zone {
         ctx.last_zone_put = Some((
             zk,
@@ -1298,6 +1330,8 @@ pub(crate) fn lower_split_search_library(
             pair_constraint,
             destination,
             reveal,
+            shuffle: true,
+            conjunctive_slots: Vec::new(),
         };
         acc.push(Instruction::ForEachPlayerQuery {
             selector: Box::new(group_sel),
@@ -1323,6 +1357,8 @@ pub(crate) fn lower_split_search_library(
             pair_constraint,
             destination,
             reveal,
+            shuffle: true,
+            conjunctive_slots: Vec::new(),
         }),
     });
     Ok(())
@@ -2615,7 +2651,10 @@ fn search_dest_zone_kind(dest: SearchDestination) -> Option<v2::ZoneKind> {
         SearchDestination::Graveyard => Some(v2::ZoneKind::Graveyard),
         SearchDestination::Exile { .. } => Some(v2::ZoneKind::Exile),
         SearchDestination::LibraryTop => Some(v2::ZoneKind::Library),
-        _ => None,
+        SearchDestination::SplitBattlefieldTappedAndHand
+        | SearchDestination::HandOrBattlefieldIfCreatureDied
+        | SearchDestination::SplitHandAndGraveyard
+        | SearchDestination::BindOnly => None,
     }
 }
 
@@ -3208,6 +3247,43 @@ fn lower_search_source(
     })
 }
 
+fn lower_conjunctive_search_slots(
+    branches: &[v2::SubjectRef],
+    exact: bool,
+    count: Option<&v2::CountSpec>,
+    destination: SearchDestination,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<(Vec<SearchCardMatcher>, SearchCount)> {
+    if exact {
+        return Err(LoweringError::Unsupported("v2:search-conjunctive-exact"));
+    }
+    if destination == SearchDestination::LibraryTop {
+        return Err(LoweringError::Unsupported(
+            "v2:search-conjunctive-library-top",
+        ));
+    }
+    if let Some(cs) = count
+        && (cs.any_number || value::lower_value_const(&cs.count) != Some(1))
+    {
+        return Err(LoweringError::Unsupported("v2:search-conjunctive-count"));
+    }
+    let mut slots = Vec::with_capacity(branches.len());
+    for branch in branches {
+        if !matches!(branch, v2::SubjectRef::Group(_)) {
+            return Err(LoweringError::Unsupported("v2:search-conjunctive-branch"));
+        }
+        let (slot_matcher, branch_count, branch_pair) = lower_search_matcher(branch, acc, ctx)?;
+        if branch_count.is_some() || branch_pair.is_some() {
+            return Err(LoweringError::Unsupported("v2:search-conjunctive-branch"));
+        }
+        slots.push(slot_matcher);
+    }
+    let slot_count = u8::try_from(slots.len())
+        .map_err(|_| LoweringError::Unsupported("v2:search-conjunctive-count"))?;
+    Ok((slots, SearchCount::UpTo(slot_count)))
+}
+
 fn lower_search_matcher<'a>(
     subject: &'a v2::SubjectRef,
     acc: &mut BodyAcc,
@@ -3684,6 +3760,7 @@ fn is_pure_curse_filter(f: &v2::ObjectFilter) -> bool {
 fn try_lower_curse_attach_search(
     actor: v2::PlayerRef,
     reveal: bool,
+    shuffle: bool,
     exact: bool,
     subject: &v2::SubjectRef,
     from: &[v2::ZoneRef],
@@ -3774,6 +3851,8 @@ fn try_lower_curse_attach_search(
                 post_entry: SearchBattlefieldPostEntry::AttachToCurseHost(host),
             },
             reveal,
+            shuffle,
+            conjunctive_slots: Vec::new(),
         }),
     });
     ctx.last_zone_put = Some((
@@ -3787,6 +3866,7 @@ fn try_lower_curse_attach_search(
 fn lower_extended_library_search_zone_op(
     actor: v2::PlayerRef,
     reveal: bool,
+    shuffle: bool,
     exact: bool,
     subject: &v2::SubjectRef,
     from: &[v2::ZoneRef],
@@ -4010,7 +4090,7 @@ fn lower_extended_library_search_zone_op(
             hidden: !reveal,
         };
         let mut spec = ZoneOpSpec::simple(src_query, selection, engine_dest);
-        spec.shuffle_library = Some(lib_owner_sel);
+        spec.shuffle_library = shuffle.then_some(lib_owner_sel);
         Ok(spec)
     };
 
@@ -4196,10 +4276,8 @@ fn lower_search_destination(
         ));
     }
     let Some(dest) = to else {
-        if modifiers.tapped {
-            return Err(LoweringError::Unsupported("v2:search-hand-tapped"));
-        }
-        return Ok(SearchDestination::Hand);
+        reject_modifiers(modifiers, "v2:search-library-unsupported-modifiers")?;
+        return Ok(SearchDestination::BindOnly);
     };
     if let Some(uc) = dest.under_control
         && (dest.zone != v2::ZoneKind::Battlefield

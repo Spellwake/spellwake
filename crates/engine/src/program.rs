@@ -877,6 +877,10 @@ pub enum SearchDestination {
     HandOrBattlefieldIfCreatureDied,
     /// Put one found card into hand and the other into graveyard.
     SplitHandAndGraveyard,
+    /// Leave found card(s) in the library and bind their object IDs into resolution state
+    /// (`last_moved_objects`, plus `revealed_top_card` when a single card is revealed) so
+    /// subsequent instructions can inspect, move, or shuffle them.
+    BindOnly,
 }
 
 /// Composable library search specification replacing per-card search variants.
@@ -898,6 +902,12 @@ pub struct LibrarySearch {
     pub destination: SearchDestination,
     /// Whether selected cards are publicly revealed.
     pub reveal: bool,
+    /// Whether the searched library is shuffled when the search commits.
+    pub shuffle: bool,
+    /// Optional per-slot conjunctive matchers (for example Conflux or Shard Convergence).
+    /// When non-empty, eligible cards match any slot and the chosen cards must admit an
+    /// injective assignment to distinct slots.
+    pub conjunctive_slots: Vec<SearchCardMatcher>,
 }
 
 impl LibrarySearch {
@@ -913,6 +923,8 @@ impl LibrarySearch {
             pair_constraint: None,
             destination: SearchDestination::Hand,
             reveal: true,
+            shuffle: true,
+            conjunctive_slots: Vec::new(),
         }
     }
 
@@ -931,6 +943,8 @@ impl LibrarySearch {
                 post_entry: SearchBattlefieldPostEntry::None,
             },
             reveal: false,
+            shuffle: true,
+            conjunctive_slots: Vec::new(),
         }
     }
 
@@ -946,6 +960,8 @@ impl LibrarySearch {
             pair_constraint: None,
             destination: SearchDestination::Hand,
             reveal: false,
+            shuffle: true,
+            conjunctive_slots: Vec::new(),
         }
     }
 
@@ -1025,6 +1041,20 @@ impl LibrarySearch {
         self
     }
 
+    /// Override whether the searched library is shuffled when the search commits.
+    #[must_use]
+    pub fn with_shuffle(mut self, shuffle: bool) -> Self {
+        self.shuffle = shuffle;
+        self
+    }
+
+    /// Attach per-slot conjunctive matchers for multi-slot searches.
+    #[must_use]
+    pub fn with_conjunctive_slots(mut self, slots: Vec<SearchCardMatcher>) -> Self {
+        self.conjunctive_slots = slots;
+        self
+    }
+
     /// Whether this search can put cards onto the battlefield.
     #[must_use]
     pub fn can_enter_battlefield(&self) -> bool {
@@ -1093,6 +1123,11 @@ impl LibrarySearch {
         if let SearchCardMatcher::CurseForHost(host) = &self.matcher {
             return Some(*host);
         }
+        for slot in &self.conjunctive_slots {
+            if let SearchCardMatcher::CurseForHost(host) = slot {
+                return Some(*host);
+            }
+        }
         if let SearchDestination::Battlefield {
             post_entry: SearchBattlefieldPostEntry::AttachToCurseHost(host),
             ..
@@ -1122,6 +1157,8 @@ impl LibrarySearch {
             && self.pair_constraint.is_none()
             && self.destination == SearchDestination::Hand
             && self.reveal
+            && self.shuffle
+            && self.conjunctive_slots.is_empty()
             && !matches!(
                 self.matcher,
                 SearchCardMatcher::Any
@@ -1140,12 +1177,9 @@ impl LibrarySearch {
     #[must_use]
     pub fn is_battlefield_batch(&self) -> bool {
         matches!(self.destination, SearchDestination::Battlefield { .. })
-            && matches!(
-                self.count,
-                SearchCount::UpTo(n) if n > 1
-            )
-            || matches!(self.destination, SearchDestination::Battlefield { .. })
-                && matches!(self.count, SearchCount::UpToExpr(_))
+            && (matches!(self.count, SearchCount::UpTo(n) if n > 1)
+                || matches!(self.count, SearchCount::UpToExpr(_))
+                || self.conjunctive_slots.len() > 1)
     }
 
     /// Whether this search uses the multi-card exile batch reply.
@@ -1153,20 +1187,34 @@ impl LibrarySearch {
     pub fn is_exile_batch(&self) -> bool {
         matches!(self.destination, SearchDestination::Exile { .. })
             && (matches!(self.count, SearchCount::UpTo(n) if n > 1)
-                || matches!(self.count, SearchCount::UpToExpr(_)))
+                || matches!(self.count, SearchCount::UpToExpr(_))
+                || self.conjunctive_slots.len() > 1)
     }
 
-    /// Fixed maximum selection count for bounded hand, graveyard, or exile batch searches.
+    /// Fixed maximum selection count for bounded hand, graveyard, exile, or bind-only batch searches.
     #[must_use]
     pub fn fixed_batch_limit(&self) -> Option<usize> {
         match self.destination {
             SearchDestination::Hand
             | SearchDestination::Graveyard
-            | SearchDestination::Exile { .. } => match self.count {
-                SearchCount::UpTo(n) if n > 1 => Some(usize::from(n)),
-                SearchCount::Exact(n) if n.get() > 1 => Some(usize::from(n.get())),
-                _ => None,
-            },
+            | SearchDestination::Exile { .. }
+            | SearchDestination::BindOnly => {
+                let from_count = match self.count {
+                    SearchCount::UpTo(n) if n > 1 => Some(usize::from(n)),
+                    SearchCount::Exact(n) if n.get() > 1 => Some(usize::from(n.get())),
+                    _ => None,
+                };
+                if !self.conjunctive_slots.is_empty() {
+                    let slot_cap = self.conjunctive_slots.len();
+                    match from_count {
+                        Some(n) => Some(n.min(slot_cap)),
+                        None if slot_cap > 1 => Some(slot_cap),
+                        None => None,
+                    }
+                } else {
+                    from_count
+                }
+            }
             _ => None,
         }
     }
@@ -1193,6 +1241,7 @@ impl LibrarySearch {
                     | SearchDestination::LibraryTop
                     | SearchDestination::Battlefield { .. }
                     | SearchDestination::Exile { .. }
+                    | SearchDestination::BindOnly
             )
     }
 }
@@ -2660,6 +2709,14 @@ impl Instruction {
                 })
             }
             Self::SearchLibrary { filter } => {
+                let matcher_uses_target = |matcher: &SearchCardMatcher| match matcher {
+                    SearchCardMatcher::Filtered(f) => filter_uses_target(f),
+                    SearchCardMatcher::SameNameAs { reference, extra } => {
+                        matches!(reference, MoveSubjectRef::TargetObject)
+                            || extra.as_deref().is_some_and(filter_uses_target)
+                    }
+                    _ => false,
+                };
                 matches!(
                     filter.source,
                     SearchSource::TargetOpponentLibrary | SearchSource::TargetPlayerLibrary
@@ -2669,14 +2726,8 @@ impl Instruction {
                 ) || filter.curse_host() == Some(AuraSearchHost::TargetPlayer)
                     || is_target_player(filter.searcher)
                     || matches!(&filter.count, SearchCount::UpToExpr(e) if e.uses_target())
-                    || match &filter.matcher {
-                        SearchCardMatcher::Filtered(f) => filter_uses_target(f),
-                        SearchCardMatcher::SameNameAs { reference, extra } => {
-                            matches!(reference, MoveSubjectRef::TargetObject)
-                                || extra.as_deref().is_some_and(filter_uses_target)
-                        }
-                        _ => false,
-                    }
+                    || matcher_uses_target(&filter.matcher)
+                    || filter.conjunctive_slots.iter().any(matcher_uses_target)
             }
             Self::OptionalSequence { chooser, .. } => is_target_player(*chooser),
             Self::RepeatLoop { body, .. } => body.instructions.iter().any(Self::uses_mode_target),
@@ -7716,71 +7767,84 @@ impl ExecutableBody {
                     {
                         return Err(DefinitionError::InvalidInstruction);
                     }
-                    match &filter.matcher {
-                        SearchCardMatcher::LandSubtypes { subtypes, .. } if subtypes.is_empty() => {
-                            return Err(DefinitionError::InvalidInstruction);
-                        }
-                        SearchCardMatcher::CardTypes(types) if types.is_empty() => {
-                            return Err(DefinitionError::InvalidInstruction);
-                        }
-                        SearchCardMatcher::AnyOfNames(names)
-                            if names.is_empty()
-                                || names.iter().collect::<BTreeSet<_>>().len() != names.len() =>
-                        {
-                            return Err(DefinitionError::InvalidInstruction);
-                        }
-                        SearchCardMatcher::SameNameAs { reference, extra } => {
-                            match reference {
-                                MoveSubjectRef::AbilitySource | MoveSubjectRef::AttachedHost => {
-                                    if !context.has_source() {
-                                        return Err(DefinitionError::InvalidInstruction);
-                                    }
-                                }
-                                MoveSubjectRef::TriggeringObject => {
-                                    if !matches!(context, BodyContext::TriggerBound { .. }) {
-                                        return Err(DefinitionError::InvalidInstruction);
-                                    }
-                                }
-                                MoveSubjectRef::TargetObject => {
-                                    if !matches!(
-                                        self.target,
-                                        BodyTarget::Object {
-                                            zone: TargetZone::Battlefield,
-                                            ..
-                                        }
-                                    ) {
-                                        return Err(DefinitionError::OperandFamily);
-                                    }
-                                }
-                                MoveSubjectRef::RevealedCard
-                                | MoveSubjectRef::CreatedTokens
-                                | MoveSubjectRef::LastMoved
-                                | MoveSubjectRef::RememberedFirst
-                                | MoveSubjectRef::RememberedSecond => {}
-                            }
-                            if let Some(obj_filter) = extra {
-                                if obj_filter.uses_outside_named_slots() {
+                    let validate_matcher =
+                        |matcher: &SearchCardMatcher| -> Result<(), DefinitionError> {
+                            match matcher {
+                                SearchCardMatcher::LandSubtypes { subtypes, .. }
+                                    if subtypes.is_empty() =>
+                                {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
-                                obj_filter
-                                    .validate_vocabulary(vocabulary)
-                                    .map_err(|_| DefinitionError::InvalidInstruction)?;
+                                SearchCardMatcher::CardTypes(types) if types.is_empty() => {
+                                    return Err(DefinitionError::InvalidInstruction);
+                                }
+                                SearchCardMatcher::AnyOfNames(names)
+                                    if names.is_empty()
+                                        || names.iter().collect::<BTreeSet<_>>().len()
+                                            != names.len() =>
+                                {
+                                    return Err(DefinitionError::InvalidInstruction);
+                                }
+                                SearchCardMatcher::SameNameAs { reference, extra } => {
+                                    match reference {
+                                        MoveSubjectRef::AbilitySource
+                                        | MoveSubjectRef::AttachedHost => {
+                                            if !context.has_source() {
+                                                return Err(DefinitionError::InvalidInstruction);
+                                            }
+                                        }
+                                        MoveSubjectRef::TriggeringObject => {
+                                            if !matches!(context, BodyContext::TriggerBound { .. })
+                                            {
+                                                return Err(DefinitionError::InvalidInstruction);
+                                            }
+                                        }
+                                        MoveSubjectRef::TargetObject => {
+                                            if !matches!(
+                                                self.target,
+                                                BodyTarget::Object {
+                                                    zone: TargetZone::Battlefield,
+                                                    ..
+                                                }
+                                            ) {
+                                                return Err(DefinitionError::OperandFamily);
+                                            }
+                                        }
+                                        MoveSubjectRef::RevealedCard
+                                        | MoveSubjectRef::CreatedTokens
+                                        | MoveSubjectRef::LastMoved
+                                        | MoveSubjectRef::RememberedFirst
+                                        | MoveSubjectRef::RememberedSecond => {}
+                                    }
+                                    if let Some(obj_filter) = extra {
+                                        if obj_filter.uses_outside_named_slots() {
+                                            return Err(DefinitionError::InvalidInstruction);
+                                        }
+                                        obj_filter
+                                            .validate_vocabulary(vocabulary)
+                                            .map_err(|_| DefinitionError::InvalidInstruction)?;
+                                    }
+                                }
+                                SearchCardMatcher::CreatureSubtype(kind)
+                                    if vocabulary.label(*kind).is_none() =>
+                                {
+                                    return Err(DefinitionError::InvalidInstruction);
+                                }
+                                SearchCardMatcher::Filtered(obj_filter) => {
+                                    if obj_filter.uses_outside_named_slots() {
+                                        return Err(DefinitionError::InvalidInstruction);
+                                    }
+                                    obj_filter
+                                        .validate_vocabulary(vocabulary)
+                                        .map_err(|_| DefinitionError::InvalidInstruction)?;
+                                }
+                                _ => {}
                             }
-                        }
-                        SearchCardMatcher::CreatureSubtype(kind)
-                            if vocabulary.label(*kind).is_none() =>
-                        {
-                            return Err(DefinitionError::InvalidInstruction);
-                        }
-                        SearchCardMatcher::Filtered(obj_filter) => {
-                            if obj_filter.uses_outside_named_slots() {
-                                return Err(DefinitionError::InvalidInstruction);
-                            }
-                            obj_filter
-                                .validate_vocabulary(vocabulary)
-                                .map_err(|_| DefinitionError::InvalidInstruction)?;
-                        }
-                        _ => {}
+                            Ok(())
+                        };
+                    validate_matcher(&filter.matcher)?;
+                    for slot in &filter.conjunctive_slots {
+                        validate_matcher(slot)?;
                     }
                     match &filter.mana_value {
                         Some(SearchManaValue::Exact(value)) if value < &0.into() => {
@@ -7845,7 +7909,15 @@ impl ExecutableBody {
                             reference: MoveSubjectRef::TargetObject,
                             ..
                         }
-                    ) {
+                    ) || filter.conjunctive_slots.iter().any(|slot| {
+                        matches!(
+                            slot,
+                            SearchCardMatcher::SameNameAs {
+                                reference: MoveSubjectRef::TargetObject,
+                                ..
+                            }
+                        )
+                    }) {
                         Some(OperandFamily::Permanent)
                     } else {
                         None

@@ -2090,10 +2090,14 @@ fn parse_zone_verb_frame_inner(
         };
         let first_flt = parse_object_filter(ts)?;
         let mut flts = vec![first_flt];
+        let mut saw_and = false;
+        let mut saw_or = false;
         loop {
             let fcp = ts.checkpoint();
             let had_comma = ts.eat_comma();
-            let had_conj = ts.eat_any_word(&["and/or", "or", "and"]);
+            let is_or = ts.eat_any_word(&["and/or", "or"]);
+            let is_and = !is_or && ts.eat_word("and");
+            let had_conj = is_or || is_and;
             if (had_comma || had_conj)
                 && !ts.peek_phrase(&["put", "it"])
                 && !ts.peek_phrase(&["put", "them"])
@@ -2107,24 +2111,44 @@ fn parse_zone_verb_frame_inner(
                 })
                 && let Ok(next_flt) = try_parse(ts, parse_object_filter)
             {
+                if is_and {
+                    saw_and = true;
+                } else if is_or {
+                    saw_or = true;
+                }
                 flts.push(next_flt);
                 continue;
             }
             ts.restore(fcp);
             break;
         }
-        let mut flt = if flts.len() == 1 {
-            flts.remove(0)
-        } else {
-            ObjectFilter {
-                predicates: vec![crate::v2::ir::FilterPredicate::AnyOf(flts)],
-                ..Default::default()
+        let search_subj = if flts.len() >= 2 && saw_and && !saw_or {
+            if searched_pile {
+                for f in &mut flts {
+                    f.predicates
+                        .push(crate::v2::ir::FilterPredicate::InChosenPile);
+                }
             }
+            SubjectRef::Compound(
+                flts.into_iter()
+                    .map(|f| SubjectRef::Group(Box::new(f)))
+                    .collect(),
+            )
+        } else {
+            let mut flt = if flts.len() == 1 {
+                flts.remove(0)
+            } else {
+                ObjectFilter {
+                    predicates: vec![crate::v2::ir::FilterPredicate::AnyOf(flts)],
+                    ..Default::default()
+                }
+            };
+            if searched_pile {
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::InChosenPile);
+            }
+            SubjectRef::Group(Box::new(flt))
         };
-        if searched_pile {
-            flt.predicates
-                .push(crate::v2::ir::FilterPredicate::InChosenPile);
-        }
         let count_spec = Some(CountSpec {
             count,
             up_to: up_to || (!exact && !any_number),
@@ -2148,7 +2172,7 @@ fn parse_zone_verb_frame_inner(
                     shuffle: false,
                     exact,
                 },
-                SubjectRef::Group(Box::new(flt)),
+                search_subj,
                 libs,
                 to_dest,
                 count_spec,
@@ -2188,7 +2212,7 @@ fn parse_zone_verb_frame_inner(
                     shuffle: false,
                     exact,
                 },
-                SubjectRef::Group(Box::new(flt)),
+                search_subj,
                 libs,
                 None,
                 count_spec,

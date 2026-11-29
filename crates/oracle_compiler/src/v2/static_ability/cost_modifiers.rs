@@ -46,6 +46,7 @@ pub(super) fn parse_next_spell_modifier(
         {
             let p = match flt.controller {
                 Some(ControllerRelation::ThatPlayer) => PlayerRef::ThatPlayer,
+                Some(ControllerRelation::EnchantedPlayer) => PlayerRef::EnchantedPlayer,
                 _ => PlayerRef::You,
             };
             Some((p, flt.controller))
@@ -116,6 +117,7 @@ pub(super) fn parse_next_spell_modifier(
                 let scale = opt(ts, parse_static_scale_expr);
                 let cost_mod = StaticAbility::CostModifier {
                     subject: flt.clone(),
+                    self_spell: false,
                     delta,
                     less: true,
                     scale,
@@ -163,38 +165,50 @@ pub(super) fn parse_cost_modifier(
         nth_spell = Some(2);
     }
 
-    let mut flt: ObjectFilter = if ts.eat_tilde()
-        || ts.eat_phrase(&["this", "spell"])
-        || ts.eat_phrase(&["those", "spells"])
-        || ts.eat_word("it")
-    {
-        ObjectFilter {
-            any_spell: true,
-            ..Default::default()
-        }
-    } else if ts.eat_phrase(&["your", "commander"]) {
-        ObjectFilter {
-            any_spell: true,
-            controller: Some(ControllerRelation::You),
-            flags: crate::v2::ir::FilterFlags::IS_COMMANDER,
-            ..Default::default()
-        }
-    } else {
-        let first = parse_object_filter(ts)?;
-        // Support `<flt1> and <flt2> [you cast] cost ...`
-        let acp = ts.checkpoint();
-        if ts.eat_word("and")
-            && let Ok(second) = try_parse(ts, parse_object_filter)
-        {
-            ObjectFilter {
-                predicates: vec![FilterPredicate::AnyOf(vec![first, second])],
-                ..Default::default()
-            }
+    let (mut flt, is_self_spell): (ObjectFilter, bool) =
+        if ts.eat_tilde() || ts.eat_phrase(&["this", "spell"]) || ts.eat_word("it") {
+            (
+                ObjectFilter {
+                    any_spell: true,
+                    ..Default::default()
+                },
+                nth_spell.is_none(),
+            )
+        } else if ts.eat_phrase(&["those", "spells"]) {
+            (
+                ObjectFilter {
+                    any_spell: true,
+                    ..Default::default()
+                },
+                false,
+            )
+        } else if ts.eat_phrase(&["your", "commander"]) {
+            (
+                ObjectFilter {
+                    any_spell: true,
+                    controller: Some(ControllerRelation::You),
+                    flags: crate::v2::ir::FilterFlags::IS_COMMANDER,
+                    ..Default::default()
+                },
+                false,
+            )
         } else {
-            ts.restore(acp);
-            first
-        }
-    };
+            let first = parse_object_filter(ts)?;
+            // Support `<flt1> and <flt2> [you cast] cost ...`
+            let acp = ts.checkpoint();
+            let parsed = if ts.eat_word("and")
+                && let Ok(second) = try_parse(ts, parse_object_filter)
+            {
+                ObjectFilter {
+                    predicates: vec![FilterPredicate::AnyOf(vec![first, second])],
+                    ..Default::default()
+                }
+            } else {
+                ts.restore(acp);
+                first
+            };
+            (parsed, false)
+        };
 
     // Preserve caster relation explicitly!
     if ts.eat_phrase(&["you", "cast"]) {
@@ -205,7 +219,7 @@ pub(super) fn parse_cost_modifier(
     } else if ts.eat_phrase(&["an", "opponent", "casts"]) {
         flt.controller = Some(ControllerRelation::Opponent);
     } else if ts.eat_phrase(&["enchanted", "player", "casts"]) {
-        flt.controller = Some(ControllerRelation::ThatPlayer);
+        flt.controller = Some(ControllerRelation::EnchantedPlayer);
     } else if ts.eat_phrase(&["players", "cast"]) {
         // Any player
     }
@@ -342,6 +356,7 @@ pub(super) fn parse_cost_modifier(
 
     let first_mod = StaticAbility::CostModifier {
         subject: flt.clone(),
+        self_spell: is_self_spell,
         delta,
         less,
         scale,
@@ -366,6 +381,7 @@ pub(super) fn parse_cost_modifier(
                 first_mod,
                 StaticAbility::CostModifier {
                     subject: flt,
+                    self_spell: is_self_spell,
                     delta: delta2,
                     less: less2,
                     scale: scale2,

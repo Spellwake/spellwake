@@ -3660,10 +3660,7 @@ fn ensure_controlled_creature_equip_filter(filter: ObjectFilter) -> ObjectFilter
         }
         c
     };
-    match filter {
-        ObjectFilter::Clause(c) => ObjectFilter::Clause(apply_clause(c)),
-        ObjectFilter::Either(a, b) => ObjectFilter::Either(apply_clause(a), apply_clause(b)),
-    }
+    filter.map_clauses(apply_clause)
 }
 
 pub(crate) fn lower_protection_param(

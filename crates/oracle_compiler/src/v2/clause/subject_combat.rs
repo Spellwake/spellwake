@@ -1227,6 +1227,7 @@ pub(super) fn parse_extra_subject_predicates(
                                 any_spell: true,
                                 ..Default::default()
                             },
+                            self_spell: false,
                             delta,
                             less,
                             scale: None,

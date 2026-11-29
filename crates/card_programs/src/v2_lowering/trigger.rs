@@ -2192,12 +2192,7 @@ fn apply_spell_cast_keywords(
                 clause.keyword = Some(ab);
                 Ok(clause)
             };
-            sf.object = match sf.object {
-                ObjectFilter::Clause(c) => ObjectFilter::Clause(apply_clause(c)?),
-                ObjectFilter::Either(a, b) => {
-                    ObjectFilter::Either(apply_clause(a)?, apply_clause(b)?)
-                }
-            };
+            sf.object = sf.object.try_map_clauses(apply_clause)?;
         }
     }
     Ok(sf)

@@ -3010,14 +3010,13 @@ impl EffectWindow {
                     controlled()
                         .filter(|p| {
                             let same = p.object == source;
-                            let (c1, c2) = filter.clauses();
                             let shares_name = || {
                                 evaluated.objects.get(&source).is_some_and(|src| {
                                     self.name_rules
                                         .shares_name(&p.current_names, &src.current_names)
                                 })
                             };
-                            let src_ok = |c: crate::program::ObjectClause| match c.source_relation {
+                            let src_ok = |c: &crate::program::ObjectClause| match c.source_relation {
                                 crate::program::SourceRelation::Any => true,
                                 crate::program::SourceRelation::SelfObject => same,
                                 crate::program::SourceRelation::OtherThanAbilitySource
@@ -3030,7 +3029,7 @@ impl EffectWindow {
                                 }
                                 _ => false,
                             };
-                            (src_ok(c1) || c2.is_some_and(src_ok))
+                            filter.any_clause(src_ok)
                                 && filter.matches_static_characteristics(p, &empty, || {
                                     self.copiable_program(p.object).map(Program::mana_value)
                                 })
