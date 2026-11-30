@@ -255,6 +255,14 @@ export function useDemoLobby(
     return seats.map((seat) => ({
       ...seat,
       portrait: seat.kind === "you" ? identity.portrait : artFor(seat.art),
+      sealId:
+        seat.kind === "you"
+          ? identity.sealId
+          : seat.kind === "person"
+            ? seat.id === "seat-mira"
+              ? "ranked-gold-2"
+              : "default-unbadged"
+            : undefined,
       deck:
         seat.deck === null
           ? null

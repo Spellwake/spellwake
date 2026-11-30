@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import {
+  cardArtProfileSchema,
   identifierSchema,
   matchDetailSchema,
   type CustomCardRevisionView,
@@ -9,7 +10,13 @@ import {
   type PlayerSnapshot,
   type RoomGameHandoff,
 } from "@spellwake/application-contracts";
+import {
+  resolvePortraitSealId,
+  type PortraitSealId,
+  type RankBadgeInput,
+} from "@spellwake/rank-emblem/spec";
 import { renderCardFrameToPngBytes } from "@spellwake/ui";
+import type { Portrait } from "../account/account-sources";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
 import {
@@ -462,6 +469,23 @@ export function useConnectedMatch(
   }, [owner, services, target, finished]);
 
   // Resolve seat usernames from match seats.
+  const matchMetaQuery = useQuery({
+    queryKey: ["match-meta", owner?.accountId, target?.matchId],
+    enabled: !!owner && !!services && !!target?.matchId,
+    staleTime: 60_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services || !target?.matchId) return null;
+      const res = await services.api.matchDetail(
+        await ownerBearer(services, owner),
+        target.matchId,
+        signal,
+      );
+      if (res.status !== "success") return null;
+      const parsed = matchDetailSchema.safeParse(res.data);
+      return parsed.success ? parsed.data.match : null;
+    },
+  });
+
   const seatsQuery = useQuery({
     queryKey: ["match-seats", owner?.accountId, target?.matchId],
     enabled: !!owner && !!services && !!target?.matchId,
@@ -481,6 +505,95 @@ export function useConnectedMatch(
         : [];
     },
   });
+
+  const seatPortraitIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const raw of seatsQuery.data ?? []) {
+      const parsed = cardArtProfileSchema.safeParse(raw["cardArtProfile"]);
+      if (parsed.success) ids.add(parsed.data.printingId);
+    }
+    return [...ids].sort();
+  }, [seatsQuery.data]);
+
+  const seatPortraitUrls = useQuery({
+    queryKey: ["match-seat-art", owner?.accountId, seatPortraitIds.join(",")],
+    enabled: !!owner && !!services && seatPortraitIds.length > 0,
+    staleTime: 10 * 60_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return new Map<string, string>();
+      const res = await services.api.cardMetadata(
+        await ownerBearer(services, owner),
+        { printingIds: seatPortraitIds },
+        signal,
+      );
+      const map = new Map<string, string>();
+      if (res.status === "success") {
+        for (const p of res.data.printings) {
+          const url = scryfallImage(p.externalPrintingRef, "art_crop") ?? p.imageUrl;
+          if (url) map.set(p.printingId, url);
+        }
+      }
+      return map;
+    },
+  });
+
+  const seatBadges = useMemo(() => {
+    const map = new Map<string, { portrait: Portrait | null; sealId: PortraitSealId }>();
+    const isCompetitive = matchMetaQuery.data?.competitive === true;
+    const parseRank = (val: unknown): RankBadgeInput | null => {
+      if (!val || typeof val !== "object") return null;
+      const obj = val as Record<string, unknown>;
+      if (typeof obj["tier"] !== "string") return null;
+      return {
+        tier: obj["tier"],
+        division: typeof obj["division"] === "number" ? obj["division"] : null,
+        rating:
+          typeof obj["rating"] === "string" || typeof obj["rating"] === "number"
+            ? obj["rating"]
+            : null,
+      };
+    };
+    for (const raw of seatsQuery.data ?? []) {
+      const seatId =
+        typeof raw["seatId"] === "string"
+          ? raw["seatId"]
+          : typeof raw["id"] === "string"
+            ? raw["id"]
+            : null;
+      if (!seatId) continue;
+      if (raw["controllerKind"] === "ai" || raw["isAi"] === true) continue;
+      const parsedArt = cardArtProfileSchema.safeParse(raw["cardArtProfile"]);
+      const artUrl = parsedArt.success
+        ? (seatPortraitUrls.data?.get(parsedArt.data.printingId) ?? null)
+        : null;
+      const portrait: Portrait | null =
+        parsedArt.success && artUrl
+          ? {
+              artUrl,
+              crop: {
+                x: parsedArt.data.cropX,
+                y: parsedArt.data.cropY,
+                scale: parsedArt.data.scale,
+              },
+            }
+          : null;
+      const sealId = resolvePortraitSealId({
+        context: isCompetitive ? "competitive" : "casual",
+        selectedBadge:
+          typeof raw["selectedBadge"] === "string" ? raw["selectedBadge"] : null,
+        activePatreonTier:
+          typeof raw["supporterTier"] === "string"
+            ? raw["supporterTier"]
+            : raw["supporter"] === true
+              ? "initiate"
+              : null,
+        highestRank: parseRank(raw["highestRank"]),
+        formatRank: parseRank(raw["formatRank"]),
+      });
+      map.set(seatId, { portrait, sealId });
+    }
+    return map;
+  }, [seatsQuery.data, seatPortraitUrls.data, matchMetaQuery.data?.competitive]);
 
   const seatNames = useMemo(() => {
     const map = new Map<string, string>();
@@ -973,6 +1086,7 @@ export function useConnectedMatch(
     gameId: target.gameId,
     snapshot,
     seatNames,
+    ...(seatBadges.size > 0 ? { seatBadges } : {}),
     artByPrintingId: artQueries,
     ...(customFaceByRevisionId.size > 0 ? { customFaceByRevisionId } : {}),
     ...(castOffers !== undefined ? { castOffers } : {}),

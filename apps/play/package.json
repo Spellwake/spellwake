@@ -13,6 +13,7 @@
     "@spellwake/application-contracts": "workspace:*",
     "@spellwake/booster-pack": "workspace:*",
     "@spellwake/deck-box": "workspace:*",
+    "@spellwake/rank-emblem": "workspace:*",
     "@spellwake/sealed-products": "workspace:*",
     "@spellwake/ui": "workspace:*",
     "@supabase/supabase-js": "2.118.0",

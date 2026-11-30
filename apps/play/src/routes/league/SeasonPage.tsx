@@ -7,6 +7,7 @@ import {
   ratingText,
   recordLong,
   rewardOf,
+  tierLabelOf,
   tierOf,
   type FormatRank,
   type LeagueSource,
@@ -38,8 +39,8 @@ function SeasonRow({
       <span className={s.rankCell} role="cell">
         <RankIdentity
           presentation="season"
-          tier={tier.name}
-          emblemSrc={emblemUrl(tier.name)}
+          tier={tierLabelOf(row.rating)}
+          emblemSrc={emblemUrl(tier.name, row.rating)}
           ratingLabel={`Rating ${ratingText(row.rating)}`}
         />
       </span>

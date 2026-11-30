@@ -110,11 +110,13 @@ export const leaderboardEntrySchema = z.object({
   formatId: identifierSchema,
   seasonId: identifierSchema,
   tier: z.string(),
+  division: z.number().int().min(1).max(4).nullable().optional(),
   rating: z.string(),
   finalized: z.boolean(),
   selectedBadge: z.string().nullable(),
   cardArtProfile: z.unknown().nullable(),
   supporter: z.boolean(),
+  supporterTier: z.string().nullable().optional(),
   wins: z.number().int().nonnegative(),
   losses: z.number().int().nonnegative(),
   draws: z.number().int().nonnegative(),
@@ -129,6 +131,15 @@ export const leaderboardPageSchema = z.object({
   items: z.array(leaderboardEntrySchema),
 });
 
+export const portraitRankEntrySchema = z.object({
+  tier: z.string(),
+  division: z.number().int().min(1).max(4).nullable().optional(),
+  rating: z.string(),
+  formatId: identifierSchema,
+  seasonId: identifierSchema,
+});
+export type PortraitRankEntry = z.infer<typeof portraitRankEntrySchema>;
+
 export const playerPublicSummarySchema = z.object({
   viewerAccountId: identifierSchema,
   person: z.object({
@@ -139,12 +150,15 @@ export const playerPublicSummarySchema = z.object({
   cardArtProfile: z.unknown().nullable(),
   selectedBadge: z.string().nullable(),
   supporter: z.boolean(),
+  supporterTier: z.string().nullable().optional(),
+  highestRank: portraitRankEntrySchema.nullable().optional(),
   ranks: z.array(
     z.object({
       id: identifierSchema,
       formatId: identifierSchema,
       seasonId: identifierSchema,
       tier: z.string(),
+      division: z.number().int().min(1).max(4).nullable().optional(),
       rating: z.string(),
       finalized: z.boolean(),
     }),
@@ -279,7 +293,10 @@ export const roomEnrichedDetailSchema = z.object({
       accountId: identifierSchema.nullable(),
       username: z.string().nullable(),
       supporter: z.boolean(),
+      supporterTier: z.string().nullable().optional(),
       selectedBadge: z.string().nullable(),
+      highestRank: portraitRankEntrySchema.nullable().optional(),
+      formatRank: portraitRankEntrySchema.nullable().optional(),
       cardArtProfile: z.unknown().nullable(),
       deckRevisionId: identifierSchema.nullable(),
       deckName: z.string().nullable().optional(),

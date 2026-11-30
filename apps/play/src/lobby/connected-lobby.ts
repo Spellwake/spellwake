@@ -7,6 +7,7 @@ import {
   bootstrapDispositionSchema,
   bootstrapErrorsSchema,
   bootstrapRequestSchema,
+  cardArtProfileSchema,
   commandAckSchema,
   configureRoomSchema,
   forceStartDispositionSchema,
@@ -34,12 +35,15 @@ import {
   type RoomCommand,
 } from "@spellwake/application-contracts";
 import { DEFAULT_APPEARANCE } from "@spellwake/deck-box";
+import { resolvePortraitSealId } from "@spellwake/rank-emblem/spec";
 import { isTauri } from "@tauri-apps/api/core";
 import { z } from "zod";
+import type { Portrait } from "../account/account-sources";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useDeckLibrary, useOwnProfile } from "../data/account";
 import { useDeckFormats } from "../data/deck-commands";
 import { inviteAddress } from "../data/room-invite";
+import { scryfallImage } from "../data/scryfall-images";
 import type { IntentDisposition } from "../data/intent-journal";
 import {
   failed,
@@ -220,8 +224,7 @@ export function useConnectedLobby(
       !!owner &&
       !!services &&
       !!roomId &&
-      admission === "admitted" &&
-      mode === "open",
+      admission === "admitted",
     refetchInterval: POLL_MS,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({ signal }) => {
@@ -234,6 +237,39 @@ export function useConnectedLobby(
       return result.status === "success" ? result.data : null;
     },
   });
+  const slotArtIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const s of enriched.data?.slots ?? []) {
+      const parsed = cardArtProfileSchema.safeParse(s.cardArtProfile);
+      if (parsed.success) ids.add(parsed.data.printingId);
+    }
+    return [...ids].sort();
+  }, [enriched.data?.slots]);
+  const slotArtMeta = useQuery({
+    queryKey: ["lobby-seat-art", owner?.accountId, slotArtIds.join(",")],
+    enabled: !!owner && !!services && slotArtIds.length > 0,
+    staleTime: 10 * 60_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return new Map<string, string>();
+      const res = await services.api.cardMetadata(
+        await bearer(),
+        { printingIds: slotArtIds },
+        signal,
+      );
+      const map = new Map<string, string>();
+      if (res.status === "success") {
+        for (const p of res.data.printings) {
+          const url = scryfallImage(p.externalPrintingRef, "art_crop") ?? p.imageUrl;
+          if (url) map.set(p.printingId, url);
+        }
+      }
+      return map;
+    },
+  });
+  const enrichedBySlotId = useMemo(
+    () => new Map((enriched.data?.slots ?? []).map((s) => [s.slotId, s])),
+    [enriched.data?.slots],
+  );
   const lentDecks = useMemo(
     () =>
       enriched.data?.hostLentDecks && enriched.data.hostLentDecks.length > 0
@@ -671,11 +707,39 @@ export function useConnectedLobby(
       isYou && !own && slot.deckRevisionId
         ? lentDecks.find((deck) => deck.currentRevisionId === slot.deckRevisionId)
         : undefined;
+    const enrichedSlot = enrichedBySlotId.get(slot.id);
+    const parsedArt = enrichedSlot
+      ? cardArtProfileSchema.safeParse(enrichedSlot.cardArtProfile)
+      : null;
+    const artUrl = parsedArt?.success
+      ? (slotArtMeta.data?.get(parsedArt.data.printingId) ?? null)
+      : null;
+    const seatPortrait: Portrait | null =
+      parsedArt?.success && artUrl
+        ? {
+            artUrl,
+            crop: {
+              x: parsedArt.data.cropX,
+              y: parsedArt.data.cropY,
+              scale: parsedArt.data.scale,
+            },
+          }
+        : null;
+    const seatSealId = resolvePortraitSealId({
+      context: room.competitive ? "competitive" : "casual",
+      selectedBadge: enrichedSlot?.selectedBadge ?? null,
+      activePatreonTier:
+        enrichedSlot?.supporterTier ??
+        (enrichedSlot?.supporter ? "initiate" : null),
+      highestRank: enrichedSlot?.highestRank ?? null,
+      formatRank: enrichedSlot?.formatRank ?? null,
+    });
     return {
       id: slot.id,
       kind: isYou ? "you" : "person",
       name: isYou ? "You" : (names.get(slot.accountId ?? "") ?? "Player"),
-      portrait: null,
+      portrait: seatPortrait,
+      sealId: seatSealId,
       isHost: slot.accountId === room.hostId,
       isReady: slot.ready,
       deck: isYou

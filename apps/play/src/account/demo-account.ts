@@ -1,6 +1,19 @@
 import { useMemo, useState } from "react";
 import { atom, useAtom, useAtomValue } from "jotai";
 import { atomWithStorage } from "jotai/utils";
+import {
+  formatRankLabel,
+  getUnlockedPatreonTiers,
+  parsePatreonTier,
+  parsePortraitBadgeSelection,
+  parseRankTier,
+  pickHighestRank,
+  rankToSealId,
+  resolvePortraitSealId,
+  type PatreonTier,
+  type PortraitSealId,
+  type RankBadgeInput,
+} from "@spellwake/rank-emblem/spec";
 import { useBuilderCatalogue } from "../data/builder-catalogue";
 import { failed, succeeded, type Outcome } from "../decks/deck-sources";
 import type {
@@ -14,6 +27,7 @@ import type {
   RankRow,
 } from "./account-sources";
 import { CENTRED, type PortraitCrop } from "./portrait-crop";
+import { seal2dUrl } from "./seal-assets";
 
 /**
  * The local preview of an account: a stand-in person whose picture, badge and
@@ -22,23 +36,59 @@ import { CENTRED, type PortraitCrop } from "./portrait-crop";
  */
 export const DEMO_USERNAME = "Planeswalker";
 
+/** Default Magic: The Gathering card portrait shown until the player picks another card. */
+const DEFAULT_PORTRAIT_ART: ArtChoice = {
+  id: "Serra Angel",
+  name: "Serra Angel",
+  artist: "Greg Staples",
+  artUrl:
+    "https://cards.scryfall.io/art_crop/front/b/8/b8c5e74c-96e7-4a1f-93b7-14d776fe4b2d.jpg?1787563091",
+};
+
 type DemoProfile = {
   art: ArtChoice | null;
   crop: PortraitCrop;
   badge: BadgeChoice;
   patreon: Exclude<PatreonLink, "unknown">;
+  patreonTier?: PatreonTier | null;
 };
 const demoProfileAtom = atomWithStorage<DemoProfile>(
   "spellwake:account:demo:v1",
-  { art: null, crop: CENTRED, badge: "none", patreon: "unlinked" },
+  {
+    art: DEFAULT_PORTRAIT_ART,
+    crop: CENTRED,
+    badge: "none",
+    patreon: "unlinked",
+    patreonTier: null,
+  },
 );
 /** Kept only until the page reloads, so the preview cannot lock itself out. */
 const demoDeletionAtom = atom<"none" | "requested">("none");
 
-const rank = (name: string): { name: string; emblemUrl: string } => ({
-  name,
-  emblemUrl: `${import.meta.env.BASE_URL}ranks/${name.toLowerCase()}.svg`,
-});
+const DEMO_OWN_RANKS: readonly RankBadgeInput[] = [
+  { tier: "diamond", division: 1, rating: 1875 },
+  { tier: "bronze", division: 1, rating: 1050 },
+];
+const DEMO_HIGHEST_RANK = pickHighestRank(DEMO_OWN_RANKS);
+
+const rank = (
+  name: string,
+  rating = 1240,
+): { name: string; emblemUrl: string } => {
+  const tier = parseRankTier(name);
+  if (!tier) {
+    return {
+      name,
+      emblemUrl: seal2dUrl("default-unbadged"),
+    };
+  }
+  const sealId = rankToSealId({ tier, rating });
+  const resolved = pickHighestRank([{ tier, rating }]);
+  return {
+    name: formatRankLabel(tier, resolved?.division ?? null),
+    emblemUrl: seal2dUrl(sealId),
+  };
+};
 const record = (
   wins: number,
   losses: number,
@@ -72,11 +122,33 @@ const pause = (): Promise<void> =>
 /** The preview person's picture and badge, for the header. */
 export function useDemoIdentity(): OwnIdentity {
   const profile = useAtomValue(demoProfileAtom);
+  const art =
+    profile.art && !profile.art.artUrl.includes("f949cbb1")
+      ? profile.art
+      : DEFAULT_PORTRAIT_ART;
+  const activeTier: PatreonTier | null =
+    profile.patreon === "active"
+      ? (parsePatreonTier(profile.patreonTier) ?? "archmage")
+      : null;
+  const badge = parsePortraitBadgeSelection(profile.badge, activeTier);
+  const sealId = resolvePortraitSealId({
+    context: "profile",
+    selectedBadge: badge,
+    activePatreonTier: activeTier,
+    highestRank: DEMO_HIGHEST_RANK,
+  });
+  const formatRankSeals: Record<string, PortraitSealId> = {
+    commander: rankToSealId({ tier: "diamond", rating: 1860 }),
+    standard: rankToSealId({ tier: "platinum", rating: 1620 }),
+    modern: rankToSealId({ tier: "gold", rating: 1380 }),
+    pioneer: rankToSealId({ tier: "silver", rating: 1255 }),
+    pauper: rankToSealId({ tier: "bronze", rating: 1060 }),
+  };
   return {
-    portrait: profile.art
-      ? { artUrl: profile.art.artUrl, crop: profile.crop }
-      : null,
-    badge: profile.badge,
+    portrait: { artUrl: art.artUrl, crop: profile.crop },
+    badge,
+    sealId,
+    formatRankSeals,
   };
 }
 
@@ -99,13 +171,24 @@ export function useDemoAccountSettings(): AccountSettingsSource {
       }));
   }, [catalogue, query]);
   const shown = PURCHASES.slice(0, pages * PURCHASE_PAGE);
+  const activeArt = profile.art ?? DEFAULT_PORTRAIT_ART;
+  const activeTier: PatreonTier | null =
+    profile.patreon === "active"
+      ? (parsePatreonTier(profile.patreonTier) ?? "archmage")
+      : null;
+  const badge = parsePortraitBadgeSelection(profile.badge, activeTier);
+  const sealId = resolvePortraitSealId({
+    context: "profile",
+    selectedBadge: badge,
+    activePatreonTier: activeTier,
+    highestRank: DEMO_HIGHEST_RANK,
+  });
   return {
     status: "ready",
     username: DEMO_USERNAME,
-    portrait: profile.art
-      ? { artUrl: profile.art.artUrl, crop: profile.crop }
-      : null,
-    badge: profile.badge,
+    portrait: { artUrl: activeArt.artUrl, crop: profile.crop },
+    badge,
+    sealId,
     picture: {
       search: {
         query,
@@ -120,21 +203,31 @@ export function useDemoAccountSettings(): AccountSettingsSource {
       },
     },
     badges: {
-      canUseSupporter: profile.patreon === "active",
-      save: async (badge) => {
+      activePatreonTier: activeTier,
+      highestRank: DEMO_HIGHEST_RANK,
+      save: async (nextBadge) => {
         await pause();
-        if (badge === "supporter" && profile.patreon !== "active")
-          return failed("Couldn’t save badge.");
-        setProfile((current) => ({ ...current, badge }));
+        if (nextBadge.startsWith("patreon:")) {
+          const req = parsePatreonTier(nextBadge.slice("patreon:".length));
+          if (!req || !activeTier || !getUnlockedPatreonTiers(activeTier).includes(req)) {
+            return failed("Couldn’t save badge.");
+          }
+        }
+        setProfile((current) => ({ ...current, badge: nextBadge }));
         return succeeded(undefined);
       },
     },
     patreon: {
       link: profile.patreon,
+      tier: activeTier,
       // Stands in for the round trip through Patreon's own authorisation.
       connect: async () => {
         await pause();
-        setProfile((current) => ({ ...current, patreon: "active" }));
+        setProfile((current) => ({
+          ...current,
+          patreon: "active",
+          patreonTier: "archmage",
+        }));
         return succeeded(undefined);
       },
       manage: () => {
@@ -289,33 +382,70 @@ const PLAYERS: Readonly<
 export function useDemoPublicProfile(playerId: string): PublicProfileSource {
   const own = useAtomValue(demoProfileAtom);
   const { catalogue, hasFailed } = useBuilderCatalogue();
-  if (playerId === "me")
+  if (playerId === "me") {
+    const activeTier: PatreonTier | null =
+      own.patreon === "active"
+        ? (parsePatreonTier(own.patreonTier) ?? "archmage")
+        : null;
+    const badge = parsePortraitBadgeSelection(own.badge, activeTier);
+    const sealId = resolvePortraitSealId({
+      context: "profile",
+      selectedBadge: badge,
+      activePatreonTier: activeTier,
+      highestRank: DEMO_HIGHEST_RANK,
+    });
     return {
       status: "ready",
       username: DEMO_USERNAME,
       portrait: own.art ? { artUrl: own.art.artUrl, crop: own.crop } : null,
-      badge: own.badge,
+      badge,
+      sealId,
       season: SEASON,
       ranks: [
         {
+          format: "Commander",
+          tier: rank("Diamond", 1875),
+          rating: 1875,
+          record: record(26, 9),
+        },
+        {
           format: "Modern",
-          tier: rank("Silver"),
-          rating: 1240,
-          record: record(12, 8),
+          tier: rank("Bronze", 1050),
+          rating: 1050,
+          record: record(8, 7),
         },
       ],
       isStale: false,
       message: null,
     };
+  }
   const player = PLAYERS[playerId];
   if (!player) return { status: "unavailable" };
   if (!catalogue && !hasFailed) return { status: "loading" };
   const art = catalogue?.cards.find((card) => card.name === player.art);
+  const badge: BadgeChoice =
+    playerId === "emberfox"
+      ? "patreon:benefactor"
+      : playerId === "mosswitch"
+        ? "rank"
+        : "none";
+  const highestRank = pickHighestRank(
+    player.ranks
+      .filter((r) => r.tier !== null)
+      .map((r) => ({ tier: r.tier!.name.split(" ")[0] ?? "", rating: r.rating })),
+  );
+  const sealId = resolvePortraitSealId({
+    context: "profile",
+    selectedBadge: badge,
+    activePatreonTier: playerId === "emberfox" ? "benefactor" : null,
+    highestRank,
+  });
   return {
     status: "ready",
     username: player.username,
     portrait: art ? { artUrl: art.artUrl, crop: CENTRED } : null,
-    badge: playerId === "emberfox" ? "supporter" : "none",
+    badge,
+    sealId,
     season: SEASON,
     ranks: player.ranks,
     isStale: false,

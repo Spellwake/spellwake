@@ -38,6 +38,7 @@
         "@spellwake/application-contracts": "workspace:*",
         "@spellwake/booster-pack": "workspace:*",
         "@spellwake/deck-box": "workspace:*",
+        "@spellwake/rank-emblem": "workspace:*",
         "@spellwake/sealed-products": "workspace:*",
         "@spellwake/ui": "workspace:*",
         "@supabase/supabase-js": "2.118.0",
@@ -107,6 +108,29 @@
       "dependencies": {
         "three": "0.186.0",
         "zod": "4.6.7",
+      },
+      "devDependencies": {
+        "@types/three": "^0.187.0",
+      },
+      "peerDependencies": {
+        "react": "^19.0.0",
+      },
+    },
+    "packages/game-scene": {
+      "name": "@spellwake/game-scene",
+      "version": "0.1.0",
+      "dependencies": {
+        "three": "0.186.0",
+      },
+      "devDependencies": {
+        "@types/three": "^0.187.0",
+      },
+    },
+    "packages/rank-emblem": {
+      "name": "@spellwake/rank-emblem",
+      "version": "0.1.0",
+      "dependencies": {
+        "three": "0.186.0",
       },
       "devDependencies": {
         "@types/three": "^0.187.0",
@@ -405,7 +429,11 @@
 
     "@spellwake/deck-box": ["@spellwake/deck-box@workspace:packages/deck-box"],
 
+    "@spellwake/game-scene": ["@spellwake/game-scene@workspace:packages/game-scene"],
+
     "@spellwake/play": ["@spellwake/play@workspace:apps/play"],
+
+    "@spellwake/rank-emblem": ["@spellwake/rank-emblem@workspace:packages/rank-emblem"],
 
     "@spellwake/sealed-products": ["@spellwake/sealed-products@workspace:packages/sealed-products"],
 

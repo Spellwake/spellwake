@@ -261,6 +261,18 @@ pub struct SeatSummary {
     pub person: Option<PublicAccountIdentity>,
     #[serde(deserialize_with = "crate::provider_json::optional_object")]
     pub clock: Option<ClockSummary>,
+    #[serde(default, deserialize_with = "crate::provider_json::optional_object")]
+    pub card_art_profile: Option<crate::profile_art::CardArtProfile>,
+    #[serde(default)]
+    pub selected_badge: Option<String>,
+    #[serde(default)]
+    pub supporter: bool,
+    #[serde(default)]
+    pub supporter_tier: Option<String>,
+    #[serde(default, deserialize_with = "crate::provider_json::optional_object")]
+    pub highest_rank: Option<crate::profile_art::PortraitRankSnapshot>,
+    #[serde(default, deserialize_with = "crate::provider_json::optional_object")]
+    pub format_rank: Option<crate::profile_art::PortraitRankSnapshot>,
 }
 /// The caller’s decision metadata; reply/qualification sources remain private.
 #[derive(Debug, Serialize, Deserialize)]
@@ -536,6 +548,22 @@ impl SeatSummary {
         }
         if let Some(person) = &self.person {
             person.validate()?;
+            if person.is_deleted
+                && (self.card_art_profile.is_some()
+                    || self.supporter
+                    || self.supporter_tier.is_some()
+                    || self.selected_badge.is_some()
+                    || self.highest_rank.is_some()
+                    || self.format_rank.is_some())
+            {
+                return Err("invalid match seat");
+            }
+        }
+        if let Some(rank) = &self.highest_rank {
+            rank.validate()?;
+        }
+        if let Some(rank) = &self.format_rank {
+            rank.validate()?;
         }
         if let Some(clock) = &self.clock
             && (!source_text(&clock.policy_ref, 2048))

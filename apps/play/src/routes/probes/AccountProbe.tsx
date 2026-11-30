@@ -26,10 +26,12 @@ const base: Ready = {
   username: "Planeswalker",
   portrait: null,
   badge: "none",
+  sealId: "default-unbadged",
   picture: null,
   badges: null,
   patreon: {
     link: "unknown",
+    tier: null,
     connect: null,
     manage: null,
     isLinking: false,
@@ -79,6 +81,7 @@ const player: Extract<PublicProfileSource, { status: "ready" }> = {
   username: "EmberFox",
   portrait: null,
   badge: "none",
+  sealId: "default-unbadged",
   season: "Oct–Dec 2026",
   ranks: [
     {

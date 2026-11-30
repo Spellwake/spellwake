@@ -77,13 +77,10 @@ function ProfileSection({
     <div className={s.person}>
       <Portrait
         portrait={source.portrait}
-        badge={source.badge}
+        sealId={source.sealId}
         diameter={196}
-        label={
-          source.badge === "supporter"
-            ? "Your picture, with the Supporter badge"
-            : "Your picture"
-        }
+        interactive3D
+        label="Your profile seal"
       />
       <div className={s.personCopy}>
         <h3 className={s.username}>{source.username}</h3>

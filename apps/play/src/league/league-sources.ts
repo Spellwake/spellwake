@@ -1,3 +1,12 @@
+import {
+  formatRankLabel,
+  parseRankTier,
+  pickHighestRank,
+  rankToSealId,
+  type PortraitSealId,
+} from "@spellwake/rank-emblem/spec";
+import { seal2dUrl } from "../account/seal-assets";
+
 /**
  * League: this season's rank in every ranked format, and each format's
  * standings. The shape both sources supply and the pure rules the screens
@@ -18,8 +27,45 @@ export const STARTING_RATING = 1000;
 
 export const tierOf = (rating: number) =>
   [...TIERS].reverse().find((tier) => rating >= tier.lower) ?? TIERS[0];
-export const emblemUrl = (tier: TierName): string =>
-  `${import.meta.env.BASE_URL}ranks/${tier.toLowerCase()}.svg`;
+
+/** Baked 512px 2D WebP portrait seal URL for a ranked tier (and optional division/rating). */
+export const emblemUrl = (
+  tier: TierName,
+  rating?: number,
+  division?: number | null,
+): string => {
+  const parsed = parseRankTier(tier);
+  if (!parsed) return seal2dUrl("default-unbadged");
+  if (parsed === "mythic") return seal2dUrl("ranked-mythic");
+  if (division === 1 || division === 2 || division === 3 || division === 4) {
+    return seal2dUrl(`ranked-${parsed}-${division}`);
+  }
+  if (rating !== undefined) {
+    return seal2dUrl(rankToSealId({ tier: parsed, rating }));
+  }
+  return seal2dUrl(`ranked-${parsed}-1`);
+};
+
+/** Full formatted rank label including division (e.g. "Diamond I", "Mythic"). */
+export const tierLabelOf = (rating: number, division?: number | null): string => {
+  const t = tierOf(rating);
+  const parsed = parseRankTier(t.name);
+  if (!parsed) return t.name;
+  const resolved = pickHighestRank([{ tier: parsed, division, rating }]);
+  return formatRankLabel(parsed, resolved?.division ?? null);
+};
+
+/** Resolve the exact 27-seal ID for a format standings row. */
+export const standingSealId = (
+  rating: number,
+  tierName?: string | null,
+  division?: number | null,
+): PortraitSealId =>
+  rankToSealId({
+    tier: tierName ?? tierOf(rating).name,
+    division,
+    rating,
+  });
 
 /** Progress to the next tier: the bounds the meter spans and its words. */
 export function progressOf(rating: number):

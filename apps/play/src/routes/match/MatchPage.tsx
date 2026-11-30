@@ -37,6 +37,7 @@ import {
   TurnPhaseDisplay,
   type MatchPhase,
 } from "@spellwake/ui";
+import { Portrait } from "../../account/Portrait";
 import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
 import * as frame from "../../components/shell/frames.css";
 import type { MatchSource, ReadyMatch } from "../../match/match-sources";
@@ -1207,7 +1208,17 @@ function LiveMatch({ source }: { source: ReadyMatch }): ReactElement {
                   tableView.seatId === player.seatId &&
                   player.seatId !== snapshot.viewerSeatId
                 }
-                portrait={<CircleUserRound aria-hidden="true" />}
+                portrait={
+                  source.seatBadges?.has(player.seatId) ? (
+                    <Portrait
+                      portrait={source.seatBadges.get(player.seatId)!.portrait}
+                      sealId={source.seatBadges.get(player.seatId)!.sealId}
+                      diameter={36}
+                    />
+                  ) : (
+                    <CircleUserRound aria-hidden="true" />
+                  )
+                }
               />
               {casting.targetSeats.has(player.seatId) && (
                 <button

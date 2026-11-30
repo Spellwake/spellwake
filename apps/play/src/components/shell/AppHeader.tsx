@@ -25,8 +25,7 @@ import {
 } from "@spellwake/ui";
 import { destinations, type Destination } from "../../routes/navigation";
 import type { OwnIdentity } from "../../account/account-sources";
-import { CroppedArt, SupporterMark } from "../../account/Portrait";
-import { badge as portraitBadge } from "../../account/portrait.css";
+import { Portrait } from "../../account/Portrait";
 import * as s from "./shell.css";
 
 const asset = (path: string): string => `${import.meta.env.BASE_URL}${path}`;
@@ -222,20 +221,11 @@ export function AppHeader({
               className={s.account}
               aria-label="Account"
             >
-              <span className={s.portrait}>
-                {identity.portrait ? (
-                  <span className={s.portraitArt}>
-                    <CroppedArt {...identity.portrait} />
-                  </span>
-                ) : (
-                  <CircleUserRound strokeWidth={1.1} />
-                )}
-                {identity.badge === "supporter" && (
-                  <span className={portraitBadge} data-badge="supporter">
-                    <SupporterMark />
-                  </span>
-                )}
-              </span>
+              <Portrait
+                portrait={identity.portrait}
+                sealId={identity.sealId}
+                diameter={48}
+              />
               <ChevronDown className={s.chevron} size={designPixels(24)} />
             </button>
           }

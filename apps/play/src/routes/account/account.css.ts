@@ -15,7 +15,7 @@ const STACKED = "settings (inline-size < 46rem)";
 const ROWS = "settings (inline-size < 36rem)";
 const arrive = cssEase(m.ease.arrive);
 const rule = "#a698774c";
-const sans = '"Albert Sans", system-ui, sans-serif';
+const sans = '"Inter", system-ui, -apple-system, sans-serif';
 const focus = {
   outline: `2px solid ${t.color.focus}`,
   outlineOffset: "2px",
@@ -541,20 +541,31 @@ export const badgeBody = style({
   display: "flex",
   alignItems: "center",
   flexWrap: "wrap",
-  gap: "20px 34px",
-  padding: "6px 6px 4px 26px",
+  gap: "20px 28px",
+  padding: "6px 6px 4px 14px",
+});
+export const badgePreview = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "8px",
+});
+export const badgePreviewLabel = style({
+  fontSize: "13px",
+  letterSpacing: "0.02em",
+  color: "#d9c9a8",
 });
 export const badgeRule = style({
   alignSelf: "stretch",
   width: "1px",
   background: rule,
 });
-export const badgeMark = style({
+export const badgeThumb = style({
   display: "inline-block",
-  width: "0.8em",
-  height: "0.8em",
-  verticalAlign: "-0.06em",
-  color: "#ffe8b9",
+  width: "26px",
+  height: "26px",
+  objectFit: "contain",
+  verticalAlign: "middle",
 });
 // On a phone the chooser shows two artworks across, so more are in view at once.
 globalStyle(`${pictureShell}[data-presentation="drawer"] ${artGrid}`, {

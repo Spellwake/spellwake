@@ -1,6 +1,9 @@
 import type { ReactElement } from "react";
 import { parseAsString, useQueryState } from "nuqs";
 import { useNavigate, useParams } from "react-router-dom";
+import { DEFAULT_UNBADGED_SEAL_ID } from "@spellwake/rank-emblem/spec";
+import { useConnectedIdentity } from "../account/connected-account";
+import { useDemoIdentity } from "../account/demo-account";
 import { useAccount } from "../auth/AccountProvider";
 import { lobbyPath } from "../lobby/LobbyRoutes";
 import { useConnectedFindMatch } from "../play/connected-find-match";
@@ -36,6 +39,7 @@ function AccountPlay({
   onClose,
 }: PlayProps & { mode: PlayMode }): ReactElement {
   const navigate = useNavigate();
+  const identity = useConnectedIdentity();
   const find = useConnectedFindMatch(
     mode,
     deck,
@@ -52,6 +56,13 @@ function AccountPlay({
       deck={deck}
       mode={mode}
       find={find}
+      player={{
+        portrait: identity.portrait,
+        equippedSealId: identity.sealId,
+        formatRankSealId:
+          identity.formatRankSeals?.[deck.format.toLowerCase()] ??
+          DEFAULT_UNBADGED_SEAL_ID,
+      }}
       onFriends={onFriends}
       onClose={onClose}
     />
@@ -65,6 +76,7 @@ function PreviewPlay({
   onClose,
 }: PlayProps & { mode: PlayMode }): ReactElement {
   const navigate = useNavigate();
+  const identity = useDemoIdentity();
   // `?search=` chooses how the preview's search behaves; it finds a match otherwise.
   const [param] = useQueryState("search", parseAsString);
   const behaviour = DEMO_SEARCHES.find((name) => name === param) ?? "finds";
@@ -74,6 +86,13 @@ function PreviewPlay({
       deck={deck}
       mode={mode}
       find={find}
+      player={{
+        portrait: identity.portrait,
+        equippedSealId: identity.sealId,
+        formatRankSealId:
+          identity.formatRankSeals?.[deck.format.toLowerCase()] ??
+          DEFAULT_UNBADGED_SEAL_ID,
+      }}
       onFriends={onFriends}
       onClose={onClose}
     />

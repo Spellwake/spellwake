@@ -1,4 +1,5 @@
 import type { BoxAppearance } from "@spellwake/deck-box";
+import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
 import type { Portrait } from "../account/account-sources";
 import type { CommanderBracket } from "../data/commander-brackets";
 import type { Outcome, PlayMode } from "../decks/deck-sources";
@@ -39,6 +40,8 @@ export type LobbySeat = {
   /** Shown as written: "You", a person's name, "AI player" or "Open seat". */
   name: string;
   portrait: Portrait | null;
+  /** Resolved portrait seal (format-specific rank in competitive lobbies; equipped badge in casual lobbies). */
+  sealId?: PortraitSealId | undefined;
   isHost: boolean;
   isReady: boolean;
   /**

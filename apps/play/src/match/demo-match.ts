@@ -1,6 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
+import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
+import { useDemoIdentity } from "../account/demo-account";
+import { CENTRED } from "../account/portrait-crop";
 import { useBuilderCatalogue } from "../data/builder-catalogue";
 import {
   catalogueName,
@@ -108,6 +111,7 @@ export function useDemoMatch(
     })),
   );
 
+  const identity = useDemoIdentity();
   const seatNames = useMemo(
     () =>
       new Map<string, string>(
@@ -117,6 +121,42 @@ export function useDemoMatch(
   );
   // The preview's cards have no printing, so their pictures are found by name.
   const { catalogue } = useBuilderCatalogue();
+  const seatBadges = useMemo(() => {
+    const demoSeals: readonly PortraitSealId[] = [
+      identity.sealId,
+      "ranked-diamond-1",
+      "ranked-gold-2",
+      "patreon-mage",
+      "ranked-silver-3",
+      "default-unbadged",
+    ];
+    const demoCards = [
+      null,
+      "Krenko, Mob Boss",
+      "Goblin Guide",
+      "Aether Vial",
+      "Goblin Matron",
+      "Goblin Piledriver",
+    ];
+    const map = new Map<
+      string,
+      { portrait: { artUrl: string; crop: typeof CENTRED } | null; sealId: PortraitSealId }
+    >();
+    PREVIEW_SEATS.forEach((seat, idx) => {
+      const cardName = demoCards[idx] ?? null;
+      const card = cardName ? catalogue?.find(cardName) : undefined;
+      map.set(seat.seatId, {
+        portrait:
+          idx === 0
+            ? identity.portrait
+            : card
+              ? { artUrl: card.artUrl, crop: CENTRED }
+              : null,
+        sealId: demoSeals[idx] ?? "default-unbadged",
+      });
+    });
+    return map;
+  }, [catalogue, identity.portrait, identity.sealId]);
   const faceByName = useMemo(() => {
     const faces = new Map<string, string>();
     for (const object of previewSnapshot().visibleObjects) {
@@ -332,6 +372,7 @@ export function useDemoMatch(
     gameId: DEMO_GAME_ID,
     snapshot,
     seatNames,
+    seatBadges,
     artByPrintingId: new Map(),
     faceByName,
     printedModesByName,
