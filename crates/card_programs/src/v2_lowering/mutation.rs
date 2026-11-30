@@ -1573,6 +1573,16 @@ pub(crate) fn lower_object_mutation(
         v2::ObjectMutation::GainThatAbility => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-gain-that-ability",
         )),
+        v2::ObjectMutation::Connive(amount) => {
+            let query = lower_mutation_subject_query(subject, acc, ctx)?;
+            effect::register_value_expr_player_targets(amount, acc, ctx)?;
+            let count = value::lower_value_expr(amount, ctx)?;
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                query,
+                EngineObjectMutation::Connive { count: Some(count) },
+            ))));
+            Ok(())
+        }
     }
 }
 
@@ -2032,11 +2042,7 @@ fn lower_player_mutation_inner(
             unique_not_chosen,
         } => {
             require_instant_duration(duration, "v2:choose-named-options-duration")?;
-            if *secret
-                || *unique_not_chosen
-                || options.is_empty()
-                || options.len() > usize::from(u8::MAX)
-            {
+            if options.is_empty() || options.len() > usize::from(u8::MAX) {
                 return Err(LoweringError::Unsupported(
                     "v2:stage4c:player-mutation-choose-from-named-options",
                 ));
@@ -2051,8 +2057,8 @@ fn lower_player_mutation_inner(
                     min: 1,
                     max: 1,
                     allow_repeat: false,
-                    secret: false,
-                    exclude_used_on_source: false,
+                    secret: *secret,
+                    exclude_used_on_source: *unique_not_chosen,
                     dynamic_count: None,
                 },
                 category: ChoiceCategory::Generic,
@@ -5079,8 +5085,29 @@ fn lower_inline_pay_cost(
                 binding: ok,
                 value: Box::new(ExecValue::Bool(false)),
             });
-            let _ = (bind_false_idx, payer_rp, obj_query, ok);
-            Err(LoweringError::Unsupported("v2:player-pay-cost-from-object"))
+            let prompt_idx = bind_false_idx + 1;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: PlayerSelector::Resolving(payer_rp),
+                domain: PromptDomain::ManaPayment {
+                    fixed: ManaCost::free(),
+                    extra_generic: Box::new(EngineValueExpr::literal(0)),
+                    paid_destination: prompt_idx + 1,
+                    declined_destination: prompt_idx + 2,
+                    from_object: Some(obj_query),
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: BindingId(0),
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            acc.push(Instruction::BindEnv {
+                binding: ok,
+                value: Box::new(ExecValue::Bool(true)),
+            });
+            ctx.last_succeeded_binding = Some(ok);
+            Ok(())
         }
         v2::Cost::DiscardSelf => {
             let ok = ctx.alloc_binding()?;

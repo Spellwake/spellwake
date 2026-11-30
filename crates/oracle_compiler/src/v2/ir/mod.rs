@@ -634,6 +634,7 @@ pub enum ObjectMutation {
     GainIndicatedAbilityFromDieTable,
     BecomeCopyOfOriginalSpellOnStack,
     GainThatAbility,
+    Connive(ValueExpr),
 }
 
 /// Zero-argument player keyword actions and game-state rules.
@@ -2914,10 +2915,17 @@ pub enum PlayerObjectTriggerKind {
 /// Counter-related trigger event kind (beyond basic `CounterPlaced` / `LastCounterRemoved`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CounterTriggerKind {
-    Removed { while_exiled: bool },
-    Threshold { min_count: u16 },
+    Removed {
+        while_exiled: bool,
+        last_counter: bool,
+    },
+    Threshold {
+        min_count: u16,
+    },
     HasNone,
-    NthPut { nth: u8 },
+    NthPut {
+        nth: u8,
+    },
 }
 
 /// Zero-argument global trigger event kind.

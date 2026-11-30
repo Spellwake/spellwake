@@ -2217,7 +2217,11 @@ pub(super) fn try_parse_exile_ext(
                     ZoneOwner::You => Some(PlayerRef::You),
                     ZoneOwner::TargetPlayer => Some(PlayerRef::TargetPlayer),
                     ZoneOwner::TargetOpponent => Some(PlayerRef::TargetOpponent),
-                    ZoneOwner::ThatPlayer => Some(PlayerRef::ThatPlayer),
+                    ZoneOwner::ThatPlayer => Some(if actor != PlayerRef::You {
+                        actor
+                    } else {
+                        PlayerRef::ThatPlayer
+                    }),
                     ZoneOwner::Opponent => Some(PlayerRef::AnyOpponent),
                     ZoneOwner::Opponents => Some(PlayerRef::EachOpponent),
                     ZoneOwner::DefendingPlayer => Some(PlayerRef::DefendingPlayer),

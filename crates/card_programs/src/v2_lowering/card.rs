@@ -988,6 +988,7 @@ fn extract_self_counter_removed_delayed(
             event:
                 v2::CounterTriggerKind::Removed {
                     while_exiled: false,
+                    ..
                 },
         },
     ] = trig.events.as_slice()

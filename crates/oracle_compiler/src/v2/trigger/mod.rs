@@ -830,6 +830,7 @@ fn parse_trigger_event_list_with_cond(
                         kind,
                         event: CounterTriggerKind::Removed {
                             while_exiled: false,
+                            last_counter: false,
                         },
                     }],
                     None,
@@ -1101,10 +1102,10 @@ fn parse_trigger_event_list_with_cond(
     // `[a/an | the last | ] <kind> counter(s) is/are removed from <subj> [while it's exiled]`
     {
         let rcp = ts.checkpoint();
-        let _ = ts.eat_phrase(&["one", "or", "more"])
-            || ts.eat_phrase(&["the", "last"])
-            || ts.eat_word("a")
-            || ts.eat_word("an");
+        let last_counter = ts.eat_phrase(&["the", "last"]);
+        if !last_counter {
+            let _ = ts.eat_phrase(&["one", "or", "more"]) || ts.eat_word("a") || ts.eat_word("an");
+        }
         if let Ok(kind) = try_parse(ts, parse_counter_kind)
             && (ts.eat_word("counter") || ts.eat_word("counters"))
             && (ts.eat_phrase(&["is", "removed", "from"])
@@ -1116,7 +1117,10 @@ fn parse_trigger_event_list_with_cond(
                 vec![TriggerEvent::CounterEvent {
                     subject,
                     kind,
-                    event: CounterTriggerKind::Removed { while_exiled },
+                    event: CounterTriggerKind::Removed {
+                        while_exiled,
+                        last_counter,
+                    },
                 }],
                 None,
             ));
@@ -2955,7 +2959,10 @@ fn try_parse_player_trigger_event(
                 return Ok(Some(vec![TriggerEvent::CounterEvent {
                     subject,
                     kind,
-                    event: CounterTriggerKind::Removed { while_exiled },
+                    event: CounterTriggerKind::Removed {
+                        while_exiled,
+                        last_counter: false,
+                    },
                 }]));
             }
         }
