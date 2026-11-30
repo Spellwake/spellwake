@@ -229,6 +229,7 @@ impl EffectWindow {
                                                 factors.push(*multiply);
                                             }
                                         }
+                                        crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. } => {}
                                         crate::characteristics::StaticReplacementAction::Skip => {
                                             skip_event = true;
                                         }
@@ -440,6 +441,7 @@ impl EffectWindow {
                                                 factors.push(*multiply);
                                             }
                                         }
+                                        crate::characteristics::StaticReplacementAction::ReplaceTokensWith { .. } => {}
                                         crate::characteristics::StaticReplacementAction::Skip => {
                                             skip_event = true;
                                         }

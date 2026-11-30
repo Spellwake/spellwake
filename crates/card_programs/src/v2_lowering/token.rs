@@ -31,14 +31,14 @@ use spellwake_engine::{
         ManaSacrificeCost, ManaType,
     },
     program::{
-        AffectedPlayers, ArtifactSubtype, BodyTarget, CardType, CombatTriggerKeyword, Comparison,
-        CopyExceptions, DiesTriggerMode, EnchantmentSubtype, EntryCounterAbility, ExecutableBody,
-        Instruction, LibrarySearch, MoveSubjectRef, ObjectFilter as EngineObjectFilter,
-        ObjectStatKind, PermanentDefinition, PlayerStatExpr, Program, ProgramKind,
-        ResolutionCondition, ResolvingPlayer, SearchBattlefieldPostEntry, SearchCardMatcher,
-        SearchCount, SearchDestination, SearchSource, StackCopyTarget, TriggerEvent,
-        TriggerGrouping, TriggerSpec, TriggeredAbility, TriggeredAbilityId,
-        ValueExpr as EngineValueExpr, ValueObjectRef,
+        AffectedPlayers, ArtifactSubtype, BodyTarget, CardType, Comparison, CopyExceptions,
+        DiesTriggerMode, EnchantmentSubtype, EntryCounterAbility, ExecutableBody, Instruction,
+        LibrarySearch, MoveSubjectRef, ObjectFilter as EngineObjectFilter, ObjectStatKind,
+        PermanentDefinition, PlayerStatExpr, Program, ProgramKind, ResolutionCondition,
+        ResolvingPlayer, SearchBattlefieldPostEntry, SearchCardMatcher, SearchCount,
+        SearchDestination, SearchSource, StackCopyTarget, TriggerEvent, TriggerGrouping,
+        TriggerSpec, TriggeredAbility, TriggeredAbilityId, ValueExpr as EngineValueExpr,
+        ValueObjectRef,
     },
     token::{
         AttackingDefenderScope, TokenCreation, TokenDefinition, TokenName, TokenRecipients,
@@ -273,22 +273,42 @@ pub(crate) fn lower_copy_exceptions(
     for exc in exceptions {
         match exc {
             v2::CopyException::AddKeywords(kws) => {
-                for kw in kws {
-                    if kw.kind == v2::KeywordKind::Prowess && kw.param.is_none() {
-                        out.extra_triggered.push(TriggeredAbility::combat_keyword(
-                            ctx.alloc_triggered_id(),
-                            CombatTriggerKeyword::Prowess,
+                let parts = kw_lowering::lower_granted_keywords(kws, ctx)?;
+                if parts.ability_change.granted_toxic.is_some()
+                    || parts.ability_change.grants_unblockable
+                    || parts.ability_change.doesnt_untap
+                    || parts.ability_change.removal.is_some()
+                    || !parts.ability_change.removed_keywords.is_empty()
+                    || !parts.ability_change.suppressed_keywords.is_empty()
+                    || parts.ability_change.suppressed_activations.is_some()
+                {
+                    return Err(LoweringError::Unsupported(
+                        "v2:copy-exception-unsupported-keyword-grant",
+                    ));
+                }
+                out.extra_keywords
+                    .extend(parts.ability_change.granted_keywords);
+                for ctk in parts.ability_change.granted_combat_keywords {
+                    out.extra_triggered.push(TriggeredAbility::combat_keyword(
+                        ctx.alloc_triggered_id(),
+                        ctk,
+                    ));
+                }
+                for _ in 0..parts.ability_change.granted_exalted {
+                    out.extra_triggered
+                        .push(TriggeredAbility::exalted(ctx.alloc_triggered_id()));
+                }
+                out.extra_triggered
+                    .extend(parts.ability_change.granted_triggers);
+                out.extra_triggered.extend(parts.extra_triggers);
+                for (mut ab, restriction) in parts.extra_activated {
+                    if restriction.is_some() {
+                        return Err(LoweringError::Unsupported(
+                            "v2:copy-exception-restricted-activated-keyword",
                         ));
-                    } else if kw.kind == v2::KeywordKind::Decayed && kw.param.is_none() {
-                        out.extra_keywords.insert(KeywordAbility::Decayed);
-                        out.extra_triggered.push(TriggeredAbility::combat_keyword(
-                            ctx.alloc_triggered_id(),
-                            CombatTriggerKeyword::Decayed,
-                        ));
-                    } else {
-                        out.extra_keywords
-                            .extend(atoms::lower_keyword_abilities(kw, ctx)?);
                     }
+                    ab.id = ctx.alloc_activated_id();
+                    out.extra_activated.push(ab);
                 }
             }
             v2::CopyException::NotLegendary => {
@@ -716,6 +736,7 @@ fn build_custom_token_definition(
         creature_subtypes,
         land_subtypes,
         ProgramKind::Permanent(PermanentDefinition {
+            as_enters_body: None,
             entry_tap: None,
             attachment,
             printed_pt,
@@ -728,8 +749,60 @@ fn build_custom_token_definition(
 
     for kw in keywords {
         if let Err(err) = kw_lowering::apply_face_keyword(kw, &mut program, ctx) {
-            if let Ok(kas) = atoms::lower_keyword_abilities(kw, ctx) {
-                program.printed_keywords.extend(kas);
+            if let Ok(parts) = kw_lowering::lower_granted_keywords(std::slice::from_ref(kw), ctx) {
+                if parts.ability_change.grants_unblockable
+                    || parts.ability_change.doesnt_untap
+                    || parts.ability_change.removal.is_some()
+                    || !parts.ability_change.removed_keywords.is_empty()
+                    || !parts.ability_change.suppressed_keywords.is_empty()
+                    || parts.ability_change.suppressed_activations.is_some()
+                {
+                    return Err(err);
+                }
+                program
+                    .printed_keywords
+                    .extend(parts.ability_change.granted_keywords);
+                for ctk in parts.ability_change.granted_combat_keywords {
+                    program.triggered.push(TriggeredAbility::combat_keyword(
+                        ctx.alloc_triggered_id(),
+                        ctk,
+                    ));
+                }
+                for _ in 0..parts.ability_change.granted_exalted {
+                    program
+                        .triggered
+                        .push(TriggeredAbility::exalted(ctx.alloc_triggered_id()));
+                }
+                program
+                    .triggered
+                    .extend(parts.ability_change.granted_triggers);
+                program.triggered.extend(parts.extra_triggers);
+                for (mut ab, restriction) in parts.extra_activated {
+                    let id = ctx.alloc_activated_id();
+                    ab.id = id;
+                    program.activated.push(ab);
+                    if let Some(restriction) = restriction {
+                        program.activation_restrictions.insert(id, restriction);
+                    }
+                }
+                if let Some(toxic) = parts.ability_change.granted_toxic {
+                    let stat = StaticContinuousAbility::Battlefield {
+                        id: ctx.alloc_static_id(),
+                        selector: PermanentSelector {
+                            controller: ControllerSelector::SourceItself,
+                            ..PermanentSelector::default()
+                        },
+                        parts: StaticParts(vec![StaticPart::Abilities(AbilityChange {
+                            granted_toxic: Some(toxic),
+                            ..AbilityChange::default()
+                        })]),
+                    };
+                    if program.continuous.is_none() {
+                        program.continuous = Some(stat);
+                    } else {
+                        program.additional_battlefield_abilities.push(stat);
+                    }
+                }
             } else {
                 return Err(err);
             }
@@ -1039,26 +1112,68 @@ fn apply_copy_exceptions_to_token_copy(
     for exc in exceptions {
         match exc {
             v2::CopyException::AddKeywords(kws) => {
-                for kw in kws {
-                    if kw.kind == v2::KeywordKind::Prowess && kw.param.is_none() {
-                        spec.extra_triggered.push(TriggeredAbility::combat_keyword(
-                            ctx.alloc_triggered_id(),
-                            CombatTriggerKeyword::Prowess,
-                        ));
-                    } else if kw.kind == v2::KeywordKind::Decayed && kw.param.is_none() {
-                        spec.extra_keywords.insert(KeywordAbility::Decayed);
-                        spec.extra_triggered.push(TriggeredAbility::combat_keyword(
-                            ctx.alloc_triggered_id(),
-                            CombatTriggerKeyword::Decayed,
-                        ));
+                let parts = kw_lowering::lower_granted_keywords(kws, ctx)?;
+                if parts.ability_change.grants_unblockable
+                    || parts.ability_change.doesnt_untap
+                    || parts.ability_change.removal.is_some()
+                    || !parts.ability_change.removed_keywords.is_empty()
+                    || !parts.ability_change.suppressed_keywords.is_empty()
+                    || parts.ability_change.suppressed_activations.is_some()
+                {
+                    return Err(LoweringError::Unsupported(
+                        "v2:token-copy-unsupported-keyword-grant",
+                    ));
+                }
+                if parts
+                    .ability_change
+                    .granted_keywords
+                    .contains(&KeywordAbility::Haste)
+                {
+                    spec.haste = true;
+                }
+                spec.extra_keywords
+                    .extend(parts.ability_change.granted_keywords);
+                for ctk in parts.ability_change.granted_combat_keywords {
+                    spec.extra_triggered.push(TriggeredAbility::combat_keyword(
+                        ctx.alloc_triggered_id(),
+                        ctk,
+                    ));
+                }
+                for _ in 0..parts.ability_change.granted_exalted {
+                    spec.extra_triggered
+                        .push(TriggeredAbility::exalted(ctx.alloc_triggered_id()));
+                }
+                spec.extra_triggered
+                    .extend(parts.ability_change.granted_triggers);
+                spec.extra_triggered.extend(parts.extra_triggers);
+                let mut self_static_parts = Vec::new();
+                if let Some(toxic) = parts.ability_change.granted_toxic {
+                    self_static_parts.push(StaticPart::Abilities(AbilityChange {
+                        granted_toxic: Some(toxic),
+                        ..AbilityChange::default()
+                    }));
+                }
+                for (mut ab, restriction) in parts.extra_activated {
+                    ab.id = ctx.alloc_activated_id();
+                    if let Some(restriction) = restriction {
+                        self_static_parts.push(StaticPart::GrantActivatedRestricted {
+                            ability: Box::new(ab),
+                            restriction: Box::new(restriction),
+                        });
                     } else {
-                        for engine_kw in atoms::lower_keyword_abilities(kw, ctx)? {
-                            if engine_kw == KeywordAbility::Haste {
-                                spec.haste = true;
-                            }
-                            spec.extra_keywords.insert(engine_kw);
-                        }
+                        spec.extra_activated.push(ab);
                     }
+                }
+                if !self_static_parts.is_empty() {
+                    spec.extra_static
+                        .push(StaticContinuousAbility::Battlefield {
+                            id: ctx.alloc_static_id(),
+                            selector: PermanentSelector {
+                                controller: ControllerSelector::SourceItself,
+                                ..PermanentSelector::default()
+                            },
+                            parts: StaticParts(self_static_parts),
+                        });
                 }
             }
             v2::CopyException::NotLegendary => {

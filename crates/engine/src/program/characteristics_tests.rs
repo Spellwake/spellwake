@@ -516,6 +516,7 @@ fn permanent(types: &[CardType], pt: Option<PowerToughness>) -> Program {
         BTreeSet::new(),
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
+            as_enters_body: None,
             entry_tap: None,
             attachment: None,
             printed_pt: pt.map(Into::into),

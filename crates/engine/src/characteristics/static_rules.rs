@@ -444,6 +444,32 @@ pub enum ReplaceableEvent {
     LoseGame {
         player: crate::program::AffectedPlayers,
     },
+    /// Filtered draw replacement (e.g. except first in draw step, only first each turn, opponent's turn).
+    DrawFiltered {
+        player: crate::program::AffectedPlayers,
+        except_first_in_draw_step: bool,
+        only_first_each_turn: bool,
+        only_on_opponent_turn: bool,
+    },
+    /// Token creation replacement optionally filtered by token characteristics.
+    CreateTokens {
+        player: crate::program::AffectedPlayers,
+        filter: Option<crate::program::ObjectFilter>,
+    },
+    /// Counter placement replacement on matching permanents and/or players.
+    PutCounters {
+        selector: Option<crate::program::ObjectFilter>,
+        players: Option<crate::program::AffectedPlayers>,
+        kind: Option<crate::effects::CounterKind>,
+    },
+    /// Card discard replacement for matching players.
+    Discard {
+        player: crate::program::AffectedPlayers,
+    },
+    /// Permanent untap replacement for permanents matching `filter`.
+    Untap {
+        filter: crate::program::ObjectFilter,
+    },
 }
 
 /// Replacement transformation applied by [`StaticContinuousAbility::EventReplacement`].
@@ -460,6 +486,11 @@ pub enum StaticReplacementAction {
     ReplaceWithBody {
         optional: bool,
         body: Box<crate::program::ExecutableBody>,
+    },
+    /// Replace created tokens with alternative token definitions (optionally prompting the affected player).
+    ReplaceTokensWith {
+        definitions: Vec<crate::token::TokenDefinition>,
+        optional: bool,
     },
 }
 
@@ -1233,6 +1264,11 @@ impl StaticContinuousAbility {
                         crate::characteristics::text::rewrite_executable_body(body, change);
                     }
                     StaticReplacementAction::Skip => {}
+                    StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
+                        for definition in definitions {
+                            definition.rewrite_creature_types(change);
+                        }
+                    }
                 }
             }
             Self::Restriction { rule, .. } => match rule {
@@ -1551,6 +1587,16 @@ impl StaticContinuousAbility {
                             .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
                     }
                     StaticReplacementAction::Skip => {}
+                    StaticReplacementAction::ReplaceTokensWith { definitions, .. } => {
+                        if definitions.is_empty() {
+                            return Err(CharacteristicDefinitionError::EmptyParts);
+                        }
+                        for definition in definitions {
+                            definition
+                                .validate(vocabulary)
+                                .map_err(|_| CharacteristicDefinitionError::ForeignCreatureType)?;
+                        }
+                    }
                     StaticReplacementAction::ReplaceWithBody { body, .. } => {
                         body.validate_in(vocabulary, crate::program::BodyContext::ACTIVATED)
                             .map_err(|_| CharacteristicDefinitionError::InvalidKeywordGrant)?;

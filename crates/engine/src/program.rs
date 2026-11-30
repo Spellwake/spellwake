@@ -9287,6 +9287,14 @@ impl Supertype {
         }
     }
 }
+/// Arbitrary "as this permanent enters the battlefield" replacement specification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AsEntersSpec {
+    pub body: Box<ExecutableBody>,
+    pub require_condition: Option<Box<crate::toolbox::ConditionExpr>>,
+    pub fallback_dest: Option<crate::toolbox::ZoneDest>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermanentDefinition {
     /// Copiable self-replacement for the status of this permanent as it enters.
@@ -9295,7 +9303,18 @@ pub struct PermanentDefinition {
     pub attachment: Option<crate::attachment::AttachmentKind>,
     pub printed_pt: Option<PrintedPowerToughness>,
     pub casting_cost: Option<ManaCost>,
+    /// Optional generalized "as this enters" replacement body and condition.
+    pub as_enters_body: Option<Box<AsEntersSpec>>,
 }
+/// Dynamic mode selection count for modal spells and modal option prompts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DynamicModalCount {
+    ExactExpr(ValueExpr),
+    UpToExpr(ValueExpr),
+    Random(u8),
+    EachModeDifferentPlayer,
+}
+
 /// Printed mode selection limits and the remaining modes in printed order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpellModes {
@@ -10583,6 +10602,7 @@ impl Program {
                 attachment: None,
                 printed_pt: Some(PowerToughness { power, toughness }.into()),
                 casting_cost,
+                as_enters_body: None,
             }),
         )
     }
@@ -10641,6 +10661,7 @@ impl Program {
                     attachment: None,
                     printed_pt: None,
                     casting_cost,
+                    as_enters_body: None,
                 }),
             )
         }
@@ -10763,6 +10784,7 @@ impl Program {
                 attachment: None,
                 printed_pt: None,
                 casting_cost,
+                as_enters_body: None,
             }),
         )
     }
@@ -10780,6 +10802,7 @@ impl Program {
                     attachment: None,
                     printed_pt: None,
                     casting_cost: None,
+                    as_enters_body: None,
                 }),
             )
         }
@@ -13231,6 +13254,7 @@ mod mega_wave_c2_tests {
             attachment: None,
             printed_pt: None,
             casting_cost: None,
+            as_enters_body: None,
         }
     }
 

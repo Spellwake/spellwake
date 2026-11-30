@@ -53,10 +53,9 @@ use crate::v2_lowering::{
     card_meta::{FaceMetaOptions, build_base_program, parse_color_indicator, parse_type_line},
     condition::lower_resolution_condition,
     cost::{
-        combine_restrictions, extract_conditional_modal_choice, extract_modal_choice,
-        lower_activated_ability, lower_activation_restrictions,
-        lower_conditional_modal_choice_spec, lower_modal_choice_spec, lower_v2_fixed_mana_cost,
-        lower_v2_mana_cost,
+        combine_restrictions, extract_conditional_modal_choice, lower_activated_ability,
+        lower_activation_restrictions, lower_conditional_modal_choice_spec,
+        lower_v2_fixed_mana_cost, lower_v2_mana_cost,
     },
     ctx::{BodyAcc, LowerCtx, cached_oracle_vocab},
     effect::{lower_effect_body, lower_effects_into},
@@ -143,12 +142,19 @@ fn lower_granted_face_inner(
                 let lowered = lower_triggered_ability(trigger, &fused, false, ctx)?;
                 scratch.triggered.extend(lowered);
             }
+            v2::Ability::SagaChapter { chapters, body } => {
+                let fused = fuse_create_token_grant_ability(body);
+                lower_saga_chapter_ability(chapters, &fused, &mut scratch, ctx)?;
+            }
+            v2::Ability::CaseSolveCondition(cond) => {
+                lower_case_solve_condition(cond, &mut scratch, ctx)?;
+            }
+            v2::Ability::CaseSolved(subface) => {
+                lower_case_solved(subface, &mut scratch, ctx)?;
+            }
             v2::Ability::Loyalty { .. }
-            | v2::Ability::SagaChapter { .. }
             | v2::Ability::TableRow { .. }
             | v2::Ability::StickerRow { .. }
-            | v2::Ability::CaseSolveCondition(_)
-            | v2::Ability::CaseSolved(_)
             | v2::Ability::InfinityHarnessed(_) => {
                 return Err(LoweringError::Unsupported("v2:granted:unsupported-ability"));
             }
@@ -156,6 +162,22 @@ fn lower_granted_face_inner(
     }
 
     promote_modal_reflexive_triggers_in_program(&mut scratch);
+
+    if let Some(toxic_amt) = scratch.printed_toxic.take() {
+        scratch
+            .additional_battlefield_abilities
+            .push(StaticContinuousAbility::Battlefield {
+                id: ctx.alloc_static_id(),
+                selector: PermanentSelector {
+                    controller: ControllerSelector::SourceItself,
+                    ..PermanentSelector::default()
+                },
+                parts: StaticParts(vec![StaticPart::Abilities(AbilityChange {
+                    granted_toxic: Some(toxic_amt),
+                    ..AbilityChange::default()
+                })]),
+            });
+    }
 
     if let Some(primary) = &mut scratch.continuous {
         fold_granted_static_condition(primary, &mut scratch.static_conditions);
@@ -400,6 +422,81 @@ fn extract_spell_conditional_flash(eff: &v2::Effect) -> Option<&v2::ConditionExp
             body,
         } if body.len() == 1 && is_self_flash_grant(&body[0]) => Some(cond.as_ref()),
         _ => None,
+    }
+}
+
+fn scan_effects_for_entry_choice_labels(effects: &[v2::Effect], out: &mut Vec<String>) {
+    if !out.is_empty() {
+        return;
+    }
+    for eff in effects {
+        match eff {
+            v2::Effect::PromptChoice {
+                kind: v2::ChoiceKind::ChooseNamedOptions(labels),
+                ..
+            } if !labels.is_empty() => {
+                *out = labels.clone();
+                return;
+            }
+            v2::Effect::BindVariable { body, .. }
+            | v2::Effect::Optional { body, .. }
+            | v2::Effect::ScopedDuration { body, .. }
+            | v2::Effect::StartingWith { body, .. }
+            | v2::Effect::ForEach { body, .. }
+            | v2::Effect::IfPrevious { body, .. }
+            | v2::Effect::ReflexiveTrigger(body)
+            | v2::Effect::ReplacePrevious(body)
+            | v2::Effect::Unless { body, .. } => {
+                scan_effects_for_entry_choice_labels(body, out);
+                if !out.is_empty() {
+                    return;
+                }
+            }
+            v2::Effect::BranchCondition {
+                then_body,
+                else_body,
+                ..
+            } => {
+                scan_effects_for_entry_choice_labels(then_body, out);
+                if !out.is_empty() {
+                    return;
+                }
+                scan_effects_for_entry_choice_labels(else_body, out);
+                if !out.is_empty() {
+                    return;
+                }
+            }
+            v2::Effect::UnlessEffect { body, unless } => {
+                scan_effects_for_entry_choice_labels(body, out);
+                if !out.is_empty() {
+                    return;
+                }
+                scan_effects_for_entry_choice_labels(unless, out);
+                if !out.is_empty() {
+                    return;
+                }
+            }
+            v2::Effect::ApplyReplacement { replacement, .. } => {
+                if let v2::Replacement::AsEnters(inner) = replacement.as_ref() {
+                    scan_effects_for_entry_choice_labels(inner, out);
+                    if !out.is_empty() {
+                        return;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn populate_entry_choice_labels(replacements: &[v2::Replacement], ctx: &mut LowerCtx<'_>) {
+    for rep in replacements {
+        if let v2::Replacement::AsEnters(effects) = rep {
+            scan_effects_for_entry_choice_labels(effects, &mut ctx.entry_choice_labels);
+            if !ctx.entry_choice_labels.is_empty() {
+                return;
+            }
+        }
     }
 }
 
@@ -1865,6 +1962,7 @@ fn lower_face_v2_inner(
     ctx.link_exiles_to_source = face_reads_exiled_with_self(compiled);
     let is_spell = matches!(program.kind, ProgramKind::Spell(_));
     populate_kicker_costs(&compiled.keywords, is_spell, &program, &mut ctx);
+    populate_entry_choice_labels(&compiled.replacements, &mut ctx);
 
     // Wire Siege defeated trigger (exile defeated Siege, then cast transformed).
     if program.has_type(CardType::Battle)
@@ -3484,13 +3582,19 @@ fn lower_loyalty_ability(
         }
     }
     let restriction = lower_activation_restrictions(&inline_restrictions, ctx)?;
-    let (exec_body, modes) = if let Some((prefix_effs, choice_count, m_list, suffix_effs)) =
-        extract_modal_choice(&exec_effects)
-    {
+    let (exec_body, modes) = if let Some(mc) = extract_conditional_modal_choice(&exec_effects) {
+        let prefix_effs = mc.prefix;
+        let m_list = mc.modes;
+        let suffix_effs = mc.suffix;
         if m_list.len() < 2 {
             return Err(LoweringError::Unsupported("v2:loyalty:modal-too-few"));
         }
-        let modal_spec = lower_modal_choice_spec(choice_count, m_list.len())?;
+        let modal_spec = lower_conditional_modal_choice_spec(
+            mc.base_count,
+            mc.conditional_alt,
+            m_list.len(),
+            ctx,
+        )?;
         let prefix = if prefix_effs.is_empty() {
             None
         } else {

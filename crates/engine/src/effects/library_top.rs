@@ -969,6 +969,9 @@ impl EffectWindow {
                         crate::characteristics::StaticReplacementAction::Skip => {
                             *skip = true;
                         }
+                        crate::characteristics::StaticReplacementAction::ReplaceTokensWith {
+                            ..
+                        } => {}
                         crate::characteristics::StaticReplacementAction::ReplaceWithBody {
                             ..
                         } => {
@@ -1349,7 +1352,15 @@ impl EffectWindow {
                     LibraryActionKind::Mill => ZoneReason::Mill {
                         player: work.player,
                     },
-                    LibraryActionKind::Scry => return Ok(values),
+                    LibraryActionKind::Scry => {
+                        for _ in bottom_top_first {
+                            values.push(RulesOccurrence::KeywordActionPerformed {
+                                player: work.player,
+                                action: crate::program::PlayerTriggerAction::ScryToBottom,
+                            });
+                        }
+                        return Ok(values);
+                    }
                 };
                 for row in &batch.logical {
                     values.push(zone_occurrence_at(
