@@ -2016,6 +2016,37 @@ fn lower_face_v2_inner(
                 });
             continue;
         }
+        if kw.kind == v2::KeywordKind::Cleave && is_spell {
+            let Some(v2::KeywordParam::Cost(costs)) = &kw.param else {
+                return Err(LoweringError::Unsupported("v2:kw:cleave"));
+            };
+            let [v2::Cost::Mana(mc)] = costs.as_slice() else {
+                return Err(LoweringError::Unsupported("v2:kw:cleave"));
+            };
+            let (cleave_mana, cleave_x, cleave_hybrids, cleave_snow) = lower_v2_mana_cost(mc)?;
+            if cleave_x != 0 || !cleave_hybrids.is_empty() || cleave_snow != 0 {
+                return Err(LoweringError::Unsupported("v2:kw:cleave"));
+            }
+            if program.conditional_cost.is_some() || compiled.cleave_unbracketed_effects.is_empty()
+            {
+                return Err(LoweringError::Unsupported("v2:kw:cleave"));
+            }
+            let unbracketed_effs =
+                fuse_create_token_grant_ability(&compiled.cleave_unbracketed_effects);
+            let prev_is_spell = ctx.is_spell_body;
+            ctx.is_spell_body = true;
+            let unbracketed_res =
+                crate::v2_lowering::effect::lower_effect_body(&unbracketed_effs, &mut ctx);
+            ctx.is_spell_body = prev_is_spell;
+            let mut unbracketed_body = unbracketed_res?;
+            patch_missing_add_mana_player_target(&unbracketed_effs, &mut unbracketed_body);
+            program.conditional_cost =
+                Some(spellwake_engine::program::ConditionalCastCost::Cleave {
+                    mana: cleave_mana,
+                    unbracketed: Box::new(unbracketed_body),
+                });
+            continue;
+        }
         if layout_flags.allow_aftermath
             && kw.kind == v2::KeywordKind::Aftermath
             && kw.param.is_none()

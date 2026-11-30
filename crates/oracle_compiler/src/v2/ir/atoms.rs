@@ -58,6 +58,8 @@ pub struct CompiledFaceV2 {
     pub spell_effects: Vec<Effect>,
     pub statics: Vec<StaticAbility>,
     pub replacements: Vec<Replacement>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cleave_unbracketed_effects: Vec<Effect>,
     pub errors: Vec<ParseError>,
 }
 

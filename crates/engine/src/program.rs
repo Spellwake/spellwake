@@ -4160,6 +4160,9 @@ impl ExecutableBody {
     }
 
     pub fn permanent_target_bounds(&self) -> Option<(usize, usize)> {
+        if self.target.is_multi_target() {
+            return None;
+        }
         self.graveyard_target_bounds
             .or_else(|| self.non_graveyard_target_bounds())
     }
@@ -6275,7 +6278,7 @@ impl ExecutableBody {
                                     } => Some(OperandFamily::Permanent),
                                     _ => return Err(DefinitionError::OperandFamily),
                                 },
-                                Some(MoveSubjectRef::RevealedCard) | None => {
+                                Some(MoveSubjectRef::RevealedCard) => {
                                     return Err(DefinitionError::InvalidInstruction);
                                 }
                                 Some(
@@ -6284,6 +6287,12 @@ impl ExecutableBody {
                                     | MoveSubjectRef::RememberedFirst
                                     | MoveSubjectRef::RememberedSecond,
                                 ) => None,
+                                None => validate_toolbox_object_query(
+                                    &spec.source,
+                                    context,
+                                    &self.target,
+                                    facts.definitely_exiled_target,
+                                )?,
                             }
                         }
                         crate::toolbox::ObjectMutation::TokenAttach(
@@ -8439,9 +8448,15 @@ impl ExecutableBody {
                         instruction,
                         Instruction::BranchCondition { .. } | Instruction::ApplyContinuous(_)
                     ));
+                let divided_multi_target_recipient = matches!(
+                    (&self.target, family),
+                    (BodyTarget::MultiTarget(spec), OperandFamily::DamageRecipient)
+                        if spec.division_slot.is_some()
+                );
                 if !returned_permanent_followup
                     && !continuous_special_family
                     && !any_target_permanent_followup
+                    && !divided_multi_target_recipient
                     && !matches!(
                         (&self.target, family),
                         (

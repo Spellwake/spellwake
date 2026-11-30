@@ -54,6 +54,14 @@ pub fn compile_card_v2(input: &CardInput<'_>, vocab: &Vocabulary) -> CompiledCar
 /// Compile one card face using the strictly-typed, fail-closed `v2` parser.
 #[must_use]
 pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV2 {
+    compile_face_v2_inner(face, vocab, false)
+}
+
+fn compile_face_v2_inner(
+    face: FaceInput<'_>,
+    vocab: &Vocabulary,
+    allow_external_x: bool,
+) -> CompiledFaceV2 {
     let mut out = CompiledFaceV2 {
         name: face.name.to_string(),
         type_line: face.type_line.to_string(),
@@ -919,7 +927,12 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                 i += 1;
                 continue;
             }
-            match parse_effect_body_str(line, vocab) {
+            let parsed = if allow_external_x {
+                parse_effect_body_str_allow_external_x(line, vocab)
+            } else {
+                parse_effect_body_str(line, vocab)
+            };
+            match parsed {
                 Ok(effs) => out.spell_effects.extend(effs),
                 Err(errs) => out.errors.extend(errs),
             }
@@ -1209,7 +1222,85 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
         }
     }
 
+    if out.is_ok()
+        && out.keywords.iter().any(|k| k.kind == KeywordKind::Cleave)
+        && stripped_full.contains('[')
+        && stripped_full.contains(']')
+    {
+        let unbracketed_text = strip_cleave_bracket_spans(&stripped_full);
+        if !unbracketed_text.is_empty() {
+            let cleave_has_x = out.keywords.iter().any(|k| {
+                k.kind == KeywordKind::Cleave
+                    && matches!(
+                        &k.param,
+                        Some(crate::v2::ir::KeywordParam::Cost(costs)) if cost_has_variable_x(costs)
+                    )
+            });
+            let cleave_face = compile_face_v2_inner(
+                FaceInput {
+                    name: face.name,
+                    type_line: face.type_line,
+                    oracle_text: &unbracketed_text,
+                },
+                vocab,
+                cleave_has_x,
+            );
+            if cleave_face.is_ok() && !cleave_face.spell_effects.is_empty() {
+                out.cleave_unbracketed_effects = cleave_face.spell_effects;
+            }
+        }
+    }
+
     out
+}
+
+/// Remove the `Cleave ...` keyword line and every `[...]` bracketed span so the
+/// cleaved version of a spell can be compiled cleanly into lossless IR.
+fn strip_cleave_bracket_spans(text: &str) -> String {
+    let mut out_lines = Vec::new();
+    for raw_line in text.split('\n') {
+        let stripped = strip_reminder(raw_line);
+        let trimmed = stripped.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let low = trimmed.to_ascii_lowercase();
+        if low == "cleave" || low.starts_with("cleave ") || low.starts_with("cleave\u{2014}") {
+            continue;
+        }
+        let mut without_brackets = String::with_capacity(trimmed.len());
+        let mut depth = 0usize;
+        for ch in trimmed.chars() {
+            match ch {
+                '[' => depth += 1,
+                ']' => depth = depth.saturating_sub(1),
+                _ if depth == 0 => without_brackets.push(ch),
+                _ => {}
+            }
+        }
+        let mut normalized = String::with_capacity(without_brackets.len());
+        let mut prev_space = false;
+        for ch in without_brackets.chars() {
+            if ch.is_ascii_whitespace() {
+                if !normalized.is_empty() {
+                    prev_space = true;
+                }
+                continue;
+            }
+            if matches!(ch, '.' | ',' | ';' | ':' | '!' | '?') {
+                prev_space = false;
+            } else if prev_space {
+                normalized.push(' ');
+                prev_space = false;
+            }
+            normalized.push(ch);
+        }
+        let cleaned = normalized.trim();
+        if !cleaned.is_empty() {
+            out_lines.push(cleaned.to_string());
+        }
+    }
+    out_lines.join("\n")
 }
 
 fn cost_has_variable_x(costs: &[Cost]) -> bool {
@@ -3621,4 +3712,107 @@ fn is_subtype_preceded(before: &str, vocab: &Vocabulary) -> bool {
         || crate::vocab::lookup_supertype(&low).is_some()
         || crate::vocab::lookup_card_type(&low).is_some()
         || vocab.lookup_subtype(&low).is_some()
+}
+
+#[cfg(test)]
+mod cleave_ir_tests {
+    use super::*;
+
+    #[test]
+    fn all_twelve_cleave_cards_emit_lossless_unbracketed_effects() {
+        let vocab = Vocabulary::from_creature_members(&[
+            "Human".to_string(),
+            "Wolf".to_string(),
+            "Werewolf".to_string(),
+        ]);
+        let cards = [
+            (
+                "Alchemist's Gambit",
+                "Sorcery",
+                "Cleave {4}{U}{U}{R} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nTake an extra turn after this one. During that turn, damage can't be prevented. [At the beginning of that turn's end step, you lose the game.]\nExile Alchemist's Gambit.",
+            ),
+            (
+                "Alchemist's Retrieval",
+                "Instant",
+                "Cleave {1}{U} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nReturn target nonland permanent [you control] to its owner's hand.",
+            ),
+            (
+                "Dig Up",
+                "Sorcery",
+                "Cleave {1}{B}{B}{G} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nSearch your library for a [basic land] card, [reveal it,] put it into your hand, then shuffle.",
+            ),
+            (
+                "Dread Fugue",
+                "Sorcery",
+                "Cleave {2}{B} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nTarget player reveals their hand. You choose a nonland card from it [with mana value 2 or less]. That player discards that card.",
+            ),
+            (
+                "Fierce Retribution",
+                "Instant",
+                "Cleave {5}{W} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nDestroy target [attacking] creature.",
+            ),
+            (
+                "Inspired Idea",
+                "Sorcery",
+                "Cleave {3}{U}{U} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nDraw three cards. [Your maximum hand size is reduced by three for the rest of the game.]",
+            ),
+            (
+                "Lantern Flare",
+                "Instant",
+                "Cleave {X}{R}{W} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nLantern Flare deals X damage to target creature or planeswalker and you gain X life. [X is the number of creatures you control.]",
+            ),
+            (
+                "Lunar Rejection",
+                "Instant",
+                "Cleave {3}{U} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nReturn target [Wolf or Werewolf] creature to its owner's hand.\nDraw a card.",
+            ),
+            (
+                "Parasitic Grasp",
+                "Instant",
+                "Cleave {1}{B}{B} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nParasitic Grasp deals 3 damage to target [Human] creature. You gain 3 life.",
+            ),
+            (
+                "Path of Peril",
+                "Sorcery",
+                "Cleave {4}{W}{B} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nDestroy all creatures [with mana value 2 or less].",
+            ),
+            (
+                "Wash Away",
+                "Instant",
+                "Cleave {1}{U}{U} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nCounter target spell [that wasn't cast from its owner's hand].",
+            ),
+            (
+                "Winged Portent",
+                "Instant",
+                "Cleave {4}{G}{U} (You may cast this spell for its cleave cost. If you do, remove the words in square brackets.)\nDraw a card for each creature you control [with flying].",
+            ),
+        ];
+        for (name, type_line, oracle_text) in cards {
+            let compiled = compile_face_v2(
+                FaceInput {
+                    name,
+                    type_line,
+                    oracle_text,
+                },
+                &vocab,
+            );
+            assert!(
+                compiled.is_ok(),
+                "{name} failed to compile: {:?}",
+                compiled.errors
+            );
+            assert!(
+                !compiled.spell_effects.is_empty(),
+                "{name} had empty normal spell_effects"
+            );
+            assert!(
+                !compiled.cleave_unbracketed_effects.is_empty(),
+                "{name} had empty cleave_unbracketed_effects"
+            );
+            assert_ne!(
+                compiled.spell_effects, compiled.cleave_unbracketed_effects,
+                "{name} cleaved effects must differ from normal effects"
+            );
+        }
+    }
 }

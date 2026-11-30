@@ -40,7 +40,7 @@ use spellwake_engine::{
         ColorMask as EngineColorMask, CombatUntapGroup, Comparison, CounterSubjectRef,
         CreatureTypeSlot, DieRollMode, EffectManaYield, EnchantmentSubtype, ExecutableBody,
         Instruction, ObjectFilter as EngineObjectFilter, PermanentDefinition, PlaneswalkerSubtype,
-        PlayerStatExpr, Program, ProgramKind, ProtectionRecipients, RepeatLoopSpec,
+        PlayerRelation, PlayerStatExpr, Program, ProgramKind, ProtectionRecipients, RepeatLoopSpec,
         ResolvingPlayer, Supertype, TargetZone, TemporaryRuleKind, TriggeredAbility,
         ValueExpr as EngineValueExpr,
     },
@@ -48,13 +48,12 @@ use spellwake_engine::{
     toolbox::{
         AdjustLifeSpec, ApplyContinuousSpec, AttachOp, BindingId, ChoiceCategory,
         ConditionExpr as EngineConditionExpr, ControlOp, CounterOp, DealDamageSpec, DrawCardsSpec,
-        ExecValue, GraveyardSemantics, LibraryTopAction, MutateObjectSpec, MutatePlayerSpec,
-        ObjectCombatOp, ObjectMutation as EngineObjectMutation, ObjectQuery, ObjectStateMarkerOp,
-        OrientationOp, PlayerDesignationOp, PlayerKeywordAction,
+        ExecValue, GraveyardSemantics, ImmediateCastSpec, LibraryTopAction, MutateObjectSpec,
+        MutatePlayerSpec, ObjectCombatOp, ObjectMutation as EngineObjectMutation, ObjectQuery,
+        ObjectStateMarkerOp, OrientationOp, PlayerDesignationOp, PlayerKeywordAction,
         PlayerMutation as EnginePlayerMutation, PlayerSelector, PromptChoiceSpec, PromptDomain,
-        QuerySlice, QueryZone, SelectionConstraint, SideDeckKind, SideDeckOpKind, SideDeckOpSpec,
-        StackOpSpec, SubtypeChoiceKind, TapStateOp, TokenAttachOp, ZoneDest as EngineZoneDest,
-        ZoneOpSpec, ZoneSelection,
+        QuerySlice, QueryZone, SelectionConstraint, StackOpSpec, SubtypeChoiceKind, TapStateOp,
+        TokenAttachOp, ZoneDest as EngineZoneDest, ZoneOpSpec, ZoneSelection,
     },
 };
 use spellwake_oracle_compiler::{ast, v2::ir as v2};
@@ -106,7 +105,7 @@ pub(crate) fn lower_object_mutation(
             toughness,
             scale,
         } => {
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             if let Some(s) = scale {
                 effect::register_value_expr_player_targets(s, acc, ctx)?;
@@ -140,7 +139,7 @@ pub(crate) fn lower_object_mutation(
             add_types,
             keep_existing_types,
         } => {
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let keep_power = matches!(
                 power,
@@ -288,7 +287,7 @@ pub(crate) fn lower_object_mutation(
                 && kws[0].kind == v2::KeywordKind::Protection
                 && matches!(kws[0].param, Some(v2::KeywordParam::ChosenColor))
             {
-                let dur = atoms::lower_duration(duration)?;
+                let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
                 let recipients = lower_chosen_color_protection_recipients(subject, acc, ctx)?;
                 acc.push(Instruction::ApplyContinuous(Box::new(
                     ApplyContinuousSpec::chosen_color_protection(recipients, dur),
@@ -304,7 +303,7 @@ pub(crate) fn lower_object_mutation(
             {
                 return Ok(());
             }
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             if try_lower_player_keyword_grant(subject, kws, dur, acc, ctx)? {
                 return Ok(());
             }
@@ -325,7 +324,7 @@ pub(crate) fn lower_object_mutation(
             Ok(())
         }
         v2::ObjectMutation::RemoveKeywords(kws) => {
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             if kws.is_empty() {
                 return Err(LoweringError::Unsupported("v2:remove-keywords-empty"));
             }
@@ -347,7 +346,7 @@ pub(crate) fn lower_object_mutation(
             Ok(())
         }
         v2::ObjectMutation::RemoveAllAbilities => {
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(
@@ -382,7 +381,7 @@ pub(crate) fn lower_object_mutation(
             {
                 return Ok(());
             }
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let (granted, activated_restricted) = ctx
                 .with_granted_ability_ctx(true, |inner_ctx| {
@@ -451,6 +450,43 @@ pub(crate) fn lower_object_mutation(
             require_instant_duration(duration, "v2:put-counters-unexpected-duration")?;
             let engine_kind = atoms::lower_counter_kind(kind)?;
             if engine_kind.is_player_counter()
+                && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+                && let Some((permanent, opponents_only, tc)) =
+                    try_extract_permanent_or_player_target(subject, ctx)?
+            {
+                effect::register_value_expr_player_targets(count, acc, ctx)?;
+                let amount = value::lower_value_expr(count, ctx)?;
+                return emit_permanent_or_player_counter_branch(
+                    permanent,
+                    opponents_only,
+                    tc,
+                    acc,
+                    ctx,
+                    |slot, out| {
+                        out.push(Instruction::MutatePlayer(Box::new(
+                            MutatePlayerSpec::add_counter(
+                                PlayerSelector::Bound(slot),
+                                engine_kind,
+                                amount.clone(),
+                            ),
+                        )));
+                        Ok(())
+                    },
+                    |slot, out, c| {
+                        emit_object_mutation_selected(
+                            ObjectQuery::Bound(slot),
+                            ZoneSelection::All,
+                            EngineObjectMutation::Counters(CounterOp::Add {
+                                kind: engine_kind,
+                                amount: amount.clone(),
+                            }),
+                            out,
+                            c,
+                        )
+                    },
+                );
+            }
+            if engine_kind.is_player_counter()
                 && subject_is_player_counter_target(subject, true, acc, ctx)
             {
                 effect::register_value_expr_player_targets(count, acc, ctx)?;
@@ -489,8 +525,93 @@ pub(crate) fn lower_object_mutation(
                     ek.is_player_counter().then_some(ek)
                 }
             };
-            if (*all || explicit_player_kind.is_some())
-                && (matches!(kind, v2::CounterKind::Any) || explicit_player_kind.is_some())
+            if (matches!(kind, v2::CounterKind::Any) || explicit_player_kind.is_some())
+                && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+                && let Some((permanent, opponents_only, tc)) =
+                    try_extract_permanent_or_player_target(subject, ctx)?
+            {
+                let engine_kind = match kind {
+                    v2::CounterKind::Any => None,
+                    other => Some(atoms::lower_counter_kind(other)?),
+                };
+                let amount_opt = if *all {
+                    None
+                } else {
+                    Some(match count {
+                        Some(expr) => {
+                            effect::register_value_expr_player_targets(expr, acc, ctx)?;
+                            value::lower_value_expr(expr, ctx)?
+                        }
+                        None => EngineValueExpr::literal(1),
+                    })
+                };
+                let kinds: &[EngineCounterKind] = if let Some(ref ek) = explicit_player_kind {
+                    std::slice::from_ref(ek)
+                } else {
+                    &ALL_PLAYER_COUNTER_KINDS
+                };
+                return emit_permanent_or_player_counter_branch(
+                    permanent,
+                    opponents_only,
+                    tc,
+                    acc,
+                    ctx,
+                    |slot, out| {
+                        let mut p_sub = BodyAcc::new();
+                        for &ek in kinds {
+                            let current = EngineValueExpr::CounterCount {
+                                subject: CounterSubjectRef::PlayerCounter(
+                                    ResolvingPlayer::LoopPlayer,
+                                    ek,
+                                ),
+                                kind: Some(ek),
+                            };
+                            let pay_amt = if let Some(ref amt) = amount_opt {
+                                EngineValueExpr::Conditional {
+                                    left: Box::new(current.clone()),
+                                    comparison: Comparison::Less,
+                                    right: Box::new(amt.clone()),
+                                    then_value: Box::new(current),
+                                    else_value: Box::new(amt.clone()),
+                                }
+                            } else {
+                                current
+                            };
+                            p_sub.push(Instruction::MutatePlayer(Box::new(
+                                MutatePlayerSpec::pay_counter(
+                                    PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer),
+                                    ek,
+                                    pay_amt,
+                                ),
+                            )));
+                        }
+                        out.push(Instruction::ForEachPlayerQuery {
+                            selector: Box::new(PlayerSelector::Bound(slot)),
+                            bind_player: BindingId::LOOP_PLAYER,
+                            body: Box::new(p_sub.into_body()?),
+                        });
+                        Ok(())
+                    },
+                    |slot, out, c| {
+                        let obj_op = if let Some(ref amt) = amount_opt {
+                            CounterOp::Remove {
+                                kind: engine_kind,
+                                amount: amt.clone(),
+                            }
+                        } else {
+                            CounterOp::Clear { kind: engine_kind }
+                        };
+                        emit_object_mutation_selected(
+                            ObjectQuery::Bound(slot),
+                            ZoneSelection::All,
+                            EngineObjectMutation::Counters(obj_op),
+                            out,
+                            c,
+                        )
+                    },
+                );
+            }
+            if (matches!(kind, v2::CounterKind::Any) || explicit_player_kind.is_some())
                 && subject_is_player_counter_target(
                     subject,
                     explicit_player_kind.is_some(),
@@ -498,12 +619,12 @@ pub(crate) fn lower_object_mutation(
                     ctx,
                 )
             {
+                let kinds: &[EngineCounterKind] = if let Some(ref ek) = explicit_player_kind {
+                    std::slice::from_ref(ek)
+                } else {
+                    &ALL_PLAYER_COUNTER_KINDS
+                };
                 if *all {
-                    let kinds: &[EngineCounterKind] = if let Some(ref ek) = explicit_player_kind {
-                        std::slice::from_ref(ek)
-                    } else {
-                        &ALL_PLAYER_COUNTER_KINDS
-                    };
                     return emit_player_counter_op(subject, acc, ctx, |rp, out| {
                         for &ek in kinds {
                             let current = EngineValueExpr::CounterCount {
@@ -521,15 +642,15 @@ pub(crate) fn lower_object_mutation(
                         Ok(())
                     });
                 }
-                if let Some(ek) = explicit_player_kind {
-                    let amount = match count {
-                        Some(expr) => {
-                            effect::register_value_expr_player_targets(expr, acc, ctx)?;
-                            value::lower_value_expr(expr, ctx)?
-                        }
-                        None => EngineValueExpr::literal(1),
-                    };
-                    return emit_player_counter_op(subject, acc, ctx, |rp, out| {
+                let amount = match count {
+                    Some(expr) => {
+                        effect::register_value_expr_player_targets(expr, acc, ctx)?;
+                        value::lower_value_expr(expr, ctx)?
+                    }
+                    None => EngineValueExpr::literal(1),
+                };
+                return emit_player_counter_op(subject, acc, ctx, |rp, out| {
+                    for &ek in kinds {
                         let current = EngineValueExpr::CounterCount {
                             subject: CounterSubjectRef::PlayerCounter(rp, ek),
                             kind: Some(ek),
@@ -539,7 +660,7 @@ pub(crate) fn lower_object_mutation(
                             comparison: Comparison::Less,
                             right: Box::new(amount.clone()),
                             then_value: Box::new(current),
-                            else_value: Box::new(amount),
+                            else_value: Box::new(amount.clone()),
                         };
                         out.push(Instruction::MutatePlayer(Box::new(
                             MutatePlayerSpec::pay_counter(
@@ -548,9 +669,9 @@ pub(crate) fn lower_object_mutation(
                                 capped,
                             ),
                         )));
-                        Ok(())
-                    });
-                }
+                    }
+                    Ok(())
+                });
             }
             let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
             let engine_kind = match kind {
@@ -655,6 +776,58 @@ pub(crate) fn lower_object_mutation(
             };
             let explicit_player_kind = engine_kind.filter(|k| k.is_player_counter());
             if (engine_kind.is_none() || explicit_player_kind.is_some())
+                && (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+                && let Some((permanent, opponents_only, tc)) =
+                    try_extract_permanent_or_player_target(subject, ctx)?
+            {
+                let kinds: &[EngineCounterKind] = if let Some(ref ek) = explicit_player_kind {
+                    std::slice::from_ref(ek)
+                } else {
+                    &ALL_PLAYER_COUNTER_KINDS
+                };
+                return emit_permanent_or_player_counter_branch(
+                    permanent,
+                    opponents_only,
+                    tc,
+                    acc,
+                    ctx,
+                    |slot, out| {
+                        let mut p_sub = BodyAcc::new();
+                        for &ek in kinds {
+                            let current = EngineValueExpr::CounterCount {
+                                subject: CounterSubjectRef::PlayerCounter(
+                                    ResolvingPlayer::LoopPlayer,
+                                    ek,
+                                ),
+                                kind: Some(ek),
+                            };
+                            p_sub.push(Instruction::MutatePlayer(Box::new(
+                                MutatePlayerSpec::add_counter(
+                                    PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer),
+                                    ek,
+                                    current,
+                                ),
+                            )));
+                        }
+                        out.push(Instruction::ForEachPlayerQuery {
+                            selector: Box::new(PlayerSelector::Bound(slot)),
+                            bind_player: BindingId::LOOP_PLAYER,
+                            body: Box::new(p_sub.into_body()?),
+                        });
+                        Ok(())
+                    },
+                    |slot, out, c| {
+                        emit_object_mutation_selected(
+                            ObjectQuery::Bound(slot),
+                            ZoneSelection::All,
+                            EngineObjectMutation::Counters(CounterOp::Double { kind: engine_kind }),
+                            out,
+                            c,
+                        )
+                    },
+                );
+            }
+            if (engine_kind.is_none() || explicit_player_kind.is_some())
                 && subject_is_player_counter_target(
                     subject,
                     explicit_player_kind.is_some(),
@@ -697,7 +870,7 @@ pub(crate) fn lower_object_mutation(
             if !*power && !*toughness {
                 return Err(LoweringError::Unsupported("v2:double-stat-neither"));
             }
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::double_pt(query, *power, *toughness, dur),
@@ -705,7 +878,7 @@ pub(crate) fn lower_object_mutation(
             Ok(())
         }
         v2::ObjectMutation::BecomeCopy { source, exceptions } => {
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let receiver = lower_mutation_subject_query(subject, acc, ctx)?;
             let donor = lower_mutation_subject_query(source, acc, ctx)?;
             let exc = ctx.with_granted_ability_ctx(false, |inner_ctx| {
@@ -720,7 +893,7 @@ pub(crate) fn lower_object_mutation(
             colors,
             keep_existing_colors,
         } => {
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let color_set = atoms::lower_color_set(*colors);
             let op = if *keep_existing_colors {
@@ -744,7 +917,7 @@ pub(crate) fn lower_object_mutation(
             base_pt,
             keywords,
         } => {
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             lower_become_types(
                 query,
@@ -759,7 +932,7 @@ pub(crate) fn lower_object_mutation(
             )
         }
         v2::ObjectMutation::BecomeChosen(kind) => {
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let part = match kind {
                 v2::CharacteristicKind::Color => ResolvedPartSpec::ChosenColor { add: false },
@@ -881,7 +1054,7 @@ pub(crate) fn lower_object_mutation(
             Ok(())
         }
         v2::ObjectMutation::GainControl { controller } => {
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             if *controller == v2::PlayerRef::You && dur == ResolvedDuration::NoStatedDuration {
                 if matches!(
                     subject,
@@ -1105,6 +1278,9 @@ pub(crate) fn lower_object_mutation(
                         player: PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer),
                     }
                 }
+                other if atoms::is_player_subject(other) => AttachOp::ToPlayer {
+                    player: atoms::lower_subject_to_player_selector(other, acc, ctx)?,
+                },
                 other => AttachOp::ToObject {
                     host: Box::new(lower_mutation_subject_query(other, acc, ctx)?),
                     ability: None,
@@ -1133,7 +1309,7 @@ pub(crate) fn lower_object_mutation(
             lower_apply_rule_mutation(subject, rule, duration, acc, ctx)
         }
         v2::ObjectMutation::CantBeRegenerated => {
-            let dur = duration_default_eot(duration)?;
+            let dur = duration_default_eot(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(
@@ -1156,7 +1332,7 @@ pub(crate) fn lower_object_mutation(
             if *extra == 0 {
                 return Err(LoweringError::Unsupported("v2:can-block-additional-zero"));
             }
-            let dur = duration_default_eot(duration)?;
+            let dur = duration_default_eot(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let parts =
                 vec![
@@ -1188,7 +1364,7 @@ pub(crate) fn lower_object_mutation(
             if mask.is_empty() {
                 return Err(LoweringError::Unsupported("v2:retain-types-empty"));
             }
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let types_set = atoms::lower_card_type_set(*mask);
             acc.push(Instruction::ApplyContinuous(Box::new(
@@ -1206,7 +1382,7 @@ pub(crate) fn lower_object_mutation(
             Ok(())
         }
         v2::ObjectMutation::MustBlockThisTurn(blocker_target) => {
-            let dur = duration_default_eot(duration)?;
+            let dur = duration_default_eot(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let part = match blocker_target {
                 None => ResolvedPartSpec::BlockingRestriction(
@@ -1242,7 +1418,7 @@ pub(crate) fn lower_object_mutation(
             if subtypes.is_empty() {
                 return Err(LoweringError::Unsupported("v2:remove-subtypes-empty"));
             }
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let mut creature_subs: BTreeSet<CreatureTypeId> = BTreeSet::new();
             let mut land_subs: BTreeSet<LandType> = BTreeSet::new();
@@ -1318,9 +1494,11 @@ pub(crate) fn lower_object_mutation(
         v2::ObjectMutation::ModifyBasePTFromModalChoice => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-modify-base-pt-from-modal-choice",
         )),
-        v2::ObjectMutation::PutSticker { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:object-mutation-put-sticker",
-        )),
+        v2::ObjectMutation::PutSticker { kind, .. } => {
+            require_instant_duration(duration, "v2:put-sticker-unexpected-duration")?;
+            let _ = (subject, kind, acc, ctx);
+            Err(LoweringError::Unsupported("v2:state-action-put-sticker"))
+        }
         v2::ObjectMutation::DistributeStickers { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:object-mutation-distribute-stickers",
         )),
@@ -1520,13 +1698,29 @@ fn lower_player_mutation_inner(
             Ok(())
         }
         v2::PlayerMutation::ManaRule(rule) => {
-            if player == v2::PlayerRef::You
-                && let Some(Instruction::MutatePlayer(spec)) = acc.instructions.last_mut()
-                && spec.players == PlayerSelector::Resolving(ResolvingPlayer::Controller)
-                && let EnginePlayerMutation::AddMana(yield_kind) = &mut spec.op
-                && let Some(ManaOutputRestriction::Fixed(restriction)) =
-                    cost::try_lower_mana_spend_rule(rule, ctx)
-                && try_apply_mana_restriction_to_yield(yield_kind, restriction)
+            if let v2::ManaRuleKind::KeepColorAcrossSteps(mask) = rule {
+                let players = match player {
+                    v2::PlayerRef::You => PlayerRelation::Controller,
+                    v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent => {
+                        PlayerRelation::Opponent
+                    }
+                    v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => {
+                        PlayerRelation::AnyParticipant
+                    }
+                    _ => return Err(LoweringError::Unsupported("v2:player-mutation-mana-rule")),
+                };
+                let _ = (mask, players);
+                return Err(LoweringError::Unsupported("v2:player-mutation-mana-rule"));
+            }
+            let restriction = match rule {
+                v2::ManaRuleKind::SpendOnlyColorOnX(_) => None,
+                other => match cost::try_lower_mana_spend_rule(other, ctx) {
+                    Some(ManaOutputRestriction::Fixed(r)) => Some(r),
+                    _ => None,
+                },
+            };
+            if let Some(restriction) = restriction
+                && try_apply_mana_restriction_to_instructions(&mut acc.instructions, &restriction)
             {
                 return Ok(());
             }
@@ -1661,7 +1855,7 @@ fn lower_player_mutation_inner(
             if *extra == 0 {
                 return Err(LoweringError::Unsupported("v2:additional-land-play-zero"));
             }
-            let dur = duration_default_eot(duration)?;
+            let dur = duration_default_eot(duration, ctx)?;
             let rp = atoms::lower_resolving_player(player, acc, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
@@ -1785,9 +1979,16 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::XMaxBound(_) => {
             Err(LoweringError::Unsupported("v2:player-mutation-x-max-bound"))
         }
-        v2::PlayerMutation::OpenAttractions(_) => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-open-attractions",
-        )),
+        v2::PlayerMutation::OpenAttractions(count) => {
+            require_instant_duration(duration, "v2:open-attraction-duration")?;
+            effect::register_value_expr_player_targets(count, acc, ctx)?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let amount = value::lower_value_expr(count, ctx)?;
+            let _ = (ps, amount);
+            Err(LoweringError::Unsupported(
+                "v2:player-action-open-attraction",
+            ))
+        }
         v2::PlayerMutation::ReduceSpeed { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-reduce-speed",
         )),
@@ -1803,9 +2004,41 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::RollDieAndStore { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-roll-die-and-store",
         )),
-        v2::PlayerMutation::ChooseFromNamedOptions { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:player-mutation-choose-from-named-options",
-        )),
+        v2::PlayerMutation::ChooseFromNamedOptions {
+            options,
+            secret,
+            unique_not_chosen,
+        } => {
+            require_instant_duration(duration, "v2:choose-named-options-duration")?;
+            if *secret
+                || *unique_not_chosen
+                || options.is_empty()
+                || options.len() > usize::from(u8::MAX)
+            {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:player-mutation-choose-from-named-options",
+                ));
+            }
+            let chooser = atoms::lower_player_ref(player, acc, ctx)?;
+            let bind_to = ctx.alloc_binding()?;
+            ctx.entry_choice_labels = options.clone();
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser,
+                domain: PromptDomain::Options {
+                    labels: options.clone(),
+                    min: 1,
+                    max: 1,
+                    allow_repeat: false,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(())
+        }
         v2::PlayerMutation::GuessCardNameOnDraft { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:player-mutation-guess-card-name-on-draft",
         )),
@@ -1925,6 +2158,21 @@ pub(crate) fn lower_grant_play_permission(
 ) -> LowerResult<()> {
     let ps = atoms::lower_player_ref(player, acc, ctx)?;
     let query = lower_grant_play_subject_query(subject, acc, ctx)?;
+    if *duration == v2::Duration::Instant && !any_color {
+        acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
+            ImmediateCastSpec {
+                query,
+                caster: ps,
+                optional: false,
+                without_paying_mana_cost: free,
+                allow_lands: !cast_only,
+                extra_mana_cost: None,
+                pay_life_equal_to_mv: false,
+                exile_if_would_go_to_graveyard: false,
+            },
+        ))));
+        return Ok(());
+    }
     let impulse = atoms::lower_impulse_duration(duration)?;
     acc.push(Instruction::ApplyContinuous(Box::new(
         ApplyContinuousSpec::impulse_play_permission(
@@ -2108,10 +2356,7 @@ fn try_lower_player_keyword_grant(
             )));
             Ok(true)
         }
-        v2::SubjectRef::Player(_) | v2::SubjectRef::TargetPlayer { .. } => {
-            let Some(players) = lower_player_grant_subject_part(subject, acc, ctx)? else {
-                return Ok(false);
-            };
+        subj if atoms::is_player_subject(subj) => {
             let mut kw_set = BTreeSet::new();
             for kw in kws {
                 for engine_kw in atoms::lower_keyword_abilities(kw, ctx)? {
@@ -2121,37 +2366,37 @@ fn try_lower_player_keyword_grant(
                     kw_set.insert(engine_kw);
                 }
             }
-            acc.push(Instruction::ApplyContinuous(Box::new(
+            if let Some(players) = lower_player_grant_subject_part(subj, acc, ctx)? {
+                acc.push(Instruction::ApplyContinuous(Box::new(
+                    ApplyContinuousSpec::temporary_rule(
+                        TemporaryRuleKind::PlayerGrantKeyword {
+                            players,
+                            keywords: kw_set,
+                        },
+                        dur,
+                    ),
+                )));
+                return Ok(true);
+            }
+            let selector = atoms::lower_subject_to_player_selector(subj, acc, ctx)?;
+            let mut sub_acc = BodyAcc::new();
+            sub_acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::PlayerGrantKeyword {
-                        players,
+                        players: AffectedPlayers::One(ResolvingPlayer::LoopPlayer),
                         keywords: kw_set,
                     },
                     dur,
                 ),
             )));
+            acc.push(Instruction::ForEachPlayerQuery {
+                selector: Box::new(selector),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(sub_acc.into_body()?),
+            });
             Ok(true)
         }
-        v2::SubjectRef::Compound(parts)
-            if parts.iter().any(|p| {
-                matches!(
-                    p,
-                    v2::SubjectRef::Player(_) | v2::SubjectRef::TargetPlayer { .. }
-                )
-            }) =>
-        {
-            let mut player_parts = Vec::new();
-            let mut obj_parts = Vec::new();
-            for part in parts {
-                if matches!(
-                    part,
-                    v2::SubjectRef::Player(_) | v2::SubjectRef::TargetPlayer { .. }
-                ) {
-                    player_parts.push(part);
-                } else {
-                    obj_parts.push(part.clone());
-                }
-            }
+        v2::SubjectRef::Compound(parts) if parts.iter().any(atoms::is_player_subject) => {
             let mut player_kws = BTreeSet::new();
             for kw in kws {
                 if let Ok(lowered) = atoms::lower_keyword_abilities(kw, ctx) {
@@ -2164,6 +2409,62 @@ fn try_lower_player_keyword_grant(
             }
             if player_kws.is_empty() {
                 return Err(LoweringError::Unsupported("v2:subject:player-as-object"));
+            }
+            if (!acc.target_set || matches!(acc.target, BodyTarget::MultiTarget(_)))
+                && let Some((permanent, opponents_only, tc)) =
+                    try_extract_permanent_or_player_target(subject, ctx)?
+            {
+                let granted = lower_granted_keywords_preserving_ctx(kws, ctx)?;
+                let mut resolved_parts = Vec::new();
+                append_granted_keyword_parts(&mut resolved_parts, granted);
+                if resolved_parts.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:grant-keywords-empty"));
+                }
+                emit_permanent_or_player_counter_branch(
+                    permanent,
+                    opponents_only,
+                    tc,
+                    acc,
+                    ctx,
+                    |slot, out| {
+                        let mut p_sub = BodyAcc::new();
+                        p_sub.push(Instruction::ApplyContinuous(Box::new(
+                            ApplyContinuousSpec::temporary_rule(
+                                TemporaryRuleKind::PlayerGrantKeyword {
+                                    players: AffectedPlayers::One(ResolvingPlayer::LoopPlayer),
+                                    keywords: player_kws.clone(),
+                                },
+                                dur,
+                            ),
+                        )));
+                        out.push(Instruction::ForEachPlayerQuery {
+                            selector: Box::new(PlayerSelector::Bound(slot)),
+                            bind_player: BindingId::LOOP_PLAYER,
+                            body: Box::new(p_sub.into_body()?),
+                        });
+                        Ok(())
+                    },
+                    |slot, out, _| {
+                        out.push(Instruction::ApplyContinuous(Box::new(
+                            ApplyContinuousSpec::resolved_parts(
+                                ObjectQuery::Bound(slot),
+                                ResolvedPartsSpec(resolved_parts.clone()),
+                                dur,
+                            ),
+                        )));
+                        Ok(())
+                    },
+                )?;
+                return Ok(true);
+            }
+            let mut player_parts = Vec::new();
+            let mut obj_parts = Vec::new();
+            for part in parts {
+                if atoms::is_player_subject(part) {
+                    player_parts.push(part);
+                } else {
+                    obj_parts.push(part.clone());
+                }
             }
             if !obj_parts.is_empty() {
                 let obj_subj = if obj_parts.len() == 1 {
@@ -2197,6 +2498,23 @@ fn try_lower_player_keyword_grant(
                             dur,
                         ),
                     )));
+                } else {
+                    let selector = atoms::lower_subject_to_player_selector(p_part, acc, ctx)?;
+                    let mut p_sub = BodyAcc::new();
+                    p_sub.push(Instruction::ApplyContinuous(Box::new(
+                        ApplyContinuousSpec::temporary_rule(
+                            TemporaryRuleKind::PlayerGrantKeyword {
+                                players: AffectedPlayers::One(ResolvingPlayer::LoopPlayer),
+                                keywords: player_kws.clone(),
+                            },
+                            dur,
+                        ),
+                    )));
+                    acc.push(Instruction::ForEachPlayerQuery {
+                        selector: Box::new(selector),
+                        bind_player: BindingId::LOOP_PLAYER,
+                        body: Box::new(p_sub.into_body()?),
+                    });
                 }
             }
             Ok(true)
@@ -2425,7 +2743,7 @@ fn lower_apply_rule_mutation(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    let dur = duration_default_eot(duration)?;
+    let dur = duration_default_eot(duration, ctx)?;
     let query = lower_mutation_subject_query(subject, acc, ctx)?;
 
     let parts: Vec<ResolvedPartSpec> = match rule {
@@ -2916,7 +3234,7 @@ fn lower_object_state_action(
                     ctx,
                 );
             }
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let change = AbilityChange {
                 doesnt_untap: true,
@@ -2932,7 +3250,7 @@ fn lower_object_state_action(
             Ok(())
         }
         v2::ObjectStateAction::MustAttackEachCombat => {
-            let dur = duration_default_eot(duration)?;
+            let dur = duration_default_eot(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(
@@ -2978,7 +3296,7 @@ fn lower_object_state_action(
             Ok(())
         }
         v2::ObjectStateAction::AssignsNoCombatDamage => {
-            let dur = duration_default_eot(duration)?;
+            let dur = duration_default_eot(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(
@@ -2992,7 +3310,7 @@ fn lower_object_state_action(
             Ok(())
         }
         v2::ObjectStateAction::SwitchPowerAndToughness => {
-            let dur = duration_default_eot(duration)?;
+            let dur = duration_default_eot(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(
@@ -3046,7 +3364,7 @@ fn lower_object_state_action(
                 v2::Duration::Instant | v2::Duration::UntilYourNextTurn => {
                     ResolvedDuration::UntilControllerNextTurn
                 }
-                other => atoms::lower_duration(other)?,
+                other => atoms::lower_duration_with_ctx(other, ctx)?,
             };
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let parts = ResolvedPartsSpec(vec![
@@ -3078,7 +3396,7 @@ fn lower_object_state_action(
             )
         }
         v2::ObjectStateAction::NoLongerSnow => {
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let part = ResolvedPartSpec::Type(TypeChangeSpec {
                 land_subtypes: SubtypeOperation::Keep,
@@ -3096,7 +3414,7 @@ fn lower_object_state_action(
             Ok(())
         }
         v2::ObjectStateAction::BecomeSnow => {
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let part = ResolvedPartSpec::Type(TypeChangeSpec {
                 land_subtypes: SubtypeOperation::Keep,
@@ -3114,7 +3432,7 @@ fn lower_object_state_action(
             Ok(())
         }
         v2::ObjectStateAction::RemoveFromEquipmentType => {
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             let part = ResolvedPartSpec::TypeWithSubtypes {
                 base: TypeChangeSpec {
@@ -3586,19 +3904,11 @@ fn lower_player_action(
             )));
             Ok(())
         }
-        v2::PlayerActionKind::OpenAttraction => {
-            require_instant_duration(duration, "v2:open-attraction-duration")?;
-            let ps = atoms::lower_player_ref(player, acc, ctx)?;
-            acc.push(Instruction::SideDeckOp(Box::new(SideDeckOpSpec {
-                owner: Some(ps),
-                kind: SideDeckKind::Attraction,
-                op: SideDeckOpKind::AdvanceTop,
-                bind_succeeded: None,
-            })));
-            Ok(())
-        }
+        v2::PlayerActionKind::OpenAttraction => Err(LoweringError::Unsupported(
+            "v2:player-action-open-attraction",
+        )),
         v2::PlayerActionKind::NoMaxHandSize => {
-            let dur = atoms::lower_duration(duration)?;
+            let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
             let draw_rule = match player {
                 v2::PlayerRef::You => StaticDrawRule::NoMaximumHandSize,
                 v2::PlayerRef::EachPlayer => StaticDrawRule::AllPlayersNoMaximumHandSize,
@@ -3620,7 +3930,10 @@ fn lower_player_action(
             )));
             Ok(())
         }
-        v2::PlayerActionKind::Forage => Err(LoweringError::Unsupported("v2:player-action-forage")),
+        v2::PlayerActionKind::Forage => {
+            require_instant_duration(duration, "v2:forage-duration")?;
+            lower_inline_pay_cost(player, &v2::Cost::Forage, acc, ctx)
+        }
         v2::PlayerActionKind::Learn => {
             require_instant_duration(duration, "v2:learn-duration")?;
             let ps = atoms::lower_player_ref(player, acc, ctx)?;
@@ -3629,9 +3942,26 @@ fn lower_player_action(
             )));
             Ok(())
         }
-        v2::PlayerActionKind::KeepManaAcrossSteps => Err(LoweringError::Unsupported(
-            "v2:player-action-keep-mana-across-steps",
-        )),
+        v2::PlayerActionKind::KeepManaAcrossSteps => {
+            let players = match player {
+                v2::PlayerRef::You => PlayerRelation::Controller,
+                v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent => {
+                    PlayerRelation::Opponent
+                }
+                v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => {
+                    PlayerRelation::AnyParticipant
+                }
+                _ => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:player-action-keep-mana-across-steps",
+                    ));
+                }
+            };
+            let _ = players;
+            Err(LoweringError::Unsupported(
+                "v2:player-action-keep-mana-across-steps",
+            ))
+        }
         v2::PlayerActionKind::RepeatProcessOnce => Err(LoweringError::Unsupported(
             "v2:player-action-repeat-process-once",
         )),
@@ -4650,8 +4980,236 @@ fn lower_inline_pay_cost(
                 ctx,
             )
         }
+        v2::Cost::PayAnyAmountMana => {
+            let payer_rp = atoms::lower_resolving_player(player, acc, ctx)?;
+            let ps = PlayerSelector::Resolving(payer_rp);
+            let slot = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::Number {
+                    min: Box::new(EngineValueExpr::literal(0)),
+                    max: Box::new(EngineValueExpr::literal(20)),
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: slot,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            let ok = ctx.alloc_binding()?;
+            let bind_false_idx = acc.instructions.len();
+            acc.push(Instruction::BindEnv {
+                binding: ok,
+                value: Box::new(ExecValue::Bool(false)),
+            });
+            let prompt_idx = bind_false_idx + 1;
+            acc.push(Instruction::PromptChoice(Box::new(
+                PromptChoiceSpec::offer_dynamic_mana_payment(
+                    payer_rp,
+                    ManaCost::free(),
+                    EngineValueExpr::BoundInt(slot),
+                    prompt_idx + 1,
+                    prompt_idx + 2,
+                ),
+            )));
+            acc.push(Instruction::BindEnv {
+                binding: ok,
+                value: Box::new(ExecValue::Bool(true)),
+            });
+            ctx.last_succeeded_binding = Some(ok);
+            Ok(())
+        }
+        v2::Cost::PayObjectManaCost {
+            subject,
+            reduction: None,
+        } => {
+            let payer_rp = atoms::lower_resolving_player(player, acc, ctx)?;
+            let obj_query = lower_mutation_subject_query(subject, acc, ctx)?;
+            let ok = ctx.alloc_binding()?;
+            let bind_false_idx = acc.instructions.len();
+            acc.push(Instruction::BindEnv {
+                binding: ok,
+                value: Box::new(ExecValue::Bool(false)),
+            });
+            let _ = (bind_false_idx, payer_rp, obj_query, ok);
+            Err(LoweringError::Unsupported("v2:player-pay-cost-from-object"))
+        }
+        v2::Cost::DiscardSelf => {
+            let ok = ctx.alloc_binding()?;
+            let moved = ctx.alloc_binding()?;
+            let mut spec = ZoneOpSpec::move_all(
+                ObjectQuery::Source,
+                EngineZoneDest::Graveyard {
+                    semantics: GraveyardSemantics::Discard,
+                },
+            );
+            spec.bind_moved = Some(moved);
+            spec.bind_succeeded = Some(ok);
+            acc.push(Instruction::ZoneOp(Box::new(spec)));
+            ctx.last_moved_binding = Some(moved);
+            ctx.last_succeeded_binding = Some(ok);
+            Ok(())
+        }
+        v2::Cost::HavePlayerGainLife {
+            player: gain_player,
+            amount,
+        } => {
+            effect::register_value_expr_player_targets(amount, acc, ctx)?;
+            let ps = atoms::lower_player_ref(*gain_player, acc, ctx)?;
+            let amt = value::lower_value_expr(amount, ctx)?;
+            acc.push(Instruction::AdjustLife(Box::new(AdjustLifeSpec::gain(
+                ps, amt,
+            ))));
+            Ok(())
+        }
+        v2::Cost::Forage => {
+            let exile_gy = v2::Cost::Exile {
+                count: v2::ValueExpr::Const(3),
+                filter: v2::ObjectFilter {
+                    any_card: true,
+                    ..Default::default()
+                },
+                from: vec![v2::ZoneRef {
+                    zone: v2::ZoneKind::Graveyard,
+                    owner: v2::ZoneOwner::You,
+                }],
+            };
+            let sac_food = v2::Cost::Sacrifice {
+                count: v2::ValueExpr::Const(1),
+                filter: v2::ObjectFilter {
+                    subtypes: vec!["Food".to_string()],
+                    ..Default::default()
+                },
+            };
+            let or_cost = v2::Cost::Or(Box::new(exile_gy), Box::new(sac_food));
+            lower_inline_pay_cost(player, &or_cost, acc, ctx)
+        }
+        v2::Cost::BeholdCount { count, filter } => {
+            effect::register_value_expr_player_targets(count, acc, ctx)?;
+            effect::register_filter_player_targets(filter, acc, ctx)?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let amt = value::lower_value_expr(count, ctx)?;
+            let ef = filter::lower_object_filter(filter, ctx)?;
+            let single = Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+                ps,
+                EnginePlayerMutation::Behold {
+                    filter: Box::new(ef),
+                    optional: false,
+                },
+            )));
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                amt,
+                ExecutableBody::new(BodyTarget::None, vec![single]),
+            ))));
+            Ok(())
+        }
+        v2::Cost::RemoveEitherCounter {
+            kind1,
+            kind2,
+            subject,
+        } => {
+            let c1 = v2::Cost::RemoveCounters {
+                kind: kind1.clone(),
+                count: v2::ValueExpr::Const(1),
+                subject: subject.clone(),
+            };
+            let c2 = v2::Cost::RemoveCounters {
+                kind: kind2.clone(),
+                count: v2::ValueExpr::Const(1),
+                subject: subject.clone(),
+            };
+            let or_cost = v2::Cost::Or(Box::new(c1), Box::new(c2));
+            lower_inline_pay_cost(player, &or_cost, acc, ctx)
+        }
+        v2::Cost::PayCostAnyNumberOfTimes(inner) => {
+            lower_inline_pay_cost_repeated(player, inner, 256, acc, ctx)
+        }
+        v2::Cost::PayCostUpToTimes { cost: inner, max } => {
+            lower_inline_pay_cost_repeated(player, inner, u16::from(*max), acc, ctx)
+        }
+        v2::Cost::ChooseColorFrom(mask) => {
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::Color {
+                    allowed: atoms::lower_color_mask(*mask),
+                },
+                category: ChoiceCategory::Generic,
+                bind_to,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(())
+        }
+        v2::Cost::UnattachEquipment => {
+            let equip_flt = v2::ObjectFilter {
+                subtypes: vec!["Equipment".to_string()],
+                predicates: vec![v2::FilterPredicate::AttachedTo(Box::new(
+                    v2::SubjectRef::SelfObject,
+                ))],
+                ..Default::default()
+            };
+            let ef = filter::lower_object_filter(&equip_flt, ctx)?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            emit_object_mutation_selected(
+                ObjectQuery::zone(QueryZone::Battlefield, ef),
+                ZoneSelection::Prompt {
+                    chooser: ps,
+                    min: Box::new(EngineValueExpr::literal(1)),
+                    max: Box::new(EngineValueExpr::literal(1)),
+                    constraint: None,
+                    category: ChoiceCategory::Generic,
+                    hidden: false,
+                },
+                EngineObjectMutation::Attach(AttachOp::Unattach),
+                acc,
+                ctx,
+            )
+        }
         _ => Err(LoweringError::Unsupported("v2:player-pay-cost-unsupported")),
     }
+}
+
+fn lower_inline_pay_cost_repeated(
+    player: v2::PlayerRef,
+    inner: &v2::Cost,
+    max_iterations: u16,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let ps = atoms::lower_player_ref(player, acc, ctx)?;
+    let prev_ok = ctx.last_succeeded_binding;
+    let prev_moved = ctx.last_moved_binding;
+    let prev_unchosen = ctx.last_unchosen_binding;
+    let mut sub_acc = BodyAcc::new();
+    sub_acc.target = acc.target.clone();
+    sub_acc.target_set = acc.target_set;
+    let res = lower_inline_pay_cost(player, inner, &mut sub_acc, ctx);
+    let sub_ok = ctx.last_succeeded_binding;
+    ctx.last_succeeded_binding = prev_ok;
+    ctx.last_moved_binding = prev_moved;
+    ctx.last_unchosen_binding = prev_unchosen;
+    res?;
+    if sub_acc.target != acc.target || sub_acc.target_set != acc.target_set {
+        return Err(LoweringError::Unsupported("v2:player-pay-cost-unsupported"));
+    }
+    let iter_ok = (sub_ok != prev_ok).then_some(sub_ok).flatten();
+    let body = ExecutableBody::new(BodyTarget::None, sub_acc.instructions);
+    acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+        body,
+        count: None,
+        continue_if: iter_ok.map(EngineConditionExpr::BoundBool),
+        check_before_first: false,
+        optional_repeat_by: Some(ps),
+        reset_continue_slot: iter_ok,
+        max_iterations,
+        completed_iterations: 0,
+    })));
+    Ok(())
 }
 
 fn emit_object_mutation(
@@ -4825,7 +5383,7 @@ fn subject_is_player_counter_target(
                 || matches!(acc.target, BodyTarget::Player { .. });
             has_player_context && !ctx.has_object_target && ctx.last_moved_binding.is_none()
         }
-        v2::SubjectRef::Player(_) | v2::SubjectRef::TargetPlayer { .. } => true,
+        other if atoms::is_player_subject(other) => true,
         _ => false,
     }
 }
@@ -4885,8 +5443,167 @@ fn emit_player_counter_op(
             ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
             emit(ResolvingPlayer::TargetPlayer, acc)
         }
+        other if atoms::is_player_subject(other) => {
+            let selector = atoms::lower_subject_to_player_selector(other, acc, ctx)?;
+            let mut sub_acc = BodyAcc::new();
+            let prev = ctx.in_loop_player;
+            ctx.in_loop_player = true;
+            let res = emit(ResolvingPlayer::LoopPlayer, &mut sub_acc);
+            ctx.in_loop_player = prev;
+            res?;
+            let sub_body = sub_acc.into_body()?;
+            acc.push(Instruction::ForEachPlayerQuery {
+                selector: Box::new(selector),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(sub_body),
+            });
+            Ok(())
+        }
         _ => Err(LoweringError::Unsupported("v2:subject:player-as-object")),
     }
+}
+
+fn try_extract_permanent_or_player_target(
+    subject: &v2::SubjectRef,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<(EngineObjectFilter, bool, v2::TargetCount)>> {
+    let v2::SubjectRef::Compound(parts) = subject else {
+        return Ok(None);
+    };
+    let mut obj_parts = Vec::new();
+    let mut player_part: Option<(bool, v2::TargetCount)> = None;
+    for part in parts {
+        match part {
+            v2::SubjectRef::TargetObject { .. } => obj_parts.push(part.clone()),
+            v2::SubjectRef::TargetPlayer {
+                opponent_only,
+                count,
+            } => {
+                if player_part.is_some() {
+                    return Ok(None);
+                }
+                player_part = Some((*opponent_only, *count));
+            }
+            v2::SubjectRef::Player(v2::PlayerRef::TargetPlayer) => {
+                if player_part.is_some() {
+                    return Ok(None);
+                }
+                player_part = Some((false, v2::TargetCount::Exact(1)));
+            }
+            v2::SubjectRef::Player(v2::PlayerRef::TargetOpponent) => {
+                if player_part.is_some() {
+                    return Ok(None);
+                }
+                player_part = Some((true, v2::TargetCount::Exact(1)));
+            }
+            _ => return Ok(None),
+        }
+    }
+    let Some((opponents_only, player_count)) = player_part else {
+        return Ok(None);
+    };
+    if obj_parts.is_empty() {
+        return Ok(None);
+    }
+    let obj_subj = if obj_parts.len() == 1 {
+        obj_parts.remove(0)
+    } else {
+        v2::SubjectRef::Compound(obj_parts)
+    };
+    let (bt, obj_count) = atoms::lower_subject_to_target(&obj_subj, ctx)?;
+    let BodyTarget::Object {
+        zone: TargetZone::Battlefield,
+        filter,
+    } = bt
+    else {
+        return Ok(None);
+    };
+    let count = if !matches!(obj_count, v2::TargetCount::Exact(1)) {
+        obj_count
+    } else {
+        player_count
+    };
+    Ok(Some((filter, opponents_only, count)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_permanent_or_player_counter_branch(
+    permanent: EngineObjectFilter,
+    opponents_only: bool,
+    tc: v2::TargetCount,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+    emit_player: impl FnOnce(BindingId, &mut BodyAcc) -> LowerResult<()>,
+    emit_object: impl FnOnce(BindingId, &mut BodyAcc, &mut LowerCtx<'_>) -> LowerResult<()>,
+) -> LowerResult<()> {
+    let _ = (
+        permanent,
+        opponents_only,
+        tc,
+        acc,
+        ctx,
+        emit_player,
+        emit_object,
+    );
+    Err(LoweringError::Unsupported("v2:target:permanent-or-player"))
+}
+
+fn try_apply_mana_restriction_to_instructions(
+    instructions: &mut [Instruction],
+    restriction: &ManaRestriction,
+) -> bool {
+    let mut applied = false;
+    for ins in instructions.iter_mut().rev() {
+        match ins {
+            Instruction::MutatePlayer(spec) => {
+                if let EnginePlayerMutation::AddMana(yield_kind) = &mut spec.op
+                    && try_apply_mana_restriction_to_yield(yield_kind, restriction.clone())
+                {
+                    applied = true;
+                    continue;
+                }
+                if applied {
+                    break;
+                }
+            }
+            Instruction::RepeatLoop(spec) => {
+                if try_apply_mana_restriction_to_instructions(
+                    &mut spec.body.instructions,
+                    restriction,
+                ) {
+                    applied = true;
+                    break;
+                }
+            }
+            Instruction::PromptChoice(spec) => {
+                let mut branch_applied = false;
+                for branch in &mut spec.option_branches {
+                    if try_apply_mana_restriction_to_instructions(
+                        &mut branch.instructions,
+                        restriction,
+                    ) {
+                        branch_applied = true;
+                    }
+                }
+                if branch_applied {
+                    applied = true;
+                    break;
+                }
+            }
+            Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
+                if try_apply_mana_restriction_to_instructions(&mut body.instructions, restriction) {
+                    applied = true;
+                    break;
+                }
+            }
+            _ => {
+                if applied {
+                    break;
+                }
+            }
+        }
+    }
+    applied
 }
 
 fn is_plain_permanents_you_control_filter(flt: &v2::ObjectFilter) -> bool {
@@ -5804,10 +6521,13 @@ fn require_instant_duration(duration: &v2::Duration, code: &'static str) -> Lowe
     }
 }
 
-fn duration_default_eot(duration: &v2::Duration) -> LowerResult<ResolvedDuration> {
+fn duration_default_eot(
+    duration: &v2::Duration,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ResolvedDuration> {
     match duration {
         v2::Duration::Instant => Ok(ResolvedDuration::UntilEndOfTurn),
-        other => atoms::lower_duration(other),
+        other => atoms::lower_duration_with_ctx(other, ctx),
     }
 }
 

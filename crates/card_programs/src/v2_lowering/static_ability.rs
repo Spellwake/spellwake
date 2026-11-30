@@ -6126,6 +6126,7 @@ fn lower_grant_ability_into_program(
                     spell_effects: Vec::new(),
                     statics: vec![inner_st],
                     replacements: Vec::new(),
+                    cleave_unbracketed_effects: Vec::new(),
                     errors: Vec::new(),
                 };
                 lower_granted_face_into_selector(refined_sel, &sub_face, condition, program, ctx)?;
@@ -6142,6 +6143,7 @@ fn lower_grant_ability_into_program(
                     spell_effects: Vec::new(),
                     statics: remaining_statics,
                     replacements: Vec::new(),
+                    cleave_unbracketed_effects: Vec::new(),
                     errors: Vec::new(),
                 };
                 lower_granted_face_into_selector(

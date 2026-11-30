@@ -958,6 +958,10 @@ impl EffectWindow {
                     mutated = selected;
                     succeeded = true;
                 }
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.last_action_count = Some(total);
+                    cur.results.last_action_succeeded = succeeded;
+                }
             }
             ObjectMutation::Counters(CounterOp::Double { kind }) => {
                 for id in selected {
@@ -1298,7 +1302,9 @@ impl EffectWindow {
             }
             if !matches!(
                 spec.op,
-                ObjectMutation::Counters(CounterOp::Remove { .. } | CounterOp::Move { .. })
+                ObjectMutation::Counters(
+                    CounterOp::Remove { .. } | CounterOp::Clear { .. } | CounterOp::Move { .. }
+                )
             ) {
                 cur.results.last_action_succeeded = succeeded;
                 cur.results.last_action_count = Some(RulesInteger::from_usize(mutated.len()));
