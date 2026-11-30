@@ -19,6 +19,7 @@ fn is_supported_inline_player_selector(sel: &crate::toolbox::PlayerSelector) -> 
         sel,
         crate::toolbox::PlayerSelector::Resolving(_)
             | crate::toolbox::PlayerSelector::Fixed(_)
+            | crate::toolbox::PlayerSelector::Bound(_)
             | crate::toolbox::PlayerSelector::Group(
                 AffectedPlayers::One(_)
                     | AffectedPlayers::EachPlayer
@@ -107,6 +108,53 @@ fn is_supported_inline_condition(cond: &crate::toolbox::ConditionExpr) -> bool {
 
 /// Returns `true` iff every instruction in `body` is faithfully executed by
 /// `EffectWindow::run_inline_replacement_body` without requiring stack/target state.
+fn is_supported_inline_zone_selection(selection: &crate::toolbox::ZoneSelection) -> bool {
+    match selection {
+        crate::toolbox::ZoneSelection::All => true,
+        crate::toolbox::ZoneSelection::Random { chooser, .. }
+        | crate::toolbox::ZoneSelection::Prompt { chooser, .. } => {
+            is_supported_inline_player_selector(chooser)
+        }
+    }
+}
+
+fn is_supported_inline_damage_recipients(recipients: &crate::toolbox::DamageTargetQuery) -> bool {
+    match recipients {
+        crate::toolbox::DamageTargetQuery::Objects(q) => is_supported_inline_object_query(q),
+        crate::toolbox::DamageTargetQuery::Players(p) => is_supported_inline_player_selector(p),
+        crate::toolbox::DamageTargetQuery::Both { objects, players } => {
+            is_supported_inline_object_query(objects)
+                && is_supported_inline_player_selector(players)
+        }
+        crate::toolbox::DamageTargetQuery::BoundTargets(_) => true,
+        crate::toolbox::DamageTargetQuery::Relative(rel) => matches!(
+            rel.as_ref(),
+            crate::program::DamageRecipientsRef::AbilitySource
+                | crate::program::DamageRecipientsRef::LastMoved
+                | crate::program::DamageRecipientsRef::EachOtherPlayer
+                | crate::program::DamageRecipientsRef::EachOtherOpponent
+                | crate::program::DamageRecipientsRef::EachSourceToItself
+                | crate::program::DamageRecipientsRef::EachSourceController
+                | crate::program::DamageRecipientsRef::OtherCreaturesAndEachPlayer
+                | crate::program::DamageRecipientsRef::Group(
+                    crate::program::DamageGroup::Controller
+                        | crate::program::DamageGroup::RelatedPlayer
+                        | crate::program::DamageGroup::AbilitySource
+                        | crate::program::DamageGroup::Opponents
+                        | crate::program::DamageGroup::Creatures
+                        | crate::program::DamageGroup::Players
+                        | crate::program::DamageGroup::CreaturesWithoutFlying
+                        | crate::program::DamageGroup::CreaturesExcept(_)
+                        | crate::program::DamageGroup::CreaturesOfSubtype(_)
+                        | crate::program::DamageGroup::Filtered(_)
+                        | crate::program::DamageGroup::FilteredAndPlayers { .. }
+                        | crate::program::DamageGroup::AffectedPlayers(_)
+                )
+        ),
+        _ => false,
+    }
+}
+
 pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> bool {
     if body.target != BodyTarget::None || body.instructions.is_empty() {
         return false;
@@ -114,11 +162,44 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
     body.instructions.iter().all(|ins| match ins {
         Instruction::BranchCondition { condition, .. } => is_supported_inline_condition(condition),
         Instruction::Jump { .. }
+        | Instruction::OptionalSequence { .. }
         | Instruction::DrawCards(_)
         | Instruction::AdjustLife(_)
         | Instruction::MutatePlayer(_) => true,
+        Instruction::ForEach { query, body, .. } => {
+            is_supported_inline_object_query(query) && is_inline_replacement_body_supported(body)
+        }
+        Instruction::PromptChoice(spec) => {
+            is_supported_inline_player_selector(&spec.chooser)
+                && spec
+                    .option_branches
+                    .iter()
+                    .all(is_inline_replacement_body_supported)
+                && match &spec.domain {
+                    crate::toolbox::PromptDomain::Objects { query, .. } => {
+                        is_supported_inline_object_query(query)
+                    }
+                    crate::toolbox::PromptDomain::Players { selector, .. } => {
+                        is_supported_inline_player_selector(selector)
+                    }
+                    crate::toolbox::PromptDomain::Options { .. }
+                    | crate::toolbox::PromptDomain::Number { .. }
+                    | crate::toolbox::PromptDomain::Color { .. }
+                    | crate::toolbox::PromptDomain::CardType { .. } => true,
+                    _ => false,
+                }
+        }
+        Instruction::DealDamage(spec) => {
+            let source_ok = match &spec.source {
+                crate::toolbox::DamageSourceQuery::EntrySource => true,
+                crate::toolbox::DamageSourceQuery::Objects(q) => {
+                    is_supported_inline_object_query(q)
+                }
+            };
+            source_ok && is_supported_inline_damage_recipients(&spec.recipients)
+        }
         Instruction::ZoneOp(spec) => {
-            matches!(spec.selection, crate::toolbox::ZoneSelection::All)
+            is_supported_inline_zone_selection(&spec.selection)
                 && is_supported_inline_object_query(&spec.source)
                 && spec.bind_snapshots.is_none()
                 && spec.shuffle_library.is_none()
@@ -127,6 +208,24 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                     | crate::toolbox::ZoneDest::RevealOnly
                     | crate::toolbox::ZoneDest::Graveyard { .. }
                     | crate::toolbox::ZoneDest::Hand => true,
+                    crate::toolbox::ZoneDest::Battlefield {
+                        controller,
+                        attacking: false,
+                        face_down: None,
+                        attach_to,
+                        ..
+                    } => {
+                        let ctrl_ok = match controller {
+                            crate::toolbox::ZoneController::Owner => true,
+                            crate::toolbox::ZoneController::Player(p) => {
+                                is_supported_inline_player_selector(p)
+                            }
+                        };
+                        ctrl_ok
+                            && attach_to
+                                .as_deref()
+                                .is_none_or(is_supported_inline_object_query)
+                    }
                     crate::toolbox::ZoneDest::LookOnly { viewer } => {
                         is_supported_inline_player_selector(viewer)
                     }
@@ -148,7 +247,7 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
                 }
         }
         Instruction::MutateObject(spec) => {
-            matches!(spec.selection, crate::toolbox::ZoneSelection::All)
+            is_supported_inline_zone_selection(&spec.selection)
                 && is_supported_inline_object_query(&spec.source)
                 && matches!(
                     &spec.op,
@@ -194,14 +293,20 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
             _ => false,
         },
         Instruction::CreateTokens { creations } => creations.iter().all(|c| {
-            c.base_size.is_none()
-                && matches!(
-                    c.recipients,
-                    TokenRecipients::Controller
-                        | TokenRecipients::EachPlayer
-                        | TokenRecipients::EachOpponent
-                        | TokenRecipients::Player(_)
+            matches!(
+                c.base_size,
+                None | Some(
+                    crate::token::TokenSize::AtCreation(_)
+                        | crate::token::TokenSize::AtCreationPair { .. }
+                        | crate::token::TokenSize::AbilitySourceCounters(_)
                 )
+            ) && matches!(
+                c.recipients,
+                TokenRecipients::Controller
+                    | TokenRecipients::EachPlayer
+                    | TokenRecipients::EachOpponent
+                    | TokenRecipients::Player(_)
+            )
         }),
 
         _ => false,
@@ -212,6 +317,8 @@ pub(crate) fn is_inline_replacement_body_supported(body: &ExecutableBody) -> boo
 #[derive(Default)]
 struct InlineReplacementEnv {
     bindings: BTreeMap<crate::toolbox::BindingId, Vec<ObjectId>>,
+    player_bindings: BTreeMap<crate::toolbox::BindingId, Vec<SeatId>>,
+    int_bindings: BTreeMap<crate::toolbox::BindingId, RulesInteger>,
     bool_bindings: BTreeMap<crate::toolbox::BindingId, bool>,
     last_moved: Vec<ObjectId>,
     revealed: Vec<ObjectId>,
@@ -224,6 +331,21 @@ pub(super) enum ReplacementEventKind {
     Draw,
     Scry,
     Mill,
+    Discard,
+    Untap(ObjectId),
+    PutCounters {
+        object: Option<ObjectId>,
+        kind: CounterKind,
+    },
+}
+
+/// Outcome of applying active `ReplaceableEvent::CreateTokens` replacement rules to one token creation group.
+#[derive(Debug, Clone)]
+pub(super) enum TokenCreationReplacementOutcome {
+    /// Proceed with the (possibly replaced/scaled) token programs and counts.
+    Tokens(Vec<(Program, usize)>),
+    /// Replace the entire token creation event with an inline body (or skip when `None`).
+    ReplacedByBody(Option<Box<EventBodyReplacement>>),
 }
 
 /// Active replacement effect whose action executes an inline body in place of the event.
@@ -263,7 +385,7 @@ impl EffectWindow {
             matches!(
                 ab,
                 StaticContinuousAbility::EventReplacement {
-                    event: ReplaceableEvent::Draw { .. },
+                    event: ReplaceableEvent::Draw { .. } | ReplaceableEvent::DrawFiltered { .. },
                     action: StaticReplacementAction::ReplaceWithBody { .. },
                     ..
                 }
@@ -374,12 +496,90 @@ impl EffectWindow {
         let opponents = self
             .combat_rules
             .opponents(self.window.participants(), player)?;
-        let matches_event = |event: &ReplaceableEvent| -> Option<AffectedPlayers> {
+        let draws_so_far = self
+            .cards_drawn_this_turn
+            .get(&player)
+            .cloned()
+            .unwrap_or_else(|| 0.into());
+        let is_first_draw_this_turn = !draws_so_far.is_positive();
+        let is_first_in_draw_step = self.current_step == Some(crate::turn::Step::Draw)
+            && is_first_draw_this_turn
+            && self.window.active_player() == player;
+        let active_player = self.window.active_player();
+        let excluded_subtypes = BTreeSet::new();
+        let matches_event = |event: &ReplaceableEvent,
+                             src: Option<ObjectId>,
+                             ctrl: SeatId|
+         -> Option<AffectedPlayers> {
             match (kind, event) {
                 (ReplacementEventKind::Draw, ReplaceableEvent::Draw { player: rel })
                 | (ReplacementEventKind::Scry, ReplaceableEvent::Scry { player: rel })
-                | (ReplacementEventKind::Mill, ReplaceableEvent::Mill { player: rel }) => {
+                | (ReplacementEventKind::Mill, ReplaceableEvent::Mill { player: rel })
+                | (ReplacementEventKind::Discard, ReplaceableEvent::Discard { player: rel }) => {
                     Some(*rel)
+                }
+                (
+                    ReplacementEventKind::Draw,
+                    ReplaceableEvent::DrawFiltered {
+                        player: rel,
+                        except_first_in_draw_step,
+                        only_first_each_turn,
+                        only_on_opponent_turn,
+                    },
+                ) => {
+                    if (*except_first_in_draw_step && is_first_in_draw_step)
+                        || (*only_first_each_turn && !is_first_draw_this_turn)
+                        || (*only_on_opponent_turn && !opponents.contains(&active_player))
+                    {
+                        None
+                    } else {
+                        Some(*rel)
+                    }
+                }
+                (ReplacementEventKind::Untap(obj), ReplaceableEvent::Untap { filter }) => {
+                    let obj_ok = evaluated.get(obj).is_some_and(|perm| {
+                        self.matches_object_filter(
+                            *filter,
+                            perm,
+                            ctrl,
+                            src,
+                            &excluded_subtypes,
+                            evaluated,
+                        )
+                    });
+                    obj_ok.then_some(AffectedPlayers::EachPlayer)
+                }
+                (
+                    ReplacementEventKind::PutCounters {
+                        object: target_obj,
+                        kind: counter_kind,
+                    },
+                    ReplaceableEvent::PutCounters {
+                        selector,
+                        players,
+                        kind: req_kind,
+                    },
+                ) => {
+                    if req_kind.is_some_and(|req| req != counter_kind) {
+                        return None;
+                    }
+                    match target_obj {
+                        Some(obj) => {
+                            let filter = (*selector)?;
+                            let obj_ok = evaluated.get(obj).is_some_and(|perm| {
+                                self.matches_object_filter(
+                                    filter,
+                                    perm,
+                                    ctrl,
+                                    src,
+                                    &excluded_subtypes,
+                                    evaluated,
+                                )
+                            });
+                            obj_ok.then_some(AffectedPlayers::EachPlayer)
+                        }
+                        None => *players,
+                    }
                 }
                 _ => None,
             }
@@ -427,7 +627,7 @@ impl EffectWindow {
                 if self.active_event_replacements.contains(&key) || excluded.contains(&key) {
                     continue;
                 }
-                let Some(rel) = matches_event(event) else {
+                let Some(rel) = matches_event(event, Some(perm.object), ctrl) else {
                     continue;
                 };
                 if !relation_applies(rel, ctrl) {
@@ -473,7 +673,7 @@ impl EffectWindow {
             if self.active_event_replacements.contains(&key) || excluded.contains(&key) {
                 continue;
             }
-            let Some(rel) = matches_event(event) else {
+            let Some(rel) = matches_event(event, active.source_object, active.controller) else {
                 continue;
             };
             if !relation_applies(rel, active.controller) {
@@ -741,8 +941,466 @@ impl EffectWindow {
                 self.execute_inline_replacement_body(&rep, cause, append)?;
                 Ok(true)
             }
-            StaticReplacementAction::ModifyAmount { .. } => Ok(false),
+            StaticReplacementAction::ModifyAmount { .. }
+            | StaticReplacementAction::ReplaceTokensWith { .. } => Ok(false),
         }
+    }
+
+    /// Evaluate active `ReplaceableEvent::CreateTokens` replacement rules (including
+    /// `StaticReplacementAction::ReplaceTokensWith`, `ModifyAmount`, `Skip`, and `ReplaceWithBody`)
+    /// for a single token creation group `(creator, base_count, base_program)`.
+    pub(super) fn apply_token_creation_replacements(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        creator: SeatId,
+        base_count: usize,
+        base_program: &Program,
+    ) -> Result<TokenCreationReplacementOutcome, EffectError> {
+        if base_count == 0 {
+            return Ok(TokenCreationReplacementOutcome::Tokens(Vec::new()));
+        }
+        let opponents = self
+            .combat_rules
+            .opponents(self.window.participants(), creator)?;
+        let relation_applies = |rel: AffectedPlayers, ctrl: SeatId| match rel {
+            AffectedPlayers::One(ResolvingPlayer::Controller) => creator == ctrl,
+            AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
+                opponents.contains(&ctrl)
+            }
+            AffectedPlayers::EachPlayer | AffectedPlayers::One(_) => true,
+        };
+        let mut current_tokens: Vec<(Program, usize)> = vec![(base_program.clone(), base_count)];
+        let mut applied_keys: BTreeSet<(Option<ObjectId>, StaticAbilityId)> = BTreeSet::new();
+
+        let mut check_ability = |src: Option<ObjectId>,
+                                 ctrl: SeatId,
+                                 ab: &StaticContinuousAbility|
+         -> Result<
+            Option<TokenCreationReplacementOutcome>,
+            EffectError,
+        > {
+            let StaticContinuousAbility::EventReplacement {
+                id,
+                event:
+                    ReplaceableEvent::CreateTokens {
+                        player: rel,
+                        filter,
+                    },
+                condition,
+                action,
+            } = ab
+            else {
+                return Ok(None);
+            };
+            let key = (src, *id);
+            if self.active_event_replacements.contains(&key)
+                || applied_keys.contains(&key)
+                || !relation_applies(*rel, ctrl)
+            {
+                return Ok(None);
+            }
+            let cond_ok = condition.as_deref().is_none_or(|cond| {
+                self.eval_static_source_condition_at(evaluated, cond, src, ctrl, Some(creator))
+            });
+            if !cond_ok {
+                return Ok(None);
+            }
+            let any_matches = current_tokens.iter().any(|(prog, count)| {
+                *count > 0 && filter.is_none_or(|f| Self::token_program_matches_filter(prog, f))
+            });
+            if !any_matches {
+                return Ok(None);
+            }
+            applied_keys.insert(key);
+            match action {
+                StaticReplacementAction::Skip => {
+                    for (prog, count) in &mut current_tokens {
+                        if filter.is_none_or(|f| Self::token_program_matches_filter(prog, f)) {
+                            *count = 0;
+                        }
+                    }
+                    current_tokens.retain(|(_, c)| *c > 0);
+                    if current_tokens.is_empty() {
+                        return Ok(Some(TokenCreationReplacementOutcome::ReplacedByBody(None)));
+                    }
+                }
+                StaticReplacementAction::ModifyAmount { add, multiply } => {
+                    let add_val = if let crate::program::ValueExpr::Literal(v) = add.as_ref() {
+                        v.to_usize().unwrap_or(0)
+                    } else {
+                        let ctx = WorldEvalCtx {
+                            active_player: self.window.active_player(),
+                            step: self.current_step,
+                            participants: self.window.participants(),
+                            life: Some(&self.life),
+                            combat: self.combat.as_ref(),
+                            cards: self.window.cards(),
+                            programs: &self.programs,
+                            state: &self.characteristics,
+                            objects: &evaluated.objects,
+                            source: src.unwrap_or(ObjectId::SENTINEL),
+                            controller: ctrl,
+                            name_rules: &self.name_rules,
+                            trigger_subject: None,
+                            related_player: Some(creator),
+                            defending_player: None,
+                        };
+                        crate::characteristics::eval_world_value_expr(&ctx, add)
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(0)
+                    };
+                    let mult = usize::from((*multiply).max(1));
+                    for (prog, count) in &mut current_tokens {
+                        if *count > 0
+                            && filter.is_none_or(|f| Self::token_program_matches_filter(prog, f))
+                        {
+                            *count = count
+                                .checked_add(add_val)
+                                .and_then(|v| v.checked_mul(mult))
+                                .ok_or(EffectError::TokenCapacity)?;
+                        }
+                    }
+                }
+                StaticReplacementAction::ReplaceTokensWith {
+                    definitions,
+                    optional: _,
+                } => {
+                    let mut next_tokens = Vec::with_capacity(current_tokens.len());
+                    for (prog, count) in std::mem::take(&mut current_tokens) {
+                        if count > 0
+                            && filter.is_none_or(|f| Self::token_program_matches_filter(&prog, f))
+                        {
+                            for def in definitions {
+                                next_tokens.push((def.program().clone(), count));
+                            }
+                        } else if count > 0 {
+                            next_tokens.push((prog, count));
+                        }
+                    }
+                    current_tokens = next_tokens;
+                }
+                StaticReplacementAction::ReplaceWithBody { optional, body } => {
+                    if !*optional && is_inline_replacement_body_supported(body) {
+                        return Ok(Some(TokenCreationReplacementOutcome::ReplacedByBody(Some(
+                            Box::new(EventBodyReplacement {
+                                source: src,
+                                ability: *id,
+                                controller: ctrl,
+                                affected_player: creator,
+                                optional: false,
+                                body: (**body).clone(),
+                            }),
+                        ))));
+                    }
+                }
+            }
+            Ok(None)
+        };
+
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            let Some(ctrl) = perm.controller else {
+                continue;
+            };
+            for ab in perm.active_battlefield_rules() {
+                if let Some(outcome) = check_ability(Some(perm.object), ctrl, ab)? {
+                    return Ok(outcome);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            let Some(ab) = self.active_temporary_static(active, evaluated) else {
+                continue;
+            };
+            if let Some(outcome) = check_ability(active.source_object, active.controller, ab)? {
+                return Ok(outcome);
+            }
+        }
+
+        Ok(TokenCreationReplacementOutcome::Tokens(current_tokens))
+    }
+
+    /// Adjust or skip counter placement via active `ReplaceableEvent::PutCounters` rules.
+    /// Returns `Ok(None)` if the placement is skipped/replaced, or `Ok(Some(adjusted))`.
+    // Counter placement replacement requires evaluated state, recipient, counter kind/amount, event cause, and journal.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn apply_put_counters_event_replacement(
+        &mut self,
+        evaluated: &EvaluatedCharacteristics,
+        target_object: Option<ObjectId>,
+        affected_player: SeatId,
+        kind: CounterKind,
+        base: &RulesInteger,
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<Option<RulesInteger>, EffectError> {
+        if !base.is_positive() {
+            return Ok(Some(0.into()));
+        }
+        let opponents = self
+            .combat_rules
+            .opponents(self.window.participants(), affected_player)?;
+        let excluded_subtypes = BTreeSet::new();
+        let mut amount = base.clone();
+        let mut skip = false;
+        let mut body_rep: Option<EventBodyReplacement> = None;
+
+        let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
+            let StaticContinuousAbility::EventReplacement {
+                id,
+                event:
+                    ReplaceableEvent::PutCounters {
+                        selector,
+                        players,
+                        kind: req_kind,
+                    },
+                condition,
+                action,
+            } = ab
+            else {
+                return;
+            };
+            let key = (src, *id);
+            if self.active_event_replacements.contains(&key) {
+                return;
+            }
+            if req_kind.is_some_and(|req| req != kind) {
+                return;
+            }
+            let target_ok = match target_object {
+                Some(obj) => selector.is_some_and(|filter| {
+                    evaluated.get(obj).is_some_and(|perm| {
+                        self.matches_object_filter(
+                            filter,
+                            perm,
+                            ctrl,
+                            src,
+                            &excluded_subtypes,
+                            evaluated,
+                        )
+                    })
+                }),
+                None => players.is_some_and(|rel| match rel {
+                    AffectedPlayers::One(ResolvingPlayer::Controller) => affected_player == ctrl,
+                    AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
+                        opponents.contains(&ctrl)
+                    }
+                    AffectedPlayers::EachPlayer | AffectedPlayers::One(_) => true,
+                }),
+            };
+            if !target_ok {
+                return;
+            }
+            let cond_ok = condition.as_deref().is_none_or(|cond| {
+                self.eval_static_source_condition_at(
+                    evaluated,
+                    cond,
+                    src,
+                    ctrl,
+                    Some(affected_player),
+                )
+            });
+            if !cond_ok {
+                return;
+            }
+            match action {
+                StaticReplacementAction::Skip => {
+                    skip = true;
+                }
+                StaticReplacementAction::ModifyAmount { add, multiply } => {
+                    let add_val = if let crate::program::ValueExpr::Literal(v) = add.as_ref() {
+                        v.clone()
+                    } else {
+                        let ctx = WorldEvalCtx {
+                            active_player: self.window.active_player(),
+                            step: self.current_step,
+                            participants: self.window.participants(),
+                            life: Some(&self.life),
+                            combat: self.combat.as_ref(),
+                            cards: self.window.cards(),
+                            programs: &self.programs,
+                            state: &self.characteristics,
+                            objects: &evaluated.objects,
+                            source: src.unwrap_or(ObjectId::SENTINEL),
+                            controller: ctrl,
+                            name_rules: &self.name_rules,
+                            trigger_subject: target_object,
+                            related_player: Some(affected_player),
+                            defending_player: None,
+                        };
+                        crate::characteristics::eval_world_value_expr(&ctx, add)
+                    };
+                    amount = amount.plus(&add_val).max(0.into());
+                    if *multiply > 1 {
+                        amount = amount.times(&i64::from(*multiply).into());
+                    }
+                }
+                StaticReplacementAction::ReplaceWithBody { optional, body } => {
+                    if !*optional
+                        && body_rep.is_none()
+                        && is_inline_replacement_body_supported(body)
+                    {
+                        body_rep = Some(EventBodyReplacement {
+                            source: src,
+                            ability: *id,
+                            controller: ctrl,
+                            affected_player,
+                            optional: false,
+                            body: (**body).clone(),
+                        });
+                    }
+                }
+                StaticReplacementAction::ReplaceTokensWith { .. } => {}
+            }
+        };
+
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            if let Some(ctrl) = perm.controller {
+                for ab in perm.active_battlefield_rules() {
+                    inspect(Some(perm.object), ctrl, ab);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(ab) = self.active_temporary_static(active, evaluated) {
+                inspect(active.source_object, active.controller, ab);
+            }
+        }
+
+        let resolved_body = body_rep.or_else(|| {
+            self.find_event_body_replacement(
+                evaluated,
+                ReplacementEventKind::PutCounters {
+                    object: target_object,
+                    kind,
+                },
+                affected_player,
+                &BTreeSet::new(),
+            )
+            .ok()
+            .flatten()
+            .filter(|rep| !rep.optional && is_inline_replacement_body_supported(&rep.body))
+        });
+        if let Some(rep) = resolved_body {
+            self.execute_inline_replacement_body_with_amount(
+                &rep,
+                Some(base.clone()),
+                cause,
+                append,
+            )?;
+            return Ok(None);
+        }
+        if skip || !amount.is_positive() {
+            return Ok(None);
+        }
+        Ok(Some(amount))
+    }
+
+    /// Check active `ReplaceableEvent::Untap` replacements for `object`.
+    /// Returns `Ok(true)` if the untap was replaced/skipped.
+    pub(super) fn try_replace_untap_event(
+        &mut self,
+        evaluated: &EvaluatedCharacteristics,
+        object: ObjectId,
+        controller: SeatId,
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<bool, EffectError> {
+        let excluded_subtypes = BTreeSet::new();
+        let mut skip = false;
+        let mut body_rep: Option<EventBodyReplacement> = None;
+
+        let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
+            let StaticContinuousAbility::EventReplacement {
+                id,
+                event: ReplaceableEvent::Untap { filter },
+                condition,
+                action,
+            } = ab
+            else {
+                return;
+            };
+            let key = (src, *id);
+            if self.active_event_replacements.contains(&key) {
+                return;
+            }
+            let obj_ok = evaluated.get(object).is_some_and(|perm| {
+                self.matches_object_filter(*filter, perm, ctrl, src, &excluded_subtypes, evaluated)
+            });
+            if !obj_ok {
+                return;
+            }
+            let cond_ok = condition.as_deref().is_none_or(|cond| {
+                self.eval_static_source_condition_at(evaluated, cond, src, ctrl, Some(controller))
+            });
+            if !cond_ok {
+                return;
+            }
+            match action {
+                StaticReplacementAction::Skip => {
+                    skip = true;
+                }
+                StaticReplacementAction::ReplaceWithBody { optional, body } => {
+                    if !*optional
+                        && body_rep.is_none()
+                        && is_inline_replacement_body_supported(body)
+                    {
+                        body_rep = Some(EventBodyReplacement {
+                            source: src,
+                            ability: *id,
+                            controller: ctrl,
+                            affected_player: controller,
+                            optional: false,
+                            body: (**body).clone(),
+                        });
+                    }
+                }
+                StaticReplacementAction::ModifyAmount { .. }
+                | StaticReplacementAction::ReplaceTokensWith { .. } => {}
+            }
+        };
+
+        for perm in evaluated
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+        {
+            if let Some(ctrl) = perm.controller {
+                for ab in perm.active_battlefield_rules() {
+                    inspect(Some(perm.object), ctrl, ab);
+                }
+            }
+        }
+        for active in &self.temporary_rules {
+            if let Some(ab) = self.active_temporary_static(active, evaluated) {
+                inspect(active.source_object, active.controller, ab);
+            }
+        }
+
+        let resolved_body = body_rep.or_else(|| {
+            self.find_event_body_replacement(
+                evaluated,
+                ReplacementEventKind::Untap(object),
+                controller,
+                &BTreeSet::new(),
+            )
+            .ok()
+            .flatten()
+            .filter(|rep| !rep.optional && is_inline_replacement_body_supported(&rep.body))
+        });
+        if let Some(rep) = resolved_body {
+            self.execute_inline_replacement_body(&rep, cause, append)?;
+            return Ok(true);
+        }
+        Ok(skip)
     }
 
     fn resolve_inline_value_expr(
@@ -795,6 +1453,11 @@ impl EffectWindow {
                 });
                 Ok(RulesInteger::from(i64::from(matched)))
             }
+            ValueExpr::BoundInt(binding) => Ok(inline_env
+                .int_bindings
+                .get(binding)
+                .cloned()
+                .unwrap_or_else(|| 0.into())),
             ValueExpr::BoundCount { binding, filter } => {
                 let Some(ids) = inline_env.bindings.get(binding) else {
                     return Ok(0.into());
@@ -881,12 +1544,26 @@ impl EffectWindow {
         sel: &crate::toolbox::PlayerSelector,
         rep: &EventBodyReplacement,
     ) -> Result<Vec<SeatId>, EffectError> {
+        self.resolve_inline_players_env(sel, rep, &InlineReplacementEnv::default())
+    }
+
+    fn resolve_inline_players_env(
+        &self,
+        sel: &crate::toolbox::PlayerSelector,
+        rep: &EventBodyReplacement,
+        inline_env: &InlineReplacementEnv,
+    ) -> Result<Vec<SeatId>, EffectError> {
         match sel {
             crate::toolbox::PlayerSelector::Resolving(role)
             | crate::toolbox::PlayerSelector::Group(AffectedPlayers::One(role)) => {
                 Ok(vec![self.resolve_replacement_player(*role, rep)?])
             }
             crate::toolbox::PlayerSelector::Fixed(seat) => Ok(vec![*seat]),
+            crate::toolbox::PlayerSelector::Bound(binding) => Ok(inline_env
+                .player_bindings
+                .get(binding)
+                .cloned()
+                .unwrap_or_default()),
             crate::toolbox::PlayerSelector::Group(AffectedPlayers::EachPlayer) => {
                 Ok(self.window.apnap_players()?.collect())
             }
@@ -1130,7 +1807,22 @@ impl EffectWindow {
     ) -> Result<bool, EffectError> {
         match cond {
             crate::toolbox::ConditionExpr::Always(b) => Ok(*b),
-            crate::toolbox::ConditionExpr::TargetIsPlayer => Ok(false),
+            crate::toolbox::ConditionExpr::TargetIsPlayer => {
+                if let Some(assessment) = self.window.target_assessment() {
+                    return Ok(assessment.results().iter().any(|row| {
+                        row.legality == crate::targets::TargetLegality::Legal
+                            && matches!(row.choice.target, TargetRef::Player(_))
+                    }));
+                }
+                if let Some(entry) = self.window.resolving() {
+                    return Ok(entry
+                        .targets()
+                        .targets()
+                        .iter()
+                        .any(|t| matches!(t.choice().target, TargetRef::Player(_))));
+                }
+                Ok(false)
+            }
             crate::toolbox::ConditionExpr::BoundBool(b) => {
                 Ok(inline_env.bool_bindings.get(b).copied().unwrap_or(false))
             }
@@ -1264,6 +1956,30 @@ impl EffectWindow {
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
+        let mut inline_env = InlineReplacementEnv::default();
+        let mut steps = 0usize;
+        self.run_inline_replacement_instructions(
+            &rep.body.instructions,
+            rep,
+            event_amount,
+            cause,
+            append,
+            &mut inline_env,
+            &mut steps,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_inline_replacement_instructions(
+        &mut self,
+        instructions: &[Instruction],
+        rep: &EventBodyReplacement,
+        event_amount: Option<&RulesInteger>,
+        cause: EventCause,
+        append: &mut RulesJournal,
+        inline_env: &mut InlineReplacementEnv,
+        steps: &mut usize,
+    ) -> Result<(), EffectError> {
         let synthetic_entry = match &cause {
             EventCause::Instruction { entry, .. } => *entry,
             _ => StackEntryId::entry_replacement_creator(),
@@ -1272,16 +1988,152 @@ impl EffectWindow {
             EventCause::Instruction { instruction, .. } => *instruction,
             _ => 0,
         };
-        let mut inline_env = InlineReplacementEnv::default();
         let mut pc = 0usize;
-        let mut steps = 0usize;
-        while pc < rep.body.instructions.len() && steps < 256 && self.won_by_effect.is_none() {
-            steps += 1;
-            let instruction = rep.body.instructions[pc].clone();
+        while pc < instructions.len() && *steps < 256 && self.won_by_effect.is_none() {
+            *steps += 1;
+            let instruction = instructions[pc].clone();
             match instruction {
                 Instruction::Jump { destination } => {
                     pc = destination;
                     continue;
+                }
+                Instruction::OptionalSequence { .. } => {}
+                Instruction::ForEach {
+                    query,
+                    bind_item,
+                    body,
+                } => {
+                    let items =
+                        self.eval_inline_object_query(&query, rep, event_amount, inline_env)?;
+                    for item in items {
+                        let prev = inline_env.bindings.insert(bind_item, vec![item]);
+                        self.run_inline_replacement_instructions(
+                            &body.instructions,
+                            rep,
+                            event_amount,
+                            cause.clone(),
+                            append,
+                            inline_env,
+                            steps,
+                        )?;
+                        if let Some(prev_val) = prev {
+                            inline_env.bindings.insert(bind_item, prev_val);
+                        } else {
+                            inline_env.bindings.remove(&bind_item);
+                        }
+                        if self.won_by_effect.is_some() || *steps >= 256 {
+                            break;
+                        }
+                    }
+                }
+                Instruction::PromptChoice(spec) => match &spec.domain {
+                    crate::toolbox::PromptDomain::Objects {
+                        query,
+                        min,
+                        max,
+                        append_bindings,
+                        ..
+                    } => {
+                        let candidates =
+                            self.eval_inline_object_query(query, rep, event_amount, inline_env)?;
+                        let min_n = self
+                            .resolve_inline_value_expr_env(rep, min, event_amount, inline_env)?
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(0);
+                        let max_n = self
+                            .resolve_inline_value_expr_env(rep, max, event_amount, inline_env)?
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(candidates.len());
+                        let take_n = if min_n > 0 {
+                            min_n.min(max_n)
+                        } else if spec.auto_resolve_trivial {
+                            0
+                        } else {
+                            max_n
+                        }
+                        .min(candidates.len());
+                        let chosen = candidates[..take_n].to_vec();
+                        let unchosen = candidates[take_n..].to_vec();
+                        if *append_bindings {
+                            inline_env
+                                .bindings
+                                .entry(spec.bind_to)
+                                .or_default()
+                                .extend(chosen);
+                            if let Some(u_bind) = spec.bind_unchosen {
+                                inline_env
+                                    .bindings
+                                    .entry(u_bind)
+                                    .or_default()
+                                    .extend(unchosen);
+                            }
+                        } else {
+                            inline_env.bindings.insert(spec.bind_to, chosen);
+                            if let Some(u_bind) = spec.bind_unchosen {
+                                inline_env.bindings.insert(u_bind, unchosen);
+                            }
+                        }
+                    }
+                    crate::toolbox::PromptDomain::Players {
+                        selector, min, max, ..
+                    } => {
+                        let candidates =
+                            self.resolve_inline_players_env(selector, rep, inline_env)?;
+                        let take_n = usize::from((*min).max(1).min(*max)).min(candidates.len());
+                        let chosen = candidates[..take_n].to_vec();
+                        inline_env.player_bindings.insert(spec.bind_to, chosen);
+                    }
+                    crate::toolbox::PromptDomain::Options {
+                        labels, min, max, ..
+                    } => {
+                        let count = usize::from(if *min > 0 {
+                            (*min).min(*max)
+                        } else if !spec.option_branches.is_empty() {
+                            1u8.min(*max)
+                        } else {
+                            0
+                        })
+                        .min(labels.len().max(spec.option_branches.len()));
+                        for idx in 0..count {
+                            if let Some(branch) = spec.option_branches.get(idx) {
+                                self.run_inline_replacement_instructions(
+                                    &branch.instructions,
+                                    rep,
+                                    event_amount,
+                                    cause.clone(),
+                                    append,
+                                    inline_env,
+                                    steps,
+                                )?;
+                            }
+                        }
+                    }
+                    crate::toolbox::PromptDomain::Number { min, max } => {
+                        let min_v =
+                            self.resolve_inline_value_expr_env(rep, min, event_amount, inline_env)?;
+                        let max_v =
+                            self.resolve_inline_value_expr_env(rep, max, event_amount, inline_env)?;
+                        inline_env
+                            .int_bindings
+                            .insert(spec.bind_to, min_v.min(max_v));
+                    }
+                    crate::toolbox::PromptDomain::Color { .. }
+                    | crate::toolbox::PromptDomain::CardType { .. } => {}
+                    _ => return Err(EffectError::InconsistentProgram),
+                },
+                Instruction::DealDamage(spec) => {
+                    self.inline_deal_damage(
+                        &spec,
+                        rep,
+                        event_amount,
+                        inline_env,
+                        synthetic_entry,
+                        synthetic_index,
+                        cause.clone(),
+                        append,
+                    )?;
                 }
                 Instruction::BranchCondition {
                     condition,
@@ -1291,21 +2143,21 @@ impl EffectWindow {
                         condition.as_ref(),
                         rep,
                         event_amount,
-                        &inline_env,
+                        inline_env,
                     )? {
                         pc = destination;
                         continue;
                     }
                 }
                 Instruction::AdjustLife(spec) => {
-                    let seats = self.resolve_inline_players(&spec.players, rep)?;
+                    let seats = self.resolve_inline_players_env(&spec.players, rep, inline_env)?;
                     match &spec.op {
                         crate::toolbox::LifeOp::Gain(expr) => {
                             let val = self.resolve_inline_value_expr_env(
                                 rep,
                                 expr,
                                 event_amount,
-                                &inline_env,
+                                inline_env,
                             )?;
                             if val.is_positive() {
                                 let adjustments: BTreeMap<_, _> = seats
@@ -1327,7 +2179,7 @@ impl EffectWindow {
                                 rep,
                                 expr,
                                 event_amount,
-                                &inline_env,
+                                inline_env,
                             )?;
                             if val.is_positive() {
                                 let adjustments: BTreeMap<_, _> = seats
@@ -1349,7 +2201,7 @@ impl EffectWindow {
                                 rep,
                                 expr,
                                 event_amount,
-                                &inline_env,
+                                inline_env,
                             )?;
                             let adjustments: BTreeMap<_, _> = seats
                                 .into_iter()
@@ -1373,7 +2225,7 @@ impl EffectWindow {
                                 rep,
                                 amount,
                                 event_amount,
-                                &inline_env,
+                                inline_env,
                             )?;
                             if val.is_positive() {
                                 let mut adjustments: BTreeMap<_, _> = BTreeMap::new();
@@ -1406,7 +2258,7 @@ impl EffectWindow {
                     }
                 }
                 Instruction::MutatePlayer(spec) => {
-                    let seats = self.resolve_inline_players(&spec.players, rep)?;
+                    let seats = self.resolve_inline_players_env(&spec.players, rep, inline_env)?;
                     match &spec.op {
                         crate::toolbox::PlayerMutation::LibraryTop(
                             crate::toolbox::LibraryTopAction::Mill(amount),
@@ -1416,7 +2268,7 @@ impl EffectWindow {
                                     rep,
                                     amount,
                                     event_amount,
-                                    &inline_env,
+                                    inline_env,
                                 )?
                                 .max(0.into());
                             let mill_seats = if seats.is_empty() {
@@ -1441,7 +2293,7 @@ impl EffectWindow {
                                     rep,
                                     amount,
                                     event_amount,
-                                    &inline_env,
+                                    inline_env,
                                 )?
                                 .max(0.into());
                             if val.is_positive() {
@@ -1527,15 +2379,11 @@ impl EffectWindow {
                 }
                 Instruction::DrawCards(spec) => {
                     let val = self
-                        .resolve_inline_value_expr_env(
-                            rep,
-                            &spec.amount,
-                            event_amount,
-                            &inline_env,
-                        )?
+                        .resolve_inline_value_expr_env(rep, &spec.amount, event_amount, inline_env)?
                         .max(0.into());
                     if val.is_positive() {
-                        let seats = self.resolve_inline_players(&spec.players, rep)?;
+                        let seats =
+                            self.resolve_inline_players_env(&spec.players, rep, inline_env)?;
                         for seat in seats {
                             if self.window.participants().contains(&seat) {
                                 let _ = self.draw_at_cuts(
@@ -1552,12 +2400,40 @@ impl EffectWindow {
                     }
                 }
                 Instruction::MutateObject(spec) => {
-                    let targets = self.eval_inline_object_query(
-                        &spec.source,
-                        rep,
-                        event_amount,
-                        &inline_env,
-                    )?;
+                    let candidates =
+                        self.eval_inline_object_query(&spec.source, rep, event_amount, inline_env)?;
+                    let targets = match &spec.selection {
+                        crate::toolbox::ZoneSelection::All => candidates,
+                        crate::toolbox::ZoneSelection::Prompt { min, max, .. } => {
+                            let min_n = self
+                                .resolve_inline_value_expr_env(rep, min, event_amount, inline_env)?
+                                .max(0.into())
+                                .to_usize()
+                                .unwrap_or(0);
+                            let max_n = self
+                                .resolve_inline_value_expr_env(rep, max, event_amount, inline_env)?
+                                .max(0.into())
+                                .to_usize()
+                                .unwrap_or(candidates.len());
+                            let take_n = if min_n > 0 { min_n.min(max_n) } else { max_n }
+                                .min(candidates.len());
+                            candidates[..take_n].to_vec()
+                        }
+                        crate::toolbox::ZoneSelection::Random { count, .. } => {
+                            let n = self
+                                .resolve_inline_value_expr_env(
+                                    rep,
+                                    count,
+                                    event_amount,
+                                    inline_env,
+                                )?
+                                .max(0.into())
+                                .to_usize()
+                                .unwrap_or(0)
+                                .min(candidates.len());
+                            candidates[..n].to_vec()
+                        }
+                    };
                     match &spec.op {
                         crate::toolbox::ObjectMutation::Counters(
                             crate::toolbox::CounterOp::Add { kind, amount },
@@ -1567,7 +2443,7 @@ impl EffectWindow {
                                     rep,
                                     amount,
                                     event_amount,
-                                    &inline_env,
+                                    inline_env,
                                 )?
                                 .max(0.into());
                             if val.is_positive() {
@@ -1604,7 +2480,21 @@ impl EffectWindow {
                                 } else {
                                     let mut untapping = Vec::with_capacity(changing.len());
                                     let mut stun_occurrences = Vec::new();
+                                    let eval_untap = self.evaluated_characteristics()?;
                                     for id in changing {
+                                        let ctrl = eval_untap
+                                            .get(id)
+                                            .and_then(|p| p.controller)
+                                            .unwrap_or(rep.controller);
+                                        if self.try_replace_untap_event(
+                                            &eval_untap,
+                                            id,
+                                            ctrl,
+                                            cause.clone(),
+                                            append,
+                                        )? {
+                                            continue;
+                                        }
                                         if self
                                             .counters_of_kind(id, CounterKind::Stun)
                                             .is_positive()
@@ -1664,7 +2554,7 @@ impl EffectWindow {
                                     rep,
                                     amount,
                                     event_amount,
-                                    &inline_env,
+                                    inline_env,
                                 )?
                                 .max(0.into());
                             if val.is_positive() {
@@ -1727,12 +2617,9 @@ impl EffectWindow {
                             .next()
                             .unwrap_or(rep.controller);
                         let locked_objects = match &spec.selector {
-                            Some(query) => self.eval_inline_object_query(
-                                query,
-                                rep,
-                                event_amount,
-                                &inline_env,
-                            )?,
+                            Some(query) => {
+                                self.eval_inline_object_query(query, rep, event_amount, inline_env)?
+                            }
                             None => Vec::new(),
                         };
                         let fallback_duration = match spec.duration {
@@ -1831,14 +2718,139 @@ impl EffectWindow {
                     )?;
                 }
                 Instruction::ZoneOp(spec) => {
-                    let targets = self.eval_inline_object_query(
-                        &spec.source,
-                        rep,
-                        event_amount,
-                        &inline_env,
-                    )?;
+                    let candidates =
+                        self.eval_inline_object_query(&spec.source, rep, event_amount, inline_env)?;
+                    let (targets, unchosen_ids) = match &spec.selection {
+                        crate::toolbox::ZoneSelection::All => (candidates, Vec::new()),
+                        crate::toolbox::ZoneSelection::Prompt { min, max, .. } => {
+                            let min_n = self
+                                .resolve_inline_value_expr_env(rep, min, event_amount, inline_env)?
+                                .max(0.into())
+                                .to_usize()
+                                .unwrap_or(0);
+                            let max_n = self
+                                .resolve_inline_value_expr_env(rep, max, event_amount, inline_env)?
+                                .max(0.into())
+                                .to_usize()
+                                .unwrap_or(candidates.len());
+                            let take_n = if min_n > 0 { min_n.min(max_n) } else { max_n }
+                                .min(candidates.len());
+                            (candidates[..take_n].to_vec(), candidates[take_n..].to_vec())
+                        }
+                        crate::toolbox::ZoneSelection::Random { count, .. } => {
+                            let n = self
+                                .resolve_inline_value_expr_env(
+                                    rep,
+                                    count,
+                                    event_amount,
+                                    inline_env,
+                                )?
+                                .max(0.into())
+                                .to_usize()
+                                .unwrap_or(0)
+                                .min(candidates.len());
+                            (candidates[..n].to_vec(), candidates[n..].to_vec())
+                        }
+                    };
                     let result_ids: Vec<ObjectId> = match &spec.destination {
                         crate::toolbox::ZoneDest::None => targets,
+                        crate::toolbox::ZoneDest::Battlefield {
+                            controller: dest_controller,
+                            tapped,
+                            transformed,
+                            entering_counters,
+                            attach_to,
+                            ..
+                        } => {
+                            let attach_host = if let Some(attach_q) = attach_to {
+                                self.eval_inline_object_query(
+                                    attach_q,
+                                    rep,
+                                    event_amount,
+                                    inline_env,
+                                )?
+                                .into_iter()
+                                .next()
+                            } else {
+                                None
+                            };
+                            let mut moved_ids = Vec::with_capacity(targets.len());
+                            for id in targets {
+                                let Some(card_before) = self.window.cards().get(id).cloned() else {
+                                    continue;
+                                };
+                                let dest_ctrl = match dest_controller {
+                                    crate::toolbox::ZoneController::Owner => card_before.owner(),
+                                    crate::toolbox::ZoneController::Player(sel) => self
+                                        .resolve_inline_players_env(sel, rep, inline_env)?
+                                        .into_iter()
+                                        .next()
+                                        .unwrap_or(rep.controller),
+                                };
+                                let reason = match card_before.zone() {
+                                    ObjectZone::Hand(_) => ZoneReason::HandToBattlefield,
+                                    ObjectZone::Exile => ZoneReason::ExileToBattlefield,
+                                    ObjectZone::Graveyard(_) => {
+                                        ZoneReason::ReturnFromGraveyardToBattlefield
+                                    }
+                                    ObjectZone::Library(_) => ZoneReason::LookTopToBattlefield,
+                                    _ => ZoneReason::PermanentResolution,
+                                };
+                                let before_entry = self.rules_snapshot(None)?;
+                                if let Some(moved) = self.inline_move_object(
+                                    id,
+                                    ObjectDestination::Battlefield {
+                                        controller: dest_ctrl,
+                                    },
+                                    reason,
+                                    cause.clone(),
+                                    append,
+                                )? {
+                                    if *transformed {
+                                        self.window.enter_transformed(moved)?;
+                                    }
+                                    if *tapped {
+                                        self.window.enter_tapped(moved)?;
+                                    }
+                                    self.characteristics
+                                        .register_battlefield_entries(&[moved])?;
+                                    self.apply_entry_counters(
+                                        &before_entry,
+                                        moved,
+                                        PowerToughnessCounters::default(),
+                                        0,
+                                    )?;
+                                    if let Some(host_id) = attach_host {
+                                        self.characteristics.attach(
+                                            moved,
+                                            TargetRef::Object(host_id),
+                                            true,
+                                        )?;
+                                    }
+                                    for (ckind, cexpr) in entering_counters {
+                                        let cval = self
+                                            .resolve_inline_value_expr_env(
+                                                rep,
+                                                cexpr,
+                                                event_amount,
+                                                inline_env,
+                                            )?
+                                            .max(0.into());
+                                        if cval.is_positive() {
+                                            self.inline_put_permanent_counters(
+                                                &[moved],
+                                                *ckind,
+                                                &cval,
+                                                cause.clone(),
+                                                append,
+                                            )?;
+                                        }
+                                    }
+                                    moved_ids.push(moved);
+                                }
+                            }
+                            moved_ids
+                        }
                         crate::toolbox::ZoneDest::RevealOnly => {
                             let library_cards: Vec<GameObject> = targets
                                 .iter()
@@ -1931,17 +2943,8 @@ impl EffectWindow {
                                 semantics,
                                 crate::toolbox::GraveyardSemantics::Destroy { .. }
                             );
-                            let reason = match semantics {
-                                crate::toolbox::GraveyardSemantics::Destroy { .. } => {
-                                    ZoneReason::Destroyed
-                                }
-                                crate::toolbox::GraveyardSemantics::Sacrifice => {
-                                    ZoneReason::Sacrifice {
-                                        player: rep.controller,
-                                    }
-                                }
-                                _ => ZoneReason::PutLibraryCohortIntoGraveyard,
-                            };
+                            let is_discard =
+                                matches!(semantics, crate::toolbox::GraveyardSemantics::Discard);
                             let mut moved_ids = Vec::with_capacity(targets.len());
                             for id in targets {
                                 if is_destroy
@@ -1951,6 +2954,48 @@ impl EffectWindow {
                                 {
                                     continue;
                                 }
+                                if is_discard {
+                                    let discarder = self
+                                        .window
+                                        .cards()
+                                        .get(id)
+                                        .map_or(rep.affected_player, GameObject::owner);
+                                    if let Some(discard_rep) = self.find_event_body_replacement(
+                                        &evaluated,
+                                        ReplacementEventKind::Discard,
+                                        discarder,
+                                        &BTreeSet::new(),
+                                    )? && !discard_rep.optional
+                                        && is_inline_replacement_body_supported(&discard_rep.body)
+                                    {
+                                        self.execute_inline_replacement_body(
+                                            &discard_rep,
+                                            cause.clone(),
+                                            append,
+                                        )?;
+                                        continue;
+                                    }
+                                }
+                                let reason = match semantics {
+                                    crate::toolbox::GraveyardSemantics::Destroy { .. } => {
+                                        ZoneReason::Destroyed
+                                    }
+                                    crate::toolbox::GraveyardSemantics::Sacrifice => {
+                                        ZoneReason::Sacrifice {
+                                            player: rep.controller,
+                                        }
+                                    }
+                                    crate::toolbox::GraveyardSemantics::Discard => {
+                                        ZoneReason::Discard {
+                                            player: self
+                                                .window
+                                                .cards()
+                                                .get(id)
+                                                .map_or(rep.affected_player, GameObject::owner),
+                                        }
+                                    }
+                                    _ => ZoneReason::PutLibraryCohortIntoGraveyard,
+                                };
                                 if let Some(moved) = self.inline_move_object(
                                     id,
                                     ObjectDestination::Graveyard,
@@ -1994,7 +3039,7 @@ impl EffectWindow {
                                             rep,
                                             expr,
                                             event_amount,
-                                            &inline_env,
+                                            inline_env,
                                         )?
                                         .to_usize()
                                         .unwrap_or(0);
@@ -2036,7 +3081,7 @@ impl EffectWindow {
                         inline_env.bindings.insert(binding, result_ids.clone());
                     }
                     if let Some(binding) = spec.bind_unchosen {
-                        inline_env.bindings.insert(binding, Vec::new());
+                        inline_env.bindings.insert(binding, unchosen_ids);
                     }
                     if let Some(binding) = spec.bind_succeeded {
                         inline_env
@@ -2300,7 +3345,25 @@ impl EffectWindow {
                 &before.view().evaluated,
                 object,
             );
-            let added = amount.times(&mult);
+            let scaled = amount.times(&mult);
+            let ctrl = before
+                .view()
+                .evaluated
+                .get(object)
+                .and_then(|p| p.controller)
+                .unwrap_or_else(|| self.window.active_player());
+            let Some(added) = self.apply_put_counters_event_replacement(
+                &before.view().evaluated,
+                Some(object),
+                ctrl,
+                kind,
+                &scaled,
+                cause.clone(),
+                append,
+            )?
+            else {
+                continue;
+            };
             if !added.is_positive() {
                 continue;
             }
@@ -2375,8 +3438,20 @@ impl EffectWindow {
         if self.player_counter_prevented(&before.view().evaluated, player, kind)? {
             return Ok(());
         }
+        let Some(effective_amount) = self.apply_put_counters_event_replacement(
+            &before.view().evaluated,
+            None,
+            player,
+            kind,
+            amount,
+            cause.clone(),
+            append,
+        )?
+        else {
+            return Ok(());
+        };
         let prev = self.player_counters_of_kind(player, kind);
-        let after = prev.plus(amount);
+        let after = prev.plus(&effective_amount);
         match kind {
             CounterKind::Poison => {
                 self.set_poison_counters(player, after.clone());
@@ -2402,6 +3477,373 @@ impl EffectWindow {
                 after,
             }])
         })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn inline_deal_damage(
+        &mut self,
+        spec: &crate::toolbox::DealDamageSpec,
+        rep: &EventBodyReplacement,
+        event_amount: Option<&RulesInteger>,
+        inline_env: &InlineReplacementEnv,
+        synthetic_entry: StackEntryId,
+        synthetic_index: usize,
+        cause: EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<(), EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let sources: Vec<Option<ObjectId>> = match &spec.source {
+            crate::toolbox::DamageSourceQuery::EntrySource => vec![rep.source],
+            crate::toolbox::DamageSourceQuery::Objects(q) => self
+                .eval_inline_object_query(q, rep, event_amount, inline_env)?
+                .into_iter()
+                .map(Some)
+                .collect(),
+        };
+        if sources.is_empty() {
+            return Ok(());
+        }
+        let mut player_recipients: Vec<SeatId> = Vec::new();
+        let mut object_recipients: Vec<ObjectId> = Vec::new();
+        let excluded_subtypes = BTreeSet::new();
+        match &spec.recipients {
+            crate::toolbox::DamageTargetQuery::Objects(q) => {
+                object_recipients =
+                    self.eval_inline_object_query(q, rep, event_amount, inline_env)?;
+            }
+            crate::toolbox::DamageTargetQuery::Players(p) => {
+                player_recipients = self.resolve_inline_players_env(p, rep, inline_env)?;
+            }
+            crate::toolbox::DamageTargetQuery::Both { objects, players } => {
+                object_recipients =
+                    self.eval_inline_object_query(objects, rep, event_amount, inline_env)?;
+                player_recipients = self.resolve_inline_players_env(players, rep, inline_env)?;
+            }
+            crate::toolbox::DamageTargetQuery::BoundTargets(binding) => {
+                if let Some(objs) = inline_env.bindings.get(binding) {
+                    object_recipients.extend(objs.iter().copied());
+                }
+                if let Some(seats) = inline_env.player_bindings.get(binding) {
+                    player_recipients.extend(seats.iter().copied());
+                }
+            }
+            crate::toolbox::DamageTargetQuery::Relative(rel) => match rel.as_ref() {
+                crate::program::DamageRecipientsRef::AbilitySource => {
+                    if let Some(src) = rep.source {
+                        object_recipients.push(src);
+                    }
+                }
+                crate::program::DamageRecipientsRef::LastMoved => {
+                    object_recipients.extend(inline_env.last_moved.iter().copied());
+                }
+                crate::program::DamageRecipientsRef::EachOtherPlayer
+                | crate::program::DamageRecipientsRef::EachOtherOpponent => {
+                    player_recipients = self
+                        .window
+                        .apnap_players()?
+                        .filter(|s| *s != rep.controller)
+                        .collect();
+                }
+                crate::program::DamageRecipientsRef::EachSourceToItself => {
+                    object_recipients.extend(sources.iter().flatten().copied());
+                }
+                crate::program::DamageRecipientsRef::EachSourceController => {
+                    for src in &sources {
+                        let seat = src
+                            .and_then(|id| evaluated.get(id).and_then(|p| p.controller))
+                            .unwrap_or(rep.controller);
+                        player_recipients.push(seat);
+                    }
+                }
+                crate::program::DamageRecipientsRef::OtherCreaturesAndEachPlayer => {
+                    player_recipients = self.window.apnap_players()?.collect();
+                    object_recipients = evaluated
+                        .objects
+                        .values()
+                        .filter(|p| {
+                            p.zone == ObjectZone::Battlefield
+                                && p.is_creature()
+                                && Some(p.object) != rep.source
+                        })
+                        .map(|p| p.object)
+                        .collect();
+                }
+                crate::program::DamageRecipientsRef::Group(group) => match group {
+                    crate::program::DamageGroup::Controller => {
+                        player_recipients.push(rep.controller);
+                    }
+                    crate::program::DamageGroup::RelatedPlayer => {
+                        player_recipients.push(rep.affected_player);
+                    }
+                    crate::program::DamageGroup::AbilitySource => {
+                        if let Some(src) = rep.source {
+                            object_recipients.push(src);
+                        }
+                    }
+                    crate::program::DamageGroup::Opponents => {
+                        player_recipients = self
+                            .window
+                            .apnap_players()?
+                            .filter(|s| *s != rep.controller)
+                            .collect();
+                    }
+                    crate::program::DamageGroup::Players => {
+                        player_recipients = self.window.apnap_players()?.collect();
+                    }
+                    crate::program::DamageGroup::Creatures => {
+                        object_recipients = evaluated
+                            .objects
+                            .values()
+                            .filter(|p| p.zone == ObjectZone::Battlefield && p.is_creature())
+                            .map(|p| p.object)
+                            .collect();
+                    }
+                    crate::program::DamageGroup::CreaturesWithoutFlying => {
+                        object_recipients = evaluated
+                            .objects
+                            .values()
+                            .filter(|p| {
+                                p.zone == ObjectZone::Battlefield
+                                    && p.is_creature()
+                                    && !p.has_keyword(KeywordAbility::Flying)
+                            })
+                            .map(|p| p.object)
+                            .collect();
+                    }
+                    crate::program::DamageGroup::CreaturesExcept(kind) => {
+                        object_recipients = evaluated
+                            .objects
+                            .values()
+                            .filter(|p| {
+                                p.zone == ObjectZone::Battlefield
+                                    && p.is_creature()
+                                    && !p.current_creature_subtypes.contains(kind)
+                            })
+                            .map(|p| p.object)
+                            .collect();
+                    }
+                    crate::program::DamageGroup::CreaturesOfSubtype(kind) => {
+                        object_recipients = evaluated
+                            .objects
+                            .values()
+                            .filter(|p| {
+                                p.zone == ObjectZone::Battlefield
+                                    && p.is_creature()
+                                    && p.current_creature_subtypes.contains(kind)
+                            })
+                            .map(|p| p.object)
+                            .collect();
+                    }
+                    crate::program::DamageGroup::Filtered(filter) => {
+                        object_recipients = evaluated
+                            .objects
+                            .values()
+                            .filter(|p| {
+                                p.zone == ObjectZone::Battlefield
+                                    && self.matches_object_filter(
+                                        *filter,
+                                        p,
+                                        rep.controller,
+                                        rep.source,
+                                        &excluded_subtypes,
+                                        &evaluated,
+                                    )
+                            })
+                            .map(|p| p.object)
+                            .collect();
+                    }
+                    crate::program::DamageGroup::FilteredAndPlayers { filter, players } => {
+                        object_recipients = evaluated
+                            .objects
+                            .values()
+                            .filter(|p| {
+                                p.zone == ObjectZone::Battlefield
+                                    && self.matches_object_filter(
+                                        *filter,
+                                        p,
+                                        rep.controller,
+                                        rep.source,
+                                        &excluded_subtypes,
+                                        &evaluated,
+                                    )
+                            })
+                            .map(|p| p.object)
+                            .collect();
+                        player_recipients = self.resolve_inline_players_env(
+                            &crate::toolbox::PlayerSelector::Group(*players),
+                            rep,
+                            inline_env,
+                        )?;
+                    }
+                    crate::program::DamageGroup::AffectedPlayers(players) => {
+                        player_recipients = self.resolve_inline_players_env(
+                            &crate::toolbox::PlayerSelector::Group(*players),
+                            rep,
+                            inline_env,
+                        )?;
+                    }
+                    _ => {}
+                },
+                _ => {}
+            },
+            _ => return Err(EffectError::InconsistentProgram),
+        }
+
+        for src_opt in sources {
+            let src_view = src_opt.and_then(|id| evaluated.get(id));
+            let amount = match &spec.amount {
+                crate::program::DamageAmountSpec::Expr(expr) => self
+                    .resolve_inline_value_expr_env(rep, expr, event_amount, inline_env)?
+                    .max(0.into()),
+                crate::program::DamageAmountSpec::SourcePower => src_view
+                    .and_then(|v| v.power_toughness.as_ref())
+                    .map_or_else(|| 0.into(), |pt| pt.derived.power.clone().max(0.into())),
+                crate::program::DamageAmountSpec::SourceToughness => src_view
+                    .and_then(|v| v.power_toughness.as_ref())
+                    .map_or_else(|| 0.into(), |pt| pt.derived.toughness.clone().max(0.into())),
+            };
+            if !amount.is_positive() {
+                continue;
+            }
+            let has_infect = src_view.is_some_and(|v| v.has_keyword(KeywordAbility::Infect));
+            let has_wither = src_view.is_some_and(|v| v.has_keyword(KeywordAbility::Wither));
+            let has_deathtouch =
+                src_view.is_some_and(|v| v.has_keyword(KeywordAbility::Deathtouch));
+            let has_lifelink = src_view.is_some_and(|v| v.has_keyword(KeywordAbility::Lifelink));
+            let src_ctrl = src_view
+                .and_then(|v| v.controller)
+                .unwrap_or(rep.controller);
+            let mut lifelink_total = RulesInteger::from(0);
+
+            for &seat in &player_recipients {
+                if !self.window.participants().contains(&seat) {
+                    continue;
+                }
+                if has_infect {
+                    self.inline_add_player_counter(
+                        seat,
+                        CounterKind::Poison,
+                        &amount,
+                        cause.clone(),
+                        append,
+                    )?;
+                } else {
+                    self.adjust_players_at_cut(
+                        synthetic_entry,
+                        synthetic_index,
+                        BTreeMap::from([(seat, LifeAdjustment::Lose(amount.clone()))]),
+                        append,
+                    )?;
+                }
+                self.characteristics
+                    .players_dealt_damage_this_turn
+                    .insert(seat);
+                self.characteristics
+                    .players_dealt_noncombat_damage_this_turn
+                    .insert(seat);
+                let amt_u32 = amount
+                    .to_usize()
+                    .map_or(0u32, |n| u32::try_from(n).unwrap_or(u32::MAX));
+                let entry_dmg = self
+                    .characteristics
+                    .damage_dealt_to_player_this_turn
+                    .entry(seat)
+                    .or_insert(0);
+                *entry_dmg = entry_dmg.saturating_add(amt_u32);
+                for &other in self.window.participants() {
+                    if other != seat {
+                        let opp_dmg = self
+                            .characteristics
+                            .noncombat_damage_dealt_to_opponents_this_turn
+                            .entry(other)
+                            .or_insert(0);
+                        *opp_dmg = opp_dmg.saturating_add(amt_u32);
+                    }
+                }
+                if let Some(history) = &mut self.damage_to_players_this_turn {
+                    let total = history.entry(seat).or_insert_with(|| 0.into());
+                    *total = total.plus(&amount);
+                }
+                lifelink_total = lifelink_total.plus(&amount);
+            }
+
+            for &obj in &object_recipients {
+                let Some(target_view) = evaluated.get(obj) else {
+                    continue;
+                };
+                if target_view.zone != ObjectZone::Battlefield {
+                    continue;
+                }
+                if target_view.is_creature() {
+                    if has_infect || has_wither {
+                        self.inline_put_permanent_counters(
+                            &[obj],
+                            CounterKind::MinusOne,
+                            &amount,
+                            cause.clone(),
+                            append,
+                        )?;
+                    } else {
+                        let marks = self.damage.entry(obj).or_insert_with(|| 0.into());
+                        *marks = marks.plus(&amount);
+                    }
+                    if has_deathtouch {
+                        self.deathtouch_damage.insert(obj);
+                    }
+                    if spec.exile_if_dies {
+                        self.damage_exile_until_cleanup
+                            .entry(obj)
+                            .or_default()
+                            .insert((synthetic_entry, synthetic_index));
+                    }
+                } else if target_view.has_type(CardType::Planeswalker) {
+                    self.inline_remove_permanent_counters(
+                        &[obj],
+                        CounterKind::Loyalty,
+                        Some(&amount),
+                        cause.clone(),
+                        append,
+                    )?;
+                } else if target_view.has_type(CardType::Battle) {
+                    self.inline_remove_permanent_counters(
+                        &[obj],
+                        CounterKind::Defense,
+                        Some(&amount),
+                        cause.clone(),
+                        append,
+                    )?;
+                } else {
+                    continue;
+                }
+                let taken = self
+                    .characteristics
+                    .object_damage_taken_this_turn
+                    .entry(obj)
+                    .or_insert_with(|| 0.into());
+                *taken = taken.plus(&amount);
+                if let Some(src_id) = src_opt {
+                    self.characteristics
+                        .objects_that_dealt_damage_this_turn
+                        .insert(src_id);
+                    self.characteristics
+                        .dealt_damage_by_source_this_game
+                        .entry(src_id)
+                        .or_default()
+                        .insert(obj);
+                }
+                lifelink_total = lifelink_total.plus(&amount);
+            }
+
+            if has_lifelink && lifelink_total.is_positive() {
+                self.adjust_players_at_cut(
+                    synthetic_entry,
+                    synthetic_index,
+                    BTreeMap::from([(src_ctrl, LifeAdjustment::Gain(lifelink_total))]),
+                    append,
+                )?;
+            }
+        }
+        Ok(())
     }
 
     fn inline_create_tokens(
@@ -2436,27 +3878,92 @@ impl EffectWindow {
                 .max(0.into())
                 .to_usize()
                 .unwrap_or(0);
+            let mut base_prog = creation.definition.program().clone();
+            match &creation.base_size {
+                None => {}
+                Some(crate::token::TokenSize::AtCreation(expr)) => {
+                    let size = self.resolve_inline_value_expr(rep, expr, event_amount)?;
+                    if let crate::program::ProgramKind::Permanent(permanent) = &mut base_prog.kind {
+                        permanent.printed_pt = Some(
+                            crate::characteristics::PowerToughness {
+                                power: size.clone(),
+                                toughness: size,
+                            }
+                            .into(),
+                        );
+                    }
+                }
+                Some(crate::token::TokenSize::AtCreationPair { power, toughness }) => {
+                    let p = self.resolve_inline_value_expr(rep, power, event_amount)?;
+                    let t = self.resolve_inline_value_expr(rep, toughness, event_amount)?;
+                    if let crate::program::ProgramKind::Permanent(permanent) = &mut base_prog.kind {
+                        permanent.printed_pt = Some(
+                            crate::characteristics::PowerToughness {
+                                power: p,
+                                toughness: t,
+                            }
+                            .into(),
+                        );
+                    }
+                }
+                Some(crate::token::TokenSize::AbilitySourceCounters(kind)) => {
+                    if let Some(src_id) = rep.source {
+                        let count = crate::characteristics::NumericExpression::Counters {
+                            source: Some(src_id),
+                            kind: *kind,
+                        };
+                        base_prog.continuous =
+                            Some(StaticContinuousAbility::CharacteristicDefining {
+                                id: StaticAbilityId(0),
+                                parts: crate::characteristics::DefiningParts(vec![
+                                    crate::characteristics::DefiningPart::PowerToughness {
+                                        power: Some(Box::new(count.clone())),
+                                        toughness: Some(Box::new(count)),
+                                    },
+                                ]),
+                            });
+                    }
+                }
+            }
             for creator in recipients {
                 if !self.window.participants().contains(&creator) {
                     continue;
                 }
-                let adjusted = self.adjusted_token_count(
+                let replaced = self.apply_token_creation_replacements(
                     &before.view().evaluated,
                     creator,
                     raw_count,
-                    Some(creation.definition.program()),
+                    &base_prog,
                 )?;
-                for _ in 0..adjusted {
-                    inputs.push((creator, creation.definition.program().clone()));
-                    tapped_flags.push(creation.enters_tapped);
-                }
-                if adjusted > 0 {
-                    for (bonus_prog, bonus_count) in
-                        self.bonus_tokens_for_creation(&before.view().evaluated, creator, adjusted)?
-                    {
-                        for _ in 0..bonus_count {
-                            inputs.push((creator, bonus_prog.clone()));
-                            tapped_flags.push(false);
+                match replaced {
+                    TokenCreationReplacementOutcome::ReplacedByBody(Some(body_rep)) => {
+                        self.execute_inline_replacement_body(&body_rep, cause.clone(), append)?;
+                    }
+                    TokenCreationReplacementOutcome::ReplacedByBody(None) => {}
+                    TokenCreationReplacementOutcome::Tokens(groups) => {
+                        for (tok_prog, tok_count) in groups {
+                            let adjusted = self.adjusted_token_count(
+                                &before.view().evaluated,
+                                creator,
+                                tok_count,
+                                Some(&tok_prog),
+                            )?;
+                            for _ in 0..adjusted {
+                                inputs.push((creator, tok_prog.clone()));
+                                tapped_flags.push(creation.enters_tapped);
+                            }
+                            if adjusted > 0 {
+                                for (bonus_prog, bonus_count) in self.bonus_tokens_for_creation(
+                                    &before.view().evaluated,
+                                    creator,
+                                    adjusted,
+                                )? {
+                                    for _ in 0..bonus_count {
+                                        inputs.push((creator, bonus_prog.clone()));
+                                        tapped_flags.push(false);
+                                    }
+                                }
+                            }
                         }
                     }
                 }

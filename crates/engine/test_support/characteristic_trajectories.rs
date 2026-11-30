@@ -82,6 +82,7 @@ pub(crate) fn permanent(
         subtypes(vocabulary, labels),
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
+            as_enters_body: None,
             entry_tap: None,
             attachment: None,
             printed_pt: printed_pt.map(|(power, toughness)| pt(power, toughness).into()),

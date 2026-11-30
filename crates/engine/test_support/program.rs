@@ -7998,6 +7998,7 @@ pub fn decode_for_owner(
             printed_pt,
             casting_cost,
         } => ProgramKind::Permanent(PermanentDefinition {
+            as_enters_body: None,
             entry_tap: entry_tap.map(EntryTapWire::native).transpose()?,
             attachment: attachment
                 .map(|label| {

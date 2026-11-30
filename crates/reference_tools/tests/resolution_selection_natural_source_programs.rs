@@ -180,6 +180,7 @@ fn expected(helper: &Helper) -> Program {
         names: ObjectNames::single(EnglishCardName::new(helper.name.into()).unwrap()),
         supertypes: BTreeSet::from([Supertype::Basic]),
         kind: ProgramKind::Permanent(PermanentDefinition {
+            as_enters_body: None,
             entry_tap: None,
             attachment: None,
             printed_pt: None,

@@ -6633,6 +6633,391 @@ impl EffectWindow {
         )
     }
 
+    fn current_zone_as_public_destination(
+        &self,
+        object: ObjectId,
+    ) -> crate::program::PublicZoneDestination {
+        self.window
+            .cards()
+            .get(object)
+            .map(|obj| match obj.zone() {
+                ObjectZone::Hand(_) => crate::program::PublicZoneDestination::Hand,
+                ObjectZone::Exile => crate::program::PublicZoneDestination::Exile,
+                ObjectZone::Library(_) => crate::program::PublicZoneDestination::Library,
+                ObjectZone::Command => crate::program::PublicZoneDestination::Command,
+                ObjectZone::Graveyard(_)
+                | ObjectZone::Battlefield
+                | ObjectZone::Stack
+                | ObjectZone::OutsideTheGame(_) => crate::program::PublicZoneDestination::Graveyard,
+            })
+            .unwrap_or(crate::program::PublicZoneDestination::Graveyard)
+    }
+
+    fn zone_dest_to_public_destination(
+        &self,
+        object: ObjectId,
+        dest: Option<&crate::toolbox::ZoneDest>,
+    ) -> crate::program::PublicZoneDestination {
+        match dest {
+            Some(crate::toolbox::ZoneDest::Graveyard { .. }) | None => {
+                crate::program::PublicZoneDestination::Graveyard
+            }
+            Some(crate::toolbox::ZoneDest::Exile { .. }) => {
+                crate::program::PublicZoneDestination::Exile
+            }
+            Some(crate::toolbox::ZoneDest::Hand) => crate::program::PublicZoneDestination::Hand,
+            Some(crate::toolbox::ZoneDest::Library { .. }) => {
+                crate::program::PublicZoneDestination::Library
+            }
+            Some(crate::toolbox::ZoneDest::Battlefield { .. }) => {
+                crate::program::PublicZoneDestination::Battlefield
+            }
+            Some(
+                crate::toolbox::ZoneDest::None
+                | crate::toolbox::ZoneDest::RevealOnly
+                | crate::toolbox::ZoneDest::LookOnly { .. }
+                | crate::toolbox::ZoneDest::Delayed(_)
+                | crate::toolbox::ZoneDest::SwapZones { .. },
+            ) => self.current_zone_as_public_destination(object),
+        }
+    }
+
+    fn matches_prohibit_entering_selector(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        rule_source: Option<ObjectId>,
+        rule_controller: SeatId,
+        selector: &crate::characteristics::PermanentSelector,
+        object: ObjectId,
+        entering_controller: SeatId,
+    ) -> bool {
+        use crate::characteristics::{
+            ColorFilter, ControllerSelector, OwnerSelector, SelectorSubtype, SelectorZoneScope,
+        };
+        let Some(card) = self.window.cards().get(object) else {
+            return false;
+        };
+        if card.zone() == ObjectZone::Stack {
+            return false;
+        }
+        let owner = card.owner();
+        let matches_seat_selector = |cs: ControllerSelector, seat: SeatId| -> bool {
+            match cs {
+                ControllerSelector::Any => true,
+                ControllerSelector::SourceController
+                | ControllerSelector::OwnerIsSourceController => seat == rule_controller,
+                ControllerSelector::Opponents | ControllerSelector::OwnerIsOpponent => {
+                    seat != rule_controller
+                }
+                ControllerSelector::SourceItself
+                | ControllerSelector::SelfAtMaxSpeed
+                | ControllerSelector::SourcePair => rule_source == Some(object),
+                ControllerSelector::EnchantedPlayer => rule_source
+                    .and_then(|src| evaluated.get(src))
+                    .is_some_and(|src| src.attached_to == Some(TargetRef::Player(seat))),
+            }
+        };
+        let zone_ok = match selector.zone_scope {
+            SelectorZoneScope::Battlefield => true,
+            SelectorZoneScope::Hand(cs) => {
+                matches!(card.zone(), ObjectZone::Hand(s) if matches_seat_selector(cs, s))
+            }
+            SelectorZoneScope::Graveyard(cs) => {
+                matches!(card.zone(), ObjectZone::Graveyard(s) if matches_seat_selector(cs, s))
+            }
+            SelectorZoneScope::Library(cs) => {
+                matches!(card.zone(), ObjectZone::Library(s) if matches_seat_selector(cs, s))
+            }
+            SelectorZoneScope::Exile(cs) => {
+                card.zone() == ObjectZone::Exile && matches_seat_selector(cs, owner)
+            }
+        };
+        if !zone_ok {
+            return false;
+        }
+        if let Some(req_token) = selector.token
+            && card.is_token() != req_token
+        {
+            return false;
+        }
+        let ctrl_ok = match selector.controller {
+            ControllerSelector::Any => true,
+            ControllerSelector::SourceController => entering_controller == rule_controller,
+            ControllerSelector::Opponents => entering_controller != rule_controller,
+            ControllerSelector::OwnerIsSourceController => owner == rule_controller,
+            ControllerSelector::OwnerIsOpponent => owner != rule_controller,
+            ControllerSelector::SourceItself
+            | ControllerSelector::SelfAtMaxSpeed
+            | ControllerSelector::SourcePair => rule_source == Some(object),
+            ControllerSelector::EnchantedPlayer => rule_source
+                .and_then(|src| evaluated.get(src))
+                .is_some_and(|src| src.attached_to == Some(TargetRef::Player(entering_controller))),
+        };
+        if !ctrl_ok {
+            return false;
+        }
+        if let Some(owner_sel) = selector.owner {
+            let owner_ok = match owner_sel {
+                OwnerSelector::SourceController => owner == rule_controller,
+                OwnerSelector::Opponents => owner != rule_controller,
+            };
+            if !owner_ok {
+                return false;
+            }
+        }
+        let (
+            types,
+            supertypes,
+            creatures,
+            lands,
+            artifacts,
+            enchantments,
+            planeswalkers,
+            colors,
+            is_aura,
+        ) = if let Some(view) = evaluated.get(object) {
+            (
+                view.current_types.clone(),
+                view.current_supertypes.clone(),
+                view.current_creature_subtypes.clone(),
+                view.current_land_subtypes.clone(),
+                view.current_artifact_subtypes.clone(),
+                view.current_enchantment_subtypes.clone(),
+                view.current_planeswalker_subtypes.clone(),
+                view.current_colors.clone(),
+                matches!(
+                    view.attachment_kind,
+                    Some(crate::attachment::AttachmentKind::Aura(_))
+                ),
+            )
+        } else if let Some(prog) = self.prospective_definition(object) {
+            (
+                prog.card_types.clone(),
+                prog.supertypes.clone(),
+                prog.creature_subtypes.clone(),
+                prog.land_subtypes.clone(),
+                prog.artifact_subtypes.clone(),
+                prog.enchantment_subtypes.clone(),
+                prog.planeswalker_subtypes.clone(),
+                prog.defined_colors(),
+                matches!(
+                    prog.permanent().and_then(|perm| perm.attachment),
+                    Some(crate::attachment::AttachmentKind::Aura(_))
+                ),
+            )
+        } else {
+            return false;
+        };
+        if !selector.required_types.iter().all(|t| types.contains(t))
+            || (!selector.any_types.is_empty()
+                && !selector.any_types.iter().any(|t| types.contains(t)))
+            || selector.forbidden_types.iter().any(|t| types.contains(t))
+            || !selector
+                .required_supertypes
+                .iter()
+                .all(|s| supertypes.contains(s))
+            || selector
+                .forbidden_supertypes
+                .iter()
+                .any(|s| supertypes.contains(s))
+        {
+            return false;
+        }
+        if let Some(st) = selector.creature_subtype
+            && !creatures.contains(&st)
+        {
+            return false;
+        }
+        if !selector.any_creature_subtypes.is_empty()
+            && !selector
+                .any_creature_subtypes
+                .iter()
+                .any(|st| creatures.contains(st))
+        {
+            return false;
+        }
+        if let Some(st) = selector.forbidden_creature_subtype
+            && creatures.contains(&st)
+        {
+            return false;
+        }
+        if let Some(lt) = selector.land_subtype
+            && !lands.contains(&lt)
+        {
+            return false;
+        }
+        if !selector.any_land_subtypes.is_empty()
+            && !selector
+                .any_land_subtypes
+                .iter()
+                .any(|lt| lands.contains(lt))
+        {
+            return false;
+        }
+        let has_sel_sub = |sub: SelectorSubtype| -> bool {
+            match sub {
+                SelectorSubtype::Creature(s) => creatures.contains(&s),
+                SelectorSubtype::Land(s) => lands.contains(&s),
+                SelectorSubtype::Artifact(s) => artifacts.contains(&s),
+                SelectorSubtype::Enchantment(s) => enchantments.contains(&s),
+                SelectorSubtype::Planeswalker(s) => planeswalkers.contains(&s),
+                SelectorSubtype::Aura => is_aura,
+            }
+        };
+        if !selector.required_subtypes.iter().copied().all(has_sel_sub)
+            || (!selector.any_subtypes.is_empty()
+                && !selector.any_subtypes.iter().copied().any(has_sel_sub))
+            || selector.forbidden_subtypes.iter().copied().any(has_sel_sub)
+        {
+            return false;
+        }
+        let color_bit = |c: crate::characteristics::Color| -> u8 {
+            match c {
+                crate::characteristics::Color::White => 1 << 0,
+                crate::characteristics::Color::Blue => 1 << 1,
+                crate::characteristics::Color::Black => 1 << 2,
+                crate::characteristics::Color::Red => 1 << 3,
+                crate::characteristics::Color::Green => 1 << 4,
+            }
+        };
+        match selector.color {
+            ColorFilter::Any => true,
+            ColorFilter::Has(c) => colors.contains(&c),
+            ColorFilter::AnyOf(mask) => colors.iter().any(|c| (color_bit(*c) & mask) != 0),
+            ColorFilter::Lacks(c) => !colors.contains(&c),
+            ColorFilter::LacksAll(mask) => colors.iter().all(|c| (color_bit(*c) & mask) == 0),
+            ColorFilter::Colorless => colors.is_empty(),
+            ColorFilter::Colored => !colors.is_empty(),
+            ColorFilter::Monocolored => colors.len() == 1,
+            ColorFilter::Multicolored => colors.len() >= 2,
+        }
+    }
+
+    pub(super) fn entry_prohibited_by_static(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        object: ObjectId,
+        entering_controller: SeatId,
+    ) -> bool {
+        let static_blocks = evaluated.objects.values().any(|perm| {
+            if perm.zone != ObjectZone::Battlefield {
+                return false;
+            }
+            let Some(perm_ctrl) = perm.controller else {
+                return false;
+            };
+            Self::permanent_has_restriction(perm, |rule| {
+                matches!(
+                    rule,
+                    crate::characteristics::StaticRestriction::ProhibitEntering(selector)
+                        if self.matches_prohibit_entering_selector(
+                            evaluated,
+                            Some(perm.object),
+                            perm_ctrl,
+                            selector,
+                            object,
+                            entering_controller,
+                        )
+                )
+            })
+        });
+        if static_blocks {
+            return true;
+        }
+        let emblem_blocks = evaluated.emblem_rules.iter().any(|(ctrl, ab)| {
+            matches!(
+                ab,
+                crate::characteristics::StaticContinuousAbility::Restriction {
+                    rule: crate::characteristics::StaticRestriction::ProhibitEntering(selector),
+                    ..
+                } if self.matches_prohibit_entering_selector(
+                    evaluated,
+                    None,
+                    *ctrl,
+                    selector,
+                    object,
+                    entering_controller,
+                )
+            )
+        });
+        if emblem_blocks {
+            return true;
+        }
+        self.temporary_rules.iter().any(|active| {
+            self.active_temporary_static(active, evaluated)
+                .is_some_and(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::Restriction {
+                            rule: crate::characteristics::StaticRestriction::ProhibitEntering(
+                                selector
+                            ),
+                            ..
+                        } if self.matches_prohibit_entering_selector(
+                            evaluated,
+                            active.source_object,
+                            active.controller,
+                            selector,
+                            object,
+                            entering_controller,
+                        )
+                    )
+                })
+        })
+    }
+
+    fn apply_as_enters_spec_for(
+        &mut self,
+        object: ObjectId,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        spec: &crate::program::AsEntersSpec,
+        cause: crate::occurrence::EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<Option<crate::program::PublicZoneDestination>, EffectError> {
+        if !spec.body.instructions.is_empty() {
+            let rep = event_replacement::EventBodyReplacement {
+                source: Some(object),
+                ability: crate::characteristics::StaticAbilityId(0),
+                controller,
+                affected_player: controller,
+                optional: false,
+                body: (*spec.body).clone(),
+            };
+            self.execute_inline_replacement_body(&rep, cause, append)?;
+        }
+        if let Some(cond) = spec.require_condition.as_deref() {
+            let satisfied =
+                self.eval_condition_expr_at(controller, entry, cond, self.resolution_cursor())?;
+            if !satisfied {
+                return Ok(Some(self.zone_dest_to_public_destination(
+                    object,
+                    spec.fallback_dest.as_ref(),
+                )));
+            }
+        }
+        Ok(None)
+    }
+
+    fn apply_as_enters_spec(
+        &mut self,
+        object: ObjectId,
+        controller: SeatId,
+        entry: Option<&crate::stack_window::StackEntry>,
+        cause: crate::occurrence::EventCause,
+        append: &mut RulesJournal,
+    ) -> Result<Option<crate::program::PublicZoneDestination>, EffectError> {
+        let Some(spec) = self
+            .prospective_definition(object)
+            .and_then(Program::permanent)
+            .and_then(|permanent| permanent.as_enters_body.as_deref())
+            .cloned()
+        else {
+            return Ok(None);
+        };
+        self.apply_as_enters_spec_for(object, controller, entry, &spec, cause, append)
+    }
+
     fn play_land_settled(
         &self,
         expected: u64,
@@ -6688,21 +7073,50 @@ impl EffectWindow {
         } else {
             return Err(EffectError::NotLand);
         };
+        let mut destination = destination;
+        let mut as_enters_append = RulesJournal::default();
+        let mut pre = self.clone();
+        if destination == crate::program::PublicZoneDestination::Battlefield {
+            let evaluated_before = pre.evaluated_characteristics()?;
+            if pre.entry_prohibited_by_static(&evaluated_before, land, actor) {
+                return Err(EffectError::CastingFromZoneProhibited);
+            }
+            let land_face = if use_modal_back_land {
+                front_program.modal_back.as_deref().unwrap_or(front_program)
+            } else {
+                front_program
+            };
+            if let Some(spec) = land_face
+                .permanent()
+                .and_then(|permanent| permanent.as_enters_body.as_deref())
+                .cloned()
+                && let Some(redirect) = pre.apply_as_enters_spec_for(
+                    land,
+                    actor,
+                    None,
+                    &spec,
+                    crate::occurrence::EventCause::LandPlay { actor },
+                    &mut as_enters_append,
+                )?
+            {
+                destination = redirect;
+            }
+        }
         let physical = destination
             .physical(Some(actor))
             .ok_or(EffectError::InconsistentProgram)?;
-        let (window, mut record) = self.window.record_land_play_replaced(
-            self.window.revision(),
+        let (window, mut record) = pre.window.record_land_play_replaced(
+            pre.window.revision(),
             actor,
             land,
             physical,
             permitted_outside_hand,
         )?;
-        let before = self.rules_snapshot(Some(turn))?;
+        let before = pre.rules_snapshot(Some(turn))?;
         let mut next = Self {
             revision,
             window,
-            ..self.clone()
+            ..pre
         };
         if destination == crate::program::PublicZoneDestination::Battlefield {
             if use_modal_back_land {
@@ -7733,6 +8147,20 @@ impl EffectWindow {
             ));
         }
         let mut append = RulesJournal::default();
+        if destination == crate::program::PublicZoneDestination::Battlefield
+            && let Some(redirect) = self.apply_as_enters_spec(
+                object,
+                entry.controller(),
+                Some(entry),
+                crate::occurrence::EventCause::ResolutionCompleted {
+                    entry: entry.id(),
+                    completion: crate::occurrence::EntryCompletion::Resolved,
+                },
+                &mut append,
+            )?
+        {
+            destination = redirect;
+        }
         let movement = self
             .complete_at_cut(
                 entry,

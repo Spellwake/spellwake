@@ -49,7 +49,7 @@ impl EffectWindow {
         })
     }
 
-    fn token_program_matches_filter(
+    pub(super) fn token_program_matches_filter(
         program: &Program,
         filter: crate::program::ObjectFilter,
     ) -> bool {
