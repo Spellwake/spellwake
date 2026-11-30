@@ -305,7 +305,7 @@ pub(crate) fn lower_object_mutation(
                 return Ok(());
             }
             let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
-            if try_lower_player_keyword_grant(subject, kws, dur, acc, ctx)? {
+            if try_lower_player_keyword_grant(subject, kws, dur.clone(), acc, ctx)? {
                 return Ok(());
             }
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
@@ -423,8 +423,13 @@ pub(crate) fn lower_object_mutation(
                         &mut used_buckets,
                     )?;
                 } else {
-                    extra_continuous
-                        .push(lower_granted_static_continuous(st, &query, dur, acc, ctx)?);
+                    extra_continuous.push(lower_granted_static_continuous(
+                        st,
+                        &query,
+                        dur.clone(),
+                        acc,
+                        ctx,
+                    )?);
                 }
             }
             if let Some(change) = ability_change {
@@ -438,7 +443,7 @@ pub(crate) fn lower_object_mutation(
                     ApplyContinuousSpec::resolved_parts(
                         resolved_parts_query(query, acc),
                         ResolvedPartsSpec(parts),
-                        dur,
+                        dur.clone(),
                     ),
                 )));
             }
@@ -2451,7 +2456,7 @@ fn try_lower_player_keyword_grant(
                                     players: AffectedPlayers::One(ResolvingPlayer::LoopPlayer),
                                     keywords: player_kws.clone(),
                                 },
-                                dur,
+                                dur.clone(),
                             ),
                         )));
                         out.push(Instruction::ForEachPlayerQuery {
@@ -2466,7 +2471,7 @@ fn try_lower_player_keyword_grant(
                             ApplyContinuousSpec::resolved_parts(
                                 ObjectQuery::Bound(slot),
                                 ResolvedPartsSpec(resolved_parts.clone()),
-                                dur,
+                                dur.clone(),
                             ),
                         )));
                         Ok(())
@@ -2500,7 +2505,7 @@ fn try_lower_player_keyword_grant(
                     ApplyContinuousSpec::resolved_parts(
                         query,
                         ResolvedPartsSpec(resolved_parts),
-                        dur,
+                        dur.clone(),
                     ),
                 )));
             }
@@ -2512,7 +2517,7 @@ fn try_lower_player_keyword_grant(
                                 players,
                                 keywords: player_kws.clone(),
                             },
-                            dur,
+                            dur.clone(),
                         ),
                     )));
                 } else {
@@ -2524,7 +2529,7 @@ fn try_lower_player_keyword_grant(
                                 players: AffectedPlayers::One(ResolvingPlayer::LoopPlayer),
                                 keywords: player_kws.clone(),
                             },
-                            dur,
+                            dur.clone(),
                         ),
                     )));
                     acc.push(Instruction::ForEachPlayerQuery {
@@ -5964,7 +5969,7 @@ fn lower_granted_static_continuous(
     let source_effective_dur = if dur == ResolvedDuration::NoStatedDuration {
         ResolvedDuration::WhileAbilitySourceOnBattlefield
     } else {
-        dur
+        dur.clone()
     };
     match st {
         StaticContinuousAbility::Restriction { rule, .. } => {
@@ -5982,7 +5987,7 @@ fn lower_granted_static_continuous(
                 Ok(ApplyContinuousSpec::static_rule(
                     Some(resolved_parts_query(query.clone(), acc)),
                     bf_static,
-                    dur,
+                    dur.clone(),
                 ))
             } else {
                 Err(LoweringError::Unsupported(

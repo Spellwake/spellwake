@@ -1393,7 +1393,7 @@ pub(super) fn body(
                     ResolvedPartsSpec(vec![ResolvedPartSpec::Control(
                         ControlRecipient::ResolvingController,
                     )]),
-                    until_end,
+                    until_end.clone(),
                 ),
                 crate::keyword_creatures::toolbox_emit::set_targets_tapped(false),
                 crate::keyword_creatures::toolbox_emit::apply_continuous_parts(
@@ -1412,7 +1412,7 @@ pub(super) fn body(
                             toughness: 10.into(),
                         }),
                     ]),
-                    until_end,
+                    until_end.clone(),
                 ),
             ],
         ));

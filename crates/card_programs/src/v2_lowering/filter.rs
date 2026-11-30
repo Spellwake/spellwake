@@ -11,12 +11,12 @@ use spellwake_engine::{
     },
     land::LandType,
     program::{
-        BodyTarget, CardType, CardTypeMask as EngineCardTypeMask, CombatFilter, Comparison,
-        ControllerFilter, DynamicStatAnchor, ExactNameKey, ManaValueFilter, ObjectClause,
-        ObjectColorFilter, ObjectFilter as EngineObjectFilter, ObjectFilterFlags, PowerFilter,
-        ResolvingPlayer, SingleSubtype, SourceRelation, SpellCastZoneFilter, SpellFilter,
-        SpellSpecialFilter, SpellTargetShape, SubtypeFilter, SubtypeList, Supertype,
-        ToughnessFilter,
+        BodyTarget, CardType, CardTypeMask as EngineCardTypeMask, ColorMask as EngineColorMask,
+        CombatFilter, Comparison, ControllerFilter, DynamicStatAnchor, ExactNameKey, KeywordTag,
+        ManaValueFilter, ObjectClause, ObjectColorFilter, ObjectFilter as EngineObjectFilter,
+        ObjectFilterFlags, PowerFilter, ResolvingPlayer, SingleSubtype, SourceRelation,
+        SpellCastZoneFilter, SpellFilter, SpellSpecialFilter, SpellTargetShape, SubtypeFilter,
+        SubtypeList, Supertype, ToughnessFilter,
     },
     toolbox::BindingId,
 };
@@ -450,6 +450,11 @@ fn lower_dynamic_stat_anchor(
                 ),
                 ast::StatKind::ManaValue,
             ) => Some(DynamicStatAnchor::LastMovedManaValue),
+            (v2::SubjectRef::Anaphora(v2::AnaphoraRef::ChosenObject), ast::StatKind::ManaValue)
+                if ctx.last_moved_binding.is_some() =>
+            {
+                Some(DynamicStatAnchor::LastMovedManaValue)
+            }
             (v2::SubjectRef::Anaphora(v2::AnaphoraRef::RevealedCard), ast::StatKind::ManaValue) => {
                 if ctx.last_moved_binding.is_some() {
                     Some(DynamicStatAnchor::LastMovedManaValue)
@@ -1125,12 +1130,30 @@ fn build_negative_subtype_filter(subs: &[SingleSubtype]) -> LowerResult<SubtypeF
 
 fn apply_colors_to_clause(clause: &mut ObjectClause, filter: &v2::ObjectFilter) -> LowerResult<()> {
     let both_colors = filter.flags.contains(v2::FilterFlags::BOTH_COLORS);
-    if both_colors && filter.any_colors.0.count_ones() >= 2 {
-        return Err(LoweringError::Unsupported("v2:filter:both-colors"));
-    }
-
     let any_mask = lower_color_mask(filter.any_colors);
     let forbid_mask = lower_color_mask(filter.forbidden_colors);
+
+    if both_colors && any_mask.len() >= 2 {
+        match filter.color_arity {
+            None | Some(ast::ColorArity::Colored | ast::ColorArity::Multicolored) => {
+                clause.all_colors_required = clause.all_colors_required.union(any_mask);
+                clause.color = if forbid_mask.is_empty() {
+                    ObjectColorFilter::Any
+                } else {
+                    ObjectColorFilter::none_of(forbid_mask)
+                };
+                return Ok(());
+            }
+            Some(ast::ColorArity::Colorless) => {
+                return Err(LoweringError::Unsupported("v2:filter:colorless-with-color"));
+            }
+            Some(ast::ColorArity::Monocolored) => {
+                return Err(LoweringError::Unsupported(
+                    "v2:filter:monocolored-with-mask",
+                ));
+            }
+        }
+    }
 
     clause.color = match filter.color_arity {
         None => {
@@ -1167,6 +1190,9 @@ fn apply_colors_to_clause(clause: &mut ObjectClause, filter: &v2::ObjectFilter) 
         Some(ast::ColorArity::Multicolored) => {
             if any_mask.is_empty() && forbid_mask.is_empty() {
                 ObjectColorFilter::Multicolored
+            } else if any_mask.len() == 1 && forbid_mask.is_empty() {
+                clause.all_colors_required = clause.all_colors_required.union(any_mask);
+                ObjectColorFilter::Multicolored
             } else {
                 return Err(LoweringError::Unsupported(
                     "v2:filter:multicolored-with-mask",
@@ -1176,6 +1202,9 @@ fn apply_colors_to_clause(clause: &mut ObjectClause, filter: &v2::ObjectFilter) 
         Some(ast::ColorArity::Monocolored) => {
             if any_mask.is_empty() && forbid_mask.is_empty() {
                 ObjectColorFilter::Monocolored
+            } else if any_mask.len() == 1 && forbid_mask.is_empty() {
+                clause.exact_colors = Some(any_mask);
+                ObjectColorFilter::Any
             } else {
                 return Err(LoweringError::Unsupported(
                     "v2:filter:monocolored-with-mask",
@@ -1522,10 +1551,16 @@ fn apply_flags_to_clause(
     if take(v2::FilterFlags::RENOWNED) {
         clause.flags = clause.flags.union(ObjectFilterFlags::RENOWNED);
     }
+    if take(v2::FilterFlags::TRANSFORMED) {
+        clause.flags = clause.flags.union(ObjectFilterFlags::TRANSFORMED);
+    }
+    if take(v2::FilterFlags::STICKERED) {
+        clause.flags = clause.flags.union(ObjectFilterFlags::STICKERED);
+    }
     // `LKI_PAST_TENSE` is a grammatical marker ("that you controlled"); engine LKI evaluation
     // uses last-known controller automatically.
     let _ = take(v2::FilterFlags::LKI_PAST_TENSE);
-    // `BOTH_COLORS` was already validated in `apply_colors_to_clause`.
+    // `BOTH_COLORS` was already handled in `apply_colors_to_clause`.
     let _ = take(v2::FilterFlags::BOTH_COLORS);
 
     if rem != 0 {
@@ -1537,8 +1572,6 @@ fn apply_flags_to_clause(
 const fn flag_error_code(rem: u32) -> &'static str {
     if (rem & v2::FilterFlags::DIFFERENT_NAMES.0) != 0 {
         "v2:filter:flag:different-names"
-    } else if (rem & v2::FilterFlags::TRANSFORMED.0) != 0 {
-        "v2:filter:flag:transformed"
     } else if (rem & v2::FilterFlags::WARPED.0) != 0 {
         "v2:filter:flag:warped"
     } else if (rem & v2::FilterFlags::DIFFERENT_POWERS.0) != 0 {
@@ -1547,8 +1580,6 @@ const fn flag_error_code(rem: u32) -> &'static str {
         "v2:filter:flag:at-random"
     } else if (rem & v2::FilterFlags::SINGLE_TARGET.0) != 0 {
         "v2:filter:flag:single-target"
-    } else if (rem & v2::FilterFlags::STICKERED.0) != 0 {
-        "v2:filter:flag:stickered"
     } else if (rem & v2::FilterFlags::NOT_ON_BATTLEFIELD.0) != 0 {
         "v2:filter:flag:not-on-battlefield"
     } else {
@@ -1566,6 +1597,23 @@ fn is_plain_single_type_host(flt: &v2::ObjectFilter, want: ast::CardTypeMask) ->
         && is_plain_anchor_count_filter(flt)
 }
 
+fn is_plain_controlled_creature_host(flt: &v2::ObjectFilter) -> bool {
+    let type_ok = (flt.all_types == ast::CardTypeMask::CREATURE && flt.any_types.is_empty())
+        || (flt.any_types == ast::CardTypeMask::CREATURE && flt.all_types.is_empty());
+    type_ok
+        && flt.controller == Some(ast::ControllerRelation::You)
+        && (flt.zones.is_empty()
+            || matches!(
+                flt.zones.as_slice(),
+                [v2::ZoneRef {
+                    zone: v2::ZoneKind::Battlefield,
+                    owner: v2::ZoneOwner::Default | v2::ZoneOwner::You
+                }]
+            ))
+        && flt.subtypes.is_empty()
+        && is_plain_anchor_count_filter(flt)
+}
+
 fn is_plain_aura_filter(flt: &v2::ObjectFilter) -> bool {
     let type_ok = (flt.all_types.is_empty() && flt.any_types.is_empty())
         || (flt.all_types == ast::CardTypeMask::ENCHANTMENT && flt.any_types.is_empty())
@@ -1577,6 +1625,73 @@ fn is_plain_aura_filter(flt: &v2::ObjectFilter) -> bool {
         && !flt.any_spell
         && !flt.is_ability
         && is_plain_anchor_count_filter(flt)
+}
+
+fn is_plain_aura_attachment_filter(flt: &v2::ObjectFilter) -> bool {
+    if is_plain_aura_filter(flt) {
+        return true;
+    }
+    let type_ok = (flt.all_types.is_empty() && flt.any_types.is_empty())
+        || (flt.all_types == ast::CardTypeMask::ENCHANTMENT && flt.any_types.is_empty())
+        || (flt.any_types == ast::CardTypeMask::ENCHANTMENT && flt.all_types.is_empty());
+    let attached_to_subject = matches!(
+        flt.predicates.as_slice(),
+        [v2::FilterPredicate::AttachedTo(inner)]
+            if matches!(
+                inner.as_ref(),
+                v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::Them
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatObject
+                )
+            )
+    );
+    type_ok
+        && attached_to_subject
+        && flt.subtypes.len() == 1
+        && flt.subtypes[0].eq_ignore_ascii_case("aura")
+        && flt.zones.is_empty()
+        && !flt.any_spell
+        && !flt.is_ability
+        && flt.forbidden_types.is_empty()
+        && flt.required_supertypes.is_empty()
+        && flt.forbidden_supertypes.is_empty()
+        && flt.forbidden_subtypes.is_empty()
+        && flt.any_colors.is_empty()
+        && flt.forbidden_colors.is_empty()
+        && flt.color_arity.is_none()
+        && flt.owner.is_none()
+        && flt.combat.is_none()
+        && flt.tapped.is_none()
+        && flt.token.is_none()
+        && flt.required_keywords.is_empty()
+        && flt.forbidden_keywords.is_empty()
+        && flt.stat_bounds.is_empty()
+        && flt.flags.is_empty()
+}
+
+fn lower_colored_mana_symbol(sym: &v2::ManaSymbol) -> Option<EngineColorMask> {
+    match sym {
+        v2::ManaSymbol::White => Some(EngineColorMask::WHITE),
+        v2::ManaSymbol::Blue => Some(EngineColorMask::BLUE),
+        v2::ManaSymbol::Black => Some(EngineColorMask::BLACK),
+        v2::ManaSymbol::Red => Some(EngineColorMask::RED),
+        v2::ManaSymbol::Green => Some(EngineColorMask::GREEN),
+        v2::ManaSymbol::Colorless
+        | v2::ManaSymbol::Snow
+        | v2::ManaSymbol::Generic(_)
+        | v2::ManaSymbol::VariableX
+        | v2::ManaSymbol::Tap
+        | v2::ManaSymbol::Untap
+        | v2::ManaSymbol::Energy
+        | v2::ManaSymbol::Ticket
+        | v2::ManaSymbol::Pawprint
+        | v2::ManaSymbol::AnyPhyrexian
+        | v2::ManaSymbol::Hybrid(_, _)
+        | v2::ManaSymbol::Phyrexian(_) => None,
+    }
 }
 
 fn is_plain_equipment_filter(flt: &v2::ObjectFilter) -> bool {
@@ -1638,8 +1753,10 @@ fn apply_greatest_or_least_stat(
         (ast::StatKind::Power, true) => ObjectFilterFlags::GREATEST_POWER,
         (ast::StatKind::Power, false) => ObjectFilterFlags::LEAST_POWER,
         (ast::StatKind::Toughness, true) => ObjectFilterFlags::GREATEST_TOUGHNESS,
+        (ast::StatKind::Toughness, false) => ObjectFilterFlags::LEAST_TOUGHNESS,
         (ast::StatKind::ManaValue, true) => ObjectFilterFlags::GREATEST_MANA_VALUE,
-        _ => return Err(LoweringError::Unsupported(err_tag)),
+        (ast::StatKind::ManaValue, false) => ObjectFilterFlags::LEAST_MANA_VALUE,
+        (ast::StatKind::Loyalty, _) => return Err(LoweringError::Unsupported(err_tag)),
     };
     let battlefield_or_default = filter_zones.is_empty()
         || filter_zones
@@ -1955,15 +2072,26 @@ fn apply_predicates_to_clause(
                         && is_plain_anchor_count_filter(flt);
                     if is_plain_single_type_host(flt, ast::CardTypeMask::CREATURE) {
                         clause.flags = clause.flags.union(ObjectFilterFlags::ATTACHED_TO_CREATURE);
+                    } else if is_plain_controlled_creature_host(flt) {
+                        clause.flags = clause
+                            .flags
+                            .union(ObjectFilterFlags::ATTACHED_TO_CONTROLLED_CREATURE);
                     } else if is_plain_single_type_host(flt, ast::CardTypeMask::LAND) {
                         clause.flags = clause.flags.union(ObjectFilterFlags::ATTACHED_TO_LAND);
                     } else if is_plain_creature_or_land_host {
                         deferred_attached_to_creature_or_land = true;
                     } else if clause.flags.contains(ObjectFilterFlags::ENCHANTED)
-                        && is_plain_aura_filter(flt)
+                        && is_plain_aura_attachment_filter(flt)
                         && flt.controller.is_none()
                     {
                         // Unconstrained "enchanted by an Aura" is already encoded by `ENCHANTED`.
+                    } else if clause.flags.contains(ObjectFilterFlags::ENCHANTED)
+                        && is_plain_aura_attachment_filter(flt)
+                        && flt.controller == Some(ast::ControllerRelation::You)
+                    {
+                        clause.flags = clause
+                            .flags
+                            .union(ObjectFilterFlags::ENCHANTED_BY_CONTROLLER_AURA);
                     } else if clause.flags.contains(ObjectFilterFlags::EQUIPPED)
                         && is_plain_equipment_filter(flt)
                         && flt.controller.is_none()
@@ -2030,6 +2158,15 @@ fn apply_predicates_to_clause(
                 {
                     clause.flags = clause.flags.union(ObjectFilterFlags::IN_LAST_MOVED);
                 }
+                v2::PriorActionKind::NotChosenThisWay => {
+                    clause.flags = clause.flags.union(ObjectFilterFlags::NOT_IN_LAST_MOVED);
+                }
+                v2::PriorActionKind::CastThisWay => {
+                    clause.flags = clause.flags.union(ObjectFilterFlags::WAS_CAST);
+                }
+                v2::PriorActionKind::PlayedOrCastThisWay if ctx.last_moved_binding.is_some() => {
+                    clause.flags = clause.flags.union(ObjectFilterFlags::IN_LAST_MOVED);
+                }
                 v2::PriorActionKind::DealtDamageThisWay if ctx.last_damage_was_self => {
                     clause.flags = clause
                         .flags
@@ -2081,20 +2218,13 @@ fn apply_predicates_to_clause(
                 }
             },
             v2::FilterPredicate::HasNamedAbility(kw) => {
-                if let Some(flag) = lower_non_static_keyword_flag(*kw) {
-                    clause.flags = clause.flags.union(flag);
-                } else {
-                    let ability = lower_keyword_kind_plain(*kw)?;
-                    if let Some(existing) = clause.keyword {
-                        if existing != ability {
-                            return Err(LoweringError::Unsupported(
-                                "v2:filter:pred:multiple-keywords",
-                            ));
-                        }
-                    } else {
-                        clause.keyword = Some(ability);
+                let atom = resolve_required_keyword_atom(*kw)?;
+                *clause = apply_required_keyword_atom(*clause, atom).map_err(|err| match err {
+                    LoweringError::Unsupported("v2:filter:keyword-conflict") => {
+                        LoweringError::Unsupported("v2:filter:pred:multiple-keywords")
                     }
-                }
+                    other => other,
+                })?;
             }
             v2::FilterPredicate::NotOwnedByController => {
                 clause.flags = clause
@@ -2526,21 +2656,29 @@ fn apply_predicates_to_clause(
                 deferred_attacked_or_blocked_this_turn = true;
             }
             v2::FilterPredicate::ExactColorCount(n) => {
-                let color_filter = match n {
-                    0 => ObjectColorFilter::Colorless,
-                    1 => ObjectColorFilter::Monocolored,
-                    _ => {
+                if !clause.all_colors_required.is_empty()
+                    && clause.all_colors_required.len() == usize::from(*n)
+                    && clause.color == ObjectColorFilter::Any
+                    && clause.exact_colors.is_none()
+                {
+                    clause.exact_colors = Some(clause.all_colors_required);
+                } else {
+                    let color_filter = match n {
+                        0 => ObjectColorFilter::Colorless,
+                        1 => ObjectColorFilter::Monocolored,
+                        _ => {
+                            return Err(LoweringError::Unsupported(
+                                "v2:filter:pred:exact-color-count",
+                            ));
+                        }
+                    };
+                    if clause.color != ObjectColorFilter::Any && clause.color != color_filter {
                         return Err(LoweringError::Unsupported(
                             "v2:filter:pred:exact-color-count",
                         ));
                     }
-                };
-                if clause.color != ObjectColorFilter::Any && clause.color != color_filter {
-                    return Err(LoweringError::Unsupported(
-                        "v2:filter:pred:exact-color-count",
-                    ));
+                    clause.color = color_filter;
                 }
-                clause.color = color_filter;
             }
             v2::FilterPredicate::NotExactColorCount(n) => {
                 if *n != 0 {
@@ -2575,71 +2713,386 @@ fn apply_predicates_to_clause(
                     .flags
                     .union(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_TURN);
             }
-            v2::FilterPredicate::ManaValueOfChosenQuality
-            | v2::FilterPredicate::MinCardTypes(_)
-            | v2::FilterPredicate::MinCreatureTypes(_)
-            | v2::FilterPredicate::DealtDamageBy { .. }
-            | v2::FilterPredicate::DoubleFaced
-            | v2::FilterPredicate::Foretold
-            | v2::FilterPredicate::Plotted
-            | v2::FilterPredicate::WasTurnedFaceUpThisTurn
+            v2::FilterPredicate::DealtDamageBy {
+                source,
+                combat_only: false,
+                this_turn: false,
+            } if is_self_named_only_filter(source) => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_GAME);
+            }
+            v2::FilterPredicate::PreviouslyDealtDamageBy {
+                source,
+                combat_only: false,
+            } if matches!(
+                source.as_ref(),
+                v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource)
+            ) =>
+            {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_GAME);
+            }
+            v2::FilterPredicate::ManaValueOfChosenQuality => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::MANA_VALUE_OF_CHOSEN_QUALITY);
+            }
+            v2::FilterPredicate::ManaValueOtherThanChosen => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::MANA_VALUE_OTHER_THAN_CHOSEN);
+            }
+            v2::FilterPredicate::MinCardTypes(n) => {
+                clause.min_card_types = Some(clause.min_card_types.map_or(*n, |prev| prev.max(*n)));
+            }
+            v2::FilterPredicate::MinCreatureTypes(n) => {
+                clause.min_creature_types =
+                    Some(clause.min_creature_types.map_or(*n, |prev| prev.max(*n)));
+            }
+            v2::FilterPredicate::DoubleFaced => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::DOUBLE_FACED);
+            }
+            v2::FilterPredicate::Foretold => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::FORETOLD);
+            }
+            v2::FilterPredicate::Plotted => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::PLOTTED);
+            }
+            v2::FilterPredicate::WasTurnedFaceUpThisTurn => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::WAS_TURNED_FACE_UP_THIS_TURN);
+            }
+            v2::FilterPredicate::PutCountersOnThisTurn {
+                by: None,
+                kind: None | Some(v2::CounterKind::Any),
+            } => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::PUT_COUNTERS_ON_THIS_TURN);
+            }
+            v2::FilterPredicate::ConvokedSelf => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::CONVOKED_SELF);
+            }
+            v2::FilterPredicate::SaddledSelfThisTurn => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::SADDLED_SELF_THIS_TURN);
+            }
+            v2::FilterPredicate::FoughtThisTurn => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::FOUGHT_THIS_TURN);
+            }
+            v2::FilterPredicate::AttackingAlone => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::ATTACKING_ALONE);
+            }
+            v2::FilterPredicate::HasMostVotes => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::HAS_MOST_VOTES);
+            }
+            v2::FilterPredicate::ExiledBySourceYouControlled { .. } => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::EXILED_BY_SOURCE_YOU_CONTROLLED);
+            }
+            v2::FilterPredicate::UsedToCraft => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::USED_TO_CRAFT);
+            }
+            v2::FilterPredicate::SharesAllCardTypes => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::SHARES_ALL_CARD_TYPES);
+            }
+            v2::FilterPredicate::SharesColorWithManaSpent => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::SHARES_COLOR_WITH_MANA_SPENT);
+            }
+            v2::FilterPredicate::SharesColorWithMostRecentSpell => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::SHARES_COLOR_WITH_MOST_RECENT_SPELL);
+            }
+            v2::FilterPredicate::SharesColorWithManaProduced => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::SHARES_COLOR_WITH_MANA_PRODUCED);
+            }
+            v2::FilterPredicate::CouldProduceMana(sym) => {
+                let Some(mask) = lower_colored_mana_symbol(sym) else {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:unsupported-pillar5",
+                    ));
+                };
+                if clause.can_produce_mana.is_some_and(|prev| prev != mask) {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:unsupported-pillar5",
+                    ));
+                }
+                clause.can_produce_mana = Some(mask);
+            }
+            v2::FilterPredicate::CastThisTurn => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::CAST_THIS_TURN);
+            }
+            v2::FilterPredicate::CastByPlayerThisTurn(player) => {
+                let ok = match player {
+                    v2::PlayerRef::You
+                        if matches!(
+                            clause.controller,
+                            ControllerFilter::Any | ControllerFilter::You
+                        ) =>
+                    {
+                        clause.controller = ControllerFilter::You;
+                        true
+                    }
+                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
+                        if matches!(
+                            clause.controller,
+                            ControllerFilter::Any | ControllerFilter::Opponent
+                        ) =>
+                    {
+                        clause.controller = ControllerFilter::Opponent;
+                        true
+                    }
+                    v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer
+                        if clause.controller == ControllerFilter::Any =>
+                    {
+                        true
+                    }
+                    v2::PlayerRef::ThatPlayer
+                        if clause.controller == ControllerFilter::RelatedPlayer =>
+                    {
+                        true
+                    }
+                    _ => false,
+                };
+                if !ok {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:unsupported-pillar5",
+                    ));
+                }
+                clause.flags = clause.flags.union(ObjectFilterFlags::CAST_THIS_TURN);
+            }
+            v2::FilterPredicate::NotControlledContinuously => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::NOT_CONTROLLED_CONTINUOUSLY);
+            }
+            v2::FilterPredicate::ControlledContinuouslySinceTurnStart(player) => {
+                let ok = match player {
+                    v2::PlayerRef::You
+                        if matches!(
+                            clause.controller,
+                            ControllerFilter::Any | ControllerFilter::You
+                        ) =>
+                    {
+                        clause.controller = ControllerFilter::You;
+                        true
+                    }
+                    v2::PlayerRef::ItsController => true,
+                    v2::PlayerRef::AnyOpponent | v2::PlayerRef::EachOpponent
+                        if matches!(
+                            clause.controller,
+                            ControllerFilter::Any | ControllerFilter::Opponent
+                        ) =>
+                    {
+                        clause.controller = ControllerFilter::Opponent;
+                        true
+                    }
+                    v2::PlayerRef::ThatPlayer
+                        if clause.controller == ControllerFilter::RelatedPlayer =>
+                    {
+                        true
+                    }
+                    v2::PlayerRef::EnchantedPlayer
+                        if clause.controller == ControllerFilter::EnchantedPlayer =>
+                    {
+                        true
+                    }
+                    _ => false,
+                };
+                if !ok {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:unsupported-pillar5",
+                    ));
+                }
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::CONTROLLED_CONTINUOUSLY_SINCE_TURN_START);
+            }
+            v2::FilterPredicate::WithoutTapInActivationCost => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::WITHOUT_TAP_IN_ACTIVATION_COST);
+            }
+            v2::FilterPredicate::WithTapActivatedAbility => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::WITH_TAP_ACTIVATED_ABILITY);
+            }
+            v2::FilterPredicate::ActivatedThisTurn => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::ACTIVATED_THIS_TURN);
+            }
+            v2::FilterPredicate::AttackedThisCombat => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::ATTACKED_THIS_COMBAT);
+            }
+            v2::FilterPredicate::DealtCombatDamageThisTurn => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::DEALT_COMBAT_DAMAGE_THIS_TURN);
+            }
+            v2::FilterPredicate::AttackedLastTurn(None) => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::ATTACKED_LAST_TURN);
+            }
+            v2::FilterPredicate::BlockedByOnlySelf => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::BLOCKED_BY_ONLY_SELF);
+            }
+            v2::FilterPredicate::ColorNotInCommanderIdentity(v2::PlayerRef::You) => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::COLOR_NOT_IN_COMMANDER_IDENTITY);
+            }
+            v2::FilterPredicate::TargetOfSpell => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::TARGET_OF_SPELL);
+            }
+            v2::FilterPredicate::AlreadyChosen => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::ALREADY_CHOSEN);
+            }
+            v2::FilterPredicate::NotAlreadyChosen => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::NOT_ALREADY_CHOSEN);
+            }
+            v2::FilterPredicate::VotedSameChoiceAsYou => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::VOTED_SAME_CHOICE_AS_YOU);
+            }
+            v2::FilterPredicate::VotedDifferentChoiceFromYou => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::VOTED_DIFFERENT_CHOICE_FROM_YOU);
+            }
+            v2::FilterPredicate::TappedLandForManaThisTurn => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::TAPPED_LAND_FOR_MANA_THIS_TURN);
+            }
+            v2::FilterPredicate::SurveilledThisTurn(player) => {
+                let ok = match player {
+                    v2::PlayerRef::You
+                        if matches!(
+                            clause.owner,
+                            ControllerFilter::Any | ControllerFilter::OwnerYou
+                        ) =>
+                    {
+                        clause.owner = ControllerFilter::OwnerYou;
+                        true
+                    }
+                    v2::PlayerRef::ThatPlayer
+                        if clause.owner == ControllerFilter::RelatedPlayer
+                            || (!filter_zones.is_empty()
+                                && filter_zones.iter().all(|z| {
+                                    matches!(
+                                        z.owner,
+                                        v2::ZoneOwner::ThatPlayer
+                                            | v2::ZoneOwner::ItsOwner
+                                            | v2::ZoneOwner::TheirOwners
+                                    )
+                                })) =>
+                    {
+                        true
+                    }
+                    _ => false,
+                };
+                if !ok {
+                    return Err(LoweringError::Unsupported(
+                        "v2:filter:pred:unsupported-pillar5",
+                    ));
+                }
+                clause.flags = clause.flags.union(ObjectFilterFlags::SURVEILLED_THIS_TURN);
+            }
+            v2::FilterPredicate::EnteredSinceLastTurnEnded(v2::PlayerRef::You) => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::ENTERED_SINCE_LAST_TURN_ENDED);
+            }
+            v2::FilterPredicate::MilledThisTurn => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::MILLED_THIS_TURN);
+            }
+            v2::FilterPredicate::BandedWithSelf => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::BANDED_WITH_SELF);
+            }
+            v2::FilterPredicate::DealtDamageBy { .. }
             | v2::FilterPredicate::PutCountersOnThisTurn { .. }
-            | v2::FilterPredicate::ConvokedSelf
-            | v2::FilterPredicate::SaddledSelfThisTurn
             | v2::FilterPredicate::CrewedBy(_)
-            | v2::FilterPredicate::FoughtThisTurn
             | v2::FilterPredicate::NotPutThereThisCombat
             | v2::FilterPredicate::CanEnchant(_)
             | v2::FilterPredicate::CanBeEnchantedBy(_)
             | v2::FilterPredicate::CouldTarget(_)
             | v2::FilterPredicate::CouldBeTargetedBy(_)
-            | v2::FilterPredicate::AttackingAlone
-            | v2::FilterPredicate::HasMostVotes
-            | v2::FilterPredicate::ExiledBySourceYouControlled { .. }
-            | v2::FilterPredicate::UsedToCraft
-            | v2::FilterPredicate::SharesAllCardTypes
             | v2::FilterPredicate::SharesChosenTypeWith(_)
-            | v2::FilterPredicate::SharesColorWithManaSpent
-            | v2::FilterPredicate::CouldProduceMana(_)
-            | v2::FilterPredicate::CastThisTurn
-            | v2::FilterPredicate::NotControlledContinuously
             | v2::FilterPredicate::OfPlayerChoice(_)
             | v2::FilterPredicate::CardsAboveInGraveyard { .. }
             | v2::FilterPredicate::ControlledByPlayerMatching(_)
-            | v2::FilterPredicate::WithoutTapInActivationCost
             | v2::FilterPredicate::PreviouslyDealtDamageBy { .. }
-            | v2::FilterPredicate::ActivatedThisTurn
-            | v2::FilterPredicate::AttackedThisCombat
-            | v2::FilterPredicate::DealtCombatDamageThisTurn
             | v2::FilterPredicate::PutOntoBattlefieldWithSelf
-            | v2::FilterPredicate::ControlledContinuouslySinceTurnStart(_)
-            | v2::FilterPredicate::AttackedLastTurn(_)
-            | v2::FilterPredicate::BlockedByOnlySelf
+            | v2::FilterPredicate::AttackedLastTurn(Some(_))
             | v2::FilterPredicate::NotBlockedByOther { .. }
-            | v2::FilterPredicate::SharesColorWithMostRecentSpell
-            | v2::FilterPredicate::SharesColorWithManaProduced
             | v2::FilterPredicate::ColorNotInCommanderIdentity(_)
-            | v2::FilterPredicate::ManaValueOtherThanChosen
-            | v2::FilterPredicate::TargetOfSpell
-            | v2::FilterPredicate::AlreadyChosen
-            | v2::FilterPredicate::NotAlreadyChosen
-            | v2::FilterPredicate::VotedSameChoiceAsYou
-            | v2::FilterPredicate::VotedDifferentChoiceFromYou
-            | v2::FilterPredicate::TappedLandForManaThisTurn
             | v2::FilterPredicate::DealtCombatDamageByCount { .. }
-            | v2::FilterPredicate::CastByPlayerThisTurn(_)
-            | v2::FilterPredicate::SurveilledThisTurn(_)
             | v2::FilterPredicate::EnteredSinceLastTurnEnded(_)
-            | v2::FilterPredicate::MilledThisTurn
-            | v2::FilterPredicate::WithTapActivatedAbility
             | v2::FilterPredicate::AttackingSameTargetAs { .. }
-            | v2::FilterPredicate::BandedWithSelf
             | v2::FilterPredicate::SplicedOntoThatSpell
             | v2::FilterPredicate::ExactlyThoseColors
             | v2::FilterPredicate::IsTheCopy => {
                 return Err(LoweringError::Unsupported(
                     "v2:filter:pred:unsupported-pillar5",
                 ));
+            }
+            v2::FilterPredicate::DealtDamageBySelfThisGame => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_GAME);
+            }
+            v2::FilterPredicate::HasNonbasicLandType => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::HAS_NONBASIC_LAND_TYPE);
+            }
+            v2::FilterPredicate::IsRingBearer => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::IS_RING_BEARER);
+            }
+            v2::FilterPredicate::BlockedOrWasBlockedThisTurn {
+                by: None,
+                only_by: None,
+                negated_other_blocker: false,
+            } => {
+                deferred_flag_disjunctions.push((
+                    ObjectFilterFlags::BLOCKED_THIS_TURN,
+                    ObjectFilterFlags::WAS_BLOCKED_THIS_TURN,
+                ));
+            }
+            v2::FilterPredicate::BlockedOrWasBlockedThisTurn {
+                by: None,
+                only_by: Some(subj),
+                negated_other_blocker: false,
+            } if is_self_combat_ref(subj, ctx) => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::BLOCKED_BY_ONLY_SELF);
+            }
+            v2::FilterPredicate::WithSticker {
+                kind: v2::StickerKind::Any,
+                min_letters: None,
+                max_letters: None,
+                starts_with_chosen_letter: false,
+                max_ticket_cost: None,
+            } => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::STICKERED);
+            }
+            v2::FilterPredicate::OrCouldProduceMana(sym) => {
+                let Some(mask) = lower_colored_mana_symbol(sym) else {
+                    return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                };
+                let Some(prev) = clause.can_produce_mana else {
+                    return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
+                };
+                clause.can_produce_mana = Some(prev.union(mask));
             }
             v2::FilterPredicate::WithSticker { .. }
             | v2::FilterPredicate::OriginallyPrintedInExpansion(_)
@@ -2658,7 +3111,6 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::NotPhasedOutWithSelf
             | v2::FilterPredicate::NotAttackedBySelfLastCombat
             | v2::FilterPredicate::BlockedBySubjectThisTurn(_)
-            | v2::FilterPredicate::DealtDamageBySelfThisGame
             | v2::FilterPredicate::CanBlockAdditionalCreatures
             | v2::FilterPredicate::ManaCostPayableBySpentX
             | v2::FilterPredicate::ExactColorsPlusOne
@@ -2684,14 +3136,11 @@ fn apply_predicates_to_clause(
             | v2::FilterPredicate::WithNotedCounters
             | v2::FilterPredicate::WithFirstChosenType
             | v2::FilterPredicate::DraftColorsForCardsNamed(_)
-            | v2::FilterPredicate::HasNonbasicLandType
             | v2::FilterPredicate::InEachSector
             | v2::FilterPredicate::DealtDamageToSubjectThisTurn(_)
             | v2::FilterPredicate::OfChosenPlaneswalkerType
             | v2::FilterPredicate::OfChosenKind
             | v2::FilterPredicate::LoyaltyAbility
-            | v2::FilterPredicate::OrCouldProduceMana(_)
-            | v2::FilterPredicate::IsRingBearer
             | v2::FilterPredicate::IsOpponentOfThatPlayer
             | v2::FilterPredicate::HistoricalBlockerZoneOwner { .. } => {
                 return Err(LoweringError::Unsupported("v2:stage4c:filter:pred"));
@@ -3509,6 +3958,46 @@ fn apply_shares_property(
             clause.flags = clause.flags.union(flag);
             return Ok(());
         }
+        let plain_prior_action_ref = ref_flt.forbidden_types.is_empty()
+            && ref_flt.forbidden_supertypes.is_empty()
+            && ref_flt.subtypes.is_empty()
+            && ref_flt.forbidden_subtypes.is_empty()
+            && ref_flt.any_colors.is_empty()
+            && ref_flt.forbidden_colors.is_empty()
+            && ref_flt.color_arity.is_none()
+            && ref_flt.owner.is_none()
+            && ref_flt.combat.is_none()
+            && ref_flt.tapped.is_none()
+            && ref_flt.required_keywords.is_empty()
+            && ref_flt.forbidden_keywords.is_empty()
+            && ref_flt.stat_bounds.is_empty()
+            && ref_flt.flags.is_empty()
+            && !ref_flt.is_ability
+            && (matches!(
+                ref_flt.predicates.as_slice(),
+                [v2::FilterPredicate::AffectedByPriorAction(
+                    v2::PriorActionKind::ExiledThisWay
+                        | v2::PriorActionKind::SacrificedThisWay
+                        | v2::PriorActionKind::DestroyedThisWay
+                        | v2::PriorActionKind::DiscardedThisWay
+                        | v2::PriorActionKind::RevealedThisWay
+                        | v2::PriorActionKind::ReturnedThisWay
+                        | v2::PriorActionKind::MilledThisWay
+                        | v2::PriorActionKind::SearchedThisWay
+                        | v2::PriorActionKind::CreatedThisWay
+                        | v2::PriorActionKind::ShuffledThisWay
+                        | v2::PriorActionKind::PutIntoHandThisWay
+                )]
+            ) || (ctx.last_moved_binding.is_some()
+                && matches!(
+                    ref_flt.predicates.as_slice(),
+                    [v2::FilterPredicate::AffectedByPriorAction(
+                        v2::PriorActionKind::ChosenThisWay
+                    )]
+                )));
+        if plain_prior_action_ref {
+            return apply_shares_property_with_last_moved(clause, property, negated);
+        }
     } else if negated
         && let v2::SubjectRef::Each(ref_flt) | v2::SubjectRef::All(ref_flt) = reference
         && let Some(flag) =
@@ -3594,7 +4083,13 @@ fn apply_shares_property(
             | v2::AnaphoraRef::ThatLand
             | v2::AnaphoraRef::ThatToken
             | v2::AnaphoraRef::It
-            | v2::AnaphoraRef::ThatObject,
+            | v2::AnaphoraRef::ThatObject
+            | v2::AnaphoraRef::ChosenObject
+            | v2::AnaphoraRef::Them
+            | v2::AnaphoraRef::ThoseCreatures
+            | v2::AnaphoraRef::ThosePermanents
+            | v2::AnaphoraRef::ThoseCards
+            | v2::AnaphoraRef::ThoseTokens,
         ) if ctx.last_moved_binding.is_some() => {
             apply_shares_property_with_last_moved(clause, property, negated)
         }
@@ -4491,17 +4986,96 @@ fn apply_excluded_group_filter(
                     .union(ObjectFilterFlags::NOT_MATCHES_SOURCE_ENTRY_TYPE);
                 return Ok(());
             }
+            [v2::FilterPredicate::OfChosenName] => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::NOT_MATCHES_CHOSEN_NAME);
+                return Ok(());
+            }
+            [v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::CastThisWay)] => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::WAS_NOT_CAST);
+                return Ok(());
+            }
+            [
+                v2::FilterPredicate::AffectedByPriorAction(
+                    v2::PriorActionKind::ExiledThisWay
+                    | v2::PriorActionKind::SacrificedThisWay
+                    | v2::PriorActionKind::DestroyedThisWay
+                    | v2::PriorActionKind::DiscardedThisWay
+                    | v2::PriorActionKind::RevealedThisWay
+                    | v2::PriorActionKind::ReturnedThisWay
+                    | v2::PriorActionKind::MilledThisWay
+                    | v2::PriorActionKind::SearchedThisWay
+                    | v2::PriorActionKind::CreatedThisWay
+                    | v2::PriorActionKind::ShuffledThisWay
+                    | v2::PriorActionKind::PutIntoHandThisWay,
+                ),
+            ] => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::NOT_IN_LAST_MOVED);
+                return Ok(());
+            }
+            [
+                v2::FilterPredicate::AffectedByPriorAction(
+                    v2::PriorActionKind::ChosenThisWay
+                    | v2::PriorActionKind::TappedThisWay
+                    | v2::PriorActionKind::ThatMany
+                    | v2::PriorActionKind::GoadedThisWay
+                    | v2::PriorActionKind::GainedControlThisWay
+                    | v2::PriorActionKind::PhasedOutThisWay
+                    | v2::PriorActionKind::CounteredThisWay
+                    | v2::PriorActionKind::BecameCreatureThisWay,
+                ),
+            ] if ctx.last_moved_binding.is_some() => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::NOT_IN_LAST_MOVED);
+                return Ok(());
+            }
+            [v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::NotChosenThisWay)] => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::IN_LAST_MOVED);
+                return Ok(());
+            }
+            [v2::FilterPredicate::AlreadyChosen] => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::NOT_ALREADY_CHOSEN);
+                return Ok(());
+            }
+            [v2::FilterPredicate::NotAlreadyChosen] => {
+                clause.flags = clause.flags.union(ObjectFilterFlags::ALREADY_CHOSEN);
+                return Ok(());
+            }
+            [v2::FilterPredicate::ManaValueOfChosenQuality] => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::MANA_VALUE_OTHER_THAN_CHOSEN);
+                return Ok(());
+            }
+            [v2::FilterPredicate::ManaValueOtherThanChosen] => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::MANA_VALUE_OF_CHOSEN_QUALITY);
+                return Ok(());
+            }
+            [v2::FilterPredicate::NotControlledContinuously] => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::CONTROLLED_CONTINUOUSLY_SINCE_TURN_START);
+                return Ok(());
+            }
+            [
+                v2::FilterPredicate::ControlledContinuouslySinceTurnStart(
+                    v2::PlayerRef::You | v2::PlayerRef::ItsController,
+                ),
+            ] => {
+                clause.flags = clause
+                    .flags
+                    .union(ObjectFilterFlags::NOT_CONTROLLED_CONTINUOUSLY);
+                return Ok(());
+            }
             [v2::FilterPredicate::HasNamedAbility(kw)] => {
-                let ability = lower_keyword_kind_plain(*kw)?;
-                if let Some(existing) = clause.forbidden_keyword {
-                    if existing != ability {
-                        return Err(LoweringError::Unsupported(
-                            "v2:filter:pred:multiple-forbidden-keywords",
-                        ));
-                    }
-                } else {
-                    clause.forbidden_keyword = Some(ability);
-                }
+                let atom = resolve_forbidden_keyword_atom(*kw)?;
+                apply_forbidden_keyword_atom(
+                    clause,
+                    atom,
+                    "v2:filter:pred:multiple-forbidden-keywords",
+                )?;
                 return Ok(());
             }
             [v2::FilterPredicate::NamedSelf] => {
@@ -4540,16 +5114,12 @@ fn apply_excluded_group_filter(
     }
     if has_kws {
         if let [kw] = ex.required_keywords.as_slice() {
-            let ability = lower_keyword_kind_plain(*kw)?;
-            if let Some(existing) = clause.forbidden_keyword {
-                if existing != ability {
-                    return Err(LoweringError::Unsupported(
-                        "v2:filter:pred:multiple-forbidden-keywords",
-                    ));
-                }
-            } else {
-                clause.forbidden_keyword = Some(ability);
-            }
+            let atom = resolve_forbidden_keyword_atom(*kw)?;
+            apply_forbidden_keyword_atom(
+                clause,
+                atom,
+                "v2:filter:pred:multiple-forbidden-keywords",
+            )?;
             return Ok(());
         }
         return Err(LoweringError::Unsupported("v2:filter:pred:complex-exclude"));
@@ -4851,6 +5421,44 @@ fn merge_clauses(mut base: ObjectClause, extra: ObjectClause) -> LowerResult<Obj
         }
         base.exact_name = Some(name);
     }
+    if let Some(tag) = extra.required_keyword_tag {
+        if base.required_keyword_tag.is_some_and(|prev| prev != tag) {
+            return Err(LoweringError::Unsupported("v2:filter:merge-keyword"));
+        }
+        base.required_keyword_tag = Some(tag);
+    }
+    if let Some(tag) = extra.forbidden_keyword_tag {
+        if base.forbidden_keyword_tag.is_some_and(|prev| prev != tag) {
+            return Err(LoweringError::Unsupported(
+                "v2:filter:merge-forbidden-keyword",
+            ));
+        }
+        base.forbidden_keyword_tag = Some(tag);
+    }
+    if let Some(min_ct) = extra.min_card_types {
+        base.min_card_types = Some(base.min_card_types.map_or(min_ct, |prev| prev.max(min_ct)));
+    }
+    if let Some(min_st) = extra.min_creature_types {
+        base.min_creature_types = Some(
+            base.min_creature_types
+                .map_or(min_st, |prev| prev.max(min_st)),
+        );
+    }
+    if let Some(mana_mask) = extra.can_produce_mana {
+        if base.can_produce_mana.is_some_and(|prev| prev != mana_mask) {
+            return Err(LoweringError::Unsupported(
+                "v2:filter:merge-can-produce-mana",
+            ));
+        }
+        base.can_produce_mana = Some(mana_mask);
+    }
+    if let Some(exact) = extra.exact_colors {
+        if base.exact_colors.is_some_and(|prev| prev != exact) {
+            return Err(LoweringError::Unsupported("v2:filter:merge-color"));
+        }
+        base.exact_colors = Some(exact);
+    }
+    base.all_colors_required = base.all_colors_required.union(extra.all_colors_required);
     Ok(base)
 }
 
@@ -5003,10 +5611,221 @@ pub(crate) fn coalesce_disjunctive_clauses(clauses: Vec<ObjectClause>) -> Vec<Ob
     out
 }
 
+#[must_use]
+const fn lower_keyword_tag(kind: v2::KeywordKind) -> Option<KeywordTag> {
+    match kind {
+        v2::KeywordKind::Riot => Some(KeywordTag::Riot),
+        v2::KeywordKind::ReadAhead => Some(KeywordTag::ReadAhead),
+        v2::KeywordKind::Harmonize => Some(KeywordTag::Harmonize),
+        v2::KeywordKind::Undaunted => Some(KeywordTag::Undaunted),
+        v2::KeywordKind::Flashback => Some(KeywordTag::Flashback),
+        v2::KeywordKind::Cascade => Some(KeywordTag::Cascade),
+        v2::KeywordKind::Affinity => Some(KeywordTag::Affinity),
+        v2::KeywordKind::Dredge => Some(KeywordTag::Dredge),
+        v2::KeywordKind::Exalted => Some(KeywordTag::Exalted),
+        v2::KeywordKind::Persist => Some(KeywordTag::Persist),
+        v2::KeywordKind::Undying => Some(KeywordTag::Undying),
+        v2::KeywordKind::Prowess => Some(KeywordTag::Prowess),
+        v2::KeywordKind::LivingWeapon => Some(KeywordTag::LivingWeapon),
+        v2::KeywordKind::Myriad => Some(KeywordTag::Myriad),
+        v2::KeywordKind::Melee => Some(KeywordTag::Melee),
+        v2::KeywordKind::Flanking => Some(KeywordTag::Flanking),
+        v2::KeywordKind::Annihilator => Some(KeywordTag::Annihilator),
+        v2::KeywordKind::Toxic => Some(KeywordTag::Toxic),
+        v2::KeywordKind::Poisonous => Some(KeywordTag::Poisonous),
+        v2::KeywordKind::Ward => Some(KeywordTag::Ward),
+        v2::KeywordKind::Exploit => Some(KeywordTag::Exploit),
+        v2::KeywordKind::Encore => Some(KeywordTag::Encore),
+        v2::KeywordKind::Unearth => Some(KeywordTag::Unearth),
+        v2::KeywordKind::Ninjutsu => Some(KeywordTag::Ninjutsu),
+        v2::KeywordKind::Cycling => Some(KeywordTag::Cycling),
+        v2::KeywordKind::Suspend => Some(KeywordTag::Suspend),
+        v2::KeywordKind::Convoke => Some(KeywordTag::Convoke),
+        v2::KeywordKind::Delve => Some(KeywordTag::Delve),
+        v2::KeywordKind::Improvise => Some(KeywordTag::Improvise),
+        v2::KeywordKind::Rebound => Some(KeywordTag::Rebound),
+        v2::KeywordKind::Storm => Some(KeywordTag::Storm),
+        v2::KeywordKind::Escape => Some(KeywordTag::Escape),
+        v2::KeywordKind::Blitz => Some(KeywordTag::Blitz),
+        v2::KeywordKind::Dash => Some(KeywordTag::Dash),
+        v2::KeywordKind::Prowl => Some(KeywordTag::Prowl),
+        v2::KeywordKind::Freerunning => Some(KeywordTag::Freerunning),
+        v2::KeywordKind::Conspire => Some(KeywordTag::Conspire),
+        v2::KeywordKind::Demonstrate => Some(KeywordTag::Demonstrate),
+        v2::KeywordKind::Casualty => Some(KeywordTag::Casualty),
+        v2::KeywordKind::Kicker => Some(KeywordTag::Kicker),
+        v2::KeywordKind::Emerge => Some(KeywordTag::Emerge),
+        v2::KeywordKind::Warp => Some(KeywordTag::Warp),
+        v2::KeywordKind::Extort => Some(KeywordTag::Extort),
+        v2::KeywordKind::Evolve => Some(KeywordTag::Evolve),
+        v2::KeywordKind::Mentor => Some(KeywordTag::Mentor),
+        v2::KeywordKind::Enlist => Some(KeywordTag::Enlist),
+        v2::KeywordKind::Outlast => Some(KeywordTag::Outlast),
+        v2::KeywordKind::Modular => Some(KeywordTag::Modular),
+        v2::KeywordKind::Vanishing => Some(KeywordTag::Vanishing),
+        v2::KeywordKind::Tribute => Some(KeywordTag::Tribute),
+        v2::KeywordKind::Unleash => Some(KeywordTag::Unleash),
+        v2::KeywordKind::Crew => Some(KeywordTag::Crew),
+        v2::KeywordKind::Saddle => Some(KeywordTag::Saddle),
+        v2::KeywordKind::Equip => Some(KeywordTag::Equip),
+        v2::KeywordKind::Morph => Some(KeywordTag::Morph),
+        v2::KeywordKind::Disguise => Some(KeywordTag::Disguise),
+        v2::KeywordKind::Foretell => Some(KeywordTag::Foretell),
+        v2::KeywordKind::Plot => Some(KeywordTag::Plot),
+        v2::KeywordKind::Craft => Some(KeywordTag::Craft),
+        v2::KeywordKind::Banding => Some(KeywordTag::Banding),
+        v2::KeywordKind::Haunt => Some(KeywordTag::Haunt),
+        v2::KeywordKind::Cleave => Some(KeywordTag::Cleave),
+        v2::KeywordKind::Mutate => Some(KeywordTag::Mutate),
+        v2::KeywordKind::Buyback => Some(KeywordTag::Buyback),
+        v2::KeywordKind::Madness => Some(KeywordTag::Madness),
+        v2::KeywordKind::Bestow => Some(KeywordTag::Bestow),
+        v2::KeywordKind::Transmute => Some(KeywordTag::Transmute),
+        v2::KeywordKind::CumulativeUpkeep => Some(KeywordTag::CumulativeUpkeep),
+        v2::KeywordKind::Echo => Some(KeywordTag::Echo),
+        v2::KeywordKind::Compleated => Some(KeywordTag::Compleated),
+        v2::KeywordKind::Flying
+        | v2::KeywordKind::FirstStrike
+        | v2::KeywordKind::DoubleStrike
+        | v2::KeywordKind::Deathtouch
+        | v2::KeywordKind::Haste
+        | v2::KeywordKind::Hexproof
+        | v2::KeywordKind::Indestructible
+        | v2::KeywordKind::Lifelink
+        | v2::KeywordKind::Menace
+        | v2::KeywordKind::Reach
+        | v2::KeywordKind::Trample
+        | v2::KeywordKind::Vigilance
+        | v2::KeywordKind::Defender
+        | v2::KeywordKind::Flash
+        | v2::KeywordKind::Shroud
+        | v2::KeywordKind::Multikicker
+        | v2::KeywordKind::Spree
+        | v2::KeywordKind::Protection
+        | v2::KeywordKind::Enchant
+        | v2::KeywordKind::Afflict
+        | v2::KeywordKind::Wither
+        | v2::KeywordKind::Infect
+        | v2::KeywordKind::Fear
+        | v2::KeywordKind::Intimidate
+        | v2::KeywordKind::Skulk
+        | v2::KeywordKind::Shadow
+        | v2::KeywordKind::Horsemanship
+        | v2::KeywordKind::Changeling
+        | v2::KeywordKind::Devoid
+        | v2::KeywordKind::SplitSecond
+        | v2::KeywordKind::Retrace
+        | v2::KeywordKind::Entwine
+        | v2::KeywordKind::Overload
+        | v2::KeywordKind::Miracle
+        | v2::KeywordKind::Evoke
+        | v2::KeywordKind::Station
+        | v2::KeywordKind::Partner
+        | v2::KeywordKind::Companion
+        | v2::KeywordKind::Fuse
+        | v2::KeywordKind::Plainswalk
+        | v2::KeywordKind::Islandwalk
+        | v2::KeywordKind::Swampwalk
+        | v2::KeywordKind::Mountainwalk
+        | v2::KeywordKind::Forestwalk
+        | v2::KeywordKind::Landwalk
+        | v2::KeywordKind::Megamorph
+        | v2::KeywordKind::Fading
+        | v2::KeywordKind::Soulbond
+        | v2::KeywordKind::Renown
+        | v2::KeywordKind::Awaken
+        | v2::KeywordKind::Surge
+        | v2::KeywordKind::Escalate
+        | v2::KeywordKind::Fabricate
+        | v2::KeywordKind::Aftermath
+        | v2::KeywordKind::Embalm
+        | v2::KeywordKind::Eternalize
+        | v2::KeywordKind::Ascend
+        | v2::KeywordKind::Assist
+        | v2::KeywordKind::JumpStart
+        | v2::KeywordKind::Spectacle
+        | v2::KeywordKind::Afterlife
+        | v2::KeywordKind::Boast
+        | v2::KeywordKind::Disturb
+        | v2::KeywordKind::Decayed
+        | v2::KeywordKind::Daybound
+        | v2::KeywordKind::Nightbound
+        | v2::KeywordKind::Training
+        | v2::KeywordKind::Reconfigure
+        | v2::KeywordKind::Squad
+        | v2::KeywordKind::Prototype
+        | v2::KeywordKind::ForMirrodin
+        | v2::KeywordKind::Backup
+        | v2::KeywordKind::Bargain
+        | v2::KeywordKind::Offspring
+        | v2::KeywordKind::Impending
+        | v2::KeywordKind::StartYourEngines
+        | v2::KeywordKind::Mobilize
+        | v2::KeywordKind::Phasing
+        | v2::KeywordKind::Rampage
+        | v2::KeywordKind::Bushido
+        | v2::KeywordKind::Sunburst
+        | v2::KeywordKind::Bloodthirst
+        | v2::KeywordKind::Graft
+        | v2::KeywordKind::Ripple
+        | v2::KeywordKind::Recover
+        | v2::KeywordKind::Frenzy
+        | v2::KeywordKind::Absorb
+        | v2::KeywordKind::AuraSwap
+        | v2::KeywordKind::Fortify
+        | v2::KeywordKind::Gravestorm
+        | v2::KeywordKind::Transfigure
+        | v2::KeywordKind::Champion
+        | v2::KeywordKind::Hideaway
+        | v2::KeywordKind::Reinforce
+        | v2::KeywordKind::Devour
+        | v2::KeywordKind::LevelUp
+        | v2::KeywordKind::UmbraArmor
+        | v2::KeywordKind::BattleCry
+        | v2::KeywordKind::Scavenge
+        | v2::KeywordKind::Cipher
+        | v2::KeywordKind::Dethrone
+        | v2::KeywordKind::HiddenAgenda
+        | v2::KeywordKind::Ingest
+        | v2::KeywordKind::Meld
+        | v2::KeywordKind::Ravenous
+        | v2::KeywordKind::Splice
+        | v2::KeywordKind::NinjutsuCommander
+        | v2::KeywordKind::Typecycling
+        | v2::KeywordKind::BasicLandcycling
+        | v2::KeywordKind::ChooseABackground
+        | v2::KeywordKind::DoctorsCompanion
+        | v2::KeywordKind::FriendsForever
+        | v2::KeywordKind::JobSelect
+        | v2::KeywordKind::MoreThanMeetsTheEye
+        | v2::KeywordKind::LivingMetal
+        | v2::KeywordKind::Soulshift
+        | v2::KeywordKind::Firebending
+        | v2::KeywordKind::Replicate
+        | v2::KeywordKind::Sneak
+        | v2::KeywordKind::Teamwork
+        | v2::KeywordKind::Mayhem
+        | v2::KeywordKind::Amplify
+        | v2::KeywordKind::Gift
+        | v2::KeywordKind::Provoke
+        | v2::KeywordKind::Increment
+        | v2::KeywordKind::Paradigm
+        | v2::KeywordKind::Offering
+        | v2::KeywordKind::Storied
+        | v2::KeywordKind::Tiered
+        | v2::KeywordKind::WebSlinging
+        | v2::KeywordKind::Epic
+        | v2::KeywordKind::StickerKicker
+        | v2::KeywordKind::SpaceSculptor
+        | v2::KeywordKind::BandsWithOther => None,
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RequiredKeywordAtom {
     Static(KeywordAbility),
     Flag(ObjectFilterFlags),
+    Tag(KeywordTag),
 }
 
 fn resolve_required_keyword_atom(kw: v2::KeywordKind) -> LowerResult<RequiredKeywordAtom> {
@@ -5016,7 +5835,12 @@ fn resolve_required_keyword_atom(kw: v2::KeywordKind) -> LowerResult<RequiredKey
     if let Some(flag) = lower_non_static_keyword_flag(kw) {
         return Ok(RequiredKeywordAtom::Flag(flag));
     }
-    Ok(RequiredKeywordAtom::Static(lower_keyword_kind_plain(kw)?))
+    match lower_keyword_kind_plain(kw) {
+        Ok(ability) => Ok(RequiredKeywordAtom::Static(ability)),
+        Err(err) => lower_keyword_tag(kw)
+            .map(RequiredKeywordAtom::Tag)
+            .ok_or(err),
+    }
 }
 
 fn apply_required_keyword_atom(
@@ -5033,6 +5857,51 @@ fn apply_required_keyword_atom(
                 return Err(LoweringError::Unsupported("v2:filter:keyword-conflict"));
             }
             Ok(clause.with_keyword(kw))
+        }
+        RequiredKeywordAtom::Tag(tag) => {
+            if clause.required_keyword_tag.is_some_and(|prev| prev != tag) {
+                return Err(LoweringError::Unsupported("v2:filter:keyword-conflict"));
+            }
+            clause.required_keyword_tag = Some(tag);
+            Ok(clause)
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ForbiddenKeywordAtom {
+    Static(KeywordAbility),
+    Tag(KeywordTag),
+}
+
+fn resolve_forbidden_keyword_atom(kw: v2::KeywordKind) -> LowerResult<ForbiddenKeywordAtom> {
+    match lower_keyword_kind_plain(kw) {
+        Ok(ability) => Ok(ForbiddenKeywordAtom::Static(ability)),
+        Err(err) => lower_keyword_tag(kw)
+            .map(ForbiddenKeywordAtom::Tag)
+            .ok_or(err),
+    }
+}
+
+fn apply_forbidden_keyword_atom(
+    clause: &mut ObjectClause,
+    atom: ForbiddenKeywordAtom,
+    conflict_code: &'static str,
+) -> LowerResult<()> {
+    match atom {
+        ForbiddenKeywordAtom::Static(ability) => {
+            if clause.forbidden_keyword.is_some_and(|prev| prev != ability) {
+                return Err(LoweringError::Unsupported(conflict_code));
+            }
+            clause.forbidden_keyword = Some(ability);
+            Ok(())
+        }
+        ForbiddenKeywordAtom::Tag(tag) => {
+            if clause.forbidden_keyword_tag.is_some_and(|prev| prev != tag) {
+                return Err(LoweringError::Unsupported(conflict_code));
+            }
+            clause.forbidden_keyword_tag = Some(tag);
+            Ok(())
         }
     }
 }
@@ -5106,8 +5975,9 @@ pub(crate) fn lower_object_filter(
     clause.tapped = filter.tapped;
     clause.token = filter.token;
 
-    // Keywords (handling non-static printed flags and disjunctive keywords via `AnyOf`).
+    // Keywords (handling non-static printed flags, keyword tags, and disjunctive keywords via `AnyOf`).
     let mut static_req: Vec<KeywordAbility> = Vec::new();
+    let mut tag_req: Vec<KeywordTag> = Vec::new();
     let mut any_req: Vec<RequiredKeywordAtom> = Vec::new();
     for &kw in &filter.required_keywords {
         let atom = resolve_required_keyword_atom(kw)?;
@@ -5125,6 +5995,11 @@ pub(crate) fn lower_object_filter(
                         static_req.push(ab);
                     }
                 }
+                RequiredKeywordAtom::Tag(tag) => {
+                    if !tag_req.contains(&tag) {
+                        tag_req.push(tag);
+                    }
+                }
             }
         }
     }
@@ -5132,14 +6007,7 @@ pub(crate) fn lower_object_filter(
         if any_req.is_empty() {
             Vec::new()
         } else if any_req.len() == 1 {
-            match any_req[0] {
-                RequiredKeywordAtom::Flag(flag) => {
-                    clause.flags = clause.flags.union(flag);
-                }
-                RequiredKeywordAtom::Static(only) => {
-                    clause.keyword = Some(only);
-                }
-            }
+            clause = apply_required_keyword_atom(clause, any_req[0])?;
             Vec::new()
         } else if any_req.len() <= 4 {
             any_req
@@ -5150,27 +6018,29 @@ pub(crate) fn lower_object_filter(
         }
     } else {
         match static_req.as_slice() {
-            [] => Vec::new(),
-            [only] => {
-                clause.keyword = Some(*only);
-                Vec::new()
-            }
+            [] => {}
+            [only] => clause.keyword = Some(*only),
             _ => {
                 return Err(LoweringError::Unsupported(
                     "v2:filter:multiple-required-keywords",
                 ));
             }
         }
+        match tag_req.as_slice() {
+            [] => {}
+            [only] => clause.required_keyword_tag = Some(*only),
+            _ => {
+                return Err(LoweringError::Unsupported(
+                    "v2:filter:multiple-required-keywords",
+                ));
+            }
+        }
+        Vec::new()
     };
 
-    match filter.forbidden_keywords.as_slice() {
-        [] => {}
-        [only] => clause.forbidden_keyword = Some(lower_keyword_kind_plain(*only)?),
-        _ => {
-            return Err(LoweringError::Unsupported(
-                "v2:filter:multiple-forbidden-keywords",
-            ));
-        }
+    for &kw in &filter.forbidden_keywords {
+        let atom = resolve_forbidden_keyword_atom(kw)?;
+        apply_forbidden_keyword_atom(&mut clause, atom, "v2:filter:multiple-forbidden-keywords")?;
     }
 
     // Stat bounds, flags, and relational predicates.
@@ -5872,7 +6742,7 @@ fn lower_non_battlefield_zone_scope(zones: &[v2::ZoneRef]) -> LowerResult<Select
     }
 }
 
-fn lower_filter_to_permanent_selector(
+pub(crate) fn lower_filter_to_permanent_selector(
     filter: &v2::ObjectFilter,
     allow_non_battlefield: bool,
     ctx: &LowerCtx<'_>,
@@ -6256,7 +7126,7 @@ fn lower_filter_to_permanent_selector(
                         v2::SubjectRef::Group(aura_flt)
                             | v2::SubjectRef::All(aura_flt)
                             | v2::SubjectRef::Each(aura_flt)
-                            if is_plain_aura_filter(aura_flt)
+                            if is_plain_aura_attachment_filter(aura_flt)
                                 && matches!(
                                     aura_flt.controller,
                                     None | Some(ast::ControllerRelation::You)

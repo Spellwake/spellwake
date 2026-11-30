@@ -10593,6 +10593,794 @@ impl EffectWindow {
         {
             return false;
         }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::NOT_MATCHES_CHOSEN_NAME)
+            && self.object_matches_chosen_name(&p.current_names, ability_source)
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::DOUBLE_FACED) {
+            let is_dfc = self
+                .copiable_program(id)
+                .or_else(|| {
+                    self.window
+                        .cards()
+                        .get(id)
+                        .and_then(|o| o.card_id())
+                        .and_then(|cid| self.programs.get(&cid))
+                })
+                .is_some_and(|prog| {
+                    prog.transform_back.is_some()
+                        || prog.nightbound_back.is_some()
+                        || prog.modal_back.is_some()
+                        || prog.siege_back.is_some()
+                        || prog.disturb.is_some()
+                        || prog.meld_partner.is_some()
+                });
+            if !is_dfc {
+                return false;
+            }
+        }
+        if clause.flags.contains(ObjectFilterFlags::FORETOLD)
+            && !self.characteristics.foretold.contains_key(&id)
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::PLOTTED) && !self.plotted.contains_key(&id) {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::WAS_TURNED_FACE_UP_THIS_TURN)
+            && !self.characteristics.turned_face_up_this_turn.contains(&id)
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::ATTACKING_ALONE)
+            && !self.combat.as_ref().is_some_and(|combat| {
+                combat.attacker(id).is_some() && combat.attackers().count() == 1
+            })
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::CAST_THIS_TURN) {
+            let cast_this_turn = (p.zone == ObjectZone::Stack
+                && self
+                    .window
+                    .cards()
+                    .get(id)
+                    .is_some_and(|obj| !obj.is_spell_copy()))
+                || ((self.characteristics.entered_objects_this_turn.contains(&id)
+                    || p.entered_this_turn)
+                    && (self.characteristics.cast_summaries.contains_key(&id)
+                        || self
+                            .characteristics
+                            .cast_by_controller_objects
+                            .contains(&id)
+                        || self.characteristics.cast_from_hand_objects.contains(&id)));
+            if !cast_this_turn {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::NOT_CONTROLLED_CONTINUOUSLY)
+        {
+            let controlled_since_start = self
+                .characteristics
+                .controlled_continuously_since_turn_start
+                .contains(&id)
+                || self
+                    .window
+                    .cards()
+                    .get(id)
+                    .and_then(GameObject::has_continuous_control_since_turn_start)
+                    == Some(true);
+            if controlled_since_start {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::CONTROLLED_CONTINUOUSLY_SINCE_TURN_START)
+        {
+            let controlled_since_start = self
+                .characteristics
+                .controlled_continuously_since_turn_start
+                .contains(&id)
+                || self
+                    .window
+                    .cards()
+                    .get(id)
+                    .and_then(GameObject::has_continuous_control_since_turn_start)
+                    == Some(true);
+            if !controlled_since_start {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::WITHOUT_TAP_IN_ACTIVATION_COST)
+            && !p
+                .printed_text
+                .activated
+                .iter()
+                .any(|a| p.abilities.activated.contains(&a.id) && !a.source_cost.taps_source())
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::WITH_TAP_ACTIVATED_ABILITY)
+        {
+            let has_tap = p
+                .printed_text
+                .activated
+                .iter()
+                .any(|a| p.abilities.activated.contains(&a.id) && a.source_cost.taps_source())
+                || !p.intrinsic_mana.is_empty()
+                || p.printed_text.mana.iter().any(|m| {
+                    p.abilities.mana.contains(&m.id)
+                        && !matches!(m.output, crate::mana::ManaOutput::Triggered(_))
+                });
+            if !has_tap {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::ACTIVATED_THIS_TURN)
+            && !(self.characteristics.activated_this_turn.contains(&id)
+                || self
+                    .characteristics
+                    .activated_sources_this_turn
+                    .get(&id)
+                    .is_some_and(|&n| n > 0))
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::ATTACKED_THIS_COMBAT)
+            && !(self
+                .combat
+                .as_ref()
+                .is_some_and(|combat| combat.attacker(id).is_some())
+                || p.attacking)
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::DEALT_COMBAT_DAMAGE_THIS_TURN)
+            && !(self
+                .characteristics
+                .dealt_combat_damage_this_turn
+                .contains(&id)
+                || self
+                    .characteristics
+                    .combat_damage_dealt_to_player_this_turn
+                    .contains(&id))
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::MILLED_THIS_TURN)
+            && !self.characteristics.milled_this_turn.contains(&id)
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SURVEILLED_THIS_TURN)
+            && !self.characteristics.surveilled_this_turn.contains(&id)
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::TARGET_OF_SPELL)
+            && !self
+                .window
+                .entries()
+                .iter()
+                .chain(self.window.resolving())
+                .any(|entry| {
+                    matches!(
+                        entry.kind(),
+                        StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
+                    ) && entry
+                        .targets()
+                        .targets()
+                        .iter()
+                        .any(|t| t.choice().target == TargetRef::Object(id))
+                })
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::ALREADY_CHOSEN)
+            || clause.flags.contains(ObjectFilterFlags::NOT_ALREADY_CHOSEN)
+        {
+            let is_chosen = self.object_tags.has(
+                id,
+                &crate::toolbox::TagKey::Label("already_chosen".to_owned()),
+                None,
+            ) || self.resolution_cursor().is_some_and(|cursor| {
+                cursor.env.iter().any(|(slot, val)| {
+                    slot != crate::toolbox::BindingId::LOOP_OBJECT
+                        && match val {
+                            crate::toolbox::ExecValue::Objects(ids) => ids.contains(&id),
+                            crate::toolbox::ExecValue::Targets(ts) => {
+                                ts.contains(&TargetRef::Object(id))
+                            }
+                            _ => false,
+                        }
+                })
+            });
+            if clause.flags.contains(ObjectFilterFlags::ALREADY_CHOSEN) && !is_chosen {
+                return false;
+            }
+            if clause.flags.contains(ObjectFilterFlags::NOT_ALREADY_CHOSEN) && is_chosen {
+                return false;
+            }
+        }
+        if clause.flags.contains(ObjectFilterFlags::HAS_MOST_VOTES) {
+            let most_votes = self.object_tags.has(
+                id,
+                &crate::toolbox::TagKey::Label("most_votes".to_owned()),
+                None,
+            ) || {
+                let votes_key = crate::toolbox::TagKey::Label("votes".to_owned());
+                let my_votes = match self.object_tags.get(id, &votes_key) {
+                    Some(crate::toolbox::TagValue::Int(n)) if n.is_positive() => Some(n),
+                    _ => None,
+                };
+                my_votes.is_some_and(|mine| {
+                    let max_votes = self
+                        .object_tags
+                        .objects_with_tag(&votes_key, None)
+                        .into_iter()
+                        .filter_map(|oid| match self.object_tags.get(oid, &votes_key) {
+                            Some(crate::toolbox::TagValue::Int(n)) => Some(n),
+                            _ => None,
+                        })
+                        .max();
+                    max_votes == Some(mine)
+                })
+            };
+            if !most_votes {
+                return false;
+            }
+        }
+        if clause.flags.contains(ObjectFilterFlags::USED_TO_CRAFT) {
+            let crafted = self.object_tags.has(
+                id,
+                &crate::toolbox::TagKey::Label("used_to_craft".to_owned()),
+                None,
+            ) || ability_source.is_some_and(|src| {
+                self.characteristics
+                    .linked_exiles
+                    .get(&src)
+                    .is_some_and(|ids| ids.contains(&id))
+                    || self
+                        .object_tags
+                        .has(id, &crate::toolbox::TagKey::LinkedSource(src), None)
+            });
+            if !crafted {
+                return false;
+            }
+        }
+        if clause.flags.contains(ObjectFilterFlags::CONVOKED_SELF) {
+            let convoked = self.object_tags.has(
+                id,
+                &crate::toolbox::TagKey::Label("convoked_self".to_owned()),
+                None,
+            ) || ability_source.is_some_and(|src| {
+                self.object_tags.has(
+                    id,
+                    &crate::toolbox::TagKey::LinkedSource(src),
+                    Some(&crate::toolbox::TagValue::Text("convoke".to_owned())),
+                )
+            });
+            if !convoked {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SADDLED_SELF_THIS_TURN)
+        {
+            let saddled_self = match ability_source {
+                Some(src) => self
+                    .characteristics
+                    .saddled_by_this_turn
+                    .get(&src)
+                    .is_some_and(|creatures| creatures.contains(&id)),
+                None => self
+                    .characteristics
+                    .saddled_by_this_turn
+                    .values()
+                    .any(|creatures| creatures.contains(&id)),
+            };
+            if !saddled_self {
+                return false;
+            }
+        }
+        if clause.flags.contains(ObjectFilterFlags::FOUGHT_THIS_TURN)
+            && !self.characteristics.fought_this_turn.contains(&id)
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::BLOCKED_BY_ONLY_SELF)
+            && !ability_source.is_some_and(|src| {
+                self.combat.as_ref().is_some_and(|combat| {
+                    let mut blockers = combat
+                        .blockers()
+                        .filter(|b| b.attackers().contains(&id))
+                        .map(|b| b.combatant().object());
+                    blockers.next() == Some(src) && blockers.next().is_none()
+                })
+            })
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::BANDED_WITH_SELF) {
+            let banded = self.object_tags.has(
+                id,
+                &crate::toolbox::TagKey::Label("banded_with_self".to_owned()),
+                None,
+            ) || ability_source.is_some_and(|src| {
+                src != id
+                    && self.combat.as_ref().is_some_and(|combat| {
+                        let Some(a_id) = combat.attacker(id) else {
+                            return false;
+                        };
+                        let Some(a_src) = combat.attacker(src) else {
+                            return false;
+                        };
+                        a_id.defender() == a_src.defender()
+                            && a_id.defending_planeswalker() == a_src.defending_planeswalker()
+                            && (p.has_keyword(KeywordAbility::Banding)
+                                || p.keywords
+                                    .iter()
+                                    .any(|k| matches!(k, KeywordAbility::BandsWithOther(_)))
+                                || evaluated.get(src).is_some_and(|sv| {
+                                    sv.has_keyword(KeywordAbility::Banding)
+                                        || sv
+                                            .keywords
+                                            .iter()
+                                            .any(|k| matches!(k, KeywordAbility::BandsWithOther(_)))
+                                }))
+                    })
+            });
+            if !banded {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::PUT_COUNTERS_ON_THIS_TURN)
+            && !self
+                .characteristics
+                .counters_put_on_objects_this_turn
+                .contains(&id)
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::ENTERED_SINCE_LAST_TURN_ENDED)
+            && !(self.characteristics.entered_objects_this_turn.contains(&id)
+                || p.entered_this_turn)
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::ATTACKED_LAST_TURN)
+            && !self
+                .characteristics
+                .attacked_objects_last_turn
+                .contains(&id)
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::TAPPED_LAND_FOR_MANA_THIS_TURN)
+            && !self
+                .characteristics
+                .tapped_land_for_mana_this_turn
+                .contains(&id)
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::VOTED_SAME_CHOICE_AS_YOU)
+            || clause
+                .flags
+                .contains(ObjectFilterFlags::VOTED_DIFFERENT_CHOICE_FROM_YOU)
+        {
+            let seat = p.controller.unwrap_or(p.owner);
+            let latest_vote_turn = self
+                .choice_history
+                .iter()
+                .rev()
+                .find(|r| r.category == crate::toolbox::ChoiceCategory::Vote)
+                .map(|r| r.turn);
+            let your_vote = latest_vote_turn.and_then(|turn| {
+                self.choice_history
+                    .iter()
+                    .rev()
+                    .find(|r| {
+                        r.turn == turn
+                            && r.category == crate::toolbox::ChoiceCategory::Vote
+                            && r.chooser == controller
+                    })
+                    .map(|r| &r.option_indices)
+            });
+            let their_vote = latest_vote_turn.and_then(|turn| {
+                self.choice_history
+                    .iter()
+                    .rev()
+                    .find(|r| {
+                        r.turn == turn
+                            && r.category == crate::toolbox::ChoiceCategory::Vote
+                            && r.chooser == seat
+                    })
+                    .map(|r| &r.option_indices)
+            });
+            if clause
+                .flags
+                .contains(ObjectFilterFlags::VOTED_SAME_CHOICE_AS_YOU)
+            {
+                let same = self.object_tags.has(
+                    id,
+                    &crate::toolbox::TagKey::Label("voted_same".to_owned()),
+                    None,
+                ) || your_vote.is_some_and(|yv| their_vote.is_some_and(|tv| tv == yv));
+                if !same {
+                    return false;
+                }
+            }
+            if clause
+                .flags
+                .contains(ObjectFilterFlags::VOTED_DIFFERENT_CHOICE_FROM_YOU)
+            {
+                let diff = self.object_tags.has(
+                    id,
+                    &crate::toolbox::TagKey::Label("voted_different".to_owned()),
+                    None,
+                ) || your_vote.is_some_and(|yv| their_vote.is_some_and(|tv| tv != yv));
+                if !diff {
+                    return false;
+                }
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::COLOR_NOT_IN_COMMANDER_IDENTITY)
+        {
+            let mut identity = BTreeSet::new();
+            if let Some(id_colors) = self
+                .commander_color_identities
+                .as_ref()
+                .and_then(|m| m.get(&controller))
+            {
+                identity.extend(id_colors.iter().copied());
+            } else {
+                for obj in evaluated.objects.values() {
+                    if obj.commander_owner == Some(controller) {
+                        identity.extend(obj.current_colors.iter().copied());
+                    }
+                }
+            }
+            if !p.current_colors.iter().any(|c| !identity.contains(c)) {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::MANA_VALUE_OF_CHOSEN_QUALITY)
+            || clause
+                .flags
+                .contains(ObjectFilterFlags::MANA_VALUE_OTHER_THAN_CHOSEN)
+        {
+            let mv = if p.zone == ObjectZone::Battlefield {
+                self.permanent_mana_value(id)
+            } else {
+                self.copiable_program(id).map(Program::mana_value)
+            }
+            .unwrap_or_else(|| p.defined.mana_value.clone());
+            let chosen_num = self
+                .resolution_cursor()
+                .and_then(|c| c.results.chosen_number.clone());
+            let chosen_odd_even = ability_source.and_then(|src| {
+                let is_odd_even = self
+                    .copiable_program(src)
+                    .and_then(Program::permanent)
+                    .and_then(|perm| perm.entry_tap)
+                    == Some(crate::land::EntryTap::ChooseOddOrEven);
+                is_odd_even
+                    .then(|| self.characteristics.entry_option_choices.get(&src).copied())
+                    .flatten()
+            });
+            let matches_chosen = if let Some(ref num) = chosen_num {
+                Some(&mv == num)
+            } else if let Some(parity) = chosen_odd_even {
+                mv.to_usize().map(|n| {
+                    (parity == 0 && !n.is_multiple_of(2)) || (parity == 1 && n.is_multiple_of(2))
+                })
+            } else {
+                None
+            };
+            if clause
+                .flags
+                .contains(ObjectFilterFlags::MANA_VALUE_OF_CHOSEN_QUALITY)
+                && matches_chosen != Some(true)
+            {
+                return false;
+            }
+            if clause
+                .flags
+                .contains(ObjectFilterFlags::MANA_VALUE_OTHER_THAN_CHOSEN)
+                && matches_chosen != Some(false)
+            {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SHARES_ALL_CARD_TYPES)
+        {
+            let anchor = ability_source
+                .and_then(|src| evaluated.get(src))
+                .or_else(|| resolving_trigger_subject().and_then(|tid| evaluated.get(tid)))
+                .or_else(|| resolving_target_id().and_then(|tid| evaluated.get(tid)));
+            if !anchor
+                .is_some_and(|a| !a.current_types.is_empty() && p.current_types == a.current_types)
+            {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SHARES_COLOR_WITH_MANA_SPENT)
+        {
+            let spent_colors = ability_source
+                .and_then(|src| self.characteristics.cast_summaries.get(&src))
+                .or_else(|| {
+                    self.window.resolving().and_then(|e| match e.kind() {
+                        StackKind::CardSpell(obj) => self.characteristics.cast_summaries.get(obj),
+                        _ => None,
+                    })
+                })
+                .map(|summary| &summary.colors_spent);
+            if !spent_colors
+                .is_some_and(|colors| colors.iter().any(|c| p.current_colors.contains(c)))
+            {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SHARES_COLOR_WITH_MOST_RECENT_SPELL)
+            && !self
+                .characteristics
+                .most_recent_spell_colors
+                .iter()
+                .any(|c| p.current_colors.contains(c))
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::SHARES_COLOR_WITH_MANA_PRODUCED)
+        {
+            let produced_match = self.resolution_cursor().is_some_and(|cursor| {
+                cursor
+                    .chosen_effect_color
+                    .and_then(crate::characteristics::Color::from_mana)
+                    .is_some_and(|c| p.current_colors.contains(&c))
+                    || cursor.chosen_distinct_colors.iter().any(|mt| {
+                        crate::characteristics::Color::from_mana(*mt)
+                            .is_some_and(|c| p.current_colors.contains(&c))
+                    })
+            }) || [
+                (ManaType::White, crate::characteristics::Color::White),
+                (ManaType::Blue, crate::characteristics::Color::Blue),
+                (ManaType::Black, crate::characteristics::Color::Black),
+                (ManaType::Red, crate::characteristics::Color::Red),
+                (ManaType::Green, crate::characteristics::Color::Green),
+            ]
+            .into_iter()
+            .any(|(mt, c)| {
+                p.current_colors.contains(&c) && self.mana(controller, mt).is_positive()
+            });
+            if !produced_match {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::EXILED_BY_SOURCE_YOU_CONTROLLED)
+        {
+            let exiled_by_you = p.zone == ObjectZone::Exile
+                && (self
+                    .characteristics
+                    .linked_exiles
+                    .iter()
+                    .chain(self.characteristics.imprinted_cards.iter())
+                    .chain(self.characteristics.ability_donors_in_exile.iter())
+                    .any(|(src, ids)| {
+                        ids.contains(&id)
+                            && evaluated
+                                .get(*src)
+                                .is_some_and(|sv| sv.controller == Some(controller))
+                    })
+                    || self.independent_exile_links.iter().any(|((src, _), ids)| {
+                        ids.contains(&id)
+                            && evaluated
+                                .get(*src)
+                                .is_some_and(|sv| sv.controller == Some(controller))
+                    })
+                    || self
+                        .exile_play_until_next
+                        .get(&id)
+                        .is_some_and(|(_, seat)| *seat == controller));
+            if !exiled_by_you {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::WAS_BLOCKED_THIS_TURN)
+            && !self.characteristics.was_blocked_this_turn.contains(&id)
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::CAME_UNDER_YOUR_CONTROL_THIS_TURN)
+            && !(p.controller == Some(controller)
+                && self
+                    .characteristics
+                    .came_under_control_this_turn
+                    .contains(&id))
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::STAT_DIFFERS_FROM_BASE)
+            && !p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.derived != pt.base)
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::IS_RING_BEARER)
+            && !self
+                .characteristics
+                .ring_bearer
+                .values()
+                .any(|&bearer| bearer == id)
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::WAS_CAST)
+            || clause.flags.contains(ObjectFilterFlags::WAS_NOT_CAST)
+        {
+            let was_cast = self.characteristics.cast_summaries.contains_key(&id)
+                || self
+                    .characteristics
+                    .cast_by_controller_objects
+                    .contains(&id)
+                || self.characteristics.cast_from_hand_objects.contains(&id)
+                || (p.zone == ObjectZone::Stack
+                    && self
+                        .window
+                        .cards()
+                        .get(id)
+                        .is_some_and(|obj| !obj.is_spell_copy()));
+            if clause.flags.contains(ObjectFilterFlags::WAS_CAST) && !was_cast {
+                return false;
+            }
+            if clause.flags.contains(ObjectFilterFlags::WAS_NOT_CAST) && was_cast {
+                return false;
+            }
+        }
+        if clause.flags.contains(ObjectFilterFlags::NOT_IN_LAST_MOVED)
+            && self
+                .resolution_cursor()
+                .is_some_and(|cursor| cursor.results.last_moved_objects.contains(&id))
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::ATTACHED_TO_CONTROLLED_CREATURE)
+            && !matches!(
+                p.attached_to,
+                Some(TargetRef::Object(host))
+                    if evaluated.get(host).is_some_and(|h| {
+                        h.zone == ObjectZone::Battlefield
+                            && h.is_creature()
+                            && h.controller == Some(controller)
+                    })
+            )
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::ENCHANTED_BY_CONTROLLER_AURA)
+            && !evaluated.objects.values().any(|att| {
+                att.zone == ObjectZone::Battlefield
+                    && att.controller == Some(controller)
+                    && att.attached_to == Some(TargetRef::Object(id))
+                    && matches!(
+                        att.attachment_kind,
+                        Some(crate::attachment::AttachmentKind::Aura(_))
+                    )
+            })
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::TRANSFORMED)
+            && !self
+                .window
+                .cards()
+                .get(id)
+                .is_some_and(GameObject::transformed)
+        {
+            return false;
+        }
+        if clause.flags.contains(ObjectFilterFlags::STICKERED) {
+            let stickered = [
+                "sticker",
+                "sticker_name",
+                "sticker_art",
+                "sticker_ability",
+                "sticker_pt",
+            ]
+            .into_iter()
+            .any(|label| {
+                self.object_tags
+                    .has(id, &crate::toolbox::TagKey::Label(label.to_owned()), None)
+            });
+            if !stickered {
+                return false;
+            }
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::HAS_NONBASIC_LAND_TYPE)
+            && !p.current_land_subtypes.iter().any(|lt| {
+                !matches!(
+                    lt,
+                    crate::land::LandType::Plains
+                        | crate::land::LandType::Island
+                        | crate::land::LandType::Swamp
+                        | crate::land::LandType::Mountain
+                        | crate::land::LandType::Forest
+                )
+            })
+        {
+            return false;
+        }
+        if clause
+            .flags
+            .contains(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_GAME)
+            && !ability_source.is_some_and(|src| {
+                self.characteristics
+                    .dealt_damage_by_source_this_game
+                    .get(&src)
+                    .is_some_and(|victims| victims.contains(&id))
+            })
+        {
+            return false;
+        }
         let eval_anchor = |anchor: crate::program::DynamicStatAnchor| -> Option<RulesInteger> {
             use crate::program::DynamicStatAnchor as A;
             match anchor {

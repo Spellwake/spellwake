@@ -121,7 +121,7 @@ pub struct StaticAbilityId(pub u64);
 
 /// High-bit flag marking synthetic `StaticAbilityId` values allocated for Layer 6 granted statics.
 pub const GRANTED_STATIC_ID_FLAG: u64 = 1u64 << 63;
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResolvedDuration {
     NoStatedDuration,
     UntilEndOfCombat,
@@ -189,11 +189,18 @@ pub enum ResolvedDuration {
         player: SeatId,
         created_in_turn: u64,
     },
+    /// Active while `watched` (or the bound ability source/target object) remains in `zone`.
+    WhileObjectInZone {
+        zone: crate::program::SourceZoneFilter,
+        watched: Option<ObjectId>,
+    },
+    /// Active while the given world/resolution condition remains true.
+    WhileCondition(Box<crate::program::ResolutionCondition>),
 }
 impl ResolvedDuration {
     /// Whether this authored duration requires an ability source permanent to bind against.
     #[must_use]
-    pub const fn requires_ability_source(self) -> bool {
+    pub const fn requires_ability_source(&self) -> bool {
         matches!(
             self,
             Self::WhileControllingAbilitySource
@@ -205,7 +212,7 @@ impl ResolvedDuration {
 
     /// Whether this is a runtime-materialized duration that must not appear in authored programs.
     #[must_use]
-    pub const fn is_materialized_source_bound(self) -> bool {
+    pub const fn is_materialized_source_bound(&self) -> bool {
         matches!(
             self,
             Self::WhileSourceControlled { .. }
@@ -218,14 +225,14 @@ impl ResolvedDuration {
     /// Whether this duration tracks a live per-target condition on the affected object
     /// (or watched `condition_object`).
     #[must_use]
-    pub const fn is_target_bound(self) -> bool {
+    pub const fn is_target_bound(&self) -> bool {
         matches!(
             self,
             Self::WhileTargetHasCounter(_) | Self::WhileTargetEnchanted | Self::WhileTargetTapped
         )
     }
 
-    pub(crate) fn expires_at_cleanup(self, active: SeatId, turn: u64) -> bool {
+    pub(crate) fn expires_at_cleanup(&self, active: SeatId, turn: u64) -> bool {
         match self {
             Self::NoStatedDuration
             | Self::UntilControllerNextTurn
@@ -245,39 +252,41 @@ impl ResolvedDuration {
             | Self::WhileSourceControlledAndTapped { .. }
             | Self::WhileTargetHasCounter(_)
             | Self::WhileTargetEnchanted
-            | Self::WhileTargetTapped => false,
+            | Self::WhileTargetTapped
+            | Self::WhileObjectInZone { .. }
+            | Self::WhileCondition(_) => false,
             Self::UntilEndOfTurn | Self::UntilEndOfCombat => true,
             Self::ThroughNextTurn {
                 player,
                 created_in_turn,
-            } => player == active && turn > created_in_turn,
+            } => *player == active && turn > *created_in_turn,
         }
     }
 
-    pub(crate) fn expires_at_end_of_combat(self) -> bool {
+    pub(crate) fn expires_at_end_of_combat(&self) -> bool {
         matches!(self, Self::UntilEndOfCombat)
     }
 
-    pub(crate) fn expires_at_turn_start(self, active: SeatId, turn: u64) -> bool {
+    pub(crate) fn expires_at_turn_start(&self, active: SeatId, turn: u64) -> bool {
         matches!(
             self,
             Self::UntilPlayerNextTurn {
                 player,
                 created_in_turn,
-            } if player == active && turn > created_in_turn
+            } if *player == active && turn > *created_in_turn
         )
     }
 
     // Wired by lifecycle_flow.rs step-entry expiry during integration.
     #[allow(dead_code)]
-    pub(crate) fn expires_at_end_step_start(self, active: SeatId) -> bool {
-        matches!(self, Self::UntilPlayerNextEndStep { player } if player == active)
+    pub(crate) fn expires_at_end_step_start(&self, active: SeatId) -> bool {
+        matches!(self, Self::UntilPlayerNextEndStep { player } if *player == active)
     }
 
     // Wired by lifecycle_flow.rs step-entry expiry during integration.
     #[allow(dead_code)]
-    pub(crate) fn expires_at_upkeep_start(self, active: SeatId) -> bool {
-        matches!(self, Self::UntilPlayerNextUpkeep { player } if player == active)
+    pub(crate) fn expires_at_upkeep_start(&self, active: SeatId) -> bool {
+        matches!(self, Self::UntilPlayerNextUpkeep { player } if *player == active)
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

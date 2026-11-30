@@ -96,7 +96,7 @@ pub(crate) fn lower_temporary_replacement(
                 return Err(LoweringError::Unsupported("v2:temp-replacement-empty"));
             }
             for item in items {
-                lower_temporary_replacement(item, duration, acc, ctx)?;
+                lower_temporary_replacement(item, duration.clone(), acc, ctx)?;
             }
             Ok(())
         }

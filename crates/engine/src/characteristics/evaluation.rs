@@ -2648,7 +2648,7 @@ fn generate(
                     temp.controller,
                     temp.source_object.unwrap_or(ObjectId::SENTINEL),
                     temp.locked_objects.as_ref(),
-                    temp.duration,
+                    temp.duration.clone(),
                 ),
                 _ => unreachable!(),
             };
@@ -2684,7 +2684,7 @@ fn generate(
                     if temp_duration.is_target_bound() {
                         selected.retain(|&id| {
                             is_target_duration_active(
-                                temp_duration,
+                                temp_duration.clone(),
                                 id,
                                 world,
                                 objects,
@@ -3039,7 +3039,13 @@ fn generate(
                 .copied()
                 .filter(|&id| {
                     let watch = effect.condition_object.unwrap_or(id);
-                    is_target_duration_active(effect.duration, watch, world, objects, battlefield)
+                    is_target_duration_active(
+                        effect.duration.clone(),
+                        watch,
+                        world,
+                        objects,
+                        battlefield,
+                    )
                 })
                 .collect();
             let mut matching: Vec<ResolvedPart> = effect

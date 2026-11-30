@@ -662,7 +662,7 @@ impl SubtypeFilter {
 }
 
 /// Controller or owner restriction relative to the resolving/acting player.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ControllerFilter {
     #[default]
     Any,
@@ -942,254 +942,414 @@ pub enum CombatFilter {
     AttackingRelatedPlayer,
 }
 
-/// Compact bitflags for less-frequent object predicates.
+/// Compact 256-bit bitflags for less-frequent object predicates.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ObjectFilterFlags(u128);
+pub struct ObjectFilterFlags {
+    lo: u128,
+    hi: u128,
+}
 
 impl ObjectFilterFlags {
-    pub const EMPTY: Self = Self(0);
-    pub const NON_AURA: Self = Self(1 << 0);
-    pub const NON_SAGA: Self = Self(1 << 1);
-    pub const WITHOUT_COUNTERS: Self = Self(1 << 2);
-    pub const ENTERED_THIS_TURN: Self = Self(1 << 3);
-    pub const COMMANDER_ONLY: Self = Self(1 << 4);
-    pub const WITH_ANY_COUNTER: Self = Self(1 << 5);
-    pub const WITH_PLUS_ONE_COUNTER: Self = Self(1 << 6);
-    pub const MODIFIED: Self = Self(1 << 7);
-    pub const EQUIPPED: Self = Self(1 << 8);
-    pub const ENCHANTED: Self = Self(1 << 9);
-    pub const DEALT_DAMAGE_THIS_TURN: Self = Self(1 << 10);
-    pub const ATTACKED_THIS_TURN: Self = Self(1 << 11);
+    pub const EMPTY: Self = Self { lo: 0, hi: 0 };
+    pub const NON_AURA: Self = Self::lo_bit(0);
+    pub const NON_SAGA: Self = Self::lo_bit(1);
+    pub const WITHOUT_COUNTERS: Self = Self::lo_bit(2);
+    pub const ENTERED_THIS_TURN: Self = Self::lo_bit(3);
+    pub const COMMANDER_ONLY: Self = Self::lo_bit(4);
+    pub const WITH_ANY_COUNTER: Self = Self::lo_bit(5);
+    pub const WITH_PLUS_ONE_COUNTER: Self = Self::lo_bit(6);
+    pub const MODIFIED: Self = Self::lo_bit(7);
+    pub const EQUIPPED: Self = Self::lo_bit(8);
+    pub const ENCHANTED: Self = Self::lo_bit(9);
+    pub const DEALT_DAMAGE_THIS_TURN: Self = Self::lo_bit(10);
+    pub const ATTACKED_THIS_TURN: Self = Self::lo_bit(11);
     /// Artifact, legendary, or Saga (CR 700.6).
-    pub const HISTORIC: Self = Self(1 << 12);
+    pub const HISTORIC: Self = Self::lo_bit(12);
     /// Face-down permanent (morph, manifest, cloak, disguise, etc.).
-    pub const FACE_DOWN: Self = Self(1 << 13);
+    pub const FACE_DOWN: Self = Self::lo_bit(13);
     /// Exiled with the ability source (imprint / linked exile / ability donor).
-    pub const EXILED_WITH_SELF: Self = Self(1 << 14);
+    pub const EXILED_WITH_SELF: Self = Self::lo_bit(14);
     /// Dealt damage by the ability source this turn.
-    pub const DEALT_DAMAGE_BY_SELF_THIS_TURN: Self = Self(1 << 15);
+    pub const DEALT_DAMAGE_BY_SELF_THIS_TURN: Self = Self::lo_bit(15);
     /// Put into a graveyard from the battlefield this turn.
-    pub const DIED_THIS_TURN: Self = Self(1 << 16);
+    pub const DIED_THIS_TURN: Self = Self::lo_bit(16);
     /// Matches the color chosen as the ability source entered the battlefield.
-    pub const MATCHES_SOURCE_ENTRY_COLOR: Self = Self(1 << 17);
+    pub const MATCHES_SOURCE_ENTRY_COLOR: Self = Self::lo_bit(17);
     /// Non-commander object (excludes commanders).
-    pub const NOT_COMMANDER: Self = Self(1 << 18);
+    pub const NOT_COMMANDER: Self = Self::lo_bit(18);
     /// Matches the creature subtype chosen as the ability source entered the battlefield.
-    pub const MATCHES_SOURCE_ENTRY_TYPE: Self = Self(1 << 19);
+    pub const MATCHES_SOURCE_ENTRY_TYPE: Self = Self::lo_bit(19);
     /// Matches the card type chosen during resolution or on source entry.
-    pub const MATCHES_CHOSEN_CARD_TYPE: Self = Self(1 << 20);
+    pub const MATCHES_CHOSEN_CARD_TYPE: Self = Self::lo_bit(20);
     /// Matches the card name chosen during resolution or on source entry.
-    pub const MATCHES_CHOSEN_NAME: Self = Self(1 << 21);
+    pub const MATCHES_CHOSEN_NAME: Self = Self::lo_bit(21);
     /// Creature that did not attack this turn.
-    pub const DID_NOT_ATTACK_THIS_TURN: Self = Self(1 << 22);
+    pub const DID_NOT_ATTACK_THIS_TURN: Self = Self::lo_bit(22);
     /// Put into a graveyard from anywhere this turn.
-    pub const PUT_INTO_GY_THIS_TURN: Self = Self(1 << 23);
+    pub const PUT_INTO_GY_THIS_TURN: Self = Self::lo_bit(23);
     /// Put into a graveyard from a library this turn.
-    pub const PUT_INTO_GY_FROM_LIBRARY_THIS_TURN: Self = Self(1 << 24);
+    pub const PUT_INTO_GY_FROM_LIBRARY_THIS_TURN: Self = Self::lo_bit(24);
     /// Spell or permanent that was kicked (CR 702.33).
-    pub const KICKED: Self = Self(1 << 25);
+    pub const KICKED: Self = Self::lo_bit(25);
     /// Creature that is renowned (CR 702.112).
-    pub const RENOWNED: Self = Self(1 << 26);
+    pub const RENOWNED: Self = Self::lo_bit(26);
     /// Mount that is saddled this turn (CR 702.171).
-    pub const SADDLED: Self = Self(1 << 27);
+    pub const SADDLED: Self = Self::lo_bit(27);
     /// Creature that is monstrous (CR 701.31).
-    pub const MONSTROUS: Self = Self(1 << 28);
+    pub const MONSTROUS: Self = Self::lo_bit(28);
     /// Creature that is suspected (CR 701.58).
-    pub const SUSPECTED: Self = Self(1 << 29);
+    pub const SUSPECTED: Self = Self::lo_bit(29);
     /// Creature that is goaded (CR 701.38).
-    pub const GOADED: Self = Self(1 << 30);
+    pub const GOADED: Self = Self::lo_bit(30);
     /// Case enchantment that is solved (CR 719.3).
-    pub const SOLVED: Self = Self(1 << 31);
+    pub const SOLVED: Self = Self::lo_bit(31);
     /// Permanent that is prepared.
-    pub const PREPARED: Self = Self(1 << 32);
+    pub const PREPARED: Self = Self::lo_bit(32);
     /// Permanent that was exerted this turn (CR 701.39).
-    pub const EXERTED: Self = Self(1 << 33);
+    pub const EXERTED: Self = Self::lo_bit(33);
     /// Non-historic object (neither artifact, legendary, nor Saga; CR 700.6).
-    pub const NON_HISTORIC: Self = Self(1 << 34);
+    pub const NON_HISTORIC: Self = Self::lo_bit(34);
     /// Permanent with at least one -1/-1 counter on it.
-    pub const WITH_MINUS_ONE_COUNTER: Self = Self(1 << 35);
+    pub const WITH_MINUS_ONE_COUNTER: Self = Self::lo_bit(35);
     /// Object that has an Adventure alternative face (CR 715).
-    pub const HAS_ADVENTURE: Self = Self(1 << 36);
+    pub const HAS_ADVENTURE: Self = Self::lo_bit(36);
     /// Spell or card with `{X}` in its mana cost (CR 107.3).
-    pub const HAS_X_IN_COST: Self = Self(1 << 37);
+    pub const HAS_X_IN_COST: Self = Self::lo_bit(37);
     /// Permanent or card with toxic (CR 702.164).
-    pub const HAS_TOXIC: Self = Self(1 << 38);
+    pub const HAS_TOXIC: Self = Self::lo_bit(38);
     /// Permanent or card with no abilities (CR 113.1).
-    pub const NO_ABILITIES: Self = Self(1 << 39);
+    pub const NO_ABILITIES: Self = Self::lo_bit(39);
     /// Permanent not owned by its controller (CR 108.3 / 110.2).
-    pub const NOT_OWNED_BY_CONTROLLER: Self = Self(1 << 40);
+    pub const NOT_OWNED_BY_CONTROLLER: Self = Self::lo_bit(40);
     /// Object with an even mana value (0, 2, 4, ...).
-    pub const EVEN_MANA_VALUE: Self = Self(1 << 41);
+    pub const EVEN_MANA_VALUE: Self = Self::lo_bit(41);
     /// Object with an odd mana value (1, 3, 5, ...).
-    pub const ODD_MANA_VALUE: Self = Self(1 << 42);
+    pub const ODD_MANA_VALUE: Self = Self::lo_bit(42);
     /// Land or card with at least one basic land type.
-    pub const HAS_BASIC_LAND_TYPE: Self = Self(1 << 43);
+    pub const HAS_BASIC_LAND_TYPE: Self = Self::lo_bit(43);
     /// Creature whose current power equals its current toughness.
-    pub const SAME_TOTAL_PT: Self = Self(1 << 44);
+    pub const SAME_TOTAL_PT: Self = Self::lo_bit(44);
     /// Permanent or card with at least one activated ability.
-    pub const HAS_ACTIVATED_ABILITY: Self = Self(1 << 45);
+    pub const HAS_ACTIVATED_ABILITY: Self = Self::lo_bit(45);
     /// Permanent or card with no activated abilities.
-    pub const NO_ACTIVATED_ABILITIES: Self = Self(1 << 46);
+    pub const NO_ACTIVATED_ABILITIES: Self = Self::lo_bit(46);
     /// Shares at least one color with the ability source.
-    pub const SHARES_COLOR_WITH_SOURCE: Self = Self(1 << 47);
+    pub const SHARES_COLOR_WITH_SOURCE: Self = Self::lo_bit(47);
     /// Shares at least one creature type with the ability source.
-    pub const SHARES_CREATURE_TYPE_WITH_SOURCE: Self = Self(1 << 48);
+    pub const SHARES_CREATURE_TYPE_WITH_SOURCE: Self = Self::lo_bit(48);
     /// Shares at least one card type with the ability source.
-    pub const SHARES_CARD_TYPE_WITH_SOURCE: Self = Self(1 << 49);
+    pub const SHARES_CARD_TYPE_WITH_SOURCE: Self = Self::lo_bit(49);
     /// Shares at least one color with the resolving spell or ability's target object.
-    pub const SHARES_COLOR_WITH_TARGET: Self = Self(1 << 50);
+    pub const SHARES_COLOR_WITH_TARGET: Self = Self::lo_bit(50);
     /// Shares at least one creature type with the resolving spell or ability's target object.
-    pub const SHARES_CREATURE_TYPE_WITH_TARGET: Self = Self(1 << 51);
+    pub const SHARES_CREATURE_TYPE_WITH_TARGET: Self = Self::lo_bit(51);
     /// Shares at least one card type with the resolving spell or ability's target object.
-    pub const SHARES_CARD_TYPE_WITH_TARGET: Self = Self(1 << 52);
+    pub const SHARES_CARD_TYPE_WITH_TARGET: Self = Self::lo_bit(52);
     /// Shares a name with the ability source (CR 201.2).
-    pub const SAME_NAME_AS_SOURCE: Self = Self(1 << 53);
+    pub const SAME_NAME_AS_SOURCE: Self = Self::lo_bit(53);
     /// Shares a name with the resolving spell or ability's target object (CR 201.2).
-    pub const SAME_NAME_AS_TARGET: Self = Self(1 << 54);
+    pub const SAME_NAME_AS_TARGET: Self = Self::lo_bit(54);
     /// Does not share a name with the ability source.
-    pub const DIFFERENT_NAME_FROM_SOURCE: Self = Self(1 << 55);
+    pub const DIFFERENT_NAME_FROM_SOURCE: Self = Self::lo_bit(55);
     /// Does not share a name with any other permanent controlled by the evaluating player.
-    pub const UNIQUE_NAME_AMONG_CONTROLLED: Self = Self(1 << 56);
+    pub const UNIQUE_NAME_AMONG_CONTROLLED: Self = Self::lo_bit(56);
     /// Object is in `last_moved_objects` from the immediately preceding instruction.
-    pub const IN_LAST_MOVED: Self = Self(1 << 57);
+    pub const IN_LAST_MOVED: Self = Self::lo_bit(57);
     /// Exiled card with at least one time counter on it (suspended, CR 702.62b).
-    pub const SUSPENDED: Self = Self(1 << 58);
+    pub const SUSPENDED: Self = Self::lo_bit(58);
     /// Face-up object (not turned face down).
-    pub const FACE_UP: Self = Self(1 << 59);
+    pub const FACE_UP: Self = Self::lo_bit(59);
     /// Aura or Equipment currently attached to the resolving target object.
-    pub const ATTACHED_TO_TARGET: Self = Self(1 << 60);
+    pub const ATTACHED_TO_TARGET: Self = Self::lo_bit(60);
     /// Shares at least one color with the most recently sacrificed object (`last_action_lki`).
-    pub const SHARES_COLOR_WITH_LAST_SACRIFICED: Self = Self(1 << 61);
+    pub const SHARES_COLOR_WITH_LAST_SACRIFICED: Self = Self::lo_bit(61);
     /// Creature whose toughness is strictly greater than its power.
-    pub const TOUGHNESS_GREATER_THAN_POWER: Self = Self(1 << 62);
+    pub const TOUGHNESS_GREATER_THAN_POWER: Self = Self::lo_bit(62);
     /// Creature whose power is strictly greater than its toughness.
-    pub const POWER_GREATER_THAN_TOUGHNESS: Self = Self(1 << 63);
+    pub const POWER_GREATER_THAN_TOUGHNESS: Self = Self::lo_bit(63);
     /// Creature that blocked this turn.
-    pub const BLOCKED_THIS_TURN: Self = Self(1 << 64);
+    pub const BLOCKED_THIS_TURN: Self = Self::lo_bit(64);
     /// Creature currently paired with the ability source via soulbond.
-    pub const PAIRED_WITH_SELF: Self = Self(1 << 65);
+    pub const PAIRED_WITH_SELF: Self = Self::lo_bit(65);
     /// Shares at least one color with the resolving trigger's subject object.
-    pub const SHARES_COLOR_WITH_TRIGGER: Self = Self(1 << 66);
+    pub const SHARES_COLOR_WITH_TRIGGER: Self = Self::lo_bit(66);
     /// Shares at least one creature type with the resolving trigger's subject object.
-    pub const SHARES_CREATURE_TYPE_WITH_TRIGGER: Self = Self(1 << 67);
+    pub const SHARES_CREATURE_TYPE_WITH_TRIGGER: Self = Self::lo_bit(67);
     /// Shares at least one card type with the resolving trigger's subject object.
-    pub const SHARES_CARD_TYPE_WITH_TRIGGER: Self = Self(1 << 68);
+    pub const SHARES_CARD_TYPE_WITH_TRIGGER: Self = Self::lo_bit(68);
     /// Shares a name with the resolving trigger's subject object (CR 201.2).
-    pub const SAME_NAME_AS_TRIGGER: Self = Self(1 << 69);
+    pub const SAME_NAME_AS_TRIGGER: Self = Self::lo_bit(69);
     /// Shares at least one creature type with the most recently moved object (`last_action_lki` / `last_moved_objects`).
-    pub const SHARES_CREATURE_TYPE_WITH_LAST_MOVED: Self = Self(1 << 70);
+    pub const SHARES_CREATURE_TYPE_WITH_LAST_MOVED: Self = Self::lo_bit(70);
     /// Shares at least one card type with the most recently moved object (`last_action_lki` / `last_moved_objects`).
-    pub const SHARES_CARD_TYPE_WITH_LAST_MOVED: Self = Self(1 << 71);
+    pub const SHARES_CARD_TYPE_WITH_LAST_MOVED: Self = Self::lo_bit(71);
     /// Shares a name with the most recently moved object (`last_action_lki` / `last_moved_objects`).
-    pub const SAME_NAME_AS_LAST_MOVED: Self = Self(1 << 72);
+    pub const SAME_NAME_AS_LAST_MOVED: Self = Self::lo_bit(72);
     /// Aura or Equipment currently attached to the ability source.
-    pub const ATTACHED_TO_SOURCE: Self = Self(1 << 73);
+    pub const ATTACHED_TO_SOURCE: Self = Self::lo_bit(73);
     /// Aura or Equipment currently attached to the resolving trigger's subject object.
-    pub const ATTACHED_TO_TRIGGER: Self = Self(1 << 74);
+    pub const ATTACHED_TO_TRIGGER: Self = Self::lo_bit(74);
     /// Aura or Equipment currently attached to the permanent the ability source is attached to.
-    pub const ATTACHED_TO_HOST: Self = Self(1 << 75);
+    pub const ATTACHED_TO_HOST: Self = Self::lo_bit(75);
     /// Aura or Equipment currently attached to a creature.
-    pub const ATTACHED_TO_CREATURE: Self = Self(1 << 76);
+    pub const ATTACHED_TO_CREATURE: Self = Self::lo_bit(76);
     /// Aura or Equipment currently attached to a land.
-    pub const ATTACHED_TO_LAND: Self = Self(1 << 77);
+    pub const ATTACHED_TO_LAND: Self = Self::lo_bit(77);
     /// Creature with the greatest power among creatures controlled by the same player (or in the same graveyard).
-    pub const GREATEST_POWER: Self = Self(1 << 78);
+    pub const GREATEST_POWER: Self = Self::lo_bit(78);
     /// Creature with the least power among creatures controlled by the same player (or in the same graveyard).
-    pub const LEAST_POWER: Self = Self(1 << 79);
+    pub const LEAST_POWER: Self = Self::lo_bit(79);
     /// Creature with the greatest toughness among creatures controlled by the same player (or in the same graveyard).
-    pub const GREATEST_TOUGHNESS: Self = Self(1 << 80);
+    pub const GREATEST_TOUGHNESS: Self = Self::lo_bit(80);
     /// Permanent with the greatest mana value among matching permanents controlled by the same player (or in the same graveyard).
-    pub const GREATEST_MANA_VALUE: Self = Self(1 << 81);
+    pub const GREATEST_MANA_VALUE: Self = Self::lo_bit(81);
     /// Permanent that has no Aura attached to it.
-    pub const NOT_ENCHANTED: Self = Self(1 << 82);
+    pub const NOT_ENCHANTED: Self = Self::lo_bit(82);
     /// Permanent that has no Equipment attached to it.
-    pub const NOT_EQUIPPED: Self = Self(1 << 83);
+    pub const NOT_EQUIPPED: Self = Self::lo_bit(83);
     /// Permanent that does not have the creature subtype chosen as the ability source entered or during resolution.
-    pub const NOT_MATCHES_SOURCE_ENTRY_TYPE: Self = Self(1 << 84);
+    pub const NOT_MATCHES_SOURCE_ENTRY_TYPE: Self = Self::lo_bit(84);
     /// Aura or Equipment currently attached to the evaluating player.
-    pub const ATTACHED_TO_CONTROLLER: Self = Self(1 << 85);
+    pub const ATTACHED_TO_CONTROLLER: Self = Self::lo_bit(85);
     /// Shares a name with a card in the evaluating controller's graveyard.
-    pub const SAME_NAME_AS_OWN_GRAVEYARD_CARD: Self = Self(1 << 86);
+    pub const SAME_NAME_AS_OWN_GRAVEYARD_CARD: Self = Self::lo_bit(86);
     /// Shares a name with a card in the candidate object's controller's (or owner's) graveyard.
-    pub const SAME_NAME_AS_OBJECT_CONTROLLER_GRAVEYARD_CARD: Self = Self(1 << 87);
+    pub const SAME_NAME_AS_OBJECT_CONTROLLER_GRAVEYARD_CARD: Self = Self::lo_bit(87);
     /// Shares a name with a permanent controlled by the evaluating controller.
-    pub const SAME_NAME_AS_CONTROLLED_PERMANENT: Self = Self(1 << 88);
+    pub const SAME_NAME_AS_CONTROLLED_PERMANENT: Self = Self::lo_bit(88);
     /// Shares a name with a legendary permanent controlled by the evaluating controller.
-    pub const SAME_NAME_AS_CONTROLLED_LEGENDARY_PERMANENT: Self = Self(1 << 89);
+    pub const SAME_NAME_AS_CONTROLLED_LEGENDARY_PERMANENT: Self = Self::lo_bit(89);
     /// Shares a name with any nontoken permanent on the battlefield.
-    pub const SAME_NAME_AS_ANY_NONTOKEN_PERMANENT: Self = Self(1 << 90);
+    pub const SAME_NAME_AS_ANY_NONTOKEN_PERMANENT: Self = Self::lo_bit(90);
     /// Shares a name with a card exiled with (linked to) the ability source.
-    pub const SAME_NAME_AS_LINKED_EXILE: Self = Self(1 << 91);
+    pub const SAME_NAME_AS_LINKED_EXILE: Self = Self::lo_bit(91);
     /// Shares at least one creature type with a creature controlled by the evaluating controller.
-    pub const SHARES_CREATURE_TYPE_WITH_CONTROLLED_CREATURE: Self = Self(1 << 92);
+    pub const SHARES_CREATURE_TYPE_WITH_CONTROLLED_CREATURE: Self = Self::lo_bit(92);
     /// Shares at least one creature type with the permanent the ability source is attached to.
-    pub const SHARES_CREATURE_TYPE_WITH_HOST: Self = Self(1 << 93);
+    pub const SHARES_CREATURE_TYPE_WITH_HOST: Self = Self::lo_bit(93);
     /// Shares at least one color with a legendary creature controlled by the evaluating controller.
-    pub const SHARES_COLOR_WITH_CONTROLLED_LEGENDARY_CREATURE: Self = Self(1 << 94);
+    pub const SHARES_COLOR_WITH_CONTROLLED_LEGENDARY_CREATURE: Self = Self::lo_bit(94);
     /// Does not share any land type with a land controlled by the evaluating controller.
-    pub const NO_SHARED_LAND_TYPE_WITH_CONTROLLED_LAND: Self = Self(1 << 95);
+    pub const NO_SHARED_LAND_TYPE_WITH_CONTROLLED_LAND: Self = Self::lo_bit(95);
     /// Shares a name with another card in the same zone.
-    pub const SAME_NAME_AS_OTHER_CARD_IN_SAME_ZONE: Self = Self(1 << 96);
+    pub const SAME_NAME_AS_OTHER_CARD_IN_SAME_ZONE: Self = Self::lo_bit(96);
     /// Card or spell has printed flashback.
-    pub const HAS_FLASHBACK: Self = Self(1 << 97);
+    pub const HAS_FLASHBACK: Self = Self::lo_bit(97);
     /// Card or spell has a printed cycling ability.
-    pub const HAS_CYCLING: Self = Self(1 << 98);
+    pub const HAS_CYCLING: Self = Self::lo_bit(98);
     /// Card or spell has printed mutate.
-    pub const HAS_MUTATE: Self = Self(1 << 99);
+    pub const HAS_MUTATE: Self = Self::lo_bit(99);
     /// Card or spell has printed foretell.
-    pub const HAS_FORETELL: Self = Self(1 << 100);
+    pub const HAS_FORETELL: Self = Self::lo_bit(100);
     /// Card or spell has printed suspend.
-    pub const HAS_SUSPEND: Self = Self(1 << 101);
+    pub const HAS_SUSPEND: Self = Self::lo_bit(101);
     /// Card or spell has printed plot.
-    pub const HAS_PLOT: Self = Self(1 << 102);
+    pub const HAS_PLOT: Self = Self::lo_bit(102);
     /// Card or spell has printed madness.
-    pub const HAS_MADNESS: Self = Self(1 << 103);
+    pub const HAS_MADNESS: Self = Self::lo_bit(103);
     /// Card or spell has printed miracle.
-    pub const HAS_MIRACLE: Self = Self(1 << 104);
+    pub const HAS_MIRACLE: Self = Self::lo_bit(104);
     /// Card or spell has printed dash.
-    pub const HAS_DASH: Self = Self(1 << 105);
+    pub const HAS_DASH: Self = Self::lo_bit(105);
     /// Card or spell has printed blitz.
-    pub const HAS_BLITZ: Self = Self(1 << 106);
+    pub const HAS_BLITZ: Self = Self::lo_bit(106);
     /// Card or spell has printed warp.
-    pub const HAS_WARP: Self = Self(1 << 107);
+    pub const HAS_WARP: Self = Self::lo_bit(107);
     /// Card or spell has printed evoke.
-    pub const HAS_EVOKE: Self = Self(1 << 108);
+    pub const HAS_EVOKE: Self = Self::lo_bit(108);
     /// Card or spell has printed awaken.
-    pub const HAS_AWAKEN: Self = Self(1 << 109);
+    pub const HAS_AWAKEN: Self = Self::lo_bit(109);
     /// Card or spell has printed freerunning.
-    pub const HAS_FREERUNNING: Self = Self(1 << 110);
+    pub const HAS_FREERUNNING: Self = Self::lo_bit(110);
     /// Card or spell has printed prowl.
-    pub const HAS_PROWL: Self = Self(1 << 111);
+    pub const HAS_PROWL: Self = Self::lo_bit(111);
     /// Card or spell has printed bestow.
-    pub const HAS_BESTOW: Self = Self(1 << 112);
+    pub const HAS_BESTOW: Self = Self::lo_bit(112);
     /// Card or spell has printed harmonize.
-    pub const HAS_HARMONIZE: Self = Self(1 << 113);
+    pub const HAS_HARMONIZE: Self = Self::lo_bit(113);
     /// Card or spell has printed escape.
-    pub const HAS_ESCAPE: Self = Self(1 << 114);
+    pub const HAS_ESCAPE: Self = Self::lo_bit(114);
     /// Aura card or permanent with an "enchant creature" restriction.
-    pub const HAS_ENCHANT_CREATURE: Self = Self(1 << 115);
+    pub const HAS_ENCHANT_CREATURE: Self = Self::lo_bit(115);
     /// Object that dealt damage to the evaluating controller this turn.
-    pub const DEALT_DAMAGE_TO_CONTROLLER_THIS_TURN: Self = Self(1 << 116);
+    pub const DEALT_DAMAGE_TO_CONTROLLER_THIS_TURN: Self = Self::lo_bit(116);
     /// Object whose current colors include the color chosen during the current resolution (`chosen_effect_color`).
-    pub const MATCHES_CHOSEN_EFFECT_COLOR: Self = Self(1 << 117);
+    pub const MATCHES_CHOSEN_EFFECT_COLOR: Self = Self::lo_bit(117);
     /// Aura or Equipment currently attached to the object bound in `BindingId::LOOP_OBJECT`.
-    pub const ATTACHED_TO_LOOP_OBJECT: Self = Self(1 << 118);
+    pub const ATTACHED_TO_LOOP_OBJECT: Self = Self::lo_bit(118);
     /// Object that dealt positive damage to any recipient this turn.
-    pub const DEALT_DAMAGE_BY_THIS_TURN: Self = Self(1 << 119);
+    pub const DEALT_DAMAGE_BY_THIS_TURN: Self = Self::lo_bit(119);
     /// Scope `GREATEST_*` / `LEAST_*` stat comparisons to objects controlled by the candidate's own controller.
-    pub const GREATEST_STAT_PER_CONTROLLER: Self = Self(1 << 120);
+    pub const GREATEST_STAT_PER_CONTROLLER: Self = Self::lo_bit(120);
     /// Scope `GREATEST_*` / `LEAST_*` stat comparisons globally across all matching objects in the zone regardless of controller.
-    pub const GREATEST_STAT_GLOBAL: Self = Self(1 << 121);
+    pub const GREATEST_STAT_GLOBAL: Self = Self::lo_bit(121);
+
+    pub const DOUBLE_FACED: Self = Self::hi_bit(0);
+    pub const FORETOLD: Self = Self::hi_bit(1);
+    pub const PLOTTED: Self = Self::hi_bit(2);
+    pub const WAS_TURNED_FACE_UP_THIS_TURN: Self = Self::hi_bit(3);
+    pub const ATTACKING_ALONE: Self = Self::hi_bit(4);
+    pub const CAST_THIS_TURN: Self = Self::hi_bit(5);
+    pub const NOT_CONTROLLED_CONTINUOUSLY: Self = Self::hi_bit(6);
+    pub const CONTROLLED_CONTINUOUSLY_SINCE_TURN_START: Self = Self::hi_bit(7);
+    pub const WITHOUT_TAP_IN_ACTIVATION_COST: Self = Self::hi_bit(8);
+    pub const WITH_TAP_ACTIVATED_ABILITY: Self = Self::hi_bit(9);
+    pub const ACTIVATED_THIS_TURN: Self = Self::hi_bit(10);
+    pub const ATTACKED_THIS_COMBAT: Self = Self::hi_bit(11);
+    pub const DEALT_COMBAT_DAMAGE_THIS_TURN: Self = Self::hi_bit(12);
+    pub const MILLED_THIS_TURN: Self = Self::hi_bit(13);
+    pub const SURVEILLED_THIS_TURN: Self = Self::hi_bit(14);
+    pub const TARGET_OF_SPELL: Self = Self::hi_bit(15);
+    pub const ALREADY_CHOSEN: Self = Self::hi_bit(16);
+    pub const NOT_ALREADY_CHOSEN: Self = Self::hi_bit(17);
+    pub const HAS_MOST_VOTES: Self = Self::hi_bit(18);
+    pub const USED_TO_CRAFT: Self = Self::hi_bit(19);
+    pub const CONVOKED_SELF: Self = Self::hi_bit(20);
+    pub const SADDLED_SELF_THIS_TURN: Self = Self::hi_bit(21);
+    pub const FOUGHT_THIS_TURN: Self = Self::hi_bit(22);
+    pub const BLOCKED_BY_ONLY_SELF: Self = Self::hi_bit(23);
+    pub const BANDED_WITH_SELF: Self = Self::hi_bit(24);
+    pub const PUT_COUNTERS_ON_THIS_TURN: Self = Self::hi_bit(25);
+    pub const ENTERED_SINCE_LAST_TURN_ENDED: Self = Self::hi_bit(26);
+    pub const ATTACKED_LAST_TURN: Self = Self::hi_bit(27);
+    pub const TAPPED_LAND_FOR_MANA_THIS_TURN: Self = Self::hi_bit(28);
+    pub const VOTED_SAME_CHOICE_AS_YOU: Self = Self::hi_bit(29);
+    pub const VOTED_DIFFERENT_CHOICE_FROM_YOU: Self = Self::hi_bit(30);
+    pub const COLOR_NOT_IN_COMMANDER_IDENTITY: Self = Self::hi_bit(31);
+    pub const MANA_VALUE_OF_CHOSEN_QUALITY: Self = Self::hi_bit(32);
+    pub const MANA_VALUE_OTHER_THAN_CHOSEN: Self = Self::hi_bit(33);
+    pub const SHARES_ALL_CARD_TYPES: Self = Self::hi_bit(34);
+    pub const SHARES_COLOR_WITH_MANA_SPENT: Self = Self::hi_bit(35);
+    pub const SHARES_COLOR_WITH_MOST_RECENT_SPELL: Self = Self::hi_bit(36);
+    pub const SHARES_COLOR_WITH_MANA_PRODUCED: Self = Self::hi_bit(37);
+    pub const EXILED_BY_SOURCE_YOU_CONTROLLED: Self = Self::hi_bit(38);
+    pub const WAS_BLOCKED_THIS_TURN: Self = Self::hi_bit(39);
+    pub const CAME_UNDER_YOUR_CONTROL_THIS_TURN: Self = Self::hi_bit(40);
+    pub const STAT_DIFFERS_FROM_BASE: Self = Self::hi_bit(41);
+    pub const IS_RING_BEARER: Self = Self::hi_bit(42);
+    pub const WAS_CAST: Self = Self::hi_bit(43);
+    pub const NOT_IN_LAST_MOVED: Self = Self::hi_bit(44);
+    pub const WAS_NOT_CAST: Self = Self::hi_bit(45);
+    pub const NOT_MATCHES_CHOSEN_NAME: Self = Self::hi_bit(46);
+    pub const ATTACHED_TO_CONTROLLED_CREATURE: Self = Self::hi_bit(47);
+    pub const ENCHANTED_BY_CONTROLLER_AURA: Self = Self::hi_bit(48);
+    pub const TRANSFORMED: Self = Self::hi_bit(49);
+    pub const STICKERED: Self = Self::hi_bit(50);
+    pub const LEAST_TOUGHNESS: Self = Self::hi_bit(51);
+    pub const LEAST_MANA_VALUE: Self = Self::hi_bit(52);
+    pub const HAS_NONBASIC_LAND_TYPE: Self = Self::hi_bit(53);
+    pub const DEALT_DAMAGE_BY_SELF_THIS_GAME: Self = Self::hi_bit(54);
+
+    #[must_use]
+    const fn lo_bit(bit: u32) -> Self {
+        Self {
+            lo: 1u128 << bit,
+            hi: 0,
+        }
+    }
+
+    #[must_use]
+    const fn hi_bit(bit: u32) -> Self {
+        Self {
+            lo: 0,
+            hi: 1u128 << bit,
+        }
+    }
 
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
+        Self {
+            lo: self.lo | other.lo,
+            hi: self.hi | other.hi,
+        }
     }
 
     #[must_use]
     pub const fn contains(self, flag: Self) -> bool {
-        (self.0 & flag.0) == flag.0
+        (self.lo & flag.lo) == flag.lo && (self.hi & flag.hi) == flag.hi
     }
+
+    #[must_use]
+    pub const fn is_empty(self) -> bool {
+        self.lo == 0 && self.hi == 0
+    }
+}
+
+/// Orthogonal tag covering non-static and parameterized keywords for filter queries and ability removal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum KeywordTag {
+    Riot,
+    ReadAhead,
+    Harmonize,
+    Undaunted,
+    Flashback,
+    Cascade,
+    Affinity,
+    Dredge,
+    Exalted,
+    Persist,
+    Undying,
+    Prowess,
+    LivingWeapon,
+    Myriad,
+    Melee,
+    Flanking,
+    Annihilator,
+    Toxic,
+    Poisonous,
+    Ward,
+    Exploit,
+    Encore,
+    Unearth,
+    Ninjutsu,
+    Cycling,
+    Suspend,
+    Convoke,
+    Delve,
+    Improvise,
+    Rebound,
+    Storm,
+    Escape,
+    Blitz,
+    Dash,
+    Prowl,
+    Freerunning,
+    Conspire,
+    Demonstrate,
+    Casualty,
+    Kicker,
+    Emerge,
+    Warp,
+    Extort,
+    Evolve,
+    Mentor,
+    Enlist,
+    Outlast,
+    Modular,
+    Vanishing,
+    Tribute,
+    Unleash,
+    Crew,
+    Saddle,
+    Equip,
+    Morph,
+    Disguise,
+    Foretell,
+    Plot,
+    Craft,
+    Banding,
+    Haunt,
+    Cleave,
+    Mutate,
+    Buyback,
+    Madness,
+    Bestow,
+    Channel,
+    Bloodrush,
+    Transmute,
+    CumulativeUpkeep,
+    Echo,
+    Compleated,
 }
 
 /// One conjunctive clause of orthogonal object predicates.
@@ -1220,6 +1380,20 @@ pub struct ObjectClause {
     pub forbidden_counter_kind: Option<crate::effects::CounterKind>,
     /// Require the object to have this exact English card name.
     pub exact_name: Option<ExactNameKey>,
+    /// Require the object to have this parameterized or non-static keyword tag.
+    pub required_keyword_tag: Option<KeywordTag>,
+    /// Forbid the object from having this parameterized or non-static keyword tag.
+    pub forbidden_keyword_tag: Option<KeywordTag>,
+    /// Require the object to have at least this many distinct card types.
+    pub min_card_types: Option<u8>,
+    /// Require the object to have at least this many distinct creature types.
+    pub min_creature_types: Option<u8>,
+    /// Require the object to be able to produce mana of at least one color in this mask.
+    pub can_produce_mana: Option<ColorMask>,
+    /// Require the object's exact color set to equal this mask.
+    pub exact_colors: Option<ColorMask>,
+    /// Require the object to have every color set in this mask.
+    pub all_colors_required: ColorMask,
 }
 
 impl ObjectClause {
@@ -1248,6 +1422,13 @@ impl ObjectClause {
             required_counter_kind: None,
             forbidden_counter_kind: None,
             exact_name: None,
+            required_keyword_tag: None,
+            forbidden_keyword_tag: None,
+            min_card_types: None,
+            min_creature_types: None,
+            can_produce_mana: None,
+            exact_colors: None,
+            all_colors_required: ColorMask::EMPTY,
         }
     }
 

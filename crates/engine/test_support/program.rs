@@ -8958,6 +8958,8 @@ pub fn resolved_parts(value: &ResolvedParts) -> Value {
 pub fn duration(value: ResolvedDuration) -> Value {
     match value {
         ResolvedDuration::NoStatedDuration => json!("NoStatedDuration"),
+        ResolvedDuration::WhileObjectInZone { .. } => json!("WhileObjectInZone"),
+        ResolvedDuration::WhileCondition(_) => json!("WhileCondition"),
         ResolvedDuration::UntilEndOfCombat => json!("UntilEndOfCombat"),
         ResolvedDuration::UntilEndOfTurn => json!("UntilEndOfTurn"),
         ResolvedDuration::UntilControllerNextTurn => json!("UntilControllerNextTurn"),
@@ -11236,7 +11238,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                     && spec.as_emblem.is_none()
                     && let spellwake_engine::toolbox::ContinuousPayload::ResolvedParts(parts) = &spec.payload
                 {
-                    json!({"op":"CreateContinuousEffect","parts":parts_spec(parts),"duration":duration(spec.duration)})
+                    json!({"op":"CreateContinuousEffect","parts":parts_spec(parts),"duration":duration(spec.duration.clone())})
                 } else if spec.selector.is_none()
                     && spec.condition.is_none()
                     && spec.as_emblem.is_none()
@@ -11248,7 +11250,7 @@ pub fn body(value: &ExecutableBody) -> Value {
                     && spec.as_emblem.is_none()
                     && let spellwake_engine::toolbox::ContinuousPayload::BecomeCopy { donor, exceptions } = &spec.payload
                 {
-                    json!({"op":"BecomeCopy","receiver":format!("{:?}", spec.selector),"donor":format!("{donor:?}"),"duration":format!("{:?}", spec.duration),"exceptions":format!("{exceptions:?}")})
+                    json!({"op":"BecomeCopy","receiver":format!("{:?}", spec.selector),"donor":format!("{donor:?}"),"duration":format!("{:?}", spec.duration.clone()),"exceptions":format!("{exceptions:?}")})
                 } else {
                     json!({"op":"ApplyContinuous","spec":format!("{spec:?}")})
                 }

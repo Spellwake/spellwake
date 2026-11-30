@@ -131,7 +131,8 @@ impl EffectWindow {
 
         match &spec.payload {
             ContinuousPayload::Static(rule) => {
-                let Some(resolved_dur) = self.resolve_duration(entry, spec.duration)? else {
+                let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())?
+                else {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 };
@@ -139,7 +140,7 @@ impl EffectWindow {
                     self.characteristics.add_temporary_static_locked(
                         controller,
                         source_object,
-                        resolved_dur,
+                        resolved_dur.clone(),
                         (**rule).clone(),
                         locked_objects,
                     )?;
@@ -165,7 +166,7 @@ impl EffectWindow {
                         source_damage,
                         source_entry: Some(entry.id()),
                         rule: rule_kind,
-                        duration: resolved_dur,
+                        duration: resolved_dur.clone(),
                         resolved_players: BTreeSet::new(),
                         resolved_objects: locked_objects.unwrap_or_default(),
                         target: bound_target,
@@ -176,7 +177,12 @@ impl EffectWindow {
                 }
             }
             ContinuousPayload::TemporaryRule(rule_kind) => {
-                self.install_temporary_rule(entry, index, (**rule_kind).clone(), spec.duration)?;
+                self.install_temporary_rule(
+                    entry,
+                    index,
+                    (**rule_kind).clone(),
+                    spec.duration.clone(),
+                )?;
             }
             ContinuousPayload::ResolvedParts(parts_spec) => {
                 let affected = locked_objects.unwrap_or_default();
@@ -205,7 +211,7 @@ impl EffectWindow {
                             index,
                             [obj_id].into(),
                             parts,
-                            spec.duration,
+                            spec.duration.clone(),
                             ctx.append,
                         )?;
                     }
@@ -255,14 +261,14 @@ impl EffectWindow {
                             index,
                             affected,
                             crate::characteristics::ResolvedParts(parts),
-                            spec.duration,
+                            spec.duration.clone(),
                             ctx.append,
                         )?;
                     }
                 }
             }
             ContinuousPayload::DoublePt { power, toughness } => {
-                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration)? {
+                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())? {
                     let affected = locked_objects.unwrap_or_default();
                     let evaluated = self.evaluated_characteristics()?;
                     for object in affected {
@@ -289,7 +295,7 @@ impl EffectWindow {
                                         },
                                     ),
                                 ]),
-                                resolved_dur,
+                                resolved_dur.clone(),
                                 ctx.append,
                             )?;
                         }
@@ -541,7 +547,8 @@ impl EffectWindow {
                     });
                     return Ok(StepOutcome::Pending(frame));
                 };
-                let Some(resolved_dur) = self.resolve_duration(entry, spec.duration)? else {
+                let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())?
+                else {
                     self.advance_instruction()?;
                     return Ok(StepOutcome::Continue);
                 };
@@ -601,7 +608,7 @@ impl EffectWindow {
                                 entry.id(),
                                 affected,
                                 parts,
-                                resolved_dur,
+                                resolved_dur.clone(),
                             )?)
                         };
                         self.characteristics
@@ -665,7 +672,7 @@ impl EffectWindow {
                         index,
                         affected,
                         parts,
-                        resolved_dur,
+                        resolved_dur.clone(),
                         ctx.append,
                     )?;
                 }
@@ -694,7 +701,7 @@ impl EffectWindow {
                         entry.id(),
                         selected,
                         materialized,
-                        spec.duration,
+                        spec.duration.clone(),
                     )?;
                     self.emit_from(
                         EventCause::Instruction {
@@ -746,7 +753,7 @@ impl EffectWindow {
                     .into_iter()
                     .next()
                 };
-                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration)?
+                if let Some(resolved_dur) = self.resolve_duration(entry, spec.duration.clone())?
                     && let Some(donor_id) = donor_id
                     && let Some(base) = self.copiable_program(donor_id).cloned()
                 {
@@ -779,7 +786,7 @@ impl EffectWindow {
                                 crate::characteristics::ResolvedParts(vec![
                                     crate::characteristics::ResolvedPart::Copy(Box::new(copied)),
                                 ]),
-                                resolved_dur,
+                                resolved_dur.clone(),
                             )?;
                             created.push(effect);
                         }

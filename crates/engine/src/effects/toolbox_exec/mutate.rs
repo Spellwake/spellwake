@@ -1281,7 +1281,7 @@ impl EffectWindow {
                 controller: new_ctrl,
                 duration,
             }) => {
-                if let Some(resolved_dur) = self.resolve_duration(entry, *duration)? {
+                if let Some(resolved_dur) = self.resolve_duration(entry, duration.clone())? {
                     let seat = self
                         .eval_player_selector_at(
                             controller,
