@@ -30,7 +30,7 @@
   "matchmaking": {
     "schemaVersion": 1,
     "label": "health-matchmaking",
-    "message": "pass \u00b7 61",
+    "message": "pass \u00b7 64",
     "color": "green",
     "isError": false
   },
@@ -58,7 +58,7 @@
   "market": {
     "schemaVersion": 1,
     "label": "health-market",
-    "message": "pass \u00b7 110",
+    "message": "pass \u00b7 113",
     "color": "green",
     "isError": false
   },
@@ -100,7 +100,7 @@
   "decks-collection": {
     "schemaVersion": 1,
     "label": "health-decks-collection",
-    "message": "pass \u00b7 130",
+    "message": "pass \u00b7 134",
     "color": "green",
     "isError": false
   },
@@ -128,7 +128,7 @@
   "social": {
     "schemaVersion": 1,
     "label": "health-social",
-    "message": "pass \u00b7 82",
+    "message": "pass \u00b7 84",
     "color": "green",
     "isError": false
   },
@@ -156,7 +156,7 @@
   "rendering": {
     "schemaVersion": 1,
     "label": "health-rendering",
-    "message": "pass \u00b7 564",
+    "message": "pass \u00b7 1739",
     "color": "green",
     "isError": false
   },
@@ -170,7 +170,7 @@
   "oracle-parser": {
     "schemaVersion": 1,
     "label": "health-oracle-parser",
-    "message": "pass \u00b7 26",
+    "message": "pass \u00b7 37",
     "color": "green",
     "isError": false
   },
@@ -184,7 +184,7 @@
   "rules-engine": {
     "schemaVersion": 1,
     "label": "health-rules-engine",
-    "message": "pass \u00b7 867",
+    "message": "pass \u00b7 805",
     "color": "green",
     "isError": false
   },
@@ -212,7 +212,7 @@
   "rules-engine-benchmarks": {
     "schemaVersion": 1,
     "label": "Rules Benchmarks",
-    "message": "0/15 pass \u00b7 15 pending",
+    "message": "0/312 pass \u00b7 312 pending",
     "color": "lightgrey",
     "isError": false
   }
