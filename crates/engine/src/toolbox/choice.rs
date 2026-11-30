@@ -79,6 +79,9 @@ pub enum PromptDomain {
         min: u8,
         max: u8,
         allow_repeat: bool,
+        secret: bool,
+        exclude_used_on_source: bool,
+        dynamic_count: Option<Box<crate::program::DynamicModalCount>>,
     },
     /// Choose an integer in `min..=max`.
     Number {
@@ -111,6 +114,7 @@ pub enum PromptDomain {
         extra_generic: Box<ValueExpr>,
         paid_destination: usize,
         declined_destination: usize,
+        from_object: Option<ObjectQuery>,
     },
 }
 
@@ -186,6 +190,9 @@ impl PromptDomain {
             min: 1,
             max: 1,
             allow_repeat: false,
+            secret: false,
+            exclude_used_on_source: false,
+            dynamic_count: None,
         }
     }
 
@@ -374,6 +381,9 @@ impl PromptChoiceSpec {
                 min: 1,
                 max: 1,
                 allow_repeat: false,
+                secret: false,
+                exclude_used_on_source: false,
+                dynamic_count: None,
             },
             category: ChoiceCategory::Modal,
             bind_to: BindingId(0),
@@ -401,6 +411,7 @@ impl PromptChoiceSpec {
                 extra_generic: Box::new(extra_generic),
                 paid_destination,
                 declined_destination,
+                from_object: None,
             },
             category: ChoiceCategory::Generic,
             bind_to: BindingId(0),
@@ -431,6 +442,7 @@ impl PromptChoiceSpec {
             extra_generic,
             paid_destination,
             declined_destination,
+            ..
         } = &self.domain
         else {
             return None;

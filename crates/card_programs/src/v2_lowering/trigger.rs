@@ -527,6 +527,7 @@ fn lower_triggered_body_inner(
                     min,
                     max,
                     allow_repeat: false,
+                    dynamic_count: None,
                     uniqueness: ModalUniqueness::None,
                     conditional_maximum: None,
                 }

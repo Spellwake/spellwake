@@ -1316,7 +1316,25 @@ impl EffectWindow {
                     crate::toolbox::PromptDomain::ManaPayment { .. }
                 ) =>
             {
-                Ok(StepOutcome::Next(Instruction::PromptChoice(spec)))
+                let declined_dest = match &spec.domain {
+                    crate::toolbox::PromptDomain::ManaPayment {
+                        declined_destination,
+                        ..
+                    } => *declined_destination,
+                    _ => unreachable!(),
+                };
+                match self.resolve_mana_payment_spec(entry, &spec)? {
+                    Some(resolved) => Ok(StepOutcome::Next(Instruction::PromptChoice(Box::new(
+                        resolved,
+                    )))),
+                    None => {
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.results.last_action_succeeded = false;
+                        }
+                        self.set_instruction(declined_dest)?;
+                        Ok(StepOutcome::Continue)
+                    }
+                }
             }
             Instruction::PromptChoice(spec) => {
                 if let crate::toolbox::PromptDomain::Subtype {
