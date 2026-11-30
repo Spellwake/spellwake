@@ -4399,6 +4399,17 @@ impl EffectWindow {
             crate::program::SpellCastZoneFilter::NotOwnersHand => {
                 physical.zone() != ObjectZone::Hand(physical.owner())
             }
+            crate::program::SpellCastZoneFilter::ZoneMask(mask) => {
+                use crate::program::SpellCastZoneFilter as Z;
+                match physical.zone() {
+                    ObjectZone::Hand(_) => (mask & Z::ZONE_HAND) != 0,
+                    ObjectZone::Graveyard(_) => (mask & Z::ZONE_GRAVEYARD) != 0,
+                    ObjectZone::Exile => (mask & Z::ZONE_EXILE) != 0,
+                    ObjectZone::Library(_) => (mask & Z::ZONE_LIBRARY) != 0,
+                    ObjectZone::Command => (mask & Z::ZONE_COMMAND) != 0,
+                    _ => false,
+                }
+            }
             crate::program::SpellCastZoneFilter::LinkedExile => {
                 physical.zone() == ObjectZone::Exile
                     && source_object.is_some_and(|src| {
@@ -4552,6 +4563,17 @@ impl EffectWindow {
             }
             crate::program::SpellCastZoneFilter::NotOwnersHand => {
                 physical.zone() != ObjectZone::Hand(physical.owner())
+            }
+            crate::program::SpellCastZoneFilter::ZoneMask(mask) => {
+                use crate::program::SpellCastZoneFilter as Z;
+                match physical.zone() {
+                    ObjectZone::Hand(_) => (mask & Z::ZONE_HAND) != 0,
+                    ObjectZone::Graveyard(_) => (mask & Z::ZONE_GRAVEYARD) != 0,
+                    ObjectZone::Exile => (mask & Z::ZONE_EXILE) != 0,
+                    ObjectZone::Library(_) => (mask & Z::ZONE_LIBRARY) != 0,
+                    ObjectZone::Command => (mask & Z::ZONE_COMMAND) != 0,
+                    _ => false,
+                }
             }
             crate::program::SpellCastZoneFilter::LinkedExile => false,
         };
@@ -4722,6 +4744,16 @@ impl EffectWindow {
             crate::program::SpellCastZoneFilter::NotOwnersHand => !rec.from_hand,
             crate::program::SpellCastZoneFilter::OwnLibrary => {
                 !rec.from_hand && !rec.from_graveyard && !rec.from_exile
+            }
+            crate::program::SpellCastZoneFilter::ZoneMask(mask) => {
+                use crate::program::SpellCastZoneFilter as Z;
+                (rec.from_hand && (mask & Z::ZONE_HAND) != 0)
+                    || (rec.from_graveyard && (mask & Z::ZONE_GRAVEYARD) != 0)
+                    || (rec.from_exile && (mask & Z::ZONE_EXILE) != 0)
+                    || (!rec.from_hand
+                        && !rec.from_graveyard
+                        && !rec.from_exile
+                        && (mask & (Z::ZONE_LIBRARY | Z::ZONE_COMMAND)) != 0)
             }
             crate::program::SpellCastZoneFilter::LinkedExile => false,
         };

@@ -28,6 +28,50 @@ pub enum SpellCastZoneFilter {
     NotOwnersHand,
     /// Cast from exile where the card was exiled with the ability source.
     LinkedExile,
+    /// Cast from any zone whose bit is set in this mask (`ZONE_HAND`..=`ZONE_COMMAND`).
+    ZoneMask(u8),
+}
+
+impl SpellCastZoneFilter {
+    pub const ZONE_HAND: u8 = 1 << 0;
+    pub const ZONE_GRAVEYARD: u8 = 1 << 1;
+    pub const ZONE_EXILE: u8 = 1 << 2;
+    pub const ZONE_LIBRARY: u8 = 1 << 3;
+    pub const ZONE_COMMAND: u8 = 1 << 4;
+
+    /// Returns whether the spell's origin-zone booleans match any zone bit set in `mask`.
+    #[must_use]
+    pub const fn matches_zone_mask(
+        mask: u8,
+        from_hand: bool,
+        from_graveyard: bool,
+        from_exile: bool,
+        from_library: bool,
+        from_command: bool,
+    ) -> bool {
+        (mask & Self::ZONE_HAND != 0 && from_hand)
+            || (mask & Self::ZONE_GRAVEYARD != 0 && from_graveyard)
+            || (mask & Self::ZONE_EXILE != 0 && from_exile)
+            || (mask & Self::ZONE_LIBRARY != 0 && from_library)
+            || (mask & Self::ZONE_COMMAND != 0 && from_command)
+    }
+
+    /// Returns whether an [`crate::object_identity::ObjectZone`] matches any zone bit set in `mask`.
+    #[must_use]
+    pub const fn matches_object_zone_mask(
+        mask: u8,
+        zone: crate::object_identity::ObjectZone,
+    ) -> bool {
+        use crate::object_identity::ObjectZone;
+        match zone {
+            ObjectZone::Hand(_) => mask & Self::ZONE_HAND != 0,
+            ObjectZone::Graveyard(_) => mask & Self::ZONE_GRAVEYARD != 0,
+            ObjectZone::Exile => mask & Self::ZONE_EXILE != 0,
+            ObjectZone::Library(_) => mask & Self::ZONE_LIBRARY != 0,
+            ObjectZone::Command => mask & Self::ZONE_COMMAND != 0,
+            ObjectZone::Battlefield | ObjectZone::Stack | ObjectZone::OutsideTheGame(_) => false,
+        }
+    }
 }
 
 /// Compact `Copy` predicate over an object targeted by a spell or ability on the stack.

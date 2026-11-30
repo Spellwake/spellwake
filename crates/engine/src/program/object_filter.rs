@@ -210,6 +210,12 @@ impl ColorMask {
         self.union(Self::from_color(color))
     }
 
+    /// Raw 5-bit mask representation.
+    #[must_use]
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+
     /// Whether no colors are set.
     #[must_use]
     pub const fn is_empty(self) -> bool {
@@ -355,7 +361,7 @@ impl SingleSubtype {
 /// Fixed-capacity `Copy` list of up to [`MAX_INLINE_SUBTYPES`] typed subtypes.
 /// Unused trailing slots are canonically filled with [`SingleSubtype::Aura`] so
 /// structural equality is exact and deterministic.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct SubtypeList {
     len: u8,
     items: [SingleSubtype; MAX_INLINE_SUBTYPES],
@@ -395,7 +401,7 @@ impl SubtypeList {
 pub const MAX_EXACT_NAME_BYTES: usize = 64;
 
 /// Fixed-capacity `Copy` exact English card name key for [`ObjectClause`].
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ExactNameKey {
     len: u8,
     bytes: [u8; MAX_EXACT_NAME_BYTES],
@@ -465,7 +471,7 @@ impl std::fmt::Debug for ExactNameKey {
 }
 
 /// Subtype predicate covering creature, land, artifact, and enchantment subtypes without allocation.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SubtypeFilter {
     #[default]
     Any,
@@ -696,7 +702,7 @@ pub enum ControllerFilter {
 
 /// Dynamic anchor for Copy-preserving stat comparisons on [`PowerFilter`], [`ToughnessFilter`],
 /// and [`ManaValueFilter`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DynamicStatAnchor {
     ChosenX,
     SourcePower,
@@ -791,7 +797,7 @@ impl DynamicStatAnchor {
 }
 
 /// Relation to the source of an activated or triggered ability.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum SourceRelation {
     #[default]
     Any,
@@ -816,7 +822,7 @@ pub enum SourceRelation {
 }
 
 /// Power or toughness bound on a creature.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PowerFilter {
     #[default]
     Any,
@@ -846,7 +852,7 @@ pub enum PowerFilter {
 }
 
 /// Toughness bound on a creature.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ToughnessFilter {
     #[default]
     Any,
@@ -870,7 +876,7 @@ pub enum ToughnessFilter {
 }
 
 /// Mana-value predicate on a permanent or card.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ManaValueFilter {
     #[default]
     Any,
@@ -893,7 +899,7 @@ pub enum ManaValueFilter {
 }
 
 /// Combat-state predicate on a battlefield creature.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CombatFilter {
     #[default]
     Any,
@@ -951,7 +957,7 @@ pub enum CombatFilter {
 }
 
 /// Compact 256-bit bitflags for less-frequent object predicates.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ObjectFilterFlags {
     lo: u128,
     hi: u128,
@@ -1260,6 +1266,41 @@ impl ObjectFilterFlags {
     pub const DIDNT_ATTACK_EXCEPT_SUMMONING_SICK: Self = Self::hi_bit(65);
     pub const MANA_VALUE_EQUALS_CHOSEN_NUMBER: Self = Self::hi_bit(66);
     pub const IS_THE_COPY: Self = Self::hi_bit(67);
+    pub const DEALT_DAMAGE_BY_ATTACHED_HOST_THIS_TURN: Self = Self::hi_bit(68);
+    pub const ENTERED_OR_CAST_FROM_GRAVEYARD: Self = Self::hi_bit(69);
+    pub const ENTERED_OR_CAST_FROM_EXILE: Self = Self::hi_bit(70);
+    pub const ATTACHED_TO_ANY_PERMANENT: Self = Self::hi_bit(71);
+    pub const HAS_LEGENDARY_EQUIPMENT_ATTACHED: Self = Self::hi_bit(72);
+    pub const CAN_PRODUCE_COLORLESS_MANA: Self = Self::hi_bit(73);
+    pub const CYCLED_OR_DISCARDED_THIS_TURN: Self = Self::hi_bit(74);
+    pub const SAME_NAME_AS_ANOTHER_CONTROLLED: Self = Self::hi_bit(75);
+    pub const DIFFERENT_NAME_FROM_EACH_CONTROLLED: Self = Self::hi_bit(76);
+    pub const NO_SHARED_CREATURE_TYPE_WITH_CONTROLLED_OR_GY: Self = Self::hi_bit(77);
+    pub const NOT_CHOSEN_THIS_WAY: Self = Self::hi_bit(78);
+    pub const CONTROLLER_DEALT_COMBAT_DAMAGE_BY_SOURCE: Self = Self::hi_bit(79);
+    pub const CAN_BE_ENCHANTED_BY_SOURCE: Self = Self::hi_bit(80);
+    pub const COIN_FLIP_TAILS_THIS_WAY: Self = Self::hi_bit(81);
+    pub const CAN_ENCHANT_SOURCE: Self = Self::hi_bit(82);
+    pub const NOT_DECLARED_AS_ATTACKER: Self = Self::hi_bit(83);
+    pub const ATTACKED_OR_BLOCKED_SINCE_LAST_UPKEEP: Self = Self::hi_bit(84);
+    pub const FIRST_TIME_TAPPED_THIS_TURN: Self = Self::hi_bit(85);
+    pub const FIRST_TIME_COUNTERS_PUT_THIS_TURN: Self = Self::hi_bit(86);
+    pub const SINGLE_TARGET_SPELL: Self = Self::hi_bit(87);
+    pub const ATTACKED_CONTROLLER_THIS_TURN: Self = Self::hi_bit(88);
+    pub const ATTACKED_OPPONENT_THIS_TURN: Self = Self::hi_bit(89);
+    pub const BLOCKED_BY_SOURCE_THIS_COMBAT: Self = Self::hi_bit(90);
+    pub const BLOCKED_BY_TARGET_THIS_TURN: Self = Self::hi_bit(91);
+    pub const TARGETS_CONTROLLED_PERMANENT: Self = Self::hi_bit(92);
+    pub const TARGETS_SOURCE: Self = Self::hi_bit(93);
+    pub const EXCLUDE_TARGET: Self = Self::hi_bit(94);
+    pub const CONTROLLED_BY_ACTIVE_PLAYER: Self = Self::hi_bit(95);
+    pub const NOT_PUT_INTO_GY_THIS_COMBAT: Self = Self::hi_bit(96);
+    pub const ATTACKING_OWNER_OR_OWNED_PERMANENT: Self = Self::hi_bit(97);
+    pub const ATTACKING_LOOP_PLAYER: Self = Self::hi_bit(98);
+    pub const HAS_ACTIVATED_NON_MANA_ABILITY: Self = Self::hi_bit(99);
+    pub const HAS_MANA_ABILITY: Self = Self::hi_bit(100);
+    pub const SAME_NAME_AS_ANOTHER_BATTLEFIELD: Self = Self::hi_bit(101);
+    pub const POWER_GREATER_THAN_BASE: Self = Self::hi_bit(102);
 
     #[must_use]
     const fn lo_bit(bit: u32) -> Self {
@@ -1386,7 +1427,7 @@ pub enum KeywordTag {
 }
 
 /// One conjunctive clause of orthogonal object predicates.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ObjectClause {
     pub any_types: CardTypeMask,
     pub required_types: CardTypeMask,
@@ -1429,6 +1470,8 @@ pub struct ObjectClause {
     pub all_colors_required: ColorMask,
     /// Require the object to be of the color currently bound in `ExecEnv` at this binding slot (e.g. `ForEachColor`).
     pub bound_color_filter: Option<crate::toolbox::BindingId>,
+    /// Require the object's controller to control at least one land with this land subtype.
+    pub controller_controls_land_type: Option<crate::land::LandType>,
 }
 
 impl ObjectClause {
@@ -1465,6 +1508,7 @@ impl ObjectClause {
             exact_colors: None,
             all_colors_required: ColorMask::EMPTY,
             bound_color_filter: None,
+            controller_controls_land_type: None,
         }
     }
 
@@ -1995,12 +2039,12 @@ impl ObjectClause {
             return false;
         }
         if let Some(keyword) = self.keyword
-            && !p.has_keyword(keyword)
+            && !keywords_match_ability(&p.keywords, keyword)
         {
             return false;
         }
         if let Some(keyword) = self.forbidden_keyword
-            && p.has_keyword(keyword)
+            && keywords_match_ability(&p.keywords, keyword)
         {
             return false;
         }
@@ -2076,6 +2120,31 @@ impl ObjectClause {
             return false;
         }
         if self.flags.contains(ObjectFilterFlags::HAS_X_IN_COST) && !p.defined.has_x_in_cost {
+            return false;
+        }
+        if self
+            .flags
+            .contains(ObjectFilterFlags::HAS_ACTIVATED_NON_MANA_ABILITY)
+            && p.abilities.activated.is_empty()
+            && p.granted_activated.is_empty()
+            && p.inherited_activation_terms.is_empty()
+        {
+            return false;
+        }
+        if self.flags.contains(ObjectFilterFlags::HAS_MANA_ABILITY)
+            && p.mana_abilities().is_empty()
+            && p.abilities.mana.is_empty()
+        {
+            return false;
+        }
+        if self
+            .flags
+            .contains(ObjectFilterFlags::POWER_GREATER_THAN_BASE)
+            && !p
+                .power_toughness
+                .as_ref()
+                .is_some_and(|pt| pt.derived.power > pt.base.power)
+        {
             return false;
         }
         if self.flags.contains(ObjectFilterFlags::HAS_TOXIC)
@@ -2170,7 +2239,7 @@ impl ObjectClause {
 /// Composable object filter supporting one conjunctive clause or a disjunction of up to four clauses.
 // ObjectFilter is intentionally Copy and zero-allocation; inline clauses avoid heap traffic on hot paths.
 #[allow(clippy::large_enum_variant)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ObjectFilter {
     /// Match objects satisfying every predicate in this clause.
     Clause(ObjectClause),
@@ -3097,6 +3166,9 @@ impl ObjectFilter {
                 || c.flags.contains(ObjectFilterFlags::SAME_NAME_AS_TARGET)
                 || c.flags.contains(ObjectFilterFlags::ATTACHED_TO_TARGET)
                 || c.flags.contains(ObjectFilterFlags::OTHER_THAN_TARGET)
+                || c.flags.contains(ObjectFilterFlags::EXCLUDE_TARGET)
+                || c.flags
+                    .contains(ObjectFilterFlags::BLOCKED_BY_TARGET_THIS_TURN)
                 || c.flags
                     .contains(ObjectFilterFlags::DEALT_DAMAGE_BY_TARGET_THIS_TURN)
                 || matches!(
@@ -3522,6 +3594,7 @@ impl ObjectFilter {
                 || c.exact_name.is_some()
                 || c.min_creature_types.is_some()
                 || c.bound_color_filter.is_some()
+                || c.controller_controls_land_type.is_some()
             {
                 return false;
             }
@@ -3925,12 +3998,12 @@ impl ObjectFilter {
                 return false;
             }
             if let Some(keyword) = c.keyword
-                && !object.keywords.contains(&keyword)
+                && !keywords_match_ability(&object.keywords, keyword)
             {
                 return false;
             }
             if let Some(keyword) = c.forbidden_keyword
-                && object.keywords.contains(&keyword)
+                && keywords_match_ability(&object.keywords, keyword)
             {
                 return false;
             }
@@ -4060,6 +4133,14 @@ impl EffectSubject {
             _ => Ok(()),
         }
     }
+}
+
+#[must_use]
+pub(crate) fn keywords_match_ability(
+    keywords: &std::collections::BTreeSet<KeywordAbility>,
+    kw: KeywordAbility,
+) -> bool {
+    keywords.contains(&kw)
 }
 
 #[cfg(test)]

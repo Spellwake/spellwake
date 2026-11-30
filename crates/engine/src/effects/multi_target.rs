@@ -217,7 +217,13 @@ impl EffectWindow {
             let spec_slot_index =
                 u8::try_from(slot_idx).map_err(|_| EffectError::InconsistentProgram)?;
             let min = self.eval_target_bound(&slot.min, actor, chosen_x, kicker_count, true)?;
-            let max = self.eval_target_bound(&slot.max, actor, chosen_x, kicker_count, false)?;
+            let effective_max_bound = if kicker_count > 0 {
+                slot.kicker_widened_max.as_ref().unwrap_or(&slot.max)
+            } else {
+                &slot.max
+            };
+            let max =
+                self.eval_target_bound(effective_max_bound, actor, chosen_x, kicker_count, false)?;
             let effective_kind = if kicker_count > 0 {
                 slot.kicker_widened_kind
                     .as_deref()
@@ -567,6 +573,107 @@ impl EffectWindow {
                 PlayerTargetFilter::ExcludeRelated => {
                     self.active_trigger_related_player(trigger_entry) != Some(seat)
                 }
+                PlayerTargetFilter::MoreLifeThanRelated => {
+                    let related = self
+                        .active_trigger_related_player(trigger_entry)
+                        .unwrap_or(actor);
+                    self.combat_rules
+                        .opponents(self.window.participants(), related)
+                        .is_ok_and(|ops| ops.contains(&seat))
+                        && self
+                            .life_total(seat)
+                            .zip(self.life_total(related))
+                            .is_some_and(|(seat_life, rel_life)| seat_life > rel_life)
+                }
+                PlayerTargetFilter::MoreLandsThanRelated => {
+                    let related = self
+                        .active_trigger_related_player(trigger_entry)
+                        .unwrap_or(actor);
+                    let count_lands = |player: SeatId| {
+                        self.window
+                            .cards()
+                            .iter()
+                            .filter(|obj| {
+                                obj.zone() == ObjectZone::Battlefield
+                                    && evaluated
+                                        .get(obj.id())
+                                        .and_then(|v| v.controller)
+                                        .or_else(|| obj.controller())
+                                        == Some(player)
+                                    && evaluated
+                                        .get(obj.id())
+                                        .is_some_and(|v| v.current_types.contains(&CardType::Land))
+                            })
+                            .count()
+                    };
+                    self.combat_rules
+                        .opponents(self.window.participants(), related)
+                        .is_ok_and(|ops| ops.contains(&seat))
+                        && count_lands(seat) > count_lands(related)
+                }
+                PlayerTargetFilter::MoreCreaturesThanRelated => {
+                    let related = self
+                        .active_trigger_related_player(trigger_entry)
+                        .unwrap_or(actor);
+                    let count_creatures = |player: SeatId| {
+                        self.window
+                            .cards()
+                            .iter()
+                            .filter(|obj| {
+                                obj.zone() == ObjectZone::Battlefield
+                                    && evaluated
+                                        .get(obj.id())
+                                        .and_then(|v| v.controller)
+                                        .or_else(|| obj.controller())
+                                        == Some(player)
+                                    && evaluated.get(obj.id()).is_some_and(|v| {
+                                        v.current_types.contains(&CardType::Creature)
+                                    })
+                            })
+                            .count()
+                    };
+                    self.combat_rules
+                        .opponents(self.window.participants(), related)
+                        .is_ok_and(|ops| ops.contains(&seat))
+                        && count_creatures(seat) > count_creatures(related)
+                }
+                PlayerTargetFilter::MoreCardsInHandThanRelated => {
+                    let related = self
+                        .active_trigger_related_player(trigger_entry)
+                        .unwrap_or(actor);
+                    let hand_count = |player: SeatId| {
+                        self.window
+                            .cards()
+                            .iter()
+                            .filter(|obj| obj.zone() == ObjectZone::Hand(player))
+                            .count()
+                    };
+                    self.combat_rules
+                        .opponents(self.window.participants(), related)
+                        .is_ok_and(|ops| ops.contains(&seat))
+                        && hand_count(seat) > hand_count(related)
+                }
+                PlayerTargetFilter::FewerCreaturesInGyThanRelated => {
+                    let related = self
+                        .active_trigger_related_player(trigger_entry)
+                        .unwrap_or(actor);
+                    let gy_creatures = |player: SeatId| {
+                        self.window
+                            .cards()
+                            .iter()
+                            .filter(|obj| {
+                                obj.zone() == ObjectZone::Graveyard(player)
+                                    && evaluated.get(obj.id()).is_some_and(|v| {
+                                        v.current_types.contains(&CardType::Creature)
+                                    })
+                            })
+                            .count()
+                    };
+                    self.combat_rules
+                        .opponents(self.window.participants(), related)
+                        .is_ok_and(|ops| ops.contains(&seat))
+                        && gy_creatures(seat) < gy_creatures(related)
+                }
             };
         }
         self.legal_single_target_kind_with_source(kind, target, actor, source_ctx, evaluated)
@@ -580,6 +687,28 @@ impl EffectWindow {
         match target {
             TargetRef::Object(id) => evaluated.get(id).map(|v| v.defined.mana_value.clone()),
             TargetRef::Stack(entry_id) => self.entry_spell_mana_value(entry_id),
+            TargetRef::Player(_) => None,
+        }
+    }
+
+    fn target_names_live<'a>(
+        &self,
+        target: TargetRef,
+        evaluated: &'a EvaluatedCharacteristics,
+    ) -> Option<&'a spellwake_contracts::names::ObjectNames> {
+        match target {
+            TargetRef::Object(id) => evaluated.get(id).map(|v| &v.current_names),
+            TargetRef::Stack(entry_id) => self
+                .window
+                .entries()
+                .iter()
+                .find(|e| e.id() == entry_id)
+                .and_then(|entry| match entry.kind() {
+                    StackKind::CardSpell(obj_id) => {
+                        evaluated.get(*obj_id).map(|v| &v.current_names)
+                    }
+                    _ => None,
+                }),
             TargetRef::Player(_) => None,
         }
     }
@@ -672,6 +801,21 @@ impl EffectWindow {
                         }
                     }
                 }
+                TargetRelationConstraint::DifferentNames => {
+                    let mut seen_names: Vec<&spellwake_contracts::names::ObjectNames> = Vec::new();
+                    for &t in targets {
+                        let Some(names) = self.target_names_live(t, evaluated) else {
+                            return false;
+                        };
+                        if seen_names
+                            .iter()
+                            .any(|prev| self.name_rules.shares_name(prev, names))
+                        {
+                            return false;
+                        }
+                        seen_names.push(names);
+                    }
+                }
                 TargetRelationConstraint::MaxTotalPower(_)
                 | TargetRelationConstraint::MinTotalPower(_) => {}
             }
@@ -723,7 +867,8 @@ impl EffectWindow {
                 | TargetRelationConstraint::DifferentControllers
                 | TargetRelationConstraint::DifferentManaValues
                 | TargetRelationConstraint::DifferentCardTypes
-                | TargetRelationConstraint::SharedCardType => {}
+                | TargetRelationConstraint::SharedCardType
+                | TargetRelationConstraint::DifferentNames => {}
             }
         }
         Ok(true)
@@ -747,7 +892,7 @@ impl EffectWindow {
             {
                 return;
             }
-            if Self::protected_target(cand, protection, evaluated) {
+            if self.protected_target_in_window(cand, protection, evaluated) {
                 return;
             }
             if !self.target_matches_seat_scope(kind, cand, seat_scope, evaluated) {
@@ -799,7 +944,7 @@ impl EffectWindow {
                 let player_kind = SingleTargetKind::Player { opponents_only };
                 for &seat in self.window.participants() {
                     let cand = TargetRef::Player(seat);
-                    if !Self::protected_target(cand, protection, evaluated)
+                    if !self.protected_target_in_window(cand, protection, evaluated)
                         && self.target_matches_seat_scope(kind, cand, seat_scope, evaluated)
                         && self.legal_single_target_kind_with_source(
                             player_kind,
@@ -819,7 +964,7 @@ impl EffectWindow {
                 for card in self.window.cards().iter() {
                     if card.zone() == ObjectZone::Battlefield {
                         let cand = TargetRef::Object(card.id());
-                        if !Self::protected_target(cand, protection, evaluated)
+                        if !self.protected_target_in_window(cand, protection, evaluated)
                             && self.target_matches_seat_scope(kind, cand, seat_scope, evaluated)
                             && self.legal_single_target_kind_with_source(
                                 permanent_kind,
@@ -1320,7 +1465,7 @@ impl EffectWindow {
                 {
                     return Err(EffectError::IllegalTarget);
                 }
-                if Self::protected_target(cand, protection, evaluated)
+                if self.protected_target_in_window(cand, protection, evaluated)
                     || !self.target_matches_seat_scope(
                         clause.kind,
                         cand,
@@ -1416,6 +1561,12 @@ impl EffectWindow {
                     division_map.insert(tid, share);
                 }
             }
+            // Record explicit 0 shares for non-division slots (e.g. Fiery Justice's slot 1
+            // opponent) so `DamageTargetQuery::Divided` / `CounterOp::Distribute` never falls back
+            // to assigning damage/counters to targets outside `spec.division_slot`.
+            for choice in &choices {
+                division_map.entry(choice.id).or_insert(0);
+            }
         } else if !target_division.is_empty() {
             return Err(EffectError::InvalidCastResource);
         }
@@ -1486,7 +1637,7 @@ impl EffectWindow {
                 continue;
             };
             let mut legal = target != TargetRef::Stack(entry.id())
-                && !Self::protected_target(target, source, current)
+                && !self.protected_target_in_window(target, source, current)
                 && self.target_matches_seat_scope(clause.kind, target, clause.seat_scope, current)
                 && self.legal_multi_target_slot_kind(
                     clause.kind,

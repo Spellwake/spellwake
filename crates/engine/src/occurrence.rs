@@ -4421,6 +4421,20 @@ fn additional_trigger_count(
                                 .cast_origin
                                 .is_some_and(|(_, from_hand)| from_hand),
                             crate::program::SpellCastZoneFilter::LinkedExile => false,
+                            crate::program::SpellCastZoneFilter::ZoneMask(mask) => {
+                                use crate::program::SpellCastZoneFilter as Z;
+                                ((mask & Z::ZONE_HAND) != 0 && cast.cast_from_hand)
+                                    || ((mask & Z::ZONE_GRAVEYARD) != 0 && cast.cast_from_graveyard)
+                                    || ((mask & Z::ZONE_EXILE) != 0 && cast.cast_from_exile)
+                                    || ((mask & Z::ZONE_LIBRARY) != 0
+                                        && cast.cast_from_library.is_some())
+                                    || ((mask & Z::ZONE_COMMAND) != 0
+                                        && !cast.cast_from_hand
+                                        && !cast.cast_from_graveyard
+                                        && !cast.cast_from_exile
+                                        && cast.cast_from_library.is_none()
+                                        && cast.spell.commander_owner.is_some())
+                            }
                         };
                         zone_ok
                             && spell_filter.ordinal_this_turn.is_none()

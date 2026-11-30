@@ -4,7 +4,7 @@ use spellwake_contracts::RulesInteger;
 use std::collections::BTreeSet;
 
 /// An exact integer comparison. Boolean compositions use forward instructions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Comparison {
     /// Left equals right.
     Equal,

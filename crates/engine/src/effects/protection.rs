@@ -512,6 +512,15 @@ impl EffectWindow {
             TargetRef::Stack(_) => false,
         }
     }
+    pub(super) fn protected_target_in_window(
+        &self,
+        target: TargetRef,
+        source: &ProtectionSource,
+        current: &EvaluatedCharacteristics,
+    ) -> bool {
+        Self::protected_target(target, source, current)
+    }
+
     pub(super) fn protected_target(
         target: TargetRef,
         source: &ProtectionSource,
@@ -855,5 +864,64 @@ impl EffectWindow {
                     .unwrap_or_else(|| self.printed_source_colors(source))
             }
         }
+    }
+
+    /// CR 303.4a / 702.5a / 702.16c: Whether `aura` (whether currently on the battlefield or a card
+    /// in another zone such as hand, graveyard, library, or exile) could legally enchant `host_id`
+    /// under `actor`'s control.
+    pub(super) fn aura_can_enchant_object(
+        &self,
+        aura: &ObjectCharacteristics,
+        host_id: ObjectId,
+        actor: SeatId,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        if host_id == aura.object || aura.has_type(CardType::Battle) || aura.is_creature() {
+            return false;
+        }
+        let Some(host_view) = evaluated.get(host_id) else {
+            return false;
+        };
+        if host_view.zone != ObjectZone::Battlefield {
+            return false;
+        }
+        let is_enchantment = aura.has_type(CardType::Enchantment)
+            || self
+                .copiable_program(aura.object)
+                .is_some_and(|program| program.has_type(CardType::Enchantment));
+        if !is_enchantment {
+            return false;
+        }
+        let Some(crate::attachment::AttachmentKind::Aura(enchant)) = aura
+            .attachment_kind
+            .or_else(|| self.attachment_kind(aura.object))
+        else {
+            return false;
+        };
+        let host = TargetRef::Object(host_id);
+        if !self.enchant_permits(enchant, host, actor, evaluated) {
+            return false;
+        }
+        if host_view
+            .cannot_be_enchanted_by_other_auras
+            .iter()
+            .any(|&exempt_src| exempt_src != aura.object)
+        {
+            return false;
+        }
+        let exempt_from_protection = host_view
+            .protection_exempt_attachments
+            .contains(&aura.object);
+        if !exempt_from_protection {
+            let mut source = ProtectionSource::from(aura);
+            source.controller = Some(actor);
+            source.is_aura = true;
+            source.is_permanent = true;
+            source.is_spell = false;
+            if Self::protected_from_attachment(host, &source, evaluated) {
+                return false;
+            }
+        }
+        true
     }
 }

@@ -2031,6 +2031,27 @@ pub(super) fn select_affected(
                     OwnerSelector::SourceController => object.owner == controller,
                     OwnerSelector::Opponents => object.owner != controller,
                 })
+                && selector.forbidden_name.as_deref().is_none_or(|forbidden| {
+                    spellwake_contracts::names::EnglishCardName::new(forbidden.to_owned())
+                        .ok()
+                        .is_none_or(|card_name| {
+                            !name_rules.has_name(&object.current_names, &card_name)
+                        })
+                })
+                && (selector.extra_flags.is_empty()
+                    || super::world_eval::matches_selector_extra_flags(
+                        selector.extra_flags,
+                        *id,
+                        object,
+                        source,
+                        controller,
+                        objects,
+                        battlefield,
+                        name_rules,
+                        combat,
+                        state,
+                        None,
+                    ))
         })
         .collect()
 }

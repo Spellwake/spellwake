@@ -18,7 +18,8 @@ use spellwake_engine::{
         ImpulsePlayDuration, Instruction, ObjectFilter as EngineObjectFilter, ObjectFilterFlags,
         ObjectStatKind, ResolvingPlayer, SingleTargetKind, SourceZoneFilter, SourceZoneKind,
         StackTargetKind, Supertype, SupertypeMask as EngineSupertypeMask, TargetBound,
-        TargetSlotRelation, TargetSlotSpec, TargetZone, ValueExpr as EngineValueExpr, ValueZone,
+        TargetChooser, TargetRelationConstraint, TargetSlotRelation, TargetSlotSpec, TargetZone,
+        ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::{
         BindingId, ChoiceCategory, ConditionExpr as EngineConditionExpr, GraveyardSemantics,
@@ -33,8 +34,9 @@ use crate::v2_lowering::{
     ctx::{BodyAcc, LowerCtx},
     error::{LowerResult, LoweringError},
     filter::{
-        coalesce_disjunctive_clauses, lower_object_filter, lower_spell_filter,
-        scan_filter_player_target, split_among_prior_cards,
+        coalesce_disjunctive_clauses, extract_multi_target_constraints, lower_object_filter,
+        lower_spell_filter, lower_target_chooser, scan_filter_player_target,
+        split_among_prior_cards, split_of_chosen_player,
     },
     value::{lower_value_const, lower_value_expr, scan_value_expr_player_target},
 };
@@ -3912,7 +3914,7 @@ fn apply_zone_owner_to_bf_filter(
     Ok(())
 }
 
-fn lower_compound_target(
+pub(crate) fn lower_compound_target(
     parts: &[v2::SubjectRef],
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<(BodyTarget, v2::TargetCount)> {
@@ -4842,4 +4844,196 @@ fn lower_duration_source_zone(zone: v2::ZoneRef) -> Option<SourceZoneFilter> {
         | v2::ZoneKind::DraftPool
         | v2::ZoneKind::BoosterPack => None,
     }
+}
+
+/// Extracted multi-target slot metadata stripped from a `v2::ObjectFilter`.
+pub(crate) struct TargetFilterExtras {
+    pub cleaned: v2::ObjectFilter,
+    pub chooser: Option<TargetChooser>,
+    pub constraints: Vec<TargetRelationConstraint>,
+}
+
+pub(crate) fn extract_target_filter_extras(
+    filter: &v2::ObjectFilter,
+    count: v2::TargetCount,
+    ctx: &mut LowerCtx<'_>,
+) -> TargetFilterExtras {
+    let (after_chooser, chosen_player) = split_of_chosen_player(filter);
+    let (mut cleaned, chooser) = if let Some(cp) = chosen_player {
+        if let Some(tc) = lower_target_chooser(cp) {
+            let mut c = after_chooser;
+            if tc == TargetChooser::Opponent
+                && c.controller == Some(ast::ControllerRelation::ThatPlayer)
+            {
+                c.controller = Some(ast::ControllerRelation::Opponent);
+            }
+            (c, Some(tc))
+        } else {
+            (filter.clone(), None)
+        }
+    } else {
+        (filter.clone(), None)
+    };
+
+    let (after_rel, mut constraints) = extract_multi_target_constraints(&cleaned);
+    cleaned = after_rel;
+
+    let is_multi = !matches!(count, v2::TargetCount::Exact(1));
+    if is_multi {
+        if cleaned.flags.contains(v2::FilterFlags::DIFFERENT_NAMES) {
+            cleaned.flags = v2::FilterFlags(cleaned.flags.0 & !v2::FilterFlags::DIFFERENT_NAMES.0);
+            if !constraints.contains(&TargetRelationConstraint::DifferentNames) {
+                constraints.push(TargetRelationConstraint::DifferentNames);
+            }
+        }
+        cleaned.predicates.retain(|pred| match pred {
+            v2::FilterPredicate::SharesPropertyWith {
+                property,
+                reference,
+                negated: true,
+            } if is_self_ref_each_filter(reference) => match property {
+                v2::SharedProperty::ManaValue => {
+                    if !constraints.contains(&TargetRelationConstraint::DifferentManaValues) {
+                        constraints.push(TargetRelationConstraint::DifferentManaValues);
+                    }
+                    false
+                }
+                v2::SharedProperty::CardType => {
+                    if !constraints.contains(&TargetRelationConstraint::DifferentCardTypes) {
+                        constraints.push(TargetRelationConstraint::DifferentCardTypes);
+                    }
+                    false
+                }
+                v2::SharedProperty::Name => {
+                    if !constraints.contains(&TargetRelationConstraint::DifferentNames) {
+                        constraints.push(TargetRelationConstraint::DifferentNames);
+                    }
+                    false
+                }
+                _ => true,
+            },
+            v2::FilterPredicate::SharesPropertyWith {
+                property: v2::SharedProperty::CardType,
+                reference,
+                negated: false,
+            } if is_self_ref_each_filter(reference) => {
+                if !constraints.contains(&TargetRelationConstraint::SharedCardType) {
+                    constraints.push(TargetRelationConstraint::SharedCardType);
+                }
+                false
+            }
+            _ => true,
+        });
+        while let Some((op, val)) = extract_total_power_stat_bound(&mut cleaned, ctx) {
+            let c = match op {
+                ast::CompareOp::Le => TargetRelationConstraint::MaxTotalPower(Box::new(val)),
+                ast::CompareOp::Ge => TargetRelationConstraint::MinTotalPower(Box::new(val)),
+                _ => continue,
+            };
+            if !constraints.contains(&c) {
+                constraints.push(c);
+            }
+        }
+    }
+
+    TargetFilterExtras {
+        cleaned,
+        chooser,
+        constraints,
+    }
+}
+
+/// Whether a [`v2::ObjectFilter`] carries chooser or multi-target relation metadata handled
+/// by [`register_target_object_slot`].
+#[must_use]
+pub(crate) fn has_target_filter_extras(
+    filter: &v2::ObjectFilter,
+    count: v2::TargetCount,
+    ctx: &mut LowerCtx<'_>,
+) -> bool {
+    let ex = extract_target_filter_extras(filter, count, ctx);
+    ex.chooser.is_some() || !ex.constraints.is_empty()
+}
+
+/// Register a `TargetObject` as a `BodyTarget::MultiTarget` slot (preserving any chooser and
+/// relation constraints), promoting an existing legacy single target if needed.
+pub(crate) fn register_target_object_slot(
+    filter: &v2::ObjectFilter,
+    count: v2::TargetCount,
+    another: bool,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<BindingId> {
+    let extras = extract_target_filter_extras(filter, count, ctx);
+    let clean_subj = v2::SubjectRef::TargetObject {
+        filter: Box::new(extras.cleaned),
+        count,
+        another,
+    };
+    let (bt, tc) = lower_subject_to_target(&clean_subj, ctx)?;
+    let Some(kind) = SingleTargetKind::from_body_target(&bt) else {
+        return Err(LoweringError::Unsupported("v2:multiple-distinct-targets"));
+    };
+    if acc.target_set && !matches!(acc.target, BodyTarget::MultiTarget(_)) {
+        let prev_bind = ctx.alloc_binding()?;
+        acc.promote_legacy_target_to_multi(prev_bind)?;
+    }
+    let (min, max) = lower_target_count_bounds(tc)?;
+    let slot_id = ctx.alloc_binding()?;
+    let mut slot = TargetSlotSpec::new(kind, min, max, slot_id);
+    if let Some(chooser) = extras.chooser {
+        slot = slot.with_chooser(chooser);
+    }
+    if another
+        && let BodyTarget::MultiTarget(spec) = &acc.target
+        && !spec.slots.is_empty()
+    {
+        let prev_idx = u8::try_from(spec.slots.len() - 1)
+            .map_err(|_| LoweringError::Unsupported("v2:multiple-distinct-targets"))?;
+        slot = slot.with_relation(TargetSlotRelation::DistinctFromSlot(prev_idx));
+    }
+    acc.register_multi_slot(slot)?;
+    for c in extras.constraints {
+        acc.add_target_constraint(c)?;
+    }
+    ctx.has_object_target = ctx.has_object_target || target_is_object_like(&bt);
+    ctx.has_spell_target = ctx.has_spell_target || target_is_spell_like(&bt);
+    Ok(slot_id)
+}
+
+fn is_self_ref_each_filter(subj: &v2::SubjectRef) -> bool {
+    matches!(
+        subj,
+        v2::SubjectRef::Each(rf) | v2::SubjectRef::All(rf) | v2::SubjectRef::Group(rf)
+            if **rf == v2::ObjectFilter::default()
+    )
+}
+
+fn extract_total_power_stat_bound(
+    filter: &mut v2::ObjectFilter,
+    ctx: &mut LowerCtx<'_>,
+) -> Option<(ast::CompareOp, EngineValueExpr)> {
+    let idx = filter.stat_bounds.iter().position(|sb| {
+        sb.stat == ast::StatKind::Power
+            && matches!(sb.op, ast::CompareOp::Le | ast::CompareOp::Ge)
+            && matches!(
+                sb.value.as_ref(),
+                v2::ValueExpr::Add(_, rhs)
+                    if matches!(
+                        rhs.as_ref(),
+                        v2::ValueExpr::AggregateStat {
+                            op: v2::AggregateOp::Sum,
+                            stat: ast::StatKind::Power,
+                            filter: sf,
+                        } if **sf == v2::ObjectFilter::default()
+                    )
+            )
+    })?;
+    let op = filter.stat_bounds[idx].op;
+    let v2::ValueExpr::Add(bound, _) = filter.stat_bounds[idx].value.as_ref() else {
+        return None;
+    };
+    let lowered = lower_value_expr(bound, ctx).ok()?;
+    filter.stat_bounds.remove(idx);
+    Some((op, lowered))
 }

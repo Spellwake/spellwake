@@ -53,6 +53,20 @@ pub(crate) fn lower_zone_op(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if matches!(
+        actor,
+        v2::PlayerRef::ItsOwner | v2::PlayerRef::ItsController
+    ) && !ctx.is_spell_body
+        && !acc.target_set
+        && ctx.last_moved_binding.is_none()
+        && ctx.in_loop_object.is_none()
+        && !ctx.trigger_has_object_subject
+    {
+        ctx.self_antecedent = true;
+    }
+    if matches!(actor, v2::PlayerRef::EnchantedPlayer) {
+        ctx.attached_host_antecedent = true;
+    }
     if actor == v2::PlayerRef::AnyOpponent {
         effect::emit_choose_any_opponent(acc, ctx)?;
         return lower_zone_op(
@@ -115,14 +129,32 @@ pub(crate) fn lower_zone_op(
                 }
             }
         }
+        v2::PlayerRef::EnchantedPlayer => {
+            ctx.attached_host_antecedent = true;
+            if let Ok(rp) = atoms::lower_resolving_player(actor, acc, ctx) {
+                ctx.last_player_target = Some(rp);
+            }
+        }
         v2::PlayerRef::ItsController
         | v2::PlayerRef::ItsOwner
         | v2::PlayerRef::ThatObjectController
         | v2::PlayerRef::ThatSpellController => {
-            if matches!(subject, v2::SubjectRef::TargetObject { .. }) {
-                let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
-                acc.register_target(target, t_count)?;
-                ctx.has_object_target = true;
+            if let v2::SubjectRef::TargetObject {
+                filter,
+                count,
+                another,
+            } = subject
+            {
+                if atoms::has_target_filter_extras(filter, *count, ctx) {
+                    let slot_id =
+                        atoms::register_target_object_slot(filter, *count, *another, acc, ctx)?;
+                    ctx.last_moved_binding = Some(slot_id);
+                    rewritten_subject_storage = Some(v2::SubjectRef::Anaphora(v2::AnaphoraRef::It));
+                } else {
+                    let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
+                    acc.register_target(target, t_count)?;
+                    ctx.has_object_target = true;
+                }
             } else if !acc.target_set
                 && !ctx.in_trigger
                 && !ctx.is_spell_body
@@ -146,9 +178,22 @@ pub(crate) fn lower_zone_op(
                 && ctx.last_player_target.is_none()
                 && matches!(subject, v2::SubjectRef::TargetObject { .. }) =>
         {
-            let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
-            acc.register_target(target, t_count)?;
-            ctx.has_object_target = true;
+            if let v2::SubjectRef::TargetObject {
+                filter,
+                count,
+                another,
+            } = subject
+                && atoms::has_target_filter_extras(filter, *count, ctx)
+            {
+                let slot_id =
+                    atoms::register_target_object_slot(filter, *count, *another, acc, ctx)?;
+                ctx.last_moved_binding = Some(slot_id);
+                rewritten_subject_storage = Some(v2::SubjectRef::Anaphora(v2::AnaphoraRef::It));
+            } else {
+                let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
+                acc.register_target(target, t_count)?;
+                ctx.has_object_target = true;
+            }
             if let Ok(rp) = atoms::lower_resolving_player(actor, acc, ctx) {
                 ctx.last_player_target = Some(rp);
             }
@@ -156,6 +201,26 @@ pub(crate) fn lower_zone_op(
         _ => {}
     }
 
+    if rewritten_subject_storage.is_none()
+        && !from.is_empty()
+        && let v2::SubjectRef::Compound(parts) = subject
+        && parts.iter().any(|p| {
+            matches!(
+                p,
+                v2::SubjectRef::TargetObject { filter, .. } if filter.zones.is_empty()
+            )
+        })
+    {
+        let mut patched_parts = parts.clone();
+        for p in &mut patched_parts {
+            if let v2::SubjectRef::TargetObject { filter, .. } = p
+                && filter.zones.is_empty()
+            {
+                filter.zones = from.to_vec();
+            }
+        }
+        rewritten_subject_storage = Some(v2::SubjectRef::Compound(patched_parts));
+    }
     let subject = rewritten_subject_storage.as_ref().unwrap_or(subject);
     let from = rewritten_from_storage.as_deref().unwrap_or(from);
     let to = rewritten_to_storage.as_ref().or(to);
@@ -440,7 +505,7 @@ pub(crate) fn lower_zone_op(
             acc,
             ctx,
         ),
-        v2::ZoneOpKind::ChoosePile => Err(LoweringError::Unsupported("v2:zone-op-choose-pile")),
+        v2::ZoneOpKind::ChoosePile => lower_choose_pile(actor, subject, acc, ctx),
         v2::ZoneOpKind::ExileUntilReveal {
             filter: stop_filter,
         } => lower_exile_until_reveal(
@@ -1616,7 +1681,18 @@ fn lower_look_top(
         if from.len() > 1 || zone_ref.zone != v2::ZoneKind::Library {
             return Err(LoweringError::Unsupported("v2:look-top-non-library-zone"));
         }
-        atoms::lower_zone_ref(*zone_ref, acc, ctx)?
+        if zone_ref.owner == v2::ZoneOwner::You
+            && matches!(
+                actor,
+                v2::PlayerRef::TargetOpponent
+                    | v2::PlayerRef::TargetPlayer
+                    | v2::PlayerRef::ThatPlayer
+            )
+        {
+            QueryZone::Library(Box::new(viewer.clone()))
+        } else {
+            atoms::lower_zone_ref(*zone_ref, acc, ctx)?
+        }
     } else {
         QueryZone::Library(Box::new(viewer.clone()))
     };
@@ -1804,6 +1880,14 @@ fn lower_counter_spell(
             (v2::ZoneKind::Library, Some(v2::LibraryPosition::Bottom)) => {
                 CounterDestination::Library { top: false }
             }
+            (v2::ZoneKind::Library, Some(v2::LibraryPosition::TopOrBottom)) => {
+                return Err(LoweringError::Unsupported(
+                    "v2:zone-op:counter-dest-top-or-bottom",
+                ));
+            }
+            (v2::ZoneKind::Battlefield, None) => {
+                return Err(LoweringError::Unsupported("v2:zone-op:counter-dest-bf"));
+            }
             _ => return Err(LoweringError::Unsupported("v2:counter-spell-dest")),
         },
     };
@@ -1814,11 +1898,6 @@ fn lower_counter_spell(
             ..
         } => {
             let (target, t_count) = atoms::lower_subject_to_target(subject, ctx)?;
-            if matches!(target, BodyTarget::Spell { .. } | BodyTarget::StackEntry(_))
-                && matches!(t_count, v2::TargetCount::UpTo(1))
-            {
-                return Err(LoweringError::Unsupported("v2:counter-spell-up-to-one"));
-            }
             let is_non_ability_spell = matches!(
                 target,
                 BodyTarget::Spell {
@@ -1834,6 +1913,38 @@ fn lower_counter_spell(
                 StackTargetSelector::Targeted,
                 Some(ResolvingPlayer::TargetSpellController),
             )
+        }
+        v2::SubjectRef::TargetObject {
+            count:
+                t_count @ (v2::TargetCount::Exact(_)
+                | v2::TargetCount::UpTo(_)
+                | v2::TargetCount::VariableX
+                | v2::TargetCount::UpToX
+                | v2::TargetCount::AnyNumber),
+            ..
+        } if unless_pay.is_none() => {
+            let (target, _) = atoms::lower_subject_to_target(subject, ctx)?;
+            let single_kind = match target {
+                BodyTarget::Spell {
+                    filter,
+                    include_abilities,
+                } => SingleTargetKind::Spell {
+                    filter,
+                    include_abilities,
+                },
+                BodyTarget::StackEntry(kind) => SingleTargetKind::StackEntry(kind),
+                _ => return Err(LoweringError::Unsupported("v2:counter-spell-subject")),
+            };
+            let (min, max) = BodyAcc::target_count_to_bounds(*t_count)?;
+            let slot = ctx.alloc_binding()?;
+            acc.register_multi_slot(TargetSlotSpec::new(single_kind, min, max, slot))?;
+            (StackTargetSelector::Bound(slot), None)
+        }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::It)
+            if ctx.in_loop_object.is_some() && unless_pay.is_none() =>
+        {
+            let slot = ctx.in_loop_object.expect("checked is_some");
+            (StackTargetSelector::Bound(slot), None)
         }
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSpell | v2::AnaphoraRef::It)
             if acc.target_set
@@ -1998,12 +2109,21 @@ fn lower_counter_spell(
     Ok(())
 }
 
+fn lower_choose_pile(
+    _actor: v2::PlayerRef,
+    _subject: &v2::SubjectRef,
+    _acc: &mut BodyAcc,
+    _ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    Err(LoweringError::Unsupported("v2:zone-op:choose-pile"))
+}
+
 // Parameters mirror the orthogonal fields of `v2::Effect::ZoneOp` and lowering accumulators.
 #[allow(clippy::too_many_arguments)]
 fn lower_separate_into_piles(
     actor: v2::PlayerRef,
     pile_count: u8,
-    face_down_piles: u8,
+    _face_down_piles: u8,
     subject: &v2::SubjectRef,
     from: &[v2::ZoneRef],
     to: Option<&v2::ZoneDest>,
@@ -2014,9 +2134,7 @@ fn lower_separate_into_piles(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     reject_modifiers(modifiers, "v2:separate-piles-with-modifiers")?;
-    if face_down_piles > 0 {
-        return Err(LoweringError::Unsupported("v2:separate-piles-face-down"));
-    }
+
     if pile_count < 2 {
         return Err(LoweringError::Unsupported("v2:separate-piles-count"));
     }
@@ -4323,24 +4441,20 @@ fn lower_extended_library_search_zone_op(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     let has_outside_the_game = from.iter().any(|z| z.zone == v2::ZoneKind::OutsideTheGame);
-    if to.is_none() && !(has_outside_the_game && reveal) {
+    if to.is_none() && !has_outside_the_game {
         return Err(LoweringError::Unsupported(
             "v2:search-library-unsupported-modifiers",
         ));
     }
-    let allowed_from = if has_outside_the_game {
-        from.iter().all(|z| {
-            matches!(
-                z.zone,
-                v2::ZoneKind::Library
-                    | v2::ZoneKind::Graveyard
-                    | v2::ZoneKind::Hand
-                    | v2::ZoneKind::OutsideTheGame
-            )
-        })
-    } else {
-        from.len() <= 1 && from.iter().all(|z| z.zone == v2::ZoneKind::Library)
-    };
+    let allowed_from = from.iter().all(|z| {
+        matches!(
+            z.zone,
+            v2::ZoneKind::Library
+                | v2::ZoneKind::Graveyard
+                | v2::ZoneKind::Hand
+                | v2::ZoneKind::OutsideTheGame
+        )
+    });
     if !allowed_from {
         return Err(LoweringError::Unsupported(
             "v2:search-library-unsupported-modifiers",

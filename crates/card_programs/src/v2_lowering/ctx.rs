@@ -1,6 +1,6 @@
 //! Shared lowering context and executable-body accumulator for `v2_lowering`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use spellwake_contracts::creature_types::{CreatureTypeId, CreatureTypeVocabulary};
@@ -10,12 +10,14 @@ use spellwake_engine::{
     land::LandType,
     mana::ManaAbilityId,
     program::{
-        AffectedPlayers, ArtifactSubtype, BodyTarget, EnchantmentSubtype, EventValueKind,
-        ExecutableBody, Instruction, MultiTargetSpec, ObjectFilter, PlaneswalkerSubtype,
-        PlayerTargetFilter, ResolvingPlayer, SingleTargetKind, SpellSubtype, TargetBound,
-        TargetChooser, TargetRelationConstraint, TargetSlotRelation, TargetSlotSpec, TargetZone,
-        TriggeredAbilityId, ValueExpr as EngineValueExpr, ZoneReplacementAbilityId,
+        AffectedPlayers, ArtifactSubtype, BodyTarget, ControllerFilter, DamageAmountSpec,
+        EnchantmentSubtype, EventValueKind, ExecutableBody, Instruction, MultiTargetSpec,
+        ObjectFilter, PlaneswalkerSubtype, PlayerStatExpr, PlayerTargetFilter, ResolvingPlayer,
+        SingleTargetKind, SpellSubtype, TargetBound, TargetChooser, TargetRelationConstraint,
+        TargetSlotRelation, TargetSlotSpec, TargetZone, TriggeredAbilityId,
+        ValueExpr as EngineValueExpr, ValueZone, ZoneReplacementAbilityId,
     },
+    token::{TokenRecipients, TokenSize},
     toolbox::{
         BindingId, DamageTargetQuery, ExecValue, ObjectQuery, PlayerSelector, QueryZone,
         StackTargetSelector, TagKey, TagValue,
@@ -119,6 +121,12 @@ pub(crate) struct LowerCtx<'a> {
     /// Captured `(lhs, rhs)` from an enclosing comparison for `ValueExpr::PriorDifference`.
     #[allow(dead_code)] // Populated in effect.rs and consumed in value.rs.
     pub prior_compare_diff: Option<(EngineValueExpr, EngineValueExpr)>,
+    /// Active binding for an enclosing `RepeatLoopSpec::color_loop` iteration.
+    #[allow(dead_code)] // Populated and consumed by effect.rs / mutation.rs loop lowering.
+    pub color_loop_binding: Option<BindingId>,
+    /// Active binding for an enclosing `RepeatLoopSpec::counter_kind_loop` iteration.
+    #[allow(dead_code)] // Populated and consumed by effect.rs / mutation.rs loop lowering.
+    pub counter_kind_binding: Option<BindingId>,
 }
 
 /// High-level classification of an enclosing trigger event for downstream value lowering.
@@ -191,6 +199,8 @@ impl<'a> LowerCtx<'a> {
             entry_choice_labels: Vec::new(),
             vote_option_labels: Vec::new(),
             prior_compare_diff: None,
+            color_loop_binding: None,
+            counter_kind_binding: None,
         }
     }
 
@@ -233,6 +243,8 @@ impl<'a> LowerCtx<'a> {
         self.last_energy_paid = false;
         self.last_prevented_damage = false;
         self.trigger_event_kind = None;
+        self.color_loop_binding = None;
+        self.counter_kind_binding = None;
     }
 
     /// Resolve the active `OneOfThem` pool binding: when the prior instruction was itself a
@@ -475,6 +487,39 @@ impl BodyAcc {
             if self.target == target {
                 return Ok(());
             }
+            if let Some(new_kind) = body_target_to_single_kind(&target)
+                && let Ok((min_b, max_b)) = Self::target_count_to_bounds(count)
+            {
+                let new_is_player = is_player_single_kind(&new_kind);
+                if !matches!(self.target, BodyTarget::MultiTarget(_)) {
+                    let existing_is_player = matches!(self.target, BodyTarget::Player { .. });
+                    if existing_is_player != new_is_player {
+                        self.promote_legacy_target_to_multi(PROMOTED_SLOT_BINDING)?;
+                        let slot =
+                            TargetSlotSpec::new(new_kind, min_b, max_b, PROMOTED_SLOT_BINDING_2);
+                        self.register_multi_slot(slot)?;
+                        return Ok(());
+                    }
+                } else if let BodyTarget::MultiTarget(spec) = &mut self.target {
+                    if spec
+                        .slots
+                        .iter()
+                        .any(|s| s.kind == new_kind && s.min == min_b && s.max == max_b)
+                    {
+                        return Ok(());
+                    }
+                    let has_same_family = spec
+                        .slots
+                        .iter()
+                        .any(|s| is_player_single_kind(&s.kind) == new_is_player);
+                    if !has_same_family {
+                        let bind_id = next_reserved_slot_binding(&spec.slots)?;
+                        spec.slots
+                            .push(TargetSlotSpec::new(new_kind, min_b, max_b, bind_id));
+                        return Ok(());
+                    }
+                }
+            }
             return Err(LoweringError::Unsupported("v2:multiple-distinct-targets"));
         }
         self.target = target;
@@ -533,7 +578,11 @@ impl BodyAcc {
         };
         let (min_b, max_b) = self.legacy_bounds_to_target_bounds();
         let slot = TargetSlotSpec::new(kind, min_b, max_b, bind_to);
-        let rewrote = rewrite_instructions_legacy_target(&mut self.instructions, bind_to);
+        let rewrote = if is_player_single_kind(&slot.kind) {
+            rewrite_instructions_legacy_player_target(&mut self.instructions, bind_to)
+        } else {
+            rewrite_instructions_legacy_object_target(&mut self.instructions, bind_to)
+        };
         if !rewrote && !self.instructions.is_empty() {
             self.instructions.push(make_slot_touch_instruction(&slot));
         }
@@ -554,7 +603,26 @@ impl BodyAcc {
             self.target_set = true;
             return Ok(0);
         }
+        if !matches!(self.target, BodyTarget::MultiTarget(_)) {
+            let legacy_bind = if slot.bind_to == PROMOTED_SLOT_BINDING {
+                PROMOTED_SLOT_BINDING_2
+            } else {
+                PROMOTED_SLOT_BINDING
+            };
+            self.promote_legacy_target_to_multi(legacy_bind)?;
+        }
         if let BodyTarget::MultiTarget(spec) = &mut self.target {
+            if let Some(existing_idx) = spec.slots.iter().position(|existing| existing == &slot) {
+                return u8::try_from(existing_idx)
+                    .map_err(|_| LoweringError::Unsupported("v2:multiple-distinct-targets"));
+            }
+            if spec
+                .slots
+                .iter()
+                .any(|existing| existing.bind_to == slot.bind_to)
+            {
+                return Err(LoweringError::Unsupported("v2:multiple-distinct-targets"));
+            }
             let idx = u8::try_from(spec.slots.len())
                 .map_err(|_| LoweringError::Unsupported("v2:multiple-distinct-targets"))?;
             spec.slots.push(slot);
@@ -674,6 +742,21 @@ impl BodyAcc {
         )
     }
 
+    /// Register a target slot whose maximum bound widens to `widened_max` when kicked.
+    #[allow(dead_code)]
+    pub fn register_kicker_widened_max_slot(
+        &mut self,
+        kind: SingleTargetKind,
+        count: TargetCount,
+        widened_max: TargetBound,
+        bind_to: BindingId,
+    ) -> LowerResult<u8> {
+        let (min_b, max_b) = Self::target_count_to_bounds(count)?;
+        self.register_multi_slot(
+            TargetSlotSpec::new(kind, min_b, max_b, bind_to).with_kicker_widened_max(widened_max),
+        )
+    }
+
     /// Register a target slot whose target is chosen by `chooser` instead of the spell/ability controller.
     #[allow(dead_code)]
     pub fn register_chosen_by_slot(
@@ -781,9 +864,54 @@ impl BodyAcc {
             || self.x_target_count
             || self.up_to_x_target_count;
 
-        // Route multi-cardinality (or up-to-one Player/AnyTarget/StackEntry) non-battlefield
-        // targets to a 1-slot `BodyTarget::MultiTarget` and rewrite legacy target references to
-        // `Bound(bind_to)` so `permanent_target_bounds` is never set on non-battlefield targets.
+        if let BodyTarget::MultiTarget(spec) = &mut self.target {
+            let referenced = collect_referenced_slot_bindings(&self.instructions);
+            let unref_player_slots: Vec<usize> = spec
+                .slots
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| is_player_single_kind(&s.kind) && !referenced.contains(&s.bind_to))
+                .map(|(i, _)| i)
+                .collect();
+            if unref_player_slots.len() == 1 {
+                let idx = unref_player_slots[0];
+                let bind_to = spec.slots[idx].bind_to;
+                let rewrote =
+                    rewrite_instructions_legacy_player_target(&mut self.instructions, bind_to);
+                if !rewrote && matches!(spec.slots[idx].kind, SingleTargetKind::PlayerFiltered(_)) {
+                    spec.slots[idx].condition_only = true;
+                }
+            }
+            let referenced = collect_referenced_slot_bindings(&self.instructions);
+            let unref_obj_slots: Vec<usize> = spec
+                .slots
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| {
+                    !is_player_single_kind(&s.kind) && !referenced.contains(&s.bind_to)
+                })
+                .map(|(i, _)| i)
+                .collect();
+            if unref_obj_slots.len() == 1 {
+                let bind_to = spec.slots[unref_obj_slots[0]].bind_to;
+                rewrite_instructions_legacy_object_target(&mut self.instructions, bind_to);
+            } else if unref_obj_slots.len() >= 2 {
+                let bindings: Vec<BindingId> = unref_obj_slots
+                    .iter()
+                    .map(|&i| spec.slots[i].bind_to)
+                    .collect();
+                rewrite_instructions_legacy_targets_to_union(&mut self.instructions, &bindings);
+            }
+            let referenced = collect_referenced_slot_bindings(&self.instructions);
+            for slot in &mut spec.slots {
+                if matches!(slot.kind, SingleTargetKind::PlayerFiltered(_))
+                    && !referenced.contains(&slot.bind_to)
+                {
+                    slot.condition_only = true;
+                }
+            }
+        }
+
         if has_non_single_cardinality
             && !is_gy_or_exile_obj
             && !is_battlefield_obj
@@ -791,11 +919,19 @@ impl BodyAcc {
             && !matches!(self.target, BodyTarget::None | BodyTarget::MultiTarget(_))
             && let Some(kind) = body_target_to_single_kind(&self.target)
         {
-            const PROMOTED_SLOT_BINDING: BindingId = BindingId(u16::MAX - 4);
             let (min_b, max_b) = self.legacy_bounds_to_target_bounds();
             let slot = TargetSlotSpec::new(kind, min_b, max_b, PROMOTED_SLOT_BINDING);
-            let rewrote =
-                rewrite_instructions_legacy_target(&mut self.instructions, PROMOTED_SLOT_BINDING);
+            let rewrote = if is_player_single_kind(&slot.kind) {
+                rewrite_instructions_legacy_player_target(
+                    &mut self.instructions,
+                    PROMOTED_SLOT_BINDING,
+                )
+            } else {
+                rewrite_instructions_legacy_object_target(
+                    &mut self.instructions,
+                    PROMOTED_SLOT_BINDING,
+                )
+            };
             if !rewrote {
                 self.instructions.push(make_slot_touch_instruction(&slot));
             }
@@ -836,6 +972,25 @@ impl BodyAcc {
 }
 
 const TARGET_TOUCH_BINDING: BindingId = BindingId(u16::MAX - 2);
+const PROMOTED_SLOT_BINDING: BindingId = BindingId(u16::MAX - 4);
+const PROMOTED_SLOT_BINDING_2: BindingId = BindingId(u16::MAX - 5);
+
+const fn is_player_single_kind(kind: &SingleTargetKind) -> bool {
+    matches!(
+        kind,
+        SingleTargetKind::Player { .. } | SingleTargetKind::PlayerFiltered(_)
+    )
+}
+
+fn next_reserved_slot_binding(slots: &[TargetSlotSpec]) -> LowerResult<BindingId> {
+    for offset in 4u16..32u16 {
+        let candidate = BindingId(u16::MAX - offset);
+        if slots.iter().all(|s| s.bind_to != candidate) {
+            return Ok(candidate);
+        }
+    }
+    Err(LoweringError::Unsupported("v2:multiple-distinct-targets"))
+}
 
 fn body_target_to_single_kind(target: &BodyTarget) -> Option<SingleTargetKind> {
     match target {
@@ -915,89 +1070,6 @@ fn make_target_touch_instructions(target: &BodyTarget) -> Vec<Instruction> {
     }
 }
 
-fn rewrite_instructions_legacy_target(
-    instructions: &mut [Instruction],
-    bind_to: BindingId,
-) -> bool {
-    let mut changed = false;
-    for ins in instructions {
-        changed |= rewrite_instruction_legacy_target(ins, bind_to);
-    }
-    changed
-}
-
-fn rewrite_instruction_legacy_target(ins: &mut Instruction, bind_to: BindingId) -> bool {
-    match ins {
-        Instruction::ZoneOp(spec) => {
-            let mut c = rewrite_object_query_legacy_target(&mut spec.source, bind_to);
-            c |= rewrite_zone_selection_legacy_target(&mut spec.selection, bind_to);
-            c
-        }
-        Instruction::MutateObject(spec) => {
-            let mut c = rewrite_object_query_legacy_target(&mut spec.source, bind_to);
-            c |= rewrite_zone_selection_legacy_target(&mut spec.selection, bind_to);
-            c
-        }
-        Instruction::DrawCards(spec) => {
-            rewrite_player_selector_legacy_target(&mut spec.players, bind_to)
-        }
-        Instruction::AdjustLife(spec) => {
-            rewrite_player_selector_legacy_target(&mut spec.players, bind_to)
-        }
-        Instruction::DealDamage(spec) => {
-            rewrite_damage_target_legacy_target(&mut spec.recipients, bind_to)
-        }
-        Instruction::MutatePlayer(spec) => {
-            rewrite_player_selector_legacy_target(&mut spec.players, bind_to)
-        }
-        Instruction::ApplyContinuous(spec) => {
-            let mut c = false;
-            if let Some(sel) = &mut spec.selector {
-                c |= rewrite_object_query_legacy_target(sel, bind_to);
-            }
-            if let Some(emblem) = &mut spec.as_emblem {
-                c |= rewrite_player_selector_legacy_target(emblem, bind_to);
-            }
-            c
-        }
-        Instruction::PromptChoice(spec) => {
-            rewrite_player_selector_legacy_target(&mut spec.chooser, bind_to)
-        }
-        Instruction::ForEach { query, body, .. } => {
-            let mut c = rewrite_object_query_legacy_target(query, bind_to);
-            c |= rewrite_instructions_legacy_target(&mut body.instructions, bind_to);
-            c
-        }
-        Instruction::ForEachPlayerQuery { selector, body, .. } => {
-            let mut c = rewrite_player_selector_legacy_target(selector, bind_to);
-            c |= rewrite_instructions_legacy_target(&mut body.instructions, bind_to);
-            c
-        }
-        Instruction::SetObjectTag { query, .. } => {
-            rewrite_object_query_legacy_target(query, bind_to)
-        }
-        Instruction::StackOp(spec) => {
-            if matches!(spec.target, StackTargetSelector::Targeted) {
-                spec.target = StackTargetSelector::Bound(bind_to);
-                true
-            } else {
-                false
-            }
-        }
-        Instruction::RepeatLoop(spec) => {
-            rewrite_instructions_legacy_target(&mut spec.body.instructions, bind_to)
-        }
-        Instruction::ScheduleDelayedEventTrigger { body, .. }
-        | Instruction::ScheduleDelayedStepTrigger { body, .. }
-        | Instruction::EmitReflexiveTrigger { body }
-        | Instruction::FixedTargetClause(body) => {
-            rewrite_instructions_legacy_target(&mut body.instructions, bind_to)
-        }
-        Instruction::CreateTokens { .. } => false,
-        _ => false,
-    }
-}
-
 fn rewrite_zone_selection_legacy_target(
     selection: &mut spellwake_engine::toolbox::ZoneSelection,
     bind_to: BindingId,
@@ -1006,20 +1078,6 @@ fn rewrite_zone_selection_legacy_target(
         spellwake_engine::toolbox::ZoneSelection::Random { chooser, .. }
         | spellwake_engine::toolbox::ZoneSelection::Prompt { chooser, .. } => {
             rewrite_player_selector_legacy_target(chooser, bind_to)
-        }
-        _ => false,
-    }
-}
-
-fn rewrite_object_query_legacy_target(query: &mut ObjectQuery, bind_to: BindingId) -> bool {
-    match query {
-        ObjectQuery::Targets => {
-            *query = ObjectQuery::Bound(bind_to);
-            true
-        }
-        ObjectQuery::ZoneScan { zone, .. } => rewrite_query_zone_legacy_target(zone, bind_to),
-        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
-            rewrite_object_query_legacy_target(source, bind_to)
         }
         _ => false,
     }
@@ -1044,9 +1102,7 @@ fn rewrite_player_selector_legacy_target(sel: &mut PlayerSelector, bind_to: Bind
             *sel = PlayerSelector::Group(AffectedPlayers::BoundSlot(bind_to));
             true
         }
-        PlayerSelector::OwnersOf(q) | PlayerSelector::ControllersOf(q) => {
-            rewrite_object_query_legacy_target(q, bind_to)
-        }
+        PlayerSelector::OwnersOf(_) | PlayerSelector::ControllersOf(_) => false,
         PlayerSelector::Filtered { base, .. } => {
             rewrite_player_selector_legacy_target(base, bind_to)
         }
@@ -1054,7 +1110,509 @@ fn rewrite_player_selector_legacy_target(sel: &mut PlayerSelector, bind_to: Bind
     }
 }
 
-fn rewrite_damage_target_legacy_target(
+fn rewrite_instructions_legacy_player_target(
+    instructions: &mut [Instruction],
+    bind_to: BindingId,
+) -> bool {
+    let mut changed = false;
+    for ins in instructions.iter_mut() {
+        if rewrite_instruction_legacy_player_direct(ins, bind_to) {
+            changed = true;
+        }
+        if rewrite_instruction_target_player_to_loop_player(ins) {
+            let inner = std::mem::replace(
+                ins,
+                Instruction::BindEnv {
+                    binding: TARGET_TOUCH_BINDING,
+                    value: Box::new(ExecValue::Bool(true)),
+                },
+            );
+            *ins = Instruction::ForEachPlayerQuery {
+                selector: Box::new(PlayerSelector::Group(AffectedPlayers::BoundSlot(bind_to))),
+                bind_player: BindingId::LOOP_PLAYER,
+                body: Box::new(ExecutableBody::new(BodyTarget::None, vec![inner])),
+            };
+            changed = true;
+        }
+    }
+    changed
+}
+
+fn rewrite_instruction_legacy_player_direct(ins: &mut Instruction, bind_to: BindingId) -> bool {
+    match ins {
+        Instruction::ZoneOp(spec) => {
+            let mut c = false;
+            if let ObjectQuery::ZoneScan { zone, .. } = &mut spec.source {
+                c |= rewrite_query_zone_legacy_target(zone, bind_to);
+            }
+            c |= rewrite_zone_selection_legacy_target(&mut spec.selection, bind_to);
+            match &mut spec.destination {
+                spellwake_engine::toolbox::ZoneDest::Battlefield {
+                    controller: spellwake_engine::toolbox::ZoneController::Player(p),
+                    ..
+                } => {
+                    c |= rewrite_player_selector_legacy_target(p, bind_to);
+                }
+                spellwake_engine::toolbox::ZoneDest::Exile {
+                    viewer: Some(p), ..
+                } => {
+                    c |= rewrite_player_selector_legacy_target(p, bind_to);
+                }
+                _ => {}
+            }
+            if let Some(p) = &mut spec.shuffle_library {
+                c |= rewrite_player_selector_legacy_target(p, bind_to);
+            }
+            c
+        }
+        Instruction::MutateObject(spec) => {
+            let mut c = rewrite_zone_selection_legacy_target(&mut spec.selection, bind_to);
+            match &mut spec.op {
+                spellwake_engine::toolbox::ObjectMutation::Attach(
+                    spellwake_engine::toolbox::AttachOp::ToPlayer { player },
+                )
+                | spellwake_engine::toolbox::ObjectMutation::Control(
+                    spellwake_engine::toolbox::ControlOp::Gain {
+                        controller: player, ..
+                    },
+                ) => {
+                    c |= rewrite_player_selector_legacy_target(player, bind_to);
+                }
+                _ => {}
+            }
+            c
+        }
+        Instruction::DrawCards(spec) => {
+            rewrite_player_selector_legacy_target(&mut spec.players, bind_to)
+        }
+        Instruction::AdjustLife(spec) => {
+            let mut c = rewrite_player_selector_legacy_target(&mut spec.players, bind_to);
+            match &mut spec.op {
+                spellwake_engine::toolbox::LifeOp::Drain { gain_to, .. } => {
+                    c |= rewrite_player_selector_legacy_target(gain_to, bind_to);
+                }
+                spellwake_engine::toolbox::LifeOp::ExchangeTotals { other } => {
+                    c |= rewrite_player_selector_legacy_target(other, bind_to);
+                }
+                _ => {}
+            }
+            c
+        }
+        Instruction::DealDamage(spec) => match &mut spec.recipients {
+            DamageTargetQuery::Players(p) => rewrite_player_selector_legacy_target(p, bind_to),
+            DamageTargetQuery::Both { players, .. } => {
+                rewrite_player_selector_legacy_target(players, bind_to)
+            }
+            _ => false,
+        },
+        Instruction::MutatePlayer(spec) => {
+            rewrite_player_selector_legacy_target(&mut spec.players, bind_to)
+        }
+        Instruction::ApplyContinuous(spec) => {
+            let mut c = false;
+            if let Some(emblem) = &mut spec.as_emblem {
+                c |= rewrite_player_selector_legacy_target(emblem, bind_to);
+            }
+            match &mut spec.payload {
+                spellwake_engine::toolbox::ContinuousPayload::SkipTurns { player, .. }
+                | spellwake_engine::toolbox::ContinuousPayload::SkipStep { player, .. }
+                | spellwake_engine::toolbox::ContinuousPayload::PlayPermission { player, .. } => {
+                    c |= rewrite_player_selector_legacy_target(player, bind_to);
+                }
+                _ => {}
+            }
+            c
+        }
+        Instruction::PromptChoice(spec) => {
+            let mut c = rewrite_player_selector_legacy_target(&mut spec.chooser, bind_to);
+            if let spellwake_engine::toolbox::PromptDomain::Players { selector, .. } =
+                &mut spec.domain
+            {
+                c |= rewrite_player_selector_legacy_target(selector, bind_to);
+            }
+            for branch in &mut spec.option_branches {
+                c |= rewrite_instructions_legacy_player_target(&mut branch.instructions, bind_to);
+            }
+            c
+        }
+        Instruction::ForEach { body, .. } => {
+            rewrite_instructions_legacy_player_target(&mut body.instructions, bind_to)
+        }
+        Instruction::ForEachPlayerQuery { selector, body, .. } => {
+            let mut c = rewrite_player_selector_legacy_target(selector, bind_to);
+            c |= rewrite_instructions_legacy_player_target(&mut body.instructions, bind_to);
+            c
+        }
+        Instruction::RepeatLoop(spec) => {
+            rewrite_instructions_legacy_player_target(&mut spec.body.instructions, bind_to)
+        }
+        Instruction::ScheduleDelayedEventTrigger { body, .. }
+        | Instruction::ScheduleDelayedStepTrigger { body, .. }
+        | Instruction::EmitReflexiveTrigger { body }
+        | Instruction::FixedTargetClause(body) => {
+            rewrite_instructions_legacy_player_target(&mut body.instructions, bind_to)
+        }
+        _ => false,
+    }
+}
+
+fn rewrite_resolving_target_player_to_loop(p: &mut ResolvingPlayer) -> bool {
+    if *p == ResolvingPlayer::TargetPlayer {
+        *p = ResolvingPlayer::LoopPlayer;
+        true
+    } else {
+        false
+    }
+}
+
+fn filter_uses_target_player_controller(filter: &ObjectFilter) -> bool {
+    let clause_uses = |c: &spellwake_engine::program::ObjectClause| {
+        matches!(
+            c.controller,
+            ControllerFilter::TargetPlayer | ControllerFilter::TargetOpponent
+        )
+    };
+    match filter {
+        ObjectFilter::Clause(c) => clause_uses(c),
+        ObjectFilter::Either(a, b) => clause_uses(a) && clause_uses(b),
+        ObjectFilter::AnyOf { clauses, len } => {
+            let n = usize::from((*len).min(4));
+            n > 0 && clauses[..n].iter().all(clause_uses)
+        }
+    }
+}
+
+fn clear_target_player_controller(filter: &mut ObjectFilter) {
+    let clear = |c: &mut spellwake_engine::program::ObjectClause| {
+        if matches!(
+            c.controller,
+            ControllerFilter::TargetPlayer | ControllerFilter::TargetOpponent
+        ) {
+            c.controller = ControllerFilter::Any;
+        }
+    };
+    match filter {
+        ObjectFilter::Clause(c) => clear(c),
+        ObjectFilter::Either(a, b) => {
+            clear(a);
+            clear(b);
+        }
+        ObjectFilter::AnyOf { clauses, len } => {
+            let n = usize::from((*len).min(4));
+            for c in &mut clauses[..n] {
+                clear(c);
+            }
+        }
+    }
+}
+
+fn rewrite_value_expr_target_player_to_loop(expr: &mut EngineValueExpr) -> bool {
+    match expr {
+        EngineValueExpr::Count {
+            zone,
+            filter,
+            controller_scope,
+        } => {
+            let mut c = false;
+            if let Some(p) = controller_scope {
+                c |= rewrite_resolving_target_player_to_loop(p);
+            }
+            if *zone == ValueZone::Battlefield
+                && controller_scope.is_none()
+                && filter_uses_target_player_controller(filter)
+            {
+                clear_target_player_controller(filter);
+                *controller_scope = Some(ResolvingPlayer::LoopPlayer);
+                c = true;
+            }
+            match zone {
+                ValueZone::Graveyard(p)
+                | ValueZone::Hand(p)
+                | ValueZone::Library(p)
+                | ValueZone::Exile(Some(p)) => {
+                    c |= rewrite_resolving_target_player_to_loop(p);
+                }
+                _ => {}
+            }
+            c
+        }
+        EngineValueExpr::DistinctManaValuesInGraveyard(p) => {
+            rewrite_resolving_target_player_to_loop(p)
+        }
+        EngineValueExpr::ZoneAggregate {
+            zone:
+                ValueZone::Graveyard(p)
+                | ValueZone::Hand(p)
+                | ValueZone::Library(p)
+                | ValueZone::Exile(Some(p)),
+            ..
+        } => rewrite_resolving_target_player_to_loop(p),
+        EngineValueExpr::Add(a, b) | EngineValueExpr::Sub(a, b) => {
+            let x = rewrite_value_expr_target_player_to_loop(a);
+            let y = rewrite_value_expr_target_player_to_loop(b);
+            x || y
+        }
+        EngineValueExpr::Scale { expr, .. } | EngineValueExpr::DivConst { expr, .. } => {
+            rewrite_value_expr_target_player_to_loop(expr)
+        }
+        EngineValueExpr::Conditional {
+            left,
+            right,
+            then_value,
+            else_value,
+            ..
+        } => {
+            let a = rewrite_value_expr_target_player_to_loop(left);
+            let b = rewrite_value_expr_target_player_to_loop(right);
+            let c = rewrite_value_expr_target_player_to_loop(then_value);
+            let d = rewrite_value_expr_target_player_to_loop(else_value);
+            a || b || c || d
+        }
+        EngineValueExpr::PlayerStat(stat) => match stat {
+            PlayerStatExpr::PlayerIsActivePlayer(p)
+            | PlayerStatExpr::PlayerLife(p)
+            | PlayerStatExpr::PlayerHandSize(p)
+            | PlayerStatExpr::PlayerLibrarySize(p)
+            | PlayerStatExpr::PlayerGraveyardSize(p)
+            | PlayerStatExpr::LandsEnteredThisTurn(p)
+            | PlayerStatExpr::ActivatedGraveyardAbilityThisTurn(p)
+            | PlayerStatExpr::PlayerLifeLostLastTurn(p)
+            | PlayerStatExpr::ControlledDistinctCreaturePowers(p)
+            | PlayerStatExpr::PlayerCardsDrawnThisTurn(p)
+            | PlayerStatExpr::CommanderCastCount(p)
+            | PlayerStatExpr::ControlsGreatestStat { player: p, .. }
+            | PlayerStatExpr::ControlledDistinctNames { player: p, .. }
+            | PlayerStatExpr::FilteredEnteredThisTurn { player: p, .. } => {
+                rewrite_resolving_target_player_to_loop(p)
+            }
+            PlayerStatExpr::GraveyardArrivalsMatchingThisTurn {
+                controller: Some(p),
+                ..
+            } => rewrite_resolving_target_player_to_loop(p),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn rewrite_instruction_target_player_to_loop_player(ins: &mut Instruction) -> bool {
+    match ins {
+        Instruction::CreateTokens { creations } => {
+            let mut c = false;
+            for creation in creations {
+                if let TokenRecipients::Player(p) = &mut creation.recipients {
+                    c |= rewrite_resolving_target_player_to_loop(p);
+                }
+                c |= rewrite_value_expr_target_player_to_loop(&mut creation.amount);
+                if let Some(size) = &mut creation.base_size {
+                    match size {
+                        TokenSize::AtCreation(v) => {
+                            c |= rewrite_value_expr_target_player_to_loop(v);
+                        }
+                        TokenSize::AtCreationPair { power, toughness } => {
+                            c |= rewrite_value_expr_target_player_to_loop(power);
+                            c |= rewrite_value_expr_target_player_to_loop(toughness);
+                        }
+                        TokenSize::AbilitySourceCounters(_) => {}
+                    }
+                }
+            }
+            c
+        }
+        Instruction::MutateObject(spec) => {
+            if let spellwake_engine::toolbox::ObjectMutation::TokenAttach(
+                spellwake_engine::toolbox::TokenAttachOp::CreateCopy(copy),
+            ) = &mut spec.op
+            {
+                let mut c = false;
+                if let TokenRecipients::Player(p) = &mut copy.recipients {
+                    c |= rewrite_resolving_target_player_to_loop(p);
+                }
+                c |= rewrite_value_expr_target_player_to_loop(&mut copy.count);
+                c
+            } else {
+                false
+            }
+        }
+        Instruction::DealDamage(spec) => {
+            if let DamageAmountSpec::Expr(v) = &mut spec.amount {
+                rewrite_value_expr_target_player_to_loop(v)
+            } else {
+                false
+            }
+        }
+        Instruction::DrawCards(spec) => rewrite_value_expr_target_player_to_loop(&mut spec.amount),
+        Instruction::AdjustLife(spec) => match &mut spec.op {
+            spellwake_engine::toolbox::LifeOp::Gain(v)
+            | spellwake_engine::toolbox::LifeOp::Lose(v)
+            | spellwake_engine::toolbox::LifeOp::Set(v)
+            | spellwake_engine::toolbox::LifeOp::Pay(v)
+            | spellwake_engine::toolbox::LifeOp::Drain { amount: v, .. } => {
+                rewrite_value_expr_target_player_to_loop(v)
+            }
+            _ => false,
+        },
+        Instruction::ApplyContinuous(spec) => match &mut spec.payload {
+            spellwake_engine::toolbox::ContinuousPayload::DynamicBoost {
+                power, toughness, ..
+            } => {
+                let a = rewrite_value_expr_target_player_to_loop(power);
+                let b = rewrite_value_expr_target_player_to_loop(toughness);
+                a || b
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn rewrite_instructions_legacy_object_target(
+    instructions: &mut [Instruction],
+    bind_to: BindingId,
+) -> bool {
+    let mut changed = false;
+    for ins in instructions {
+        changed |= rewrite_instruction_legacy_object_target(ins, bind_to);
+    }
+    changed
+}
+
+fn rewrite_instruction_legacy_object_target(ins: &mut Instruction, bind_to: BindingId) -> bool {
+    match ins {
+        Instruction::ZoneOp(spec) => {
+            let mut c = rewrite_object_query_legacy_object_target(&mut spec.source, bind_to);
+            if let spellwake_engine::toolbox::ZoneDest::Battlefield {
+                attach_to: Some(q), ..
+            } = &mut spec.destination
+            {
+                c |= rewrite_object_query_legacy_object_target(q, bind_to);
+            }
+            c
+        }
+        Instruction::MutateObject(spec) => {
+            let mut c = rewrite_object_query_legacy_object_target(&mut spec.source, bind_to);
+            match &mut spec.op {
+                spellwake_engine::toolbox::ObjectMutation::Attach(
+                    spellwake_engine::toolbox::AttachOp::ToObject { host, .. },
+                ) => {
+                    c |= rewrite_object_query_legacy_object_target(host, bind_to);
+                }
+                spellwake_engine::toolbox::ObjectMutation::Control(
+                    spellwake_engine::toolbox::ControlOp::Exchange { other },
+                ) => {
+                    c |= rewrite_object_query_legacy_object_target(other, bind_to);
+                }
+                spellwake_engine::toolbox::ObjectMutation::Counters(
+                    spellwake_engine::toolbox::CounterOp::Move { to, .. },
+                ) => {
+                    c |= rewrite_object_query_legacy_object_target(to, bind_to);
+                }
+                _ => {}
+            }
+            c
+        }
+        Instruction::AdjustLife(spec) => {
+            if let spellwake_engine::toolbox::LifeOp::ExchangeWithStat { object, .. } = &mut spec.op
+            {
+                rewrite_object_query_legacy_object_target(object, bind_to)
+            } else {
+                false
+            }
+        }
+        Instruction::DealDamage(spec) => {
+            let mut c = rewrite_damage_target_legacy_object_target(&mut spec.recipients, bind_to);
+            if let spellwake_engine::toolbox::DamageSourceQuery::Objects(q) = &mut spec.source {
+                c |= rewrite_object_query_legacy_object_target(q, bind_to);
+            }
+            c
+        }
+        Instruction::ApplyContinuous(spec) => {
+            let mut c = false;
+            if let Some(sel) = &mut spec.selector {
+                c |= rewrite_object_query_legacy_object_target(sel, bind_to);
+            }
+            if let spellwake_engine::toolbox::ContinuousPayload::BecomeCopy { donor, .. } =
+                &mut spec.payload
+            {
+                c |= rewrite_object_query_legacy_object_target(donor.as_mut(), bind_to);
+            }
+            c
+        }
+        Instruction::PromptChoice(spec) => {
+            let mut c = match &mut spec.domain {
+                spellwake_engine::toolbox::PromptDomain::Objects { query, .. }
+                | spellwake_engine::toolbox::PromptDomain::Partition { query, .. } => {
+                    rewrite_object_query_legacy_object_target(query, bind_to)
+                }
+                spellwake_engine::toolbox::PromptDomain::ManaPayment {
+                    from_object: Some(q),
+                    ..
+                } => rewrite_object_query_legacy_object_target(q, bind_to),
+                _ => false,
+            };
+            for branch in &mut spec.option_branches {
+                c |= rewrite_instructions_legacy_object_target(&mut branch.instructions, bind_to);
+            }
+            c
+        }
+        Instruction::ForEach { query, body, .. } => {
+            let mut c = rewrite_object_query_legacy_object_target(query, bind_to);
+            c |= rewrite_instructions_legacy_object_target(&mut body.instructions, bind_to);
+            c
+        }
+        Instruction::ForEachPlayerQuery { body, .. } => {
+            rewrite_instructions_legacy_object_target(&mut body.instructions, bind_to)
+        }
+        Instruction::SetObjectTag { query, .. } => {
+            rewrite_object_query_legacy_object_target(query, bind_to)
+        }
+        Instruction::StackOp(spec) => {
+            if matches!(spec.target, StackTargetSelector::Targeted) {
+                spec.target = StackTargetSelector::Bound(bind_to);
+                true
+            } else {
+                false
+            }
+        }
+        Instruction::RepeatLoop(spec) => {
+            rewrite_instructions_legacy_object_target(&mut spec.body.instructions, bind_to)
+        }
+        Instruction::ScheduleDelayedEventTrigger { body, .. }
+        | Instruction::ScheduleDelayedStepTrigger { body, .. }
+        | Instruction::EmitReflexiveTrigger { body }
+        | Instruction::FixedTargetClause(body) => {
+            rewrite_instructions_legacy_object_target(&mut body.instructions, bind_to)
+        }
+        _ => false,
+    }
+}
+
+fn rewrite_object_query_legacy_object_target(query: &mut ObjectQuery, bind_to: BindingId) -> bool {
+    match query {
+        ObjectQuery::Targets => {
+            *query = ObjectQuery::Bound(bind_to);
+            true
+        }
+        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
+            rewrite_object_query_legacy_object_target(source, bind_to)
+        }
+        ObjectQuery::Union(qs) => {
+            let mut c = false;
+            for q in qs {
+                c |= rewrite_object_query_legacy_object_target(q, bind_to);
+            }
+            c
+        }
+        ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
+            let x = rewrite_object_query_legacy_object_target(a, bind_to);
+            let y = rewrite_object_query_legacy_object_target(b, bind_to);
+            x || y
+        }
+        _ => false,
+    }
+}
+
+fn rewrite_damage_target_legacy_object_target(
     recipients: &mut DamageTargetQuery,
     bind_to: BindingId,
 ) -> bool {
@@ -1063,18 +1621,302 @@ fn rewrite_damage_target_legacy_target(
             *recipients = DamageTargetQuery::BoundTargets(bind_to);
             true
         }
-        DamageTargetQuery::Objects(q) => rewrite_object_query_legacy_target(q, bind_to),
-        DamageTargetQuery::Players(p) => rewrite_player_selector_legacy_target(p, bind_to),
-        DamageTargetQuery::Both { objects, players } => {
-            let a = rewrite_object_query_legacy_target(objects, bind_to);
-            let b = rewrite_player_selector_legacy_target(players, bind_to);
-            a || b
+        DamageTargetQuery::Objects(q) | DamageTargetQuery::Both { objects: q, .. } => {
+            rewrite_object_query_legacy_object_target(q, bind_to)
         }
         DamageTargetQuery::Fight { first, second } => {
-            let a = rewrite_object_query_legacy_target(first, bind_to);
-            let b = rewrite_object_query_legacy_target(second, bind_to);
+            let a = rewrite_object_query_legacy_object_target(first, bind_to);
+            let b = rewrite_object_query_legacy_object_target(second, bind_to);
             a || b
         }
         _ => false,
+    }
+}
+
+fn rewrite_instructions_legacy_targets_to_union(
+    instructions: &mut [Instruction],
+    bindings: &[BindingId],
+) -> bool {
+    let mut changed = false;
+    for ins in instructions {
+        match ins {
+            Instruction::ZoneOp(spec) => {
+                changed |= rewrite_object_query_targets_to_union(&mut spec.source, bindings);
+            }
+            Instruction::MutateObject(spec) => {
+                changed |= rewrite_object_query_targets_to_union(&mut spec.source, bindings);
+            }
+            Instruction::ForEach { query, body, .. } => {
+                changed |= rewrite_object_query_targets_to_union(query, bindings);
+                changed |=
+                    rewrite_instructions_legacy_targets_to_union(&mut body.instructions, bindings);
+            }
+            Instruction::PromptChoice(spec) => {
+                if let spellwake_engine::toolbox::PromptDomain::Objects { query, .. }
+                | spellwake_engine::toolbox::PromptDomain::Partition { query, .. } =
+                    &mut spec.domain
+                {
+                    changed |= rewrite_object_query_targets_to_union(query, bindings);
+                }
+                for branch in &mut spec.option_branches {
+                    changed |= rewrite_instructions_legacy_targets_to_union(
+                        &mut branch.instructions,
+                        bindings,
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    changed
+}
+
+fn rewrite_object_query_targets_to_union(query: &mut ObjectQuery, bindings: &[BindingId]) -> bool {
+    match query {
+        ObjectQuery::Targets => {
+            *query = ObjectQuery::Union(bindings.iter().copied().map(ObjectQuery::Bound).collect());
+            true
+        }
+        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
+            rewrite_object_query_targets_to_union(source, bindings)
+        }
+        ObjectQuery::Union(qs) => {
+            let mut c = false;
+            for q in qs {
+                c |= rewrite_object_query_targets_to_union(q, bindings);
+            }
+            c
+        }
+        ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
+            let x = rewrite_object_query_targets_to_union(a, bindings);
+            let y = rewrite_object_query_targets_to_union(b, bindings);
+            x || y
+        }
+        _ => false,
+    }
+}
+
+fn collect_referenced_slot_bindings(instructions: &[Instruction]) -> BTreeSet<BindingId> {
+    let mut out = BTreeSet::new();
+    for ins in instructions {
+        collect_ins_bindings(ins, &mut out);
+    }
+    out
+}
+
+fn collect_obj_query_bindings(query: &ObjectQuery, out: &mut BTreeSet<BindingId>) {
+    match query {
+        ObjectQuery::Bound(id) | ObjectQuery::BoundFiltered { binding: id, .. } => {
+            out.insert(*id);
+        }
+        ObjectQuery::ZoneScan {
+            zone:
+                QueryZone::BattlefieldControlledBy(p)
+                | QueryZone::Hand(p)
+                | QueryZone::Library(p)
+                | QueryZone::Graveyard(p)
+                | QueryZone::ExileOwnedBy(p)
+                | QueryZone::OutsideTheGame(p),
+            ..
+        } => collect_player_sel_bindings(p, out),
+        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
+            collect_obj_query_bindings(source, out);
+        }
+        ObjectQuery::Union(qs) => {
+            for q in qs {
+                collect_obj_query_bindings(q, out);
+            }
+        }
+        ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
+            collect_obj_query_bindings(a, out);
+            collect_obj_query_bindings(b, out);
+        }
+        _ => {}
+    }
+}
+
+fn collect_player_sel_bindings(sel: &PlayerSelector, out: &mut BTreeSet<BindingId>) {
+    match sel {
+        PlayerSelector::Bound(id) | PlayerSelector::Group(AffectedPlayers::BoundSlot(id)) => {
+            out.insert(*id);
+        }
+        PlayerSelector::OwnersOf(q) | PlayerSelector::ControllersOf(q) => {
+            collect_obj_query_bindings(q, out);
+        }
+        PlayerSelector::Filtered { base, .. } => collect_player_sel_bindings(base, out),
+        _ => {}
+    }
+}
+
+fn collect_ins_bindings(ins: &Instruction, out: &mut BTreeSet<BindingId>) {
+    match ins {
+        Instruction::ZoneOp(spec) => {
+            collect_obj_query_bindings(&spec.source, out);
+            if let spellwake_engine::toolbox::ZoneSelection::Random { chooser, .. }
+            | spellwake_engine::toolbox::ZoneSelection::Prompt { chooser, .. } = &spec.selection
+            {
+                collect_player_sel_bindings(chooser, out);
+            }
+            match &spec.destination {
+                spellwake_engine::toolbox::ZoneDest::Battlefield {
+                    controller,
+                    attach_to,
+                    ..
+                } => {
+                    if let spellwake_engine::toolbox::ZoneController::Player(p) = controller {
+                        collect_player_sel_bindings(p, out);
+                    }
+                    if let Some(q) = attach_to {
+                        collect_obj_query_bindings(q, out);
+                    }
+                }
+                spellwake_engine::toolbox::ZoneDest::Exile {
+                    viewer: Some(p), ..
+                } => collect_player_sel_bindings(p, out),
+                _ => {}
+            }
+            if let Some(p) = &spec.shuffle_library {
+                collect_player_sel_bindings(p, out);
+            }
+        }
+        Instruction::MutateObject(spec) => {
+            collect_obj_query_bindings(&spec.source, out);
+            if let spellwake_engine::toolbox::ZoneSelection::Random { chooser, .. }
+            | spellwake_engine::toolbox::ZoneSelection::Prompt { chooser, .. } = &spec.selection
+            {
+                collect_player_sel_bindings(chooser, out);
+            }
+            match &spec.op {
+                spellwake_engine::toolbox::ObjectMutation::Attach(
+                    spellwake_engine::toolbox::AttachOp::ToObject { host, .. },
+                ) => collect_obj_query_bindings(host, out),
+                spellwake_engine::toolbox::ObjectMutation::Attach(
+                    spellwake_engine::toolbox::AttachOp::ToPlayer { player },
+                )
+                | spellwake_engine::toolbox::ObjectMutation::Control(
+                    spellwake_engine::toolbox::ControlOp::Gain {
+                        controller: player, ..
+                    },
+                ) => collect_player_sel_bindings(player, out),
+                spellwake_engine::toolbox::ObjectMutation::Control(
+                    spellwake_engine::toolbox::ControlOp::Exchange { other },
+                ) => collect_obj_query_bindings(other, out),
+                spellwake_engine::toolbox::ObjectMutation::Counters(
+                    spellwake_engine::toolbox::CounterOp::Move { to, .. },
+                ) => collect_obj_query_bindings(to, out),
+                _ => {}
+            }
+        }
+        Instruction::DrawCards(spec) => collect_player_sel_bindings(&spec.players, out),
+        Instruction::AdjustLife(spec) => {
+            collect_player_sel_bindings(&spec.players, out);
+            match &spec.op {
+                spellwake_engine::toolbox::LifeOp::Drain { gain_to, .. } => {
+                    collect_player_sel_bindings(gain_to, out);
+                }
+                spellwake_engine::toolbox::LifeOp::ExchangeTotals { other } => {
+                    collect_player_sel_bindings(other, out);
+                }
+                spellwake_engine::toolbox::LifeOp::ExchangeWithStat { object, .. } => {
+                    collect_obj_query_bindings(object, out);
+                }
+                _ => {}
+            }
+        }
+        Instruction::DealDamage(spec) => {
+            if let spellwake_engine::toolbox::DamageSourceQuery::Objects(q) = &spec.source {
+                collect_obj_query_bindings(q, out);
+            }
+            match &spec.recipients {
+                DamageTargetQuery::BoundTargets(id) => {
+                    out.insert(*id);
+                }
+                DamageTargetQuery::Objects(q) => collect_obj_query_bindings(q, out),
+                DamageTargetQuery::Players(p) => collect_player_sel_bindings(p, out),
+                DamageTargetQuery::Both { objects, players } => {
+                    collect_obj_query_bindings(objects, out);
+                    collect_player_sel_bindings(players, out);
+                }
+                DamageTargetQuery::Fight { first, second } => {
+                    collect_obj_query_bindings(first, out);
+                    collect_obj_query_bindings(second, out);
+                }
+                _ => {}
+            }
+        }
+        Instruction::MutatePlayer(spec) => collect_player_sel_bindings(&spec.players, out),
+        Instruction::ApplyContinuous(spec) => {
+            if let Some(q) = &spec.selector {
+                collect_obj_query_bindings(q, out);
+            }
+            if let Some(p) = &spec.as_emblem {
+                collect_player_sel_bindings(p, out);
+            }
+            match &spec.payload {
+                spellwake_engine::toolbox::ContinuousPayload::BecomeCopy { donor, .. } => {
+                    collect_obj_query_bindings(donor.as_ref(), out);
+                }
+                spellwake_engine::toolbox::ContinuousPayload::SkipTurns { player, .. }
+                | spellwake_engine::toolbox::ContinuousPayload::SkipStep { player, .. }
+                | spellwake_engine::toolbox::ContinuousPayload::PlayPermission { player, .. } => {
+                    collect_player_sel_bindings(player, out);
+                }
+                _ => {}
+            }
+        }
+        Instruction::PromptChoice(spec) => {
+            collect_player_sel_bindings(&spec.chooser, out);
+            match &spec.domain {
+                spellwake_engine::toolbox::PromptDomain::Objects { query, .. }
+                | spellwake_engine::toolbox::PromptDomain::Partition { query, .. } => {
+                    collect_obj_query_bindings(query, out);
+                }
+                spellwake_engine::toolbox::PromptDomain::Players { selector, .. } => {
+                    collect_player_sel_bindings(selector, out);
+                }
+                spellwake_engine::toolbox::PromptDomain::ManaPayment {
+                    from_object: Some(q),
+                    ..
+                } => collect_obj_query_bindings(q, out),
+                _ => {}
+            }
+            for branch in &spec.option_branches {
+                for b_ins in &branch.instructions {
+                    collect_ins_bindings(b_ins, out);
+                }
+            }
+        }
+        Instruction::ForEach { query, body, .. } => {
+            collect_obj_query_bindings(query, out);
+            for b_ins in &body.instructions {
+                collect_ins_bindings(b_ins, out);
+            }
+        }
+        Instruction::ForEachPlayerQuery { selector, body, .. } => {
+            collect_player_sel_bindings(selector, out);
+            for b_ins in &body.instructions {
+                collect_ins_bindings(b_ins, out);
+            }
+        }
+        Instruction::SetObjectTag { query, .. } => collect_obj_query_bindings(query, out),
+        Instruction::StackOp(spec) => {
+            if let StackTargetSelector::Bound(id) = spec.target {
+                out.insert(id);
+            }
+        }
+        Instruction::RepeatLoop(spec) => {
+            for b_ins in &spec.body.instructions {
+                collect_ins_bindings(b_ins, out);
+            }
+        }
+        Instruction::ScheduleDelayedEventTrigger { body, .. }
+        | Instruction::ScheduleDelayedStepTrigger { body, .. }
+        | Instruction::EmitReflexiveTrigger { body }
+        | Instruction::FixedTargetClause(body) => {
+            for b_ins in &body.instructions {
+                collect_ins_bindings(b_ins, out);
+            }
+        }
+        _ => {}
     }
 }
