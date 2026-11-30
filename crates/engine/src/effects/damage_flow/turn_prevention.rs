@@ -53,7 +53,8 @@ impl EffectWindow {
                 | ObjectZone::Library(_)
                 | ObjectZone::Graveyard(_)
                 | ObjectZone::Exile
-                | ObjectZone::Stack => false,
+                | ObjectZone::Stack
+                | ObjectZone::OutsideTheGame(_) => false,
             };
             if public_zone && matches_object(card.id()) {
                 sources.insert(DamageSourceId::Object(card.id()));

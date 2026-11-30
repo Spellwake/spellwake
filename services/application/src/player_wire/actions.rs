@@ -13,12 +13,13 @@ pub(super) fn list<T>(xs: &[T]) -> bool {
 pub(super) fn positive(n: &RulesCount) -> bool {
     n.as_rules_integer().is_positive()
 }
-/// Ordered choice of the first or second side of one printed hybrid mana symbol.
+/// Ordered choice of the first, second, or third (Phyrexian life) side of one printed hybrid mana symbol.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PlayerHybridSide {
     First,
     Second,
+    Third,
 }
 
 /// Face proposed for a cast from hand, graveyard, or an offered spell permission.
@@ -861,6 +862,8 @@ pub enum PlayerChoice {
         #[serde(default, deserialize_with = "crate::provider_json::objects")]
         permanent_targets: Vec<PlayerTarget>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        slot_targets: Vec<Vec<PlayerTarget>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         target_division: Vec<u16>,
         #[serde(default)]
         chosen_x: Option<RulesCount>,
@@ -972,8 +975,12 @@ pub enum PlayerChoice {
         reply: PlayerPromptReply,
     },
     TargetList {
-        #[serde(deserialize_with = "crate::provider_json::objects")]
+        #[serde(default, deserialize_with = "crate::provider_json::objects")]
         targets: Vec<PlayerTarget>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        slot_targets: Vec<Vec<PlayerTarget>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        target_division: Vec<u16>,
     },
     Target {
         #[serde(deserialize_with = "crate::provider_json::object")]
@@ -1248,6 +1255,7 @@ impl PlayerChoice {
                 modes,
                 permanent_targets,
                 fixed_targets,
+                slot_targets,
                 ..
             } => {
                 list(hybrid_choices)
@@ -1256,6 +1264,10 @@ impl PlayerChoice {
                     && list(permanent_targets)
                     && permanent_targets.iter().all(PlayerTarget::valid)
                     && unique(permanent_targets.iter())
+                    && list(slot_targets)
+                    && slot_targets.iter().all(|slot| {
+                        list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter())
+                    })
                     && valid_cast_payment(target, payment, resources, additional)
                     && list(modes)
                     && modes.iter().all(PlayerCastMode::valid)
@@ -1299,8 +1311,18 @@ impl PlayerChoice {
                     && unique(modes.iter().map(|mode| mode.mode))
                     && modes.iter().all(PlayerCastMode::valid)
             }
-            Self::TargetList { targets } => {
-                list(targets) && unique(targets.iter()) && targets.iter().all(PlayerTarget::valid)
+            Self::TargetList {
+                targets,
+                slot_targets,
+                ..
+            } => {
+                list(targets)
+                    && unique(targets.iter())
+                    && targets.iter().all(PlayerTarget::valid)
+                    && list(slot_targets)
+                    && slot_targets.iter().all(|slot| {
+                        list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter())
+                    })
             }
             Self::Target { target } => target.valid(),
             Self::Objects { objects } | Self::Ordering { ordered: objects } => {
@@ -1544,6 +1566,8 @@ pub enum PlayerAction {
         ability: u16,
         #[serde(deserialize_with = "crate::provider_json::optional_object")]
         payment: Option<PlayerPayment>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        selected_objects: Vec<PlayerHandle>,
     },
     CastWithResources {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1564,6 +1588,8 @@ pub enum PlayerAction {
             deserialize_with = "crate::provider_json::objects"
         )]
         permanent_targets: Vec<PlayerTarget>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        slot_targets: Vec<Vec<PlayerTarget>>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         target_division: Vec<u16>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1665,8 +1691,10 @@ pub enum PlayerAction {
     ActivatePermanentTargets {
         source: PlayerHandle,
         ability: PlayerHandle,
-        #[serde(deserialize_with = "crate::provider_json::objects")]
+        #[serde(default, deserialize_with = "crate::provider_json::objects")]
         targets: Vec<PlayerTarget>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        slot_targets: Vec<Vec<PlayerTarget>>,
         #[serde(deserialize_with = "crate::provider_json::optional_object")]
         payment: Option<PlayerPayment>,
     },
@@ -1826,6 +1854,7 @@ impl PlayerAction {
                 hybrid_choices,
                 fixed_targets,
                 permanent_targets,
+                slot_targets,
                 modes,
                 target,
                 payment,
@@ -1838,6 +1867,10 @@ impl PlayerAction {
                     && fixed_targets.iter().all(PlayerTarget::valid)
                     && list(permanent_targets)
                     && permanent_targets.iter().all(PlayerTarget::valid)
+                    && list(slot_targets)
+                    && slot_targets.iter().all(|slot| {
+                        list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter())
+                    })
                     && valid_cast_payment(target, payment, resources, additional)
                     && list(modes)
                     && modes.iter().all(PlayerCastMode::valid)
@@ -1845,7 +1878,6 @@ impl PlayerAction {
             Self::Foretell { payment, .. }
             | Self::Suspend { payment, .. }
             | Self::CastFaceDown { payment, .. }
-            | Self::TurnFaceUp { payment, .. }
             | Self::Plot { payment, .. }
             | Self::CastUntargeted { payment, .. }
             | Self::Ninjutsu { payment, .. }
@@ -1853,14 +1885,26 @@ impl PlayerAction {
             | Self::ActivateUntargetedX { payment, .. }
             | Self::ActivateUntargetedAbility { payment, .. }
             | Self::Transmute { payment, .. } => payment.as_ref().is_none_or(PlayerPayment::valid),
+            Self::TurnFaceUp {
+                payment,
+                selected_objects,
+                ..
+            } => payment.as_ref().is_none_or(PlayerPayment::valid) && list(selected_objects),
             Self::ActivateEmblem { payment, .. } => {
                 payment.as_ref().is_none_or(PlayerPayment::valid)
             }
             Self::ActivatePermanentTargets {
-                targets, payment, ..
+                targets,
+                slot_targets,
+                payment,
+                ..
             } => {
                 list(targets)
                     && targets.iter().all(PlayerTarget::valid)
+                    && list(slot_targets)
+                    && slot_targets.iter().all(|slot| {
+                        list(slot) && slot.iter().all(PlayerTarget::valid) && unique(slot.iter())
+                    })
                     && payment.as_ref().is_none_or(PlayerPayment::valid)
             }
             Self::ActivateModalAbility { modes, payment, .. } => {

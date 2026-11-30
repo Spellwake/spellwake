@@ -7,8 +7,8 @@ use crate::ast::{CardTypeMask, ColorMask, CompareOp, ControllerRelation, StatKin
 use crate::v2::cost::parse_cost_list;
 use crate::v2::filter::{parse_object_filter, parse_subject_ref};
 use crate::v2::ir::{
-    AnaphoraRef, FilterPredicate, KeywordKind, KeywordParam, KeywordSpec, ObjectFilter,
-    SharedProperty, StatBound, SubjectRef, ValueExpr,
+    AnaphoraRef, CraftMaterialSpec, FilterPredicate, KeywordKind, KeywordParam, KeywordSpec,
+    ObjectFilter, SharedProperty, StatBound, SubjectRef, ValueExpr,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
@@ -502,6 +502,34 @@ fn parse_keyword_spec_inner(
         }
         ts.restore(lw_cp);
     }
+    // Capture `<subtype/card-type> offering` losslessly into `KeywordParam::Filter`.
+    {
+        let off_cp = ts.checkpoint();
+        if let Some(w) = ts.peek_word() {
+            let low = w.to_ascii_lowercase();
+            let flt_opt = if let Some(ct) = lookup_card_type(&low) {
+                Some(ObjectFilter {
+                    all_types: ct,
+                    ..Default::default()
+                })
+            } else {
+                ts.vocab.lookup_subtype(&low).map(|sub| ObjectFilter {
+                    subtypes: vec![sub.to_string()],
+                    ..Default::default()
+                })
+            };
+            if let Some(flt) = flt_opt {
+                ts.next_word();
+                if ts.eat_word("offering") {
+                    return Ok(KeywordSpec {
+                        kind: KeywordKind::Offering,
+                        param: Some(KeywordParam::Filter(Box::new(flt))),
+                    });
+                }
+            }
+        }
+        ts.restore(off_cp);
+    }
     let kind = parse_keyword_kind(ts)?;
     let param = match kind {
         KeywordKind::Equip => {
@@ -735,14 +763,21 @@ fn parse_keyword_spec_inner(
             }
         }
         KeywordKind::Craft => {
-            // `Craft with [one or more | two | four or more] [<filter>, ...] {cost}`
+            // `Craft with [one or more | two | four or more | six] [<filter>, ...] {cost}`
             if ts.eat_word("with") {
-                let count_cp = ts.checkpoint();
-                if ts.next_number(false).is_some() {
-                    let _ = ts.eat_phrase(&["or", "more"]);
-                } else {
-                    ts.restore(count_cp);
-                }
+                let parse_craft_count = |ts: &mut TokenStream<'_>| -> (u8, Option<u8>) {
+                    let count_cp = ts.checkpoint();
+                    if let Some(n) = ts.next_number(false)
+                        && let Ok(n_u8) = u8::try_from(n.max(1))
+                    {
+                        let or_more = ts.eat_phrase(&["or", "more"]);
+                        (n_u8, (!or_more).then_some(n_u8))
+                    } else {
+                        ts.restore(count_cp);
+                        (1u8, Some(1u8))
+                    }
+                };
+                let (min_count, max_count) = parse_craft_count(ts);
                 let first_flt = if ts.eat_phrase(&["that", "share", "a", "card", "type"]) {
                     ObjectFilter {
                         predicates: vec![FilterPredicate::SharesPropertyWith {
@@ -755,30 +790,34 @@ fn parse_keyword_spec_inner(
                 } else {
                     opt(ts, parse_object_filter).unwrap_or_default()
                 };
-                let mut flts = vec![first_flt];
+                let mut materials = vec![CraftMaterialSpec {
+                    min_count,
+                    max_count,
+                    filter: first_flt,
+                }];
                 loop {
                     let ccp = ts.checkpoint();
                     let had_comma = ts.eat_comma();
                     let had_and = ts.eat_word("and");
-                    if (had_comma || had_and)
-                        && let Ok(next_flt) = try_parse(ts, parse_object_filter)
-                    {
-                        flts.push(next_flt);
-                        continue;
+                    if had_comma || had_and {
+                        let (next_min, next_max) = parse_craft_count(ts);
+                        if let Ok(next_flt) = try_parse(ts, parse_object_filter) {
+                            materials.push(CraftMaterialSpec {
+                                min_count: next_min,
+                                max_count: next_max,
+                                filter: next_flt,
+                            });
+                            continue;
+                        }
                     }
                     ts.restore(ccp);
                     break;
                 }
                 let costs = opt(ts, parse_cost_list).unwrap_or_default();
-                let flt = if flts.len() == 1 {
-                    flts.remove(0)
-                } else {
-                    ObjectFilter {
-                        predicates: vec![FilterPredicate::AnyOf(flts)],
-                        ..Default::default()
-                    }
-                };
-                Some(KeywordParam::FilterAndCost(Box::new(flt), costs))
+                Some(KeywordParam::Craft {
+                    cost: costs,
+                    materials,
+                })
             } else {
                 None
             }

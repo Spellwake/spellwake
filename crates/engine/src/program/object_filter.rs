@@ -29,6 +29,7 @@ impl CardTypeMask {
     pub const KINDRED: Self = Self(1 << 6);
     pub const INSTANT: Self = Self(1 << 7);
     pub const SORCERY: Self = Self(1 << 8);
+    pub const STICKERS: Self = Self(1 << 9);
     /// Every permanent card type (artifact, battle, creature, enchantment, land, planeswalker).
     pub const PERMANENT: Self = Self(
         Self::BATTLE.0
@@ -52,6 +53,7 @@ impl CardTypeMask {
             CardType::Kindred => Self::KINDRED,
             CardType::Instant => Self::INSTANT,
             CardType::Sorcery => Self::SORCERY,
+            CardType::Stickers => Self::STICKERS,
         }
     }
 
@@ -1550,6 +1552,12 @@ impl ObjectClause {
     }
 
     #[must_use]
+    pub const fn with_spell_subtype(mut self, kind: super::SpellSubtype) -> Self {
+        self.subtypes = SubtypeFilter::Spell(kind);
+        self
+    }
+
+    #[must_use]
     pub const fn aura(mut self) -> Self {
         self.subtypes = SubtypeFilter::Aura;
         self
@@ -2448,6 +2456,11 @@ impl ObjectFilter {
     #[must_use]
     pub const fn with_planeswalker_subtype(self, kind: super::PlaneswalkerSubtype) -> Self {
         map_const_clauses!(self, with_planeswalker_subtype, kind)
+    }
+
+    #[must_use]
+    pub const fn with_spell_subtype(self, kind: super::SpellSubtype) -> Self {
+        map_const_clauses!(self, with_spell_subtype, kind)
     }
 
     #[must_use]

@@ -1310,7 +1310,7 @@ impl EffectWindow {
             | Instruction::UpdateStateTrack { .. }
             | Instruction::SideDeckOp(_)
             | Instruction::ScheduleDelayedEventTrigger { .. }
-            | Instruction::RepeatLoop { .. } => Ok(true),
+            | Instruction::RepeatLoop(_) => Ok(true),
             Instruction::ApplyContinuous(spec) => match &spec.payload {
                 crate::toolbox::ContinuousPayload::DamageMultiplier { .. } => {
                     let entry = self
@@ -1990,7 +1990,7 @@ impl EffectWindow {
             | Instruction::SideDeckOp(_)
             | Instruction::StackOp(_)
             | Instruction::ScheduleDelayedEventTrigger { .. }
-            | Instruction::RepeatLoop { .. }
+            | Instruction::RepeatLoop(_)
             | Instruction::CreateTokens { .. }
             | Instruction::FixedTargetClause(_)
             | Instruction::ScheduleDelayedStepTrigger { .. }
@@ -2271,6 +2271,7 @@ impl EffectWindow {
                                     parent: frame.entry,
                                     kind: offer.ability,
                                     mana_abilities: &mana_abilities,
+                                    immediate_override: None,
                                 }),
                             )?
                             .into_parts();

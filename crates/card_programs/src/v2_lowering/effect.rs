@@ -27,8 +27,9 @@ use spellwake_engine::{
         CreatureTypeSlot, DamageAmountSpec, DamageRecipientsRef, EffectManaYield, EffectSubject,
         EventValueKind, ExecutableBody, Instruction, LookTopKeepDest, LookTopRestDest,
         MatchObjectRef, ObjectClause, ObjectFilter as EngineObjectFilter, ObjectStatKind,
-        PlayerRelation, PlayerStatExpr, ResolutionCondition, ResolvingPlayer, SearchDestination,
-        StatAggregate, TargetZone, TemporaryRuleKind, ValueExpr as EngineValueExpr, ValueObjectRef,
+        PlayerRelation, PlayerStatExpr, RepeatLoopSpec, ResolutionCondition, ResolvingPlayer,
+        SearchDestination, StatAggregate, TargetZone, TemporaryRuleKind,
+        ValueExpr as EngineValueExpr, ValueObjectRef,
     },
     token::TokenRecipients,
     toolbox::{
@@ -134,16 +135,6 @@ pub(crate) fn lower_effects_into(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
-    if current_repeat_continue_slot().is_none()
-        && !acc.target_set
-        && !ctx.in_loop_player
-        && ctx.in_loop_object.is_none()
-        && try_lower_repeat_process_loop(effects, acc, ctx)?
-    {
-        normalize_body_target_bounds(acc);
-        return Ok(());
-    }
-
     // Triggered ordered any-target damage (e.g. Drakuseth, Maw of Flames: "4 damage to any
     // target and 3 damage to each of up to two other targets").
     if ctx.in_trigger
@@ -194,6 +185,18 @@ pub(crate) fn lower_effects_into(
     let mut last_life_lost_slot: Option<BindingId> = None;
     let mut last_energy_paid_slot: Option<BindingId> = None;
     while i < effects.len() {
+        if i == process_start
+            && current_repeat_continue_slot().is_none()
+            && !ctx.in_loop_player
+            && ctx.in_loop_object.is_none()
+            && let Some(next_i) =
+                try_lower_repeat_process_segment(effects, process_start, acc, ctx)?
+        {
+            i = next_i;
+            process_start = next_i;
+            continue;
+        }
+
         // 0a0. Consume `PriorActionCount(DealtDamageThisWay | EnergyPaidThisWay | ThatMany)` from a
         //      preceding `"you may pay any amount of {E}"` prompt (e.g. Harnessed Lightning).
         if let Some(slot) = last_energy_paid_slot
@@ -309,10 +312,9 @@ pub(crate) fn lower_effects_into(
                         "v2:player-action-repeat-process-once",
                     ));
                 }
-                acc.push(Instruction::RepeatLoop {
-                    count: count_val,
-                    body: Box::new(sub_body),
-                });
+                acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                    count_val, sub_body,
+                ))));
                 process_start = i + 1;
                 i += 1;
                 continue;
@@ -1679,7 +1681,7 @@ fn lower_step_with_target_dispatch(
                 if let Some(Instruction::FixedTargetClause(last_body)) = acc.instructions.last_mut()
                 {
                     let mut clause_acc = BodyAcc::new();
-                    clause_acc.target = last_body.target;
+                    clause_acc.target = last_body.target.clone();
                     clause_acc.target_set = true;
                     clause_acc.up_to_one = last_body.is_up_to_one_target();
                     if !clause_acc.up_to_one
@@ -2185,7 +2187,7 @@ fn try_fuse_clear_counters_then_deal_damage(
                 | v2::AnaphoraRef::ThatObject
                 | v2::AnaphoraRef::SameTarget,
             ) => {
-                if acc.target_set && atoms::target_is_object_like(acc.target) {
+                if acc.target_set && atoms::target_is_object_like(&acc.target) {
                     Some(CounterSubjectRef::TargetObject)
                 } else if ctx.in_trigger {
                     Some(CounterSubjectRef::TriggerSubject)
@@ -3060,8 +3062,10 @@ fn instructions_emit_retargetable_stack_copy(instructions: &[Instruction]) -> bo
                 ..
             }
         ),
-        Instruction::RepeatLoop { body, .. }
-        | Instruction::ForEach { body, .. }
+        Instruction::RepeatLoop(spec) => {
+            instructions_emit_retargetable_stack_copy(&spec.body.instructions)
+        }
+        Instruction::ForEach { body, .. }
         | Instruction::ForEachPlayerQuery { body, .. }
         | Instruction::ScheduleDelayedEventTrigger { body, .. }
         | Instruction::ScheduleDelayedStepTrigger { body, .. }
@@ -3523,9 +3527,9 @@ fn wrap_add_mana_retained_until_cleanup(ins: &mut Instruction) -> bool {
                 false
             }
         }
-        Instruction::RepeatLoop { body, .. } => {
+        Instruction::RepeatLoop(spec) => {
             let mut any = false;
-            for inner in &mut body.instructions {
+            for inner in &mut spec.body.instructions {
                 any |= wrap_add_mana_retained_until_cleanup(inner);
             }
             any
@@ -3549,7 +3553,7 @@ fn wrap_recent_add_mana_retained(
                     spellwake_engine::toolbox::PlayerMutation::AddMana(_)
                 ) && spec.players == PlayerSelector::Resolving(expected_rp)
             }
-            Instruction::RepeatLoop { body, .. } => body.instructions.iter().any(|inner| {
+            Instruction::RepeatLoop(spec) => spec.body.instructions.iter().any(|inner| {
                 matches!(
                     inner,
                     Instruction::MutatePlayer(spec)
@@ -6945,8 +6949,8 @@ pub(crate) fn lower_effect_body(
 }
 
 fn sync_ctx_target_flags(acc: &BodyAcc, ctx: &mut LowerCtx<'_>) {
-    ctx.has_object_target = acc.target_set && atoms::target_is_object_like(acc.target);
-    ctx.has_spell_target = acc.target_set && atoms::target_is_spell_like(acc.target);
+    ctx.has_object_target = acc.target_set && atoms::target_is_object_like(&acc.target);
+    ctx.has_spell_target = acc.target_set && atoms::target_is_spell_like(&acc.target);
 }
 
 #[derive(Clone)]
@@ -6958,6 +6962,7 @@ struct CtxFlowSnapshot {
     last_unchosen_binding: Option<BindingId>,
     last_succeeded_binding: Option<BindingId>,
     self_antecedent: bool,
+    attached_host_antecedent: bool,
     delayed_tag_key: Option<(TagKey, Option<spellwake_engine::toolbox::QueryZone>)>,
     last_damage_was_self: bool,
     last_amassed_army: bool,
@@ -6975,6 +6980,7 @@ impl CtxFlowSnapshot {
             last_unchosen_binding: ctx.last_unchosen_binding,
             last_succeeded_binding: ctx.last_succeeded_binding,
             self_antecedent: ctx.self_antecedent,
+            attached_host_antecedent: ctx.attached_host_antecedent,
             delayed_tag_key: ctx.delayed_tag_key.clone(),
             last_damage_was_self: ctx.last_damage_was_self,
             last_amassed_army: ctx.last_amassed_army,
@@ -6991,6 +6997,7 @@ impl CtxFlowSnapshot {
         ctx.last_unchosen_binding = self.last_unchosen_binding;
         ctx.last_succeeded_binding = self.last_succeeded_binding;
         ctx.self_antecedent = self.self_antecedent;
+        ctx.attached_host_antecedent = self.attached_host_antecedent;
         ctx.delayed_tag_key = self.delayed_tag_key.clone();
         ctx.last_damage_was_self = self.last_damage_was_self;
         ctx.last_amassed_army = self.last_amassed_army;
@@ -7025,18 +7032,25 @@ fn lower_one_effect(
             modifiers,
             except,
             count,
-        } => zone_op::lower_zone_op(
-            *actor,
-            op,
-            subject,
-            from,
-            to.as_ref(),
-            modifiers,
-            except.as_deref(),
-            count.as_ref(),
-            acc,
-            ctx,
-        ),
+        } => {
+            if matches!(subject, v2::SubjectRef::SelfObject) {
+                ctx.self_antecedent = true;
+            } else if subject_is_attached_host(subject) {
+                ctx.attached_host_antecedent = true;
+            }
+            zone_op::lower_zone_op(
+                *actor,
+                op,
+                subject,
+                from,
+                to.as_ref(),
+                modifiers,
+                except.as_deref(),
+                count.as_ref(),
+                acc,
+                ctx,
+            )
+        }
         v2::Effect::DealDamage {
             source,
             target,
@@ -7072,7 +7086,7 @@ fn lower_one_effect(
         } => {
             if ctx.in_loop_object.is_none()
                 && acc.target_set
-                && atoms::target_is_object_like(acc.target)
+                && atoms::target_is_object_like(&acc.target)
             {
                 let multi_target =
                     acc.target_bounds.is_some() || acc.x_target_count || acc.up_to_x_target_count;
@@ -7556,6 +7570,22 @@ fn lower_one_effect(
                 MutatePlayerSpec::bind_resolution_x(lowered),
             )));
             Ok(())
+        }
+        v2::Effect::RepeatProcess {
+            until: None,
+            count: None,
+            any_number: false,
+            for_filters,
+        } if for_filters.is_empty() => {
+            if let Some(slot) = current_repeat_continue_slot() {
+                acc.push(Instruction::BindEnv {
+                    binding: slot,
+                    value: Box::new(ExecValue::Bool(true)),
+                });
+                Ok(())
+            } else {
+                Err(LoweringError::Unsupported("v2:effect-repeat-process"))
+            }
         }
         v2::Effect::RepeatProcess { .. } => {
             Err(LoweringError::Unsupported("v2:effect-repeat-process"))
@@ -8133,7 +8163,7 @@ fn lower_deal_damage(
                 | v2::AnaphoraRef::ThatPermanent
                 | v2::AnaphoraRef::ThatObject,
             ) => {
-                if acc.target_set && atoms::target_is_object_like(acc.target) {
+                if acc.target_set && atoms::target_is_object_like(&acc.target) {
                     Some(DamageTargetQuery::Targets)
                 } else {
                     Some(DamageTargetQuery::Relative(Box::new(
@@ -8270,6 +8300,12 @@ fn lower_deal_damage(
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::It) if allow_it_as_self => true,
         _ => false,
     };
+    if subject_is_attached_host(source) || subject_is_attached_host(target) {
+        ctx.attached_host_antecedent = true;
+    }
+    if matches!(target, v2::SubjectRef::SelfObject) {
+        ctx.self_antecedent = true;
+    }
     let src_query = match source {
         v2::SubjectRef::SelfObject => {
             ctx.self_antecedent = true;
@@ -8390,16 +8426,8 @@ fn lower_damage_recipients(
                 && ctx.last_moved_binding.is_none()
                 && ctx.in_loop_object.is_none() =>
         {
-            if ctx.in_loop_player {
-                Ok(DamageTargetQuery::Players(PlayerSelector::Resolving(
-                    ResolvingPlayer::LoopPlayer,
-                )))
-            } else if acc.target_set && matches!(acc.target, BodyTarget::Player { .. }) {
-                Ok(DamageTargetQuery::Players(PlayerSelector::Resolving(
-                    ResolvingPlayer::TargetPlayer,
-                )))
-            } else if let Some(rp) = ctx.last_player_target {
-                Ok(DamageTargetQuery::Players(PlayerSelector::Resolving(rp)))
+            if let Some(sel) = resolve_anaphora_them_player_selector(acc, ctx) {
+                Ok(DamageTargetQuery::Players(sel))
             } else {
                 Ok(DamageTargetQuery::Objects(atoms::lower_subject_to_query(
                     target, acc, ctx,
@@ -8413,7 +8441,7 @@ fn lower_damage_recipients(
             if let Ok((bt, tc)) = atoms::lower_subject_to_target(target, ctx)
                 && !matches!(bt, BodyTarget::None)
             {
-                acc.register_target(bt, tc)?;
+                acc.register_target(bt.clone(), tc)?;
                 if matches!(bt, BodyTarget::Player { .. } | BodyTarget::AnyTarget(_))
                     && let Some((min_targets, max_targets)) = damage_announced_bounds(tc)
                 {
@@ -8444,6 +8472,14 @@ fn lower_damage_recipients(
                             *count,
                         )?;
                         player_sels.push(PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer));
+                    }
+                    v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them)
+                        if !ctx.has_object_target
+                            && ctx.last_moved_binding.is_none()
+                            && ctx.in_loop_object.is_none()
+                            && let Some(sel) = resolve_anaphora_them_player_selector(acc, ctx) =>
+                    {
+                        player_sels.push(sel);
                     }
                     other => {
                         obj_queries.push(atoms::lower_subject_to_query(other, acc, ctx)?);
@@ -8953,6 +8989,21 @@ fn lower_prevent_damage(
             | v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThatPermanent
             | v2::AnaphoraRef::ThatObject,
+        )) if ctx.attached_host_antecedent => StaticDamageRecipient::AttachedHost,
+        Some(v2::SubjectRef::Anaphora(v2::AnaphoraRef::Them))
+            if acc.target_set
+                && matches!(
+                    acc.target,
+                    BodyTarget::Player { .. } | BodyTarget::AnyTarget(_)
+                ) =>
+        {
+            StaticDamageRecipient::TargetAny
+        }
+        Some(v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatObject,
         )) if allow_prevent_it_as_self => StaticDamageRecipient::SelfObject,
         Some(v2::SubjectRef::AnyTarget) => {
             acc.register_target(BodyTarget::SINGLE_ANY_TARGET, v2::TargetCount::Exact(1))?;
@@ -9022,7 +9073,48 @@ fn lower_prevent_damage(
                         return Err(LoweringError::Unsupported("v2:prevent-damage-target"));
                     }
                 } else {
-                    return Err(LoweringError::Unsupported("v2:prevent-damage-target"));
+                    let has_opp = parts.iter().any(|p| {
+                        matches!(
+                            p,
+                            v2::SubjectRef::Player(
+                                v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent
+                            )
+                        )
+                    });
+                    let opp_other = parts.iter().find(|p| {
+                        !matches!(
+                            p,
+                            v2::SubjectRef::Player(
+                                v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent
+                            )
+                        )
+                    });
+                    if has_opp
+                        && let Some(
+                            v2::SubjectRef::Group(f)
+                            | v2::SubjectRef::All(f)
+                            | v2::SubjectRef::Each(f),
+                        ) = opp_other
+                        && matches!(
+                            f.controller,
+                            Some(
+                                ast::ControllerRelation::Opponent
+                                    | ast::ControllerRelation::Opponents
+                            )
+                        )
+                        && f.any_permanent
+                        && f.all_types.is_empty()
+                        && f.any_types.is_empty()
+                        && f.forbidden_types.is_empty()
+                        && f.subtypes.is_empty()
+                        && f.any_colors.is_empty()
+                        && f.predicates.is_empty()
+                        && f.flags.is_empty()
+                    {
+                        StaticDamageRecipient::OpponentOrOpponentPermanent
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:prevent-damage-target"));
+                    }
                 }
             }
         }
@@ -9340,33 +9432,42 @@ fn lower_prompt_choice(
             })));
             Ok(())
         }
-        v2::ChoiceKind::ChooseBranch(branches) => {
-            lower_option_branches(chooser_sel, branches, ChoiceCategory::Modal, 1, 1, acc, ctx)
-        }
+        v2::ChoiceKind::ChooseBranch(branches) => lower_option_branches(
+            chooser_sel,
+            branches,
+            ChoiceCategory::Modal,
+            1,
+            1,
+            false,
+            acc,
+            ctx,
+        ),
         v2::ChoiceKind::VillainousChoice { options } => lower_option_branches(
             chooser_sel,
             options,
             ChoiceCategory::VillainousChoice,
             1,
             1,
+            false,
             acc,
             ctx,
         ),
         v2::ChoiceKind::Modal { count, modes } => {
             let mode_count = u8::try_from(modes.len())
                 .map_err(|_| LoweringError::Unsupported("v2:modal-too-many-modes"))?;
-            let (min, max) = match count {
-                v2::ChoiceCount::Exact(n) => (*n, *n),
-                v2::ChoiceCount::UpTo(n) => (0, *n),
-                v2::ChoiceCount::OneOrBoth => (1, 2.min(mode_count)),
-                v2::ChoiceCount::OneOrMore => (1, mode_count),
-                v2::ChoiceCount::AnyNumber => (0, mode_count),
+            let (min, max, allow_repeat) = match count {
+                v2::ChoiceCount::Exact(n) => (*n, *n, false),
+                v2::ChoiceCount::UpTo(n) => (0, *n, false),
+                v2::ChoiceCount::OneOrBoth => (1, 2.min(mode_count), false),
+                v2::ChoiceCount::OneOrMore => (1, mode_count, false),
+                v2::ChoiceCount::AnyNumber => (0, mode_count, false),
+                v2::ChoiceCount::Repeatable(n) => (*n, *n, true),
+                v2::ChoiceCount::RepeatableUpTo(n) => (0, *n, true),
                 v2::ChoiceCount::VariableX => {
                     return Err(LoweringError::Unsupported("v2:modal-variable-x"));
                 }
                 v2::ChoiceCount::UniqueOne
                 | v2::ChoiceCount::UniqueOnePerTurn
-                | v2::ChoiceCount::Repeatable(_)
                 | v2::ChoiceCount::RepeatableX
                 | v2::ChoiceCount::OneOrBothWithCommander => {
                     return Err(LoweringError::Unsupported("v2:modal-extended-choice-count"));
@@ -9386,9 +9487,6 @@ fn lower_prompt_choice(
                 v2::ChoiceCount::UniqueOneNotChosen => {
                     return Err(LoweringError::Unsupported("v2:modal-unique-one-not-chosen"));
                 }
-                v2::ChoiceCount::RepeatableUpTo(_) => {
-                    return Err(LoweringError::Unsupported("v2:modal-repeatable-up-to"));
-                }
                 v2::ChoiceCount::RepeatableUpToX => {
                     return Err(LoweringError::Unsupported("v2:modal-repeatable-up-to-x"));
                 }
@@ -9405,6 +9503,7 @@ fn lower_prompt_choice(
                 ChoiceCategory::Modal,
                 min,
                 max,
+                allow_repeat,
                 acc,
                 ctx,
             )
@@ -9474,8 +9573,8 @@ fn lower_prompt_choice(
                 v2::SubjectRef::OneOfThem(val_expr) => {
                     let q = if let Some(slot) = ctx.resolve_one_of_them_binding() {
                         ObjectQuery::Bound(slot)
-                    } else if acc.target_set && atoms::target_is_object_like(acc.target) {
-                        ObjectQuery::Targets
+                    } else if let Some(prior_q) = resolve_prior_objects_fallback(acc, ctx) {
+                        prior_q
                     } else {
                         return Err(LoweringError::Unsupported("v2:subject:one-of-them"));
                     };
@@ -9530,12 +9629,24 @@ fn lower_prompt_choice(
                     register_filter_player_targets(&f_clean, acc, ctx)?;
                     let ef = filter::lower_object_filter(&f_clean, ctx)?;
                     let q = if has_among_prior {
-                        let src_slot = ctx.last_moved_binding.ok_or(LoweringError::Unsupported(
-                            "v2:filter:pred:among-prior-cards",
-                        ))?;
-                        ObjectQuery::BoundFiltered {
-                            binding: src_slot,
-                            filter: Box::new(ef),
+                        if let Some(src_slot) = ctx.last_moved_binding {
+                            ObjectQuery::BoundFiltered {
+                                binding: src_slot,
+                                filter: Box::new(ef),
+                            }
+                        } else if let Some(prior_q) = resolve_prior_objects_fallback(acc, ctx) {
+                            if ef == EngineObjectFilter::any() {
+                                prior_q
+                            } else {
+                                ObjectQuery::Filtered {
+                                    source: Box::new(prior_q),
+                                    filter: Box::new(ef),
+                                }
+                            }
+                        } else {
+                            return Err(LoweringError::Unsupported(
+                                "v2:filter:pred:among-prior-cards",
+                            ));
                         }
                     } else {
                         let zone = if f_clean.zones.is_empty() {
@@ -9784,23 +9895,65 @@ fn lower_prompt_choice(
         v2::ChoiceKind::ChooseSharedCardTypeAmongCraftCards { .. } => Err(
             LoweringError::Unsupported("v2:choice-shared-card-type-among-craft-cards"),
         ),
+        v2::ChoiceKind::ChooseNamedOptions(labels) => {
+            if labels.is_empty() || labels.len() > usize::from(u8::MAX) {
+                return Err(LoweringError::Unsupported("v2:choice-named-options-count"));
+            }
+            let bind_to = ctx.alloc_binding()?;
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: chooser_sel,
+                domain: PromptDomain::Options {
+                    labels: labels.clone(),
+                    min: 1,
+                    max: 1,
+                    allow_repeat: false,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to,
+                bind_unchosen: None,
+                tag_partition: None,
+                auto_resolve_trivial: false,
+                option_branches: Vec::new(),
+            })));
+            Ok(())
+        }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn lower_option_branches(
     chooser: PlayerSelector,
     branches: &[Vec<v2::Effect>],
     category: ChoiceCategory,
     min: u8,
     max: u8,
+    allow_repeat: bool,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
     if branches.len() < 2 || branches.len() > usize::from(u8::MAX) {
         return Err(LoweringError::Unsupported("v2:choice-branch-count"));
     }
-    if min > max || usize::from(max) > branches.len() {
+    if min > max || (!allow_repeat && usize::from(max) > branches.len()) {
         return Err(LoweringError::Unsupported("v2:choice-branch-bounds"));
+    }
+    let had_outer_target = acc.target_set;
+    if ctx.last_moved_binding.is_none()
+        && !had_outer_target
+        && branches.iter().any(|b| body_uses_object_anaphora(b))
+    {
+        let prior_q = match acc.instructions.last() {
+            Some(Instruction::CreateTokens { .. }) => Some(ObjectQuery::CreatedTokens),
+            Some(Instruction::SearchLibrary { .. }) => Some(ObjectQuery::LastMoved),
+            _ => None,
+        };
+        if let Some(pq) = prior_q {
+            let slot = ctx.alloc_binding()?;
+            let mut bind_spec = ZoneOpSpec::move_all(pq, EngineZoneDest::None);
+            bind_spec.bind_moved = Some(slot);
+            acc.push(Instruction::ZoneOp(Box::new(bind_spec)));
+            ctx.last_moved_binding = Some(slot);
+        }
     }
     let mut labels = Vec::with_capacity(branches.len());
     let mut branch_accs = Vec::with_capacity(branches.len());
@@ -9812,9 +9965,9 @@ fn lower_option_branches(
     let saved_has_spell = ctx.has_spell_target;
     let saved_player_tgt = ctx.last_player_target;
     let saved_self = ctx.self_antecedent;
+    let saved_attached_host = ctx.attached_host_antecedent;
     let saved_dmg_self = ctx.last_damage_was_self;
     let saved_zone_put = ctx.last_zone_put;
-    let had_outer_target = acc.target_set;
     if had_outer_target {
         ctx.inside_control_flow_depth += 1;
     }
@@ -9831,11 +9984,12 @@ fn lower_option_branches(
             ctx.has_spell_target = saved_has_spell;
             ctx.last_player_target = saved_player_tgt;
             ctx.self_antecedent = saved_self;
+            ctx.attached_host_antecedent = saved_attached_host;
             ctx.last_damage_was_self = saved_dmg_self;
             ctx.last_zone_put = saved_zone_put;
             let mut b_acc = BodyAcc::new();
             if had_outer_target {
-                b_acc.target = acc.target;
+                b_acc.target = acc.target.clone();
                 b_acc.target_set = true;
                 b_acc.target_bounds = acc.target_bounds;
                 b_acc.up_to_one = acc.up_to_one;
@@ -9863,6 +10017,7 @@ fn lower_option_branches(
     ctx.has_spell_target = saved_has_spell;
     ctx.last_player_target = saved_player_tgt;
     ctx.self_antecedent = saved_self;
+    ctx.attached_host_antecedent = saved_attached_host;
     ctx.last_damage_was_self = saved_dmg_self;
     ctx.last_zone_put = saved_zone_put;
     loop_res?;
@@ -9912,15 +10067,15 @@ fn lower_option_branches(
                 continue;
             }
             let sig = (
-                b_acc.target,
+                b_acc.target.clone(),
                 b_acc.target_bounds,
                 b_acc.up_to_one,
                 b_acc.x_target_count,
                 b_acc.up_to_x_target_count,
             );
-            match shared_target {
+            match &shared_target {
                 None => shared_target = Some(sig),
-                Some(prev) if prev == sig => {}
+                Some(prev) if *prev == sig => {}
                 Some(_) => {
                     can_hoist = false;
                     break;
@@ -9972,7 +10127,7 @@ fn lower_option_branches(
             labels,
             min,
             max,
-            allow_repeat: false,
+            allow_repeat,
         },
         category,
         bind_to,
@@ -10032,14 +10187,14 @@ fn lower_optional_core(
         }
         let selector = lower_player_selector(actor, acc, ctx)?;
         let inherit_outer_target = acc.target_set
-            && atoms::target_is_object_like(acc.target)
+            && atoms::target_is_object_like(&acc.target)
             && body_uses_object_anaphora(body);
         let prev = ctx.in_loop_player;
         ctx.in_loop_player = true;
         let sub_res = (|| {
             let mut sub_acc = BodyAcc::new();
             if inherit_outer_target {
-                sub_acc.target = acc.target;
+                sub_acc.target = acc.target.clone();
                 sub_acc.target_set = true;
             }
             lower_optional(v2::PlayerRef::ThatPlayer, body, &mut sub_acc, ctx)?;
@@ -10128,6 +10283,112 @@ fn lower_optional_core(
     }
     maybe_preinit_optional_unchosen(acc, shifted_opt_idx, prior_moved, prior_unchosen, ctx);
     Ok(())
+}
+
+fn subject_is_attached_host(subj: &v2::SubjectRef) -> bool {
+    matches!(
+        subj,
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::EquippedCreature
+                | v2::AnaphoraRef::EnchantedCreature
+                | v2::AnaphoraRef::EnchantedPermanent
+        )
+    )
+}
+
+fn resolve_anaphora_them_player_selector(
+    acc: &BodyAcc,
+    ctx: &LowerCtx<'_>,
+) -> Option<PlayerSelector> {
+    if ctx.in_loop_player {
+        Some(PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer))
+    } else if acc.target_set && matches!(acc.target, BodyTarget::Player { .. }) {
+        Some(PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer))
+    } else if let Some(rp) = ctx.last_player_target {
+        Some(PlayerSelector::Resolving(rp))
+    } else if ctx.in_trigger && ctx.trigger_has_participant && !ctx.trigger_has_object_subject {
+        Some(PlayerSelector::Resolving(
+            ResolvingPlayer::UniqueRelatedPlayer,
+        ))
+    } else {
+        None
+    }
+}
+
+fn resolve_prior_objects_fallback(acc: &BodyAcc, ctx: &LowerCtx<'_>) -> Option<ObjectQuery> {
+    if acc.target_set && atoms::target_is_object_like(&acc.target) {
+        return Some(ObjectQuery::Targets);
+    }
+    if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {
+        return Some(ObjectQuery::Tagged {
+            key: tag_key.clone(),
+            value: Some(TagValue::Unit),
+            zone: tag_zone.clone(),
+            filter: None,
+        });
+    }
+    for ins in acc.instructions.iter().rev() {
+        match ins {
+            Instruction::CreateTokens { .. } => return Some(ObjectQuery::CreatedTokens),
+            Instruction::SearchLibrary { .. } => return Some(ObjectQuery::LastMoved),
+            Instruction::ZoneOp(spec) if !matches!(spec.source, ObjectQuery::Empty) => {
+                return Some(
+                    spec.bind_moved
+                        .map_or(ObjectQuery::LastMoved, ObjectQuery::Bound),
+                );
+            }
+            _ => {}
+        }
+    }
+    if ctx.in_trigger && ctx.trigger_has_object_subject {
+        return Some(ObjectQuery::TriggerSubject);
+    }
+    None
+}
+
+fn cond_mentions_attached_host(cond: &v2::ConditionExpr) -> bool {
+    match cond {
+        v2::ConditionExpr::HasKeyword { subject, .. }
+        | v2::ConditionExpr::SubjectState { subject, .. }
+        | v2::ConditionExpr::SubjectMatches { subject, .. }
+        | v2::ConditionExpr::SubjectCombatWith { subject, .. }
+        | v2::ConditionExpr::SubjectAttachedTo { subject, .. }
+        | v2::ConditionExpr::AttachedCount { subject, .. }
+        | v2::ConditionExpr::TargetsFilter { subject, .. }
+        | v2::ConditionExpr::ManaCostContains { subject, .. }
+        | v2::ConditionExpr::InZone { subject, .. }
+        | v2::ConditionExpr::CastFromZone { subject, .. }
+        | v2::ConditionExpr::SubjectCheck { subject, .. } => subject_is_attached_host(subject),
+        v2::ConditionExpr::SharesTypeWith { subject, other, .. }
+        | v2::ConditionExpr::HasGreaterStatThan { subject, other, .. } => {
+            subject_is_attached_host(subject) || subject_is_attached_host(other)
+        }
+        v2::ConditionExpr::Compare { lhs, rhs, .. } => {
+            value_expr_mentions_attached_host(lhs) || value_expr_mentions_attached_host(rhs)
+        }
+        v2::ConditionExpr::Not(inner) => cond_mentions_attached_host(inner),
+        v2::ConditionExpr::And(a, b) | v2::ConditionExpr::Or(a, b) => {
+            cond_mentions_attached_host(a) || cond_mentions_attached_host(b)
+        }
+        _ => false,
+    }
+}
+
+fn value_expr_mentions_attached_host(expr: &v2::ValueExpr) -> bool {
+    match expr {
+        v2::ValueExpr::ObjectStat { subject, .. }
+        | v2::ValueExpr::CounterCount { subject, .. }
+        | v2::ValueExpr::ColorCount(subject)
+        | v2::ValueExpr::StatDifference(subject) => subject_is_attached_host(subject),
+        v2::ValueExpr::Add(a, b)
+        | v2::ValueExpr::Sub(a, b)
+        | v2::ValueExpr::Mul(a, b)
+        | v2::ValueExpr::DifferenceBetween(a, b) => {
+            value_expr_mentions_attached_host(a) || value_expr_mentions_attached_host(b)
+        }
+        v2::ValueExpr::Div { expr, .. } => value_expr_mentions_attached_host(expr),
+        _ => false,
+    }
 }
 
 fn cond_mentions_self(cond: &v2::ConditionExpr) -> bool {
@@ -10813,26 +11074,38 @@ fn try_fuse_for_each_player_who_cant(
         return Ok(None);
     }
 
-    let first_matches = match &effects[i] {
-        v2::Effect::ZoneOp { actor, op, .. } => {
-            *actor == *cant_player
+    let first_effs_raw: Vec<v2::Effect> = match &effects[i] {
+        v2::Effect::ZoneOp { actor, op, .. }
+            if *actor == *cant_player
                 && matches!(
                     op,
                     v2::ZoneOpKind::Discard { .. }
                         | v2::ZoneOpKind::Sacrifice
                         | v2::ZoneOpKind::Exile { .. }
                         | v2::ZoneOpKind::Move
-                )
+                ) =>
+        {
+            vec![effects[i].clone()]
         }
-        v2::Effect::Optional { actor, body } => *actor == *cant_player && !body.is_empty(),
-        _ => false,
+        v2::Effect::Optional { actor, body } if *actor == *cant_player && !body.is_empty() => {
+            vec![effects[i].clone()]
+        }
+        v2::Effect::MutatePlayer {
+            player,
+            mutation: v2::PlayerMutation::PayCost(_),
+            ..
+        } if *player == *cant_player => vec![effects[i].clone()],
+        v2::Effect::ForEach {
+            over: v2::ForEachDomain::Player(p),
+            body,
+        } if *p == *cant_player && !body.is_empty() => body.clone(),
+        _ => return Ok(None),
     };
-    if !first_matches {
-        return Ok(None);
-    }
 
-    let mut rewritten_first = effects[i].clone();
-    rewrite_loop_effect(&mut rewritten_first, *cant_player);
+    let mut rewritten_first = first_effs_raw;
+    for sub in &mut rewritten_first {
+        rewrite_loop_effect(sub, *cant_player);
+    }
     let mut rewritten_cant_body = cant_body.clone();
     for sub in &mut rewritten_cant_body {
         rewrite_loop_effect(sub, *cant_player);
@@ -10848,15 +11121,21 @@ fn try_fuse_for_each_player_who_cant(
     ctx.last_succeeded_binding = None;
     let loop_body_res = (|| -> LowerResult<ExecutableBody> {
         let mut sub_acc = BodyAcc::new();
-        lower_one_effect(&rewritten_first, &mut sub_acc, ctx)?;
-        let Some(ok_slot) = ctx.last_succeeded_binding else {
+        lower_effects_into(&rewritten_first, &mut sub_acc, ctx)?;
+        let cant_cond = if let Some(ok_slot) = ctx.last_succeeded_binding {
+            EngineConditionExpr::Not(Box::new(EngineConditionExpr::BoundBool(ok_slot)))
+        } else if last_instruction_sets_action_succeeded(sub_acc.instructions.last()) {
+            EngineConditionExpr::Compare {
+                left: Box::new(EngineValueExpr::event(EventValueKind::LastActionSucceeded)),
+                op: Comparison::Equal,
+                right: Box::new(EngineValueExpr::literal(0)),
+            }
+        } else {
             return Err(LoweringError::Unsupported("v2:for-each-player-who-cant"));
         };
         let branch_idx = sub_acc.instructions.len();
         sub_acc.push(Instruction::BranchCondition {
-            condition: Box::new(EngineConditionExpr::Not(Box::new(
-                EngineConditionExpr::BoundBool(ok_slot),
-            ))),
+            condition: Box::new(cant_cond),
             destination: 0,
         });
         lower_effects_into(&rewritten_cant_body, &mut sub_acc, ctx)?;
@@ -11056,26 +11335,38 @@ fn try_fuse_for_each_player_who_does(
         return Ok(None);
     }
 
-    let first_matches = match &effects[i] {
-        v2::Effect::ZoneOp { actor, op, .. } => {
-            *actor == *does_player
+    let first_effs_raw: Vec<v2::Effect> = match &effects[i] {
+        v2::Effect::ZoneOp { actor, op, .. }
+            if *actor == *does_player
                 && matches!(
                     op,
                     v2::ZoneOpKind::Discard { .. }
                         | v2::ZoneOpKind::Sacrifice
                         | v2::ZoneOpKind::Exile { .. }
                         | v2::ZoneOpKind::Move
-                )
+                ) =>
+        {
+            vec![effects[i].clone()]
         }
-        v2::Effect::Optional { actor, body } => *actor == *does_player && !body.is_empty(),
-        _ => false,
+        v2::Effect::Optional { actor, body } if *actor == *does_player && !body.is_empty() => {
+            vec![effects[i].clone()]
+        }
+        v2::Effect::MutatePlayer {
+            player,
+            mutation: v2::PlayerMutation::PayCost(_),
+            ..
+        } if *player == *does_player => vec![effects[i].clone()],
+        v2::Effect::ForEach {
+            over: v2::ForEachDomain::Player(p),
+            body,
+        } if *p == *does_player && !body.is_empty() => body.clone(),
+        _ => return Ok(None),
     };
-    if !first_matches {
-        return Ok(None);
-    }
 
-    let mut rewritten_first = effects[i].clone();
-    rewrite_loop_effect(&mut rewritten_first, *does_player);
+    let mut rewritten_first = first_effs_raw;
+    for sub in &mut rewritten_first {
+        rewrite_loop_effect(sub, *does_player);
+    }
     let selector = lower_player_selector(*does_player, acc, ctx)?;
     let track_slot = ctx.alloc_binding()?;
     let per_player_followup = does_body
@@ -11100,13 +11391,21 @@ fn try_fuse_for_each_player_who_does(
         ctx.last_succeeded_binding = None;
         let loop_body_res = (|| -> LowerResult<ExecutableBody> {
             let mut sub_acc = BodyAcc::new();
-            lower_effects_into(std::slice::from_ref(&rewritten_first), &mut sub_acc, ctx)?;
-            let Some(ok_slot) = ctx.last_succeeded_binding else {
+            lower_effects_into(&rewritten_first, &mut sub_acc, ctx)?;
+            let did_cond = if let Some(ok_slot) = ctx.last_succeeded_binding {
+                EngineConditionExpr::BoundBool(ok_slot)
+            } else if last_instruction_sets_action_succeeded(sub_acc.instructions.last()) {
+                EngineConditionExpr::Compare {
+                    left: Box::new(EngineValueExpr::event(EventValueKind::LastActionSucceeded)),
+                    op: Comparison::GreaterOrEqual,
+                    right: Box::new(EngineValueExpr::literal(1)),
+                }
+            } else {
                 return Err(LoweringError::Unsupported("v2:for-each-player-who-does"));
             };
             let branch_idx = sub_acc.instructions.len();
             sub_acc.push(Instruction::BranchCondition {
-                condition: Box::new(EngineConditionExpr::BoundBool(ok_slot)),
+                condition: Box::new(did_cond),
                 destination: 0,
             });
             sub_acc.push(Instruction::UpdateStateTrack {
@@ -11145,10 +11444,10 @@ fn try_fuse_for_each_player_who_does(
             bind_player: BindingId::LOOP_PLAYER,
             body: Box::new(loop_body),
         });
-        acc.push(Instruction::RepeatLoop {
-            count: EngineValueExpr::StateTrackInt(Box::new(count_key.clone())),
-            body: Box::new(repeat_body),
-        });
+        acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+            EngineValueExpr::StateTrackInt(Box::new(count_key.clone())),
+            repeat_body,
+        ))));
         acc.push(Instruction::UpdateStateTrack {
             key: Box::new(count_key),
             op: StateTrackOp::Clear,
@@ -11181,13 +11480,21 @@ fn try_fuse_for_each_player_who_does(
             key: Box::new(per_player_key.clone()),
             op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(0))),
         });
-        lower_effects_into(std::slice::from_ref(&rewritten_first), &mut sub_acc, ctx)?;
-        let Some(ok_slot) = ctx.last_succeeded_binding else {
+        lower_effects_into(&rewritten_first, &mut sub_acc, ctx)?;
+        let did_cond = if let Some(ok_slot) = ctx.last_succeeded_binding {
+            EngineConditionExpr::BoundBool(ok_slot)
+        } else if last_instruction_sets_action_succeeded(sub_acc.instructions.last()) {
+            EngineConditionExpr::Compare {
+                left: Box::new(EngineValueExpr::event(EventValueKind::LastActionSucceeded)),
+                op: Comparison::GreaterOrEqual,
+                right: Box::new(EngineValueExpr::literal(1)),
+            }
+        } else {
             return Err(LoweringError::Unsupported("v2:for-each-player-who-does"));
         };
         let branch_idx = sub_acc.instructions.len();
         sub_acc.push(Instruction::BranchCondition {
-            condition: Box::new(EngineConditionExpr::BoundBool(ok_slot)),
+            condition: Box::new(did_cond),
             destination: 0,
         });
         sub_acc.push(Instruction::UpdateStateTrack {
@@ -11280,14 +11587,24 @@ fn lower_for_each_player_collecting_moved(
     ctx.last_moved_binding = prev_moved;
     res?;
 
+    let search_insert_idx = if inner_moved.is_none() {
+        sub_acc
+            .instructions
+            .iter()
+            .rposition(|ins| matches!(ins, Instruction::SearchLibrary { .. }))
+    } else {
+        None
+    };
     let moved_query = if let Some(slot) = inner_moved {
         Some(ObjectQuery::Bound(slot))
+    } else if search_insert_idx.is_some() {
+        Some(ObjectQuery::LastMoved)
     } else if sub_acc
         .instructions
         .iter()
-        .any(|ins| matches!(ins, Instruction::SearchLibrary { .. }))
+        .any(|ins| matches!(ins, Instruction::CreateTokens { .. }))
     {
-        Some(ObjectQuery::LastMoved)
+        Some(ObjectQuery::CreatedTokens)
     } else {
         None
     };
@@ -11304,11 +11621,20 @@ fn lower_for_each_player_collecting_moved(
             key: tag_key.clone(),
             value: None,
         });
-        sub_acc.push(Instruction::SetObjectTag {
+        let tag_ins = Instruction::SetObjectTag {
             query: Box::new(mq),
             key: tag_key.clone(),
             value: Some(TagValue::Unit),
-        });
+        };
+        if let Some(search_idx) = search_insert_idx {
+            let insert_at = search_idx + 1;
+            for ins in &mut sub_acc.instructions {
+                ins.shift_jumps(1, insert_at);
+            }
+            sub_acc.instructions.insert(insert_at, tag_ins);
+        } else {
+            sub_acc.push(tag_ins);
+        }
         let sub_body = sub_acc.into_body()?;
         acc.push(Instruction::ForEachPlayerQuery {
             selector: Box::new(selector),
@@ -11416,8 +11742,12 @@ fn lower_branch_condition(
         }
     };
     let prev_self = ctx.self_antecedent;
+    let prev_attached_host = ctx.attached_host_antecedent;
     if cond_mentions_self(cond) {
         ctx.self_antecedent = true;
+    }
+    if cond_mentions_attached_host(cond) {
+        ctx.attached_host_antecedent = true;
     }
 
     let prev_zone_put = ctx.last_zone_put;
@@ -11463,6 +11793,7 @@ fn lower_branch_condition(
             destination: 0,
         });
         lower_effects_into(effective_then, acc, ctx)?;
+        let then_moved = ctx.last_moved_binding;
         let then_unchosen = ctx.last_unchosen_binding;
         let then_succeeded = ctx.last_succeeded_binding;
 
@@ -11502,6 +11833,21 @@ fn lower_branch_condition(
                         value: Box::new(ExecValue::Bool(false)),
                     },
                 );
+                branch_idx += 1;
+            }
+            if let Some(slot) = then_moved
+                && then_moved != prev_moved
+            {
+                for ins in &mut acc.instructions {
+                    ins.shift_jumps(1, branch_idx);
+                }
+                acc.instructions.insert(
+                    branch_idx,
+                    Instruction::BindEnv {
+                        binding: slot,
+                        value: Box::new(ExecValue::Objects(Vec::new())),
+                    },
+                );
             }
             return Ok(());
         }
@@ -11518,8 +11864,28 @@ fn lower_branch_condition(
         ctx.last_unchosen_binding = prev_unchosen;
         ctx.last_succeeded_binding = prev_succeeded;
         lower_effects_into(else_body, acc, ctx)?;
+        let else_moved = ctx.last_moved_binding;
         let else_unchosen = ctx.last_unchosen_binding;
         let else_succeeded = ctx.last_succeeded_binding;
+        if let (Some(tm), Some(em)) = (then_moved, else_moved)
+            && tm != em
+            && Some(tm) != prev_moved
+            && Some(em) != prev_moved
+        {
+            let merged_moved = ctx.alloc_binding()?;
+            let mut copy_then = ZoneOpSpec::move_all(ObjectQuery::Bound(tm), EngineZoneDest::None);
+            copy_then.bind_moved = Some(merged_moved);
+            for ins in &mut acc.instructions {
+                ins.shift_jumps(1, jump_idx + 1);
+            }
+            acc.instructions
+                .insert(jump_idx, Instruction::ZoneOp(Box::new(copy_then)));
+            jump_idx += 1;
+            let mut copy_else = ZoneOpSpec::move_all(ObjectQuery::Bound(em), EngineZoneDest::None);
+            copy_else.bind_moved = Some(merged_moved);
+            acc.push(Instruction::ZoneOp(Box::new(copy_else)));
+            ctx.last_moved_binding = Some(merged_moved);
+        }
         if let (Some(tu), Some(eu)) = (then_unchosen, else_unchosen)
             && tu != eu
             && Some(tu) != prev_unchosen
@@ -11613,10 +11979,26 @@ fn lower_branch_condition(
             }
             _ => {}
         }
+        let then_new_moved = then_moved.filter(|&s| Some(s) != prev_moved);
+        let else_new_moved = else_moved.filter(|&s| Some(s) != prev_moved);
+        if let (Some(s), None) | (None, Some(s)) = (then_new_moved, else_new_moved) {
+            for ins in &mut acc.instructions {
+                ins.shift_jumps(1, branch_idx);
+            }
+            acc.instructions.insert(
+                branch_idx,
+                Instruction::BindEnv {
+                    binding: s,
+                    value: Box::new(ExecValue::Objects(Vec::new())),
+                },
+            );
+            ctx.last_moved_binding = Some(s);
+        }
         Ok(())
     })();
     ctx.inside_control_flow_depth -= 1;
     ctx.self_antecedent = prev_self;
+    ctx.attached_host_antecedent = prev_attached_host;
     res
 }
 
@@ -11696,6 +12078,11 @@ fn last_instruction_sets_action_succeeded(ins: Option<&Instruction>) -> bool {
                 )
         ),
         Some(Instruction::AdjustLife(spec)) => matches!(spec.op, EngineLifeOp::Pay(_)),
+        Some(Instruction::ZoneOp(spec)) => !matches!(spec.source, ObjectQuery::Empty),
+        Some(Instruction::MutateObject(_)) => true,
+        Some(Instruction::PromptChoice(spec)) => {
+            matches!(spec.domain, PromptDomain::Objects { .. })
+        }
         Some(Instruction::DrawCards(_) | Instruction::SearchLibrary { .. }) => true,
         _ => false,
     }
@@ -12387,7 +12774,7 @@ fn lower_unless_effect(
         }
     }
 
-    let has_prior_obj = (acc.target_set && atoms::target_is_object_like(acc.target))
+    let has_prior_obj = (acc.target_set && atoms::target_is_object_like(&acc.target))
         || ctx.last_moved_binding.is_some();
     let payer_v2 = infer_unless_effect_actor(unless, has_prior_obj).unwrap_or(if acc.target_set {
         v2::PlayerRef::ItsController
@@ -12574,7 +12961,7 @@ fn lower_unless_effect(
     Ok(())
 }
 
-fn resolving_player_for_body_target(target: BodyTarget) -> Option<ResolvingPlayer> {
+fn resolving_player_for_body_target(target: &BodyTarget) -> Option<ResolvingPlayer> {
     match target {
         BodyTarget::Player { .. } => Some(ResolvingPlayer::TargetPlayer),
         BodyTarget::Spell { .. } => Some(ResolvingPlayer::TargetSpellController),
@@ -12661,7 +13048,7 @@ fn lower_for_each_over_query(
     if acc.target_set
         && ctx.last_player_target.is_none()
         && !ctx.in_loop_player
-        && let Some(rp) = resolving_player_for_body_target(acc.target)
+        && let Some(rp) = resolving_player_for_body_target(&acc.target)
     {
         ctx.last_player_target = Some(rp);
     }
@@ -12743,11 +13130,11 @@ fn lower_for_each(
         v2::ForEachDomain::Player(player_ref) => {
             let selector = lower_player_selector(*player_ref, acc, ctx)?;
             let inherit_outer_target = acc.target_set
-                && atoms::target_is_object_like(acc.target)
+                && atoms::target_is_object_like(&acc.target)
                 && body_uses_object_anaphora(body);
             let mut sub_acc = BodyAcc::new();
             if inherit_outer_target {
-                sub_acc.target = acc.target;
+                sub_acc.target = acc.target.clone();
                 sub_acc.target_set = true;
             }
             let prev = ctx.in_loop_player;
@@ -12885,16 +13272,16 @@ fn lower_for_each(
             if acc.target_set
                 && ctx.last_player_target.is_none()
                 && !ctx.in_loop_player
-                && let Some(rp) = resolving_player_for_body_target(acc.target)
+                && let Some(rp) = resolving_player_for_body_target(&acc.target)
             {
                 ctx.last_player_target = Some(rp);
             }
             let inherit_outer_target = acc.target_set
-                && atoms::target_is_object_like(acc.target)
+                && atoms::target_is_object_like(&acc.target)
                 && body_uses_object_anaphora(body);
             let mut sub_acc = BodyAcc::new();
             if inherit_outer_target {
-                sub_acc.target = acc.target;
+                sub_acc.target = acc.target.clone();
                 sub_acc.target_set = true;
             }
             let body_res = lower_effects_into(body, &mut sub_acc, ctx);
@@ -12918,10 +13305,9 @@ fn lower_for_each(
                 sub_acc.target_set = false;
             }
             let sub_body = sub_acc.into_body()?;
-            acc.push(Instruction::RepeatLoop {
-                count,
-                body: Box::new(sub_body),
-            });
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                count, sub_body,
+            ))));
             if matches!(
                 body,
                 [v2::Effect::MutatePlayer {
@@ -12938,8 +13324,8 @@ fn lower_for_each(
             }
             Ok(())
         }
-        v2::ForEachDomain::PlayersMatching(_) => {
-            Err(LoweringError::Unsupported("v2:for-each-players-matching"))
+        v2::ForEachDomain::PlayersMatching(subj) => {
+            lower_for_each_players_matching(subj, body, acc, ctx)
         }
         v2::ForEachDomain::EachPlayerWhoCant(_) => {
             Err(LoweringError::Unsupported("v2:for-each-player-who-cant"))
@@ -13140,6 +13526,434 @@ fn lower_for_each(
         v2::ForEachDomain::CreatureWithVotes => Err(LoweringError::Unsupported(
             "v2:stage4c:for-each-creature-with-votes",
         )),
+    }
+}
+
+fn extract_excluded_player_from_condition(cond: &v2::ConditionExpr) -> Option<v2::PlayerRef> {
+    let v2::ConditionExpr::SubjectMatches { subject, filter } = cond else {
+        return None;
+    };
+    if !matches!(
+        subject.as_ref(),
+        v2::SubjectRef::Player(v2::PlayerRef::ThatPlayer)
+    ) {
+        return None;
+    }
+    let [v2::FilterPredicate::Exclude(excl_subj)] = filter.predicates.as_slice() else {
+        return None;
+    };
+    let v2::SubjectRef::Player(excl_player) = excl_subj.as_ref() else {
+        return None;
+    };
+    let mut stripped = (**filter).clone();
+    stripped.predicates.clear();
+    if stripped != v2::ObjectFilter::default() {
+        return None;
+    }
+    Some(*excl_player)
+}
+
+fn map_group_player_ref_to_affected(player: v2::PlayerRef) -> Option<AffectedPlayers> {
+    match player {
+        v2::PlayerRef::EachPlayer | v2::PlayerRef::AnyPlayer => Some(AffectedPlayers::EachPlayer),
+        v2::PlayerRef::EachOpponent | v2::PlayerRef::AnyOpponent => {
+            Some(AffectedPlayers::EachOpponent)
+        }
+        v2::PlayerRef::EachOtherPlayer => Some(AffectedPlayers::EachOtherPlayer),
+        _ => None,
+    }
+}
+
+fn lower_for_each_players_with_condition(
+    player: v2::PlayerRef,
+    cond: &v2::ConditionExpr,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    if let Some(excl_player) = extract_excluded_player_from_condition(cond) {
+        let Some(affected) = map_group_player_ref_to_affected(player) else {
+            return Err(LoweringError::Unsupported("v2:for-each-players-matching"));
+        };
+        if affected == AffectedPlayers::EachPlayer && excl_player == v2::PlayerRef::You {
+            return lower_for_each_over_player_selector(
+                player,
+                PlayerSelector::Group(AffectedPlayers::EachOtherPlayer),
+                body,
+                acc,
+                ctx,
+            );
+        }
+        let excluded_sel = lower_player_selector(excl_player, acc, ctx)?;
+        return lower_for_each_players_excluding(player, affected, excluded_sel, body, acc, ctx);
+    }
+
+    if condition::scan_condition_player_target(cond).is_some() {
+        return Err(LoweringError::Unsupported("v2:for-each-players-matching"));
+    }
+    let selector = if let Some(affected) = map_group_player_ref_to_affected(player) {
+        PlayerSelector::Group(affected)
+    } else {
+        lower_player_selector(player, acc, ctx)?
+    };
+    let mut rewritten_cond = cond.clone();
+    rewrite_loop_condition(&mut rewritten_cond, player);
+    let mut rewritten_body = body.to_vec();
+    for eff in &mut rewritten_body {
+        rewrite_loop_effect(eff, player);
+    }
+    let guarded = v2::Effect::BranchCondition {
+        condition: rewritten_cond,
+        then_body: rewritten_body,
+        else_body: Vec::new(),
+    };
+    let inherit_outer_target = acc.target_set
+        && atoms::target_is_object_like(&acc.target)
+        && body_uses_object_anaphora(std::slice::from_ref(&guarded));
+    let mut sub_acc = BodyAcc::new();
+    if inherit_outer_target {
+        sub_acc.target = acc.target.clone();
+        sub_acc.target_set = true;
+    }
+    let prev_loop = ctx.in_loop_player;
+    let prev_moved = ctx.last_moved_binding;
+    ctx.in_loop_player = true;
+    let sub_res = lower_effects_into(std::slice::from_ref(&guarded), &mut sub_acc, ctx);
+    ctx.in_loop_player = prev_loop;
+    sub_res?;
+    if inherit_outer_target {
+        sub_acc.target = BodyTarget::None;
+        sub_acc.target_set = false;
+    }
+    let mut sub_body = sub_acc.into_body()?;
+    if sub_body.target != BodyTarget::None {
+        ctx.last_moved_binding = prev_moved;
+        return Err(LoweringError::Unsupported("v2:for-each-players-matching"));
+    }
+    if let Some(iter_slot) = ctx.last_moved_binding
+        && ctx.last_moved_binding != prev_moved
+    {
+        let old_len = sub_body.instructions.len();
+        let outer_branch_idx = sub_body
+            .instructions
+            .iter()
+            .take_while(|ins| {
+                matches!(
+                    ins,
+                    Instruction::BindEnv { .. } | Instruction::BranchCondition { .. }
+                )
+            })
+            .position(|ins| {
+                matches!(
+                    ins,
+                    Instruction::BranchCondition { destination, .. } if *destination == old_len
+                )
+            });
+        if let Some(branch_idx) = outer_branch_idx {
+            let accum_slot = ctx.alloc_binding()?;
+            acc.push(Instruction::BindEnv {
+                binding: accum_slot,
+                value: Box::new(ExecValue::Objects(Vec::new())),
+            });
+            for ins in &mut sub_body.instructions {
+                ins.shift_jumps(1, 0);
+            }
+            sub_body.instructions.insert(
+                0,
+                Instruction::BindEnv {
+                    binding: iter_slot,
+                    value: Box::new(ExecValue::Objects(Vec::new())),
+                },
+            );
+            let mut union_spec = ZoneOpSpec::move_all(
+                ObjectQuery::Union(vec![
+                    ObjectQuery::Bound(accum_slot),
+                    ObjectQuery::Bound(iter_slot),
+                ]),
+                EngineZoneDest::None,
+            );
+            union_spec.bind_moved = Some(accum_slot);
+            sub_body
+                .instructions
+                .push(Instruction::ZoneOp(Box::new(union_spec)));
+            let new_end = sub_body.instructions.len();
+            if let Some(Instruction::BranchCondition { destination, .. }) =
+                sub_body.instructions.get_mut(branch_idx + 1)
+            {
+                *destination = new_end;
+            }
+            ctx.last_moved_binding = Some(accum_slot);
+        }
+    }
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(selector),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(sub_body),
+    });
+    Ok(())
+}
+
+fn lower_for_each_over_player_selector(
+    group_ref: v2::PlayerRef,
+    selector: PlayerSelector,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let mut rewritten_body = body.to_vec();
+    for eff in &mut rewritten_body {
+        rewrite_loop_effect(eff, group_ref);
+    }
+    let inherit_outer_target = acc.target_set
+        && atoms::target_is_object_like(&acc.target)
+        && body_uses_object_anaphora(&rewritten_body);
+    let mut sub_acc = BodyAcc::new();
+    if inherit_outer_target {
+        sub_acc.target = acc.target.clone();
+        sub_acc.target_set = true;
+    }
+    let prev_loop = ctx.in_loop_player;
+    ctx.in_loop_player = true;
+    let body_res = lower_effects_into(&rewritten_body, &mut sub_acc, ctx);
+    ctx.in_loop_player = prev_loop;
+    body_res?;
+    if inherit_outer_target {
+        sub_acc.target = BodyTarget::None;
+        sub_acc.target_set = false;
+    }
+    let sub_body = sub_acc.into_body()?;
+    if sub_body.target != BodyTarget::None {
+        return Err(LoweringError::Unsupported("v2:for-each-players-matching"));
+    }
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(selector),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(sub_body),
+    });
+    Ok(())
+}
+
+fn lower_for_each_players_excluding(
+    group_ref: v2::PlayerRef,
+    affected: AffectedPlayers,
+    excluded_sel: PlayerSelector,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    let mut rewritten_body = body.to_vec();
+    for eff in &mut rewritten_body {
+        rewrite_loop_effect(eff, group_ref);
+    }
+    let track_slot = ctx.alloc_binding()?;
+    let excl_key = StateTrackKeySpec {
+        scope: StateTrackScope::Player(Box::new(PlayerSelector::Resolving(
+            ResolvingPlayer::LoopPlayer,
+        ))),
+        name: format!("v2:excl_player:{}", track_slot.0),
+    };
+    let excl_set_key = StateTrackKeySpec {
+        scope: StateTrackScope::Player(Box::new(excluded_sel)),
+        name: excl_key.name.clone(),
+    };
+    let excl_clear_key = StateTrackKeySpec {
+        scope: StateTrackScope::Player(Box::new(PlayerSelector::Group(
+            AffectedPlayers::EachPlayer,
+        ))),
+        name: excl_key.name.clone(),
+    };
+
+    let inherit_outer_target = acc.target_set
+        && atoms::target_is_object_like(&acc.target)
+        && body_uses_object_anaphora(&rewritten_body);
+    let mut sub_acc = BodyAcc::new();
+    if inherit_outer_target {
+        sub_acc.target = acc.target.clone();
+        sub_acc.target_set = true;
+    }
+    let prev_loop = ctx.in_loop_player;
+    let prev_moved = ctx.last_moved_binding;
+    ctx.in_loop_player = true;
+    let body_res = lower_effects_into(&rewritten_body, &mut sub_acc, ctx);
+    ctx.in_loop_player = prev_loop;
+    body_res?;
+    if inherit_outer_target {
+        sub_acc.target = BodyTarget::None;
+        sub_acc.target_set = false;
+    }
+    if sub_acc.target_set {
+        ctx.last_moved_binding = prev_moved;
+        return Err(LoweringError::Unsupported("v2:for-each-players-matching"));
+    }
+    let mut sub_body = sub_acc.into_body()?;
+
+    let guard_skip_dest = sub_body.instructions.len() + 1;
+    for ins in &mut sub_body.instructions {
+        ins.shift_jumps(1, 0);
+    }
+    sub_body.instructions.insert(
+        0,
+        Instruction::BranchCondition {
+            condition: Box::new(EngineConditionExpr::Compare {
+                left: Box::new(EngineValueExpr::StateTrackInt(Box::new(excl_key))),
+                op: Comparison::Equal,
+                right: Box::new(EngineValueExpr::literal(0)),
+            }),
+            destination: guard_skip_dest,
+        },
+    );
+
+    if let Some(iter_slot) = ctx.last_moved_binding
+        && ctx.last_moved_binding != prev_moved
+    {
+        let accum_slot = ctx.alloc_binding()?;
+        acc.push(Instruction::BindEnv {
+            binding: accum_slot,
+            value: Box::new(ExecValue::Objects(Vec::new())),
+        });
+        for ins in &mut sub_body.instructions {
+            ins.shift_jumps(1, 0);
+        }
+        sub_body.instructions.insert(
+            0,
+            Instruction::BindEnv {
+                binding: iter_slot,
+                value: Box::new(ExecValue::Objects(Vec::new())),
+            },
+        );
+        let mut union_spec = ZoneOpSpec::move_all(
+            ObjectQuery::Union(vec![
+                ObjectQuery::Bound(accum_slot),
+                ObjectQuery::Bound(iter_slot),
+            ]),
+            EngineZoneDest::None,
+        );
+        union_spec.bind_moved = Some(accum_slot);
+        sub_body
+            .instructions
+            .push(Instruction::ZoneOp(Box::new(union_spec)));
+        let new_end = sub_body.instructions.len();
+        if let Some(Instruction::BranchCondition { destination, .. }) =
+            sub_body.instructions.get_mut(1)
+        {
+            *destination = new_end;
+        }
+        ctx.last_moved_binding = Some(accum_slot);
+    }
+
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(excl_clear_key.clone()),
+        op: StateTrackOp::Clear,
+    });
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(excl_set_key),
+        op: StateTrackOp::SetInt(Box::new(EngineValueExpr::literal(1))),
+    });
+    acc.push(Instruction::ForEachPlayerQuery {
+        selector: Box::new(PlayerSelector::Group(affected)),
+        bind_player: BindingId::LOOP_PLAYER,
+        body: Box::new(sub_body),
+    });
+    acc.push(Instruction::UpdateStateTrack {
+        key: Box::new(excl_clear_key),
+        op: StateTrackOp::Clear,
+    });
+    Ok(())
+}
+
+fn lower_for_each_players_matching(
+    subj: &v2::SubjectRef,
+    body: &[v2::Effect],
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<()> {
+    match subj {
+        v2::SubjectRef::Player(p) => lower_for_each(&v2::ForEachDomain::Player(*p), body, acc, ctx),
+        v2::SubjectRef::TargetPlayer {
+            opponent_only,
+            count,
+        } if matches!(count, v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)) => {
+            acc.register_target(
+                BodyTarget::Player {
+                    opponents_only: *opponent_only,
+                },
+                *count,
+            )?;
+            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+            lower_for_each_over_player_selector(
+                if *opponent_only {
+                    v2::PlayerRef::TargetOpponent
+                } else {
+                    v2::PlayerRef::TargetPlayer
+                },
+                PlayerSelector::Resolving(ResolvingPlayer::TargetPlayer),
+                body,
+                acc,
+                ctx,
+            )
+        }
+        v2::SubjectRef::PlayerWithCondition { player, condition } => {
+            lower_for_each_players_with_condition(*player, condition, body, acc, ctx)
+        }
+        v2::SubjectRef::PlayerWhoControls {
+            player,
+            filter,
+            min_count,
+        } => {
+            let mut cond_filter = (**filter).clone();
+            if cond_filter.controller.is_none() {
+                cond_filter.controller = Some(ast::ControllerRelation::ThatPlayer);
+            }
+            let cond = v2::ConditionExpr::Compare {
+                lhs: Box::new(v2::ValueExpr::Count(Box::new(cond_filter))),
+                op: ast::CompareOp::Ge,
+                rhs: Box::new(v2::ValueExpr::Const(i32::from(*min_count))),
+            };
+            lower_for_each_players_with_condition(*player, &cond, body, acc, ctx)
+        }
+        v2::SubjectRef::PlayerOtherThanController { player, of } => {
+            let Some(affected) = map_group_player_ref_to_affected(*player) else {
+                return Err(LoweringError::Unsupported("v2:for-each-players-matching"));
+            };
+            if matches!(of.as_ref(), v2::SubjectRef::SelfObject) {
+                if affected == AffectedPlayers::EachPlayer {
+                    return lower_for_each_over_player_selector(
+                        *player,
+                        PlayerSelector::Group(AffectedPlayers::EachOtherPlayer),
+                        body,
+                        acc,
+                        ctx,
+                    );
+                }
+                return lower_for_each_players_excluding(
+                    *player,
+                    affected,
+                    PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                    body,
+                    acc,
+                    ctx,
+                );
+            }
+            let excluded_sel = if subject_is_attached_host(of) {
+                PlayerSelector::Resolving(ResolvingPlayer::AttachedHostController)
+            } else if matches!(of.as_ref(), v2::SubjectRef::Anaphora(_)) {
+                if let Ok(rp) =
+                    atoms::lower_resolving_player(v2::PlayerRef::ItsController, acc, ctx)
+                {
+                    PlayerSelector::Resolving(rp)
+                } else if let Some(slot) = ctx.last_moved_binding {
+                    PlayerSelector::ControllersOf(Box::new(ObjectQuery::Bound(slot)))
+                } else {
+                    let q = atoms::lower_subject_to_query(of, acc, ctx)?;
+                    PlayerSelector::ControllersOf(Box::new(q))
+                }
+            } else {
+                let q = atoms::lower_subject_to_query(of, acc, ctx)?;
+                PlayerSelector::ControllersOf(Box::new(q))
+            };
+            lower_for_each_players_excluding(*player, affected, excluded_sel, body, acc, ctx)
+        }
+        _ => Err(LoweringError::Unsupported("v2:for-each-players-matching")),
     }
 }
 
@@ -13548,37 +14362,84 @@ fn lower_bind_variable(
     }
 }
 
-fn body_uses_object_anaphora(effects: &[v2::Effect]) -> bool {
-    let is_obj_anaph = |s: &v2::SubjectRef| {
-        matches!(
-            s,
-            v2::SubjectRef::Anaphora(
-                v2::AnaphoraRef::It
-                    | v2::AnaphoraRef::Them
-                    | v2::AnaphoraRef::ThatCreature
-                    | v2::AnaphoraRef::ThatPermanent
-                    | v2::AnaphoraRef::ThatCard
-                    | v2::AnaphoraRef::ThatToken
-                    | v2::AnaphoraRef::ThatLand
-                    | v2::AnaphoraRef::ThatObject
-                    | v2::AnaphoraRef::ThoseCreatures
-                    | v2::AnaphoraRef::ThosePermanents
-                    | v2::AnaphoraRef::ThoseCards
-                    | v2::AnaphoraRef::SameTarget
-            )
+fn subject_uses_prior_objects(s: &v2::SubjectRef) -> bool {
+    match s {
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::It
+            | v2::AnaphoraRef::Them
+            | v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatCard
+            | v2::AnaphoraRef::ThatToken
+            | v2::AnaphoraRef::ThatLand
+            | v2::AnaphoraRef::ThatObject
+            | v2::AnaphoraRef::ThoseCreatures
+            | v2::AnaphoraRef::ThosePermanents
+            | v2::AnaphoraRef::ThoseCards
+            | v2::AnaphoraRef::ThoseTokens
+            | v2::AnaphoraRef::TheExiledCard
+            | v2::AnaphoraRef::ExiledObject
+            | v2::AnaphoraRef::DiscardedObject
+            | v2::AnaphoraRef::SacrificedObject
+            | v2::AnaphoraRef::DestroyedObject
+            | v2::AnaphoraRef::RevealedCard
+            | v2::AnaphoraRef::SameTarget,
         )
-    };
+        | v2::SubjectRef::OneOfThem(_) => true,
+        v2::SubjectRef::Counted { filter, .. }
+        | v2::SubjectRef::Group(filter)
+        | v2::SubjectRef::Each(filter)
+        | v2::SubjectRef::All(filter) => filter.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AmongPriorCards
+                    | v2::FilterPredicate::AffectedByPriorAction(_)
+            )
+        }),
+        v2::SubjectRef::Compound(parts) => parts.iter().any(subject_uses_prior_objects),
+        _ => false,
+    }
+}
+
+fn body_uses_object_anaphora(effects: &[v2::Effect]) -> bool {
     effects.iter().any(|eff| match eff {
         v2::Effect::ZoneOp { subject, .. }
         | v2::Effect::MutateObject { subject, .. }
-        | v2::Effect::CopyObject { subject, .. } => is_obj_anaph(subject),
+        | v2::Effect::CopyObject { subject, .. } => subject_uses_prior_objects(subject),
+        v2::Effect::MutatePlayer {
+            mutation: v2::PlayerMutation::GrantPlayPermission { subject, .. },
+            ..
+        } => subject_uses_prior_objects(subject),
         v2::Effect::DealDamage { source, target, .. } => {
-            is_obj_anaph(source) || is_obj_anaph(target)
+            subject_uses_prior_objects(source) || subject_uses_prior_objects(target)
         }
+        v2::Effect::PromptChoice { kind, .. } => match kind {
+            v2::ChoiceKind::ChooseObject(subj)
+            | v2::ChoiceKind::ChooseKeywordAndGrant { subject: subj, .. }
+            | v2::ChoiceKind::ChooseCounterFromList { subject: subj, .. } => {
+                subject_uses_prior_objects(subj)
+            }
+            v2::ChoiceKind::ChooseBranch(branches)
+            | v2::ChoiceKind::VillainousChoice { options: branches } => {
+                branches.iter().any(|b| body_uses_object_anaphora(b))
+            }
+            v2::ChoiceKind::Modal { modes, .. } => {
+                modes.iter().any(|m| body_uses_object_anaphora(&m.body))
+            }
+            _ => false,
+        },
         v2::Effect::Optional { body, .. }
         | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ReflexiveTrigger(body)
         | v2::Effect::ScopedDuration { body, .. }
-        | v2::Effect::BindVariable { body, .. } => body_uses_object_anaphora(body),
+        | v2::Effect::BindVariable { body, .. }
+        | v2::Effect::StartingWith { body, .. }
+        | v2::Effect::ForEach { body, .. }
+        | v2::Effect::Unless { body, .. }
+        | v2::Effect::DelayedTrigger { body, .. } => body_uses_object_anaphora(body),
+        v2::Effect::UnlessEffect { body, unless } => {
+            body_uses_object_anaphora(body) || body_uses_object_anaphora(unless)
+        }
         v2::Effect::BranchCondition {
             condition,
             then_body,
@@ -13711,7 +14572,7 @@ fn outer_antecedent_query_for_delayed(
             BodyTarget::Object { .. } | BodyTarget::AnyTarget(_)
         )
     {
-        let z = match acc.target {
+        let z = match &acc.target {
             BodyTarget::Object {
                 zone: TargetZone::Battlefield,
                 ..
@@ -13799,7 +14660,7 @@ fn lower_delayed_step_owner(
             } else if ctx.in_trigger && ctx.trigger_has_participant {
                 ResolvingPlayer::UniqueRelatedPlayer
             } else if delayed_body_moves_under_its_owner(delayed_body) {
-                if acc.target_set && atoms::target_is_object_like(acc.target) {
+                if acc.target_set && atoms::target_is_object_like(&acc.target) {
                     ResolvingPlayer::TargetOwner
                 } else if ctx.in_trigger && !ctx.self_antecedent {
                     ResolvingPlayer::TriggerSubjectOwner
@@ -14668,10 +15529,13 @@ fn instructions_end_with_face_down_exile_for_controller(instructions: &[Instruct
                 }
                 return false;
             }
-            Instruction::ForEachPlayerQuery { body, .. }
-            | Instruction::ForEach { body, .. }
-            | Instruction::RepeatLoop { body, .. } => {
+            Instruction::ForEachPlayerQuery { body, .. } | Instruction::ForEach { body, .. } => {
                 return instructions_end_with_face_down_exile_for_controller(&body.instructions);
+            }
+            Instruction::RepeatLoop(spec) => {
+                return instructions_end_with_face_down_exile_for_controller(
+                    &spec.body.instructions,
+                );
             }
             Instruction::BindEnv { .. }
             | Instruction::BranchCondition { .. }
@@ -16041,6 +16905,11 @@ fn lower_object_mutation_clean_grant_ctx(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<()> {
+    if matches!(subject, v2::SubjectRef::SelfObject) {
+        ctx.self_antecedent = true;
+    } else if subject_is_attached_host(subject) {
+        ctx.attached_host_antecedent = true;
+    }
     let rewritten_self_dur = if matches!(subject, v2::SubjectRef::SelfObject) {
         if let v2::Duration::ForAsLongAs(cond) = duration
             && let Some(watched) = atoms::for_as_long_as_target_subject(cond)
@@ -16075,7 +16944,7 @@ fn lower_object_mutation_clean_grant_ctx(
             .last_moved_binding
             .is_none_or(|slot| binding_origin_is_in_place_mutation(&acc.instructions, slot));
     let clear_for_target =
-        is_anaphora_grant && acc.target_set && atoms::target_is_object_like(acc.target);
+        is_anaphora_grant && acc.target_set && atoms::target_is_object_like(&acc.target);
     let clear_for_trigger =
         is_anaphora_grant && !acc.target_set && ctx.in_trigger && ctx.last_moved_binding.is_some();
     if clear_for_target || clear_for_trigger {
@@ -16595,8 +17464,24 @@ fn is_repeat_process_once_effect(eff: &v2::Effect) -> bool {
     )
 }
 
+fn is_bare_repeat_process_effect(eff: &v2::Effect) -> bool {
+    matches!(
+        eff,
+        v2::Effect::RepeatProcess {
+            until: None,
+            count: None,
+            any_number: false,
+            for_filters,
+        } if for_filters.is_empty()
+    )
+}
+
+fn is_repeat_process_continue_marker(eff: &v2::Effect) -> bool {
+    is_repeat_process_once_effect(eff) || is_bare_repeat_process_effect(eff)
+}
+
 fn effect_has_repeat_process(eff: &v2::Effect) -> bool {
-    if is_repeat_process_once_effect(eff) {
+    if is_repeat_process_once_effect(eff) || matches!(eff, v2::Effect::RepeatProcess { .. }) {
         return true;
     }
     match eff {
@@ -16752,224 +17637,600 @@ fn slice_has_any_target(effects: &[v2::Effect]) -> bool {
     effects.iter().any(|e| effect_has_target(e, true))
 }
 
-fn has_nested_while_repeat(effects: &[v2::Effect]) -> bool {
-    // Reject top-level unconditional or finite-count repeats (handled by step 0b).
-    if effects.iter().any(|e| {
-        is_repeat_process_once_effect(e)
-            || matches!(
-                e,
-                v2::Effect::ForEach {
-                    over: v2::ForEachDomain::Count(_),
-                    body,
-                } if body.len() == 1 && is_repeat_process_once_effect(&body[0])
-            )
-            || matches!(
-                e,
-                v2::Effect::BranchCondition {
-                    condition,
-                    then_body,
-                    else_body,
-                } if else_body.is_empty()
-                    && then_body.len() == 1
-                    && is_repeat_process_once_effect(&then_body[0])
-                    && !cond_mentions_anaphora(condition)
-            )
-    }) {
+fn is_step_0b_finite_repeat(eff: &v2::Effect) -> bool {
+    is_repeat_process_once_effect(eff)
+        || matches!(
+            eff,
+            v2::Effect::ForEach {
+                over: v2::ForEachDomain::Count(_),
+                body,
+            } if body.len() == 1 && is_repeat_process_once_effect(&body[0])
+        )
+        || matches!(
+            eff,
+            v2::Effect::BranchCondition {
+                condition,
+                then_body,
+                else_body,
+            } if else_body.is_empty()
+                && then_body.len() == 1
+                && is_repeat_process_once_effect(&then_body[0])
+                && !cond_mentions_anaphora(condition)
+        )
+}
+
+fn contains_bare_repeat_process(eff: &v2::Effect) -> bool {
+    if is_bare_repeat_process_effect(eff) {
+        return true;
+    }
+    match eff {
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. }
+        | v2::Effect::Unless { body, .. } => body.iter().any(contains_bare_repeat_process),
+        v2::Effect::UnlessEffect { body, unless } => {
+            body.iter().any(contains_bare_repeat_process)
+                || unless.iter().any(contains_bare_repeat_process)
+        }
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            then_body.iter().any(contains_bare_repeat_process)
+                || else_body.iter().any(contains_bare_repeat_process)
+        }
+        _ => false,
+    }
+}
+
+fn contains_repeat_continue_marker(eff: &v2::Effect) -> bool {
+    if is_repeat_process_continue_marker(eff) {
+        return true;
+    }
+    match eff {
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. }
+        | v2::Effect::Unless { body, .. } => body.iter().any(contains_repeat_continue_marker),
+        v2::Effect::UnlessEffect { body, unless } => {
+            body.iter().any(contains_repeat_continue_marker)
+                || unless.iter().any(contains_repeat_continue_marker)
+        }
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            then_body.iter().any(contains_repeat_continue_marker)
+                || else_body.iter().any(contains_repeat_continue_marker)
+        }
+        _ => false,
+    }
+}
+
+fn extract_optional_any_number_repeat(eff: &v2::Effect) -> Option<v2::PlayerRef> {
+    match eff {
+        v2::Effect::Optional { actor, body }
+            if body.len() == 1
+                && matches!(
+                    &body[0],
+                    v2::Effect::RepeatProcess {
+                        until: None,
+                        count: None,
+                        any_number: true,
+                        for_filters,
+                    } if for_filters.is_empty()
+                ) =>
+        {
+            Some(*actor)
+        }
+        v2::Effect::RepeatProcess {
+            until: None,
+            count: None,
+            any_number: true,
+            for_filters,
+        } if for_filters.is_empty() => Some(v2::PlayerRef::You),
+        _ => None,
+    }
+}
+
+fn effect_has_nested_repeat_continue(eff: &v2::Effect) -> bool {
+    if is_repeat_process_continue_marker(eff)
+        || is_step_0b_finite_repeat(eff)
+        || extract_optional_any_number_repeat(eff).is_some()
+    {
         return false;
     }
-    effects.iter().any(|e| match e {
+    match eff {
         v2::Effect::IfPrevious {
             succeeded: true,
             body,
-        } => slice_has_repeat_process(body),
+        } => body.iter().any(contains_repeat_continue_marker),
         v2::Effect::BranchCondition {
             condition,
             then_body,
             else_body,
         } => {
-            else_body.is_empty()
+            let has_bare = then_body.iter().any(contains_bare_repeat_process)
+                || else_body.iter().any(contains_bare_repeat_process);
+            let has_anaphoric_once = else_body.is_empty()
                 && cond_mentions_anaphora(condition)
-                && slice_has_repeat_process(then_body)
+                && then_body.iter().any(contains_repeat_continue_marker);
+            has_bare || has_anaphoric_once
+        }
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::Unless { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. } => body.iter().any(contains_bare_repeat_process),
+        v2::Effect::UnlessEffect { body, unless } => {
+            body.iter().any(contains_bare_repeat_process)
+                || unless.iter().any(contains_bare_repeat_process)
         }
         _ => false,
-    })
+    }
 }
 
-#[derive(Default)]
-struct RepeatZoneConsumption {
-    consumes_own_library: bool,
-    looks_own_library: bool,
-    moves_card: bool,
-    consumes_own_hand: bool,
-    draws_card: bool,
-    consumes_own_graveyard: bool,
-    has_unconditional_preamble: bool,
-}
-
-fn collect_repeat_zone_consumption(effects: &[v2::Effect], out: &mut RepeatZoneConsumption) {
-    let is_own_zone = |z: &v2::ZoneRef, kind: v2::ZoneKind| {
-        z.zone == kind && matches!(z.owner, v2::ZoneOwner::You | v2::ZoneOwner::Default)
+fn lower_repeat_sub_body(
+    process: &[v2::Effect],
+    continue_slot: Option<BindingId>,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<ExecutableBody> {
+    if process.is_empty() || slice_has_object_target(process) {
+        return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+    }
+    let inherit_outer_player_target =
+        acc.target_set && matches!(acc.target, BodyTarget::Player { .. });
+    let prev_player_target = ctx.last_player_target;
+    let prev_has_obj = ctx.has_object_target;
+    let prev_has_spell = ctx.has_spell_target;
+    let mut sub_acc = BodyAcc::new();
+    if inherit_outer_player_target {
+        sub_acc.target = acc.target.clone();
+        sub_acc.target_set = true;
+    }
+    let body_res = if let Some(slot) = continue_slot {
+        let _guard = RepeatContinueGuard::enter(slot);
+        lower_effects_into(process, &mut sub_acc, ctx)
+    } else {
+        lower_effects_into(process, &mut sub_acc, ctx)
     };
-    fn subject_zones(s: &v2::SubjectRef) -> &[v2::ZoneRef] {
-        match s {
-            v2::SubjectRef::Group(f)
-            | v2::SubjectRef::All(f)
-            | v2::SubjectRef::Each(f)
-            | v2::SubjectRef::Counted { filter: f, .. } => &f.zones,
-            _ => &[],
+    ctx.last_player_target = prev_player_target;
+    ctx.has_object_target = prev_has_obj;
+    ctx.has_spell_target = prev_has_spell;
+    body_res?;
+
+    if inherit_outer_player_target {
+        sub_acc.target = BodyTarget::None;
+        sub_acc.target_set = false;
+    } else if sub_acc.target_set {
+        if matches!(sub_acc.target, BodyTarget::Player { .. })
+            && sub_acc.target_bounds.is_none()
+            && !sub_acc.up_to_one
+            && !sub_acc.x_target_count
+            && !sub_acc.up_to_x_target_count
+        {
+            acc.register_target(sub_acc.target, v2::TargetCount::Exact(1))?;
+            sync_ctx_target_flags(acc, ctx);
+            ctx.last_player_target = Some(ResolvingPlayer::TargetPlayer);
+            sub_acc.target = BodyTarget::None;
+            sub_acc.target_set = false;
+        } else {
+            return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
         }
     }
+    sub_acc.into_body()
+}
+
+fn filter_matches_template_core(f: &v2::ObjectFilter, template: &v2::ObjectFilter) -> bool {
+    f.all_types == template.all_types
+        && f.any_types == template.any_types
+        && f.forbidden_types == template.forbidden_types
+        && f.required_supertypes == template.required_supertypes
+        && f.subtypes == template.subtypes
+        && f.stat_bounds == template.stat_bounds
+        && f.any_permanent == template.any_permanent
+        && f.any_card == template.any_card
+}
+
+fn merge_repeat_filter(
+    template: &v2::ObjectFilter,
+    replacement: &v2::ObjectFilter,
+) -> v2::ObjectFilter {
+    let mut out = template.clone();
+    out.all_types = replacement.all_types;
+    out.any_types = replacement.any_types;
+    out.forbidden_types = replacement.forbidden_types;
+    out.required_supertypes = replacement.required_supertypes;
+    out.forbidden_supertypes = replacement.forbidden_supertypes;
+    out.subtypes = replacement.subtypes.clone();
+    out.subtypes_match_any = replacement.subtypes_match_any;
+    out.forbidden_subtypes = replacement.forbidden_subtypes.clone();
+    out.any_permanent = replacement.any_permanent;
+    out.any_card = replacement.any_card;
+    out.any_spell = replacement.any_spell;
+    out.is_ability = replacement.is_ability;
+    if !replacement.any_colors.is_empty() || !replacement.forbidden_colors.is_empty() {
+        out.any_colors = replacement.any_colors;
+        out.forbidden_colors = replacement.forbidden_colors;
+        out.color_arity = replacement.color_arity;
+    }
+    if !replacement.required_keywords.is_empty() || !replacement.forbidden_keywords.is_empty() {
+        out.required_keywords = replacement.required_keywords.clone();
+        out.keywords_match_any = replacement.keywords_match_any;
+        out.forbidden_keywords = replacement.forbidden_keywords.clone();
+    }
+    if !replacement.stat_bounds.is_empty() {
+        out.stat_bounds = replacement.stat_bounds.clone();
+    }
+    if replacement.controller.is_some() {
+        out.controller = replacement.controller;
+    }
+    if replacement.owner.is_some() {
+        out.owner = replacement.owner;
+    }
+    if !replacement.zones.is_empty() {
+        out.zones = replacement.zones.clone();
+    }
+    if replacement.combat.is_some() {
+        out.combat = replacement.combat;
+    }
+    if replacement.tapped.is_some() {
+        out.tapped = replacement.tapped;
+    }
+    if replacement.token.is_some() {
+        out.token = replacement.token;
+    }
+    if !replacement.flags.is_empty() {
+        out.flags = out.flags.union(replacement.flags);
+    }
+    if !replacement.predicates.is_empty() {
+        out.predicates = replacement.predicates.clone();
+    }
+    out
+}
+
+fn first_filter_in_subject(subj: &v2::SubjectRef) -> Option<&v2::ObjectFilter> {
+    match subj {
+        v2::SubjectRef::Group(f)
+        | v2::SubjectRef::All(f)
+        | v2::SubjectRef::Each(f)
+        | v2::SubjectRef::Counted { filter: f, .. }
+            if !f.is_empty() =>
+        {
+            Some(f.as_ref())
+        }
+        v2::SubjectRef::Compound(parts) => parts.iter().find_map(first_filter_in_subject),
+        _ => None,
+    }
+}
+
+fn find_first_repeat_template_filter(effects: &[v2::Effect]) -> Option<&v2::ObjectFilter> {
     for eff in effects {
         match eff {
-            v2::Effect::ZoneOp {
-                actor: v2::PlayerRef::You,
-                op,
-                subject,
-                from,
+            v2::Effect::ZoneOp { subject, .. } | v2::Effect::MutateObject { subject, .. } => {
+                if let Some(f) = first_filter_in_subject(subject) {
+                    return Some(f);
+                }
+            }
+            v2::Effect::PromptChoice {
+                kind: v2::ChoiceKind::ChooseObject(subj),
                 ..
-            } => match op {
-                v2::ZoneOpKind::LookTop { .. } => {
-                    if from.iter().any(|z| is_own_zone(z, v2::ZoneKind::Library)) {
-                        out.looks_own_library = true;
-                    }
+            } => {
+                if let Some(f) = first_filter_in_subject(subj) {
+                    return Some(f);
                 }
-                v2::ZoneOpKind::Draw => {
-                    out.draws_card = true;
+            }
+            v2::Effect::ForEach { over, body } => {
+                if let v2::ForEachDomain::Object(f) = over
+                    && !f.is_empty()
+                {
+                    return Some(f.as_ref());
                 }
-                v2::ZoneOpKind::Mill => {
-                    out.consumes_own_library = true;
+                if let Some(f) = find_first_repeat_template_filter(body) {
+                    return Some(f);
                 }
-                v2::ZoneOpKind::Exile { .. } | v2::ZoneOpKind::Move => {
-                    out.moves_card = true;
-                    let sz = subject_zones(subject);
-                    if from.iter().any(|z| is_own_zone(z, v2::ZoneKind::Library))
-                        || sz.iter().any(|z| is_own_zone(z, v2::ZoneKind::Library))
-                    {
-                        out.consumes_own_library = true;
-                    }
-                    if from.iter().any(|z| is_own_zone(z, v2::ZoneKind::Hand))
-                        || sz.iter().any(|z| is_own_zone(z, v2::ZoneKind::Hand))
-                    {
-                        out.consumes_own_hand = true;
-                    }
-                    if from.iter().any(|z| is_own_zone(z, v2::ZoneKind::Graveyard))
-                        || sz.iter().any(|z| is_own_zone(z, v2::ZoneKind::Graveyard))
-                    {
-                        out.consumes_own_graveyard = true;
-                    }
-                }
-                v2::ZoneOpKind::Discard { .. } => {
-                    out.consumes_own_hand = true;
-                }
-                _ => {}
-            },
-            v2::Effect::CreateToken { .. } => {
-                out.has_unconditional_preamble = true;
             }
             v2::Effect::Optional { body, .. }
             | v2::Effect::IfPrevious { body, .. }
             | v2::Effect::ScopedDuration { body, .. }
-            | v2::Effect::BindVariable { body, .. } => {
-                collect_repeat_zone_consumption(body, out);
+            | v2::Effect::BindVariable { body, .. }
+            | v2::Effect::Unless { body, .. } => {
+                if let Some(f) = find_first_repeat_template_filter(body) {
+                    return Some(f);
+                }
             }
             v2::Effect::BranchCondition {
                 then_body,
                 else_body,
                 ..
             } => {
-                collect_repeat_zone_consumption(then_body, out);
-                collect_repeat_zone_consumption(else_body, out);
+                if let Some(f) = find_first_repeat_template_filter(then_body)
+                    .or_else(|| find_first_repeat_template_filter(else_body))
+                {
+                    return Some(f);
+                }
             }
             _ => {}
         }
     }
-}
-
-fn infer_repeat_loop_bound(effects: &[v2::Effect]) -> Option<EngineValueExpr> {
-    let mut c = RepeatZoneConsumption::default();
-    collect_repeat_zone_consumption(effects, &mut c);
-    if c.consumes_own_hand {
-        let hand = EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerHandSize(
-            ResolvingPlayer::Controller,
-        ));
-        if c.draws_card {
-            let lib = EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerLibrarySize(
-                ResolvingPlayer::Controller,
-            ));
-            return Some(EngineValueExpr::Add(Box::new(hand), Box::new(lib)));
-        }
-        return Some(hand);
-    }
-    if c.consumes_own_library || (c.looks_own_library && c.moves_card) {
-        let lib = EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerLibrarySize(
-            ResolvingPlayer::Controller,
-        ));
-        if c.has_unconditional_preamble {
-            return Some(EngineValueExpr::Add(
-                Box::new(lib),
-                Box::new(EngineValueExpr::literal(1)),
-            ));
-        }
-        return Some(lib);
-    }
-    if c.consumes_own_graveyard {
-        let gy = EngineValueExpr::PlayerStat(PlayerStatExpr::PlayerGraveyardSize(
-            ResolvingPlayer::Controller,
-        ));
-        return Some(EngineValueExpr::Add(
-            Box::new(gy),
-            Box::new(EngineValueExpr::literal(1)),
-        ));
-    }
     None
 }
 
-fn try_lower_repeat_process_loop(
+fn substitute_filter_in_subject(
+    subj: &mut v2::SubjectRef,
+    template: &v2::ObjectFilter,
+    replacement: &v2::ObjectFilter,
+) -> usize {
+    match subj {
+        v2::SubjectRef::Group(f)
+        | v2::SubjectRef::All(f)
+        | v2::SubjectRef::Each(f)
+        | v2::SubjectRef::Counted { filter: f, .. } => {
+            if filter_matches_template_core(f, template) {
+                **f = merge_repeat_filter(f, replacement);
+                1
+            } else {
+                0
+            }
+        }
+        v2::SubjectRef::Compound(parts) => parts
+            .iter_mut()
+            .map(|p| substitute_filter_in_subject(p, template, replacement))
+            .sum(),
+        _ => 0,
+    }
+}
+
+fn substitute_filter_in_effects(
+    effects: &mut [v2::Effect],
+    template: &v2::ObjectFilter,
+    replacement: &v2::ObjectFilter,
+) -> usize {
+    let mut replaced = 0;
+    for eff in effects {
+        match eff {
+            v2::Effect::ZoneOp { subject, .. } | v2::Effect::MutateObject { subject, .. } => {
+                replaced += substitute_filter_in_subject(subject, template, replacement);
+            }
+            v2::Effect::PromptChoice {
+                kind: v2::ChoiceKind::ChooseObject(subj),
+                ..
+            } => {
+                replaced += substitute_filter_in_subject(subj, template, replacement);
+            }
+            v2::Effect::ForEach { over, body } => {
+                if let v2::ForEachDomain::Object(f) = over
+                    && filter_matches_template_core(f, template)
+                {
+                    **f = merge_repeat_filter(f, replacement);
+                    replaced += 1;
+                }
+                replaced += substitute_filter_in_effects(body, template, replacement);
+            }
+            v2::Effect::Optional { body, .. }
+            | v2::Effect::IfPrevious { body, .. }
+            | v2::Effect::ScopedDuration { body, .. }
+            | v2::Effect::BindVariable { body, .. }
+            | v2::Effect::Unless { body, .. } => {
+                replaced += substitute_filter_in_effects(body, template, replacement);
+            }
+            v2::Effect::BranchCondition {
+                then_body,
+                else_body,
+                ..
+            } => {
+                replaced += substitute_filter_in_effects(then_body, template, replacement);
+                replaced += substitute_filter_in_effects(else_body, template, replacement);
+            }
+            _ => {}
+        }
+    }
+    replaced
+}
+
+fn substitute_repeat_process_filter(
+    process: &[v2::Effect],
+    replacement: &v2::ObjectFilter,
+) -> Option<Vec<v2::Effect>> {
+    let template = find_first_repeat_template_filter(process)?.clone();
+    let mut cloned = process.to_vec();
+    let replaced = substitute_filter_in_effects(&mut cloned, &template, replacement);
+    (replaced > 0).then_some(cloned)
+}
+
+fn try_lower_repeat_process_segment(
     effects: &[v2::Effect],
+    start: usize,
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
-) -> LowerResult<bool> {
-    if !has_nested_while_repeat(effects) || slice_has_any_target(effects) {
-        return Ok(false);
-    }
-    let Some(bound_expr) = infer_repeat_loop_bound(effects) else {
-        return Ok(false);
-    };
-    let keep_going = ctx.alloc_binding()?;
-    let mut iter_acc = BodyAcc::new();
-    iter_acc.push(Instruction::BranchCondition {
-        condition: Box::new(EngineConditionExpr::BoundBool(keep_going)),
-        destination: 0,
-    });
-    iter_acc.push(Instruction::BindEnv {
-        binding: keep_going,
-        value: Box::new(ExecValue::Bool(false)),
-    });
-    let body_res = {
-        let _guard = RepeatContinueGuard::enter(keep_going);
-        lower_effects_into(effects, &mut iter_acc, ctx)
-    };
-    body_res?;
-    if iter_acc.target_set {
-        return Err(LoweringError::Unsupported(
-            "v2:player-action-repeat-process-once",
-        ));
-    }
-    let iter_end = iter_acc.instructions.len();
-    if let Some(Instruction::BranchCondition { destination, .. }) = iter_acc.instructions.get_mut(0)
+) -> LowerResult<Option<usize>> {
+    // 1. Prefix counted repeat ("Repeat the following process X times. <following>").
+    if let v2::Effect::RepeatProcess {
+        until: None,
+        count: Some(count_expr),
+        any_number: false,
+        for_filters,
+    } = &effects[start]
+        && for_filters.is_empty()
+        && start + 1 < effects.len()
     {
-        *destination = iter_end;
+        let following = &effects[start + 1..];
+        if slice_has_repeat_process(following) {
+            return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+        }
+        register_value_expr_player_targets(count_expr, acc, ctx)?;
+        let count_val = value::lower_value_expr(count_expr, ctx)?;
+        let sub_body = lower_repeat_sub_body(following, None, acc, ctx)?;
+        acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+            count_val, sub_body,
+        ))));
+        return Ok(Some(effects.len()));
     }
-    let iter_body = iter_acc.into_body()?;
-    acc.push(Instruction::BindEnv {
-        binding: keep_going,
-        value: Box::new(ExecValue::Bool(true)),
-    });
-    acc.push(Instruction::RepeatLoop {
-        count: bound_expr,
-        body: Box::new(iter_body),
-    });
-    Ok(true)
+
+    // 2. Scan forward from `start` for the first repeat terminator in this process segment.
+    for k in start..effects.len() {
+        let eff = &effects[k];
+
+        // Yield finite repeat-once patterns to step 0b so existing behavior stays intact.
+        if is_step_0b_finite_repeat(eff) {
+            return Ok(None);
+        }
+
+        // 2a. Optional / any-number repeat ("You may repeat this process any number of times",
+        //     "That opponent may repeat this process as many times as they choose").
+        if let Some(chooser_ref) = extract_optional_any_number_repeat(eff) {
+            if k == start {
+                return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+            }
+            let process = &effects[start..k];
+            if slice_has_repeat_process(process) {
+                return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+            }
+            let sub_body = lower_repeat_sub_body(process, None, acc, ctx)?;
+            let chooser = lower_player_selector(chooser_ref, acc, ctx)?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+                body: sub_body,
+                count: None,
+                continue_if: None,
+                check_before_first: false,
+                optional_repeat_by: Some(chooser),
+                reset_continue_slot: None,
+                max_iterations: 256,
+                completed_iterations: 0,
+            })));
+            return Ok(Some(k + 1));
+        }
+
+        // 2b/2c/2d. Suffix `v2::Effect::RepeatProcess` at top-level.
+        if let v2::Effect::RepeatProcess {
+            until,
+            count,
+            any_number: false,
+            for_filters,
+        } = eff
+        {
+            if k == start {
+                return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+            }
+            let process = &effects[start..k];
+            if slice_has_repeat_process(process) {
+                return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+            }
+
+            // 2b. Repeat until condition ("repeat this process until <cond>").
+            if let Some(until_cond) = until {
+                if count.is_some() || !for_filters.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+                }
+                let sub_body = lower_repeat_sub_body(process, None, acc, ctx)?;
+                if let v2::ConditionExpr::PutIntoZoneUntilFilterOrCount {
+                    filter: stop_filter,
+                    max_cards,
+                    ..
+                } = until_cond
+                {
+                    register_value_expr_player_targets(max_cards, acc, ctx)?;
+                    let max_val = value::lower_value_expr(max_cards, ctx)?;
+                    register_filter_player_targets(stop_filter, acc, ctx)?;
+                    let engine_filter = filter::lower_object_filter(stop_filter, ctx)?;
+                    let continue_if = EngineConditionExpr::And(vec![
+                        EngineConditionExpr::NonEmpty(Box::new(ObjectQuery::LastMoved)),
+                        EngineConditionExpr::Not(Box::new(EngineConditionExpr::AnyMatch {
+                            query: Box::new(ObjectQuery::LastMoved),
+                            filter: Box::new(engine_filter),
+                        })),
+                    ]);
+                    acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+                        body: sub_body,
+                        count: Some(max_val),
+                        continue_if: Some(continue_if),
+                        check_before_first: false,
+                        optional_repeat_by: None,
+                        reset_continue_slot: None,
+                        max_iterations: 256,
+                        completed_iterations: 0,
+                    })));
+                    return Ok(Some(k + 1));
+                }
+
+                register_condition_player_targets(until_cond, acc, ctx)?;
+                let lowered_until = condition::lower_condition_expr(until_cond, ctx)?;
+                acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+                    body: sub_body,
+                    count: None,
+                    continue_if: Some(EngineConditionExpr::Not(Box::new(lowered_until))),
+                    check_before_first: false,
+                    optional_repeat_by: None,
+                    reset_continue_slot: None,
+                    max_iterations: 256,
+                    completed_iterations: 0,
+                })));
+                return Ok(Some(k + 1));
+            }
+
+            // 2c. Suffix counted repeat ("repeat this process N [more] times").
+            if let Some(count_expr) = count {
+                if !for_filters.is_empty() {
+                    return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+                }
+                register_value_expr_player_targets(count_expr, acc, ctx)?;
+                let extra_count = value::lower_value_expr(count_expr, ctx)?;
+                let total_count = EngineValueExpr::Add(
+                    Box::new(extra_count),
+                    Box::new(EngineValueExpr::literal(1)),
+                );
+                let sub_body = lower_repeat_sub_body(process, None, acc, ctx)?;
+                acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                    total_count,
+                    sub_body,
+                ))));
+                return Ok(Some(k + 1));
+            }
+
+            // 2d. Filter-substituted repeat ("repeat this process for <f1>, <f2>, ...").
+            if !for_filters.is_empty() {
+                if slice_has_object_target(process) {
+                    return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+                }
+                let mut expanded = process.to_vec();
+                for replacement in for_filters {
+                    let substituted = substitute_repeat_process_filter(process, replacement)
+                        .ok_or(LoweringError::Unsupported("v2:effect-repeat-process"))?;
+                    expanded.extend(substituted);
+                }
+                lower_effects_into(&expanded, acc, ctx)?;
+                return Ok(Some(k + 1));
+            }
+
+            // Bare top-level unconditional `RepeatProcess` has no stop condition: fail closed.
+            return Err(LoweringError::Unsupported("v2:effect-repeat-process"));
+        }
+
+        // 2e. Nested conditional repeat ("If <cond>, ... and repeat this process",
+        //     "If you do, ... and repeat this process").
+        if effect_has_nested_repeat_continue(eff) {
+            let process = &effects[start..=k];
+            let keep_going = ctx.alloc_binding()?;
+            let sub_body = lower_repeat_sub_body(process, Some(keep_going), acc, ctx)?;
+            acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec {
+                body: sub_body,
+                count: None,
+                continue_if: Some(EngineConditionExpr::BoundBool(keep_going)),
+                check_before_first: false,
+                optional_repeat_by: None,
+                reset_continue_slot: Some(keep_going),
+                max_iterations: 256,
+                completed_iterations: 0,
+            })));
+            return Ok(Some(k + 1));
+        }
+    }
+
+    Ok(None)
 }
 
 fn condition_references_player(cond: &v2::ConditionExpr, target: v2::PlayerRef) -> bool {
@@ -17246,7 +18507,7 @@ fn lower_optional_as_yes_no_prompt(
     let mut yes_acc = BodyAcc::new();
     let had_outer_target = acc.target_set;
     if had_outer_target {
-        yes_acc.target = acc.target;
+        yes_acc.target = acc.target.clone();
         yes_acc.target_set = true;
         yes_acc.target_bounds = acc.target_bounds;
         yes_acc.up_to_one = acc.up_to_one;

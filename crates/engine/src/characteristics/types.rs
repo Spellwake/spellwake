@@ -2312,6 +2312,8 @@ pub struct DefinedCharacteristics {
     pub colored_mana_symbols: BTreeMap<Color, RulesInteger>,
     /// Copiable printed loyalty used by the battlefield entry replacement.
     pub printed_loyalty: Option<RulesInteger>,
+    /// Whether this planeswalker's printed loyalty is `{X}` (enters with `chosen_x` loyalty counters, CR 306.5b).
+    pub loyalty_is_x: bool,
     pub printed_defense: Option<RulesInteger>,
     pub names: spellwake_contracts::names::ObjectNames,
     pub supertypes: BTreeSet<Supertype>,

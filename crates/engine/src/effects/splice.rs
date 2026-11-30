@@ -53,7 +53,7 @@ impl EffectWindow {
                 let ProgramKind::Spell(spell) = &program.kind else {
                     return Err(EffectError::InconsistentProgram);
                 };
-                match (spell.body.target, choice.target) {
+                match (spell.body.target.clone(), choice.target) {
                     (BodyTarget::None, None) => {}
                     (BodyTarget::None, Some(_)) => return Err(EffectError::UnexpectedTarget),
                     (_, None) => return Err(EffectError::TargetRequired),
@@ -103,7 +103,7 @@ pub(super) fn append_splice_text(
             payload.body.instructions.len(),
             targets
                 .iter()
-                .map(|choice| (choice.id, payload.body.target)),
+                .map(|choice| (choice.id, payload.body.target.clone())),
         ));
     }
     for addition in text {
@@ -133,7 +133,7 @@ pub(super) fn append_splice_text(
             payload
                 .splice_target_bodies
                 .insert(id, addition.body.clone());
-            clause_target = Some((id, addition.body.target));
+            clause_target = Some((id, addition.body.target.clone()));
         }
         payload.modes.push(modes::SelectedMode::splice(
             start,

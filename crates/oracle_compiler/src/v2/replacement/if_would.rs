@@ -3463,6 +3463,8 @@ fn graveyard_zone_owner_relation(
         | crate::v2::ir::ZoneOwner::Default
         | crate::v2::ir::ZoneOwner::ItsOwner
         | crate::v2::ir::ZoneOwner::TheirOwners
+        | crate::v2::ir::ZoneOwner::ItsController
+        | crate::v2::ir::ZoneOwner::TheirControllers
         | crate::v2::ir::ZoneOwner::EachPlayer => Some(None),
         crate::v2::ir::ZoneOwner::TargetOpponent
         | crate::v2::ir::ZoneOwner::TargetPlayer

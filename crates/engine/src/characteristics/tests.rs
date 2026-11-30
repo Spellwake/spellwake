@@ -240,6 +240,8 @@ fn permanent(
         meld_partner: None,
         printed_defense: None,
         printed_loyalty: None,
+        loyalty_is_x: false,
+        sticker_sheet: None,
         zone_replacements: vec![],
         card_types: types.iter().copied().collect(),
         creature_subtypes: subtypes.iter().copied().collect(),

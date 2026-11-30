@@ -204,7 +204,8 @@ impl NativeScope<'_> {
             NativeReference::Zone(zone) => match zone {
                 ObjectZone::Library(seat)
                 | ObjectZone::Hand(seat)
-                | ObjectZone::Graveyard(seat) => self
+                | ObjectZone::Graveyard(seat)
+                | ObjectZone::OutsideTheGame(seat) => self
                     .binding
                     .seats
                     .iter()

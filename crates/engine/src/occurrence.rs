@@ -1532,6 +1532,7 @@ pub struct TriggerPlacement {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TriggerTargetChoice {
     pub(crate) modal: Option<TriggerModesChoice>,
+    pub(crate) target_slots: Option<Vec<crate::targets::TargetSlotDomain>>,
     pub(crate) secondary_targets:
         Option<BTreeMap<crate::targets::TargetRef, Vec<crate::targets::TargetRef>>>,
     pub(crate) bounds: Option<(usize, usize)>,
@@ -1565,6 +1566,9 @@ pub struct TriggerModeOption {
 }
 
 impl TriggerTargetChoice {
+    pub fn target_slots(&self) -> Option<&[crate::targets::TargetSlotDomain]> {
+        self.target_slots.as_deref()
+    }
     pub fn modal(&self) -> Option<&TriggerModesChoice> {
         self.modal.as_ref()
     }
@@ -3109,7 +3113,7 @@ impl TriggerState {
                         modes.options.iter_mut().map(|option| &mut option.target)
                     }),
                 ) {
-                    *target = target.with_ability_source(source.object.id());
+                    *target = target.clone().with_ability_source(source.object.id());
                     if let BodyTarget::Object {
                         zone: crate::program::TargetZone::Battlefield,
                         filter,

@@ -15,6 +15,8 @@ use crate::{
         ArtifactSubtype, CardType, ColorMask, EnchantmentSubtype, PlaneswalkerSubtype,
         SpellSubtype, Supertype,
     },
+    stack_window::StackEntryId,
+    targets::TargetRef,
 };
 use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -71,6 +73,7 @@ pub enum ExecValue {
     Mana(Vec<ManaType>),
     Piles(Vec<Vec<ObjectId>>),
     OptionIndex(u8),
+    Targets(Vec<TargetRef>),
 }
 
 /// Deterministic resolution binding frame mapping [`BindingId`] slots to typed values
@@ -255,6 +258,62 @@ impl ExecEnv {
         match self.slots.get(&id) {
             Some(ExecValue::OptionIndex(idx)) => Some(*idx),
             _ => None,
+        }
+    }
+
+    /// Read bound raw target references from `id`.
+    #[must_use]
+    pub fn targets(&self, id: BindingId) -> &[TargetRef] {
+        match self.slots.get(&id) {
+            Some(ExecValue::Targets(targets)) => targets.as_slice(),
+            _ => &[],
+        }
+    }
+
+    /// Extract bound object IDs from either `ExecValue::Objects` or `ExecValue::Targets`.
+    #[must_use]
+    pub fn target_objects(&self, id: BindingId) -> Vec<ObjectId> {
+        match self.slots.get(&id) {
+            Some(ExecValue::Objects(ids)) => ids.clone(),
+            Some(ExecValue::Targets(targets)) => targets
+                .iter()
+                .filter_map(|t| match t {
+                    TargetRef::Object(id) => Some(*id),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Extract bound player seats from either `ExecValue::Players` or `ExecValue::Targets`.
+    #[must_use]
+    pub fn target_players(&self, id: BindingId) -> Vec<SeatId> {
+        match self.slots.get(&id) {
+            Some(ExecValue::Players(seats)) => seats.clone(),
+            Some(ExecValue::Targets(targets)) => targets
+                .iter()
+                .filter_map(|t| match t {
+                    TargetRef::Player(seat) => Some(*seat),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Extract bound stack entry IDs from `ExecValue::Targets`.
+    #[must_use]
+    pub fn target_stack_entries(&self, id: BindingId) -> Vec<StackEntryId> {
+        match self.slots.get(&id) {
+            Some(ExecValue::Targets(targets)) => targets
+                .iter()
+                .filter_map(|t| match t {
+                    TargetRef::Stack(entry) => Some(*entry),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
         }
     }
 

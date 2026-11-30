@@ -1995,6 +1995,7 @@ fn morph_and_foretell_hidden_information_never_leaks_and_invalidates_prior_hand_
         source: scope.issue(NativeReference::Object(m_bf)).unwrap(),
         ability: 0,
         payment: spend_colorless(0),
+        selected_objects: Vec::new(),
     });
     let (_, view_b_turnup, state_b_turnup) = h.project_and_knowledge(uuid_b());
     assert!(!state_b_turnup.to_string().contains("Secret Foretell Drake"));

@@ -167,6 +167,8 @@ fn expected(helper: &Helper) -> Program {
         meld_partner: None,
         printed_defense: None,
         printed_loyalty: None,
+        loyalty_is_x: false,
+        sticker_sheet: None,
         zone_replacements: vec![],
         card_types: BTreeSet::from([CardType::Land]),
         creature_subtypes: BTreeSet::new(),

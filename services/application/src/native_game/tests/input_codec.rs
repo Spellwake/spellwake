@@ -67,6 +67,7 @@ fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
         GameCommand::ActivateGranted { .. } => "activate-granted",
         GameCommand::ActivateEmblem { .. } => "activate-emblem",
         GameCommand::ActivatePermanentTargets { .. } => "activate-permanent-targets",
+        GameCommand::ActivateSlotTargets { .. } => "activate-slot-targets",
         GameCommand::ActivateLoyaltyX { .. } => "activate-loyalty-x",
         GameCommand::ActivateModalAbility { .. } => "activate-modal-ability",
         GameCommand::ActivateAbility { .. } => "activate-ability",
@@ -82,6 +83,7 @@ fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
                 "reply",
                 Some(match choice {
                     // Diagnostic family only: no public codec or roundtrip support.
+                    DecisionReply::TriggerSlotTargets { .. } => "trigger-slot-targets",
                     DecisionReply::ZoneReplacement(_) => "zone-replacement-native-unsupported",
                     DecisionReply::LibraryTop(
                         spellwake_engine::effects::LibraryTopReply::Search { .. }

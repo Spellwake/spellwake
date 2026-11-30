@@ -57,6 +57,7 @@ fn zone(z: ObjectZone) -> &'static str {
         ObjectZone::Stack => "Stack",
         ObjectZone::Exile => "Exile",
         ObjectZone::Command => "Command",
+        ObjectZone::OutsideTheGame(_) => "OutsideTheGame",
     }
 }
 fn color(name: &str) -> ManaType {

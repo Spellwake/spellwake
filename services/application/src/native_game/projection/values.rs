@@ -37,6 +37,7 @@ pub(super) fn card_type(value: spellwake_engine::program::CardType) -> PlayerCar
         spellwake_engine::program::CardType::Kindred => PlayerCardType::Kindred,
         spellwake_engine::program::CardType::Instant => PlayerCardType::Instant,
         spellwake_engine::program::CardType::Sorcery => PlayerCardType::Sorcery,
+        spellwake_engine::program::CardType::Stickers => PlayerCardType::Stickers,
     }
 }
 pub(super) fn supertype(value: spellwake_engine::program::Supertype) -> PlayerSupertype {

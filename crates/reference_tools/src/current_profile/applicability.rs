@@ -280,17 +280,17 @@ native!(ExecutableBody, self, {
         use spellwake_engine::program::{
             AnyTargetKind, BodyTarget, ObjectFilter, SpellFilter, TargetZone,
         };
-        match self.target {
-            BodyTarget::None | BodyTarget::Player { .. } => false,
+        match &self.target {
+            BodyTarget::None | BodyTarget::Player { .. } | BodyTarget::MultiTarget(_) => false,
             BodyTarget::Object { zone, filter } => match zone {
                 TargetZone::Battlefield => {
-                    filter != ObjectFilter::any() && filter != ObjectFilter::creature()
+                    *filter != ObjectFilter::any() && *filter != ObjectFilter::creature()
                 }
-                TargetZone::OwnGraveyard => filter != ObjectFilter::any(),
+                TargetZone::OwnGraveyard => *filter != ObjectFilter::any(),
                 TargetZone::AnyGraveyard { .. } => true,
                 TargetZone::Exile {
                     owned_flashback_only,
-                } => !owned_flashback_only || filter != ObjectFilter::any(),
+                } => !*owned_flashback_only || *filter != ObjectFilter::any(),
                 TargetZone::RecentlyDiscardedOrFromLibrary => false,
             },
             BodyTarget::AnyTarget(kind) => matches!(
@@ -304,7 +304,7 @@ native!(ExecutableBody, self, {
                 include_abilities,
             } => {
                 !include_abilities
-                    && (filter == SpellFilter::creature() || filter == SpellFilter::noncreature())
+                    && (*filter == SpellFilter::creature() || *filter == SpellFilter::noncreature())
             }
             BodyTarget::StackEntry(_) | BodyTarget::SpellOrPermanent { .. } => true,
         }
@@ -1368,9 +1368,9 @@ native!(spellwake_engine::effects::DecisionReply, self, {
         | DecisionReply::RedeclareReversingMana(_)
         | DecisionReply::RedeclareKeepingMana
         | DecisionReply::RedeclareAttackers => Err(ApplicabilityError),
-        DecisionReply::TriggerPermanentTargets(_) | DecisionReply::CastRecovery(_) => {
-            Err(ApplicabilityError)
-        }
+        DecisionReply::TriggerPermanentTargets(_)
+        | DecisionReply::TriggerSlotTargets { .. }
+        | DecisionReply::CastRecovery(_) => Err(ApplicabilityError),
         DecisionReply::EntryChoice(_)
         | DecisionReply::TokenEntryChoice(_)
         | DecisionReply::TokenAuraChoice(_)
@@ -1441,6 +1441,7 @@ native!(GameInput, self, {
         | GameCommand::ActivateWithCostObjects { .. }
         | GameCommand::ActivateEmblem { .. }
         | GameCommand::ActivatePermanentTargets { .. }
+        | GameCommand::ActivateSlotTargets { .. }
         | GameCommand::ActivateGranted { .. }
         | GameCommand::ActivateModalAbility { .. }
         | GameCommand::ActivateLoyaltyX { .. } => Err(ApplicabilityError),

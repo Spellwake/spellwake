@@ -1670,27 +1670,38 @@ pub(super) fn parse_ignore_this_effect_companion(
 }
 
 fn parse_retain_attachment_sentence(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
+    use crate::v2::ir::RetainAttachmentScope;
     let rcp = ts.checkpoint();
     if ts.eat_phrase(&["this", "effect", "doesn't", "remove"]) {
-        if ts.eat_tilde()
-            || (ts.eat_phrase(&["auras", "already", "attached", "to"])
-                && (ts.eat_any_word(&["it", "them"])
-                    || ts.eat_tilde()
-                    || (ts.eat_word("those") && ts.next_word().is_some())))
+        if ts.eat_tilde() {
+            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment(
+                RetainAttachmentScope::SelfOnly,
+            )));
+        }
+        if (ts.eat_phrase(&["auras", "already", "attached", "to"])
+            && (ts.eat_any_word(&["it", "them"])
+                || ts.eat_tilde()
+                || (ts.eat_word("those") && ts.next_word().is_some())))
             || ts.eat_phrase(&["auras", "that", "are", "already", "attached", "to", "it"])
         {
-            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment(
+                RetainAttachmentScope::AurasAlreadyAttached,
+            )));
         }
         if ts.eat_word("auras") {
             let acp = ts.checkpoint();
             if ts.eat_phrase(&["and", "equipment"]) {
-                let _ = ts.eat_phrase(&["you", "control"]);
+                let you_control = ts.eat_phrase(&["you", "control"]);
                 if ts.eat_phrase(&["that", "are", "already", "attached", "to", "it"]) {
-                    return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+                    return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment(
+                        RetainAttachmentScope::AurasAndEquipmentAlreadyAttached { you_control },
+                    )));
                 }
                 ts.restore(acp);
             }
-            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment));
+            return Some(StaticAbility::GlobalFlag(StaticFlagKind::RetainAttachment(
+                RetainAttachmentScope::Auras,
+            )));
         }
     }
     ts.restore(rcp);
@@ -1717,7 +1728,14 @@ fn parse_if_you_cast_a_spell_this_way(
         }
         if ts.eat_phrase(&["you", "may", "spend", "mana", "as", "though"]) {
             let _ = ts.eat_phrase(&["it", "were", "mana", "of", "any"]);
-            if ts.eat_any_word(&["color", "type"]) {
+            let kind = if ts.eat_word("color") {
+                Some(FilterStaticKind::SpendManaAsAnyColor)
+            } else if ts.eat_word("type") {
+                Some(FilterStaticKind::SpendManaAsAnyType)
+            } else {
+                None
+            };
+            if let Some(kind) = kind {
                 let _ =
                     ts.eat_any_phrase(&[&["to", "cast", "it"], &["to", "cast", "that", "spell"]]);
                 return Some(StaticAbility::FilterRule {
@@ -1725,7 +1743,7 @@ fn parse_if_you_cast_a_spell_this_way(
                         any_spell: true,
                         ..Default::default()
                     },
-                    kind: FilterStaticKind::SpendManaAsAnyColor,
+                    kind,
                 });
             }
             ts.restore(acp);
@@ -2128,40 +2146,57 @@ pub(crate) fn parse_keyword_cost_formula(ts: &mut TokenStream<'_>) -> Option<Sta
 
 fn parse_mana_of_any_type_clause(ts: &mut TokenStream<'_>) -> Option<StaticAbility> {
     let cp = ts.checkpoint();
-    if ts.eat_phrase(&["mana", "of", "any"])
-        && ts.eat_any_word(&["type", "color"])
-        && ts.eat_phrase(&["can", "be", "spent", "to"])
-    {
-        if ts.eat_word("cast")
-            && (ts.eat_word("it")
-                || ts.eat_phrase(&["that", "spell"])
-                || ts.eat_phrase(&["those", "spells"]))
-        {
-            return Some(StaticAbility::FilterRule {
-                filter: ObjectFilter {
-                    any_spell: true,
-                    ..Default::default()
-                },
-                kind: FilterStaticKind::SpendManaAsAnyColor,
-            });
-        }
-        if ts.eat_word("activate") {
-            if ts.eat_tilde() && ts.eat_word("'s") && ts.eat_word("abilities") {
-                return Some(StaticAbility::FilterRule {
-                    filter: ObjectFilter {
-                        predicates: vec![crate::v2::ir::FilterPredicate::NamedSelf],
-                        ..Default::default()
-                    },
-                    kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
-                });
-            }
-            if ts.eat_phrase(&["abilities", "of"])
-                && let Ok(filter) = try_parse(ts, parse_object_filter)
+    if ts.eat_phrase(&["mana", "of", "any"]) {
+        let is_type = if ts.eat_word("type") {
+            true
+        } else if ts.eat_word("color") {
+            false
+        } else {
+            ts.restore(cp);
+            return None;
+        };
+        if ts.eat_phrase(&["can", "be", "spent", "to"]) {
+            let cast_kind = if is_type {
+                FilterStaticKind::SpendManaAsAnyType
+            } else {
+                FilterStaticKind::SpendManaAsAnyColor
+            };
+            let act_kind = if is_type {
+                FilterStaticKind::SpendManaAsAnyTypeForAbilities
+            } else {
+                FilterStaticKind::SpendManaAsAnyColorForAbilities
+            };
+            if ts.eat_word("cast")
+                && (ts.eat_word("it")
+                    || ts.eat_phrase(&["that", "spell"])
+                    || ts.eat_phrase(&["those", "spells"]))
             {
                 return Some(StaticAbility::FilterRule {
-                    filter,
-                    kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
+                    filter: ObjectFilter {
+                        any_spell: true,
+                        ..Default::default()
+                    },
+                    kind: cast_kind,
                 });
+            }
+            if ts.eat_word("activate") {
+                if ts.eat_tilde() && ts.eat_word("'s") && ts.eat_word("abilities") {
+                    return Some(StaticAbility::FilterRule {
+                        filter: ObjectFilter {
+                            predicates: vec![crate::v2::ir::FilterPredicate::NamedSelf],
+                            ..Default::default()
+                        },
+                        kind: act_kind,
+                    });
+                }
+                if ts.eat_phrase(&["abilities", "of"])
+                    && let Ok(filter) = try_parse(ts, parse_object_filter)
+                {
+                    return Some(StaticAbility::FilterRule {
+                        filter,
+                        kind: act_kind,
+                    });
+                }
             }
         }
     }
@@ -2932,7 +2967,7 @@ fn parse_static_core_inner(
             {
                 return Ok(StaticAbility::FilterRule {
                     filter,
-                    kind: FilterStaticKind::SpendManaAsAnyColor,
+                    kind: FilterStaticKind::SpendManaAsAnyType,
                 });
             }
             if ts.eat_phrase(&["activate", "abilities", "of"])
@@ -2940,7 +2975,7 @@ fn parse_static_core_inner(
             {
                 return Ok(StaticAbility::FilterRule {
                     filter,
-                    kind: FilterStaticKind::SpendManaAsAnyColorForAbilities,
+                    kind: FilterStaticKind::SpendManaAsAnyTypeForAbilities,
                 });
             }
         }

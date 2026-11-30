@@ -131,6 +131,7 @@ fn morph_and_foretell_disclose_only_authorized_faces_through_resolution_and_conc
         source: v.issue(NativeReference::Object(object(&game, 1))).unwrap(),
         ability: 0,
         payment: spend(0),
+        selected_objects: Vec::new(),
     });
     let (other, display) = view(&game, viewer_b());
     assert!(display.seen.borrow().contains(&Some(CardId(1))));

@@ -777,6 +777,7 @@ fn normalize_view(snapshot: &PlayerSnapshot, scope: &NativeScope<'_>) -> serde_j
                 ObjectZone::Stack => "stack".into(),
                 ObjectZone::Exile => "exile".into(),
                 ObjectZone::Command => "command".into(),
+                ObjectZone::OutsideTheGame(seat) => format!("outside-the-game-{}", seat.0),
             },
             NativeReference::ManaAbility { source, ability } => format!(
                 "visible-mana-{}-{ability:?}",
@@ -1913,6 +1914,7 @@ fn cast_escape_from_graveyard_replays_the_alternative_and_exact_object_payment()
             fixed_targets: vec![],
             chosen_x: None,
             permanent_targets: vec![],
+            slot_targets: vec![],
             target_division: vec![],
             modes: vec![],
             source,
@@ -2165,6 +2167,7 @@ fn cast_bestowed_replays_its_target_and_projects_the_aura_to_both_seats() {
         fixed_targets: vec![],
         chosen_x: None,
         permanent_targets: vec![],
+        slot_targets: vec![],
         target_division: vec![],
         modes: vec![],
         source: view

@@ -243,6 +243,12 @@ pub fn reply(value: &DecisionReply) -> Value {
         DecisionReply::CastRecovery(choice) => {
             json!({"tag":"CastRecovery","choice":format!("{choice:?}")})
         }
+        DecisionReply::TriggerSlotTargets {
+            slot_targets,
+            target_division,
+        } => {
+            json!({"tag":"TriggerSlotTargets","slot_targets":slot_targets.iter().map(|slot| slot.iter().copied().map(target).collect::<Vec<_>>()).collect::<Vec<_>>(),"target_division":target_division})
+        }
         DecisionReply::OptionIndex(index) => {
             json!({"tag":"OptionIndex","index":index})
         }
@@ -608,8 +614,9 @@ pub fn input(value: &GameInput) -> Value {
             permanent,
             ability,
             payment,
+            selected_objects,
         } => {
-            json!({"tag":"TurnFaceUp","permanent":opaque(permanent),"ability":ability,"payment":payment.as_ref().map(spend)})
+            json!({"tag":"TurnFaceUp","permanent":opaque(permanent),"ability":ability,"payment":payment.as_ref().map(spend),"selected_objects":selected_objects.iter().map(opaque).collect::<Vec<_>>()})
         }
         GameCommand::Plot { source, payment } => {
             json!({"tag":"Plot","source":opaque(source),"payment":payment.as_ref().map(spend)})
@@ -682,6 +689,14 @@ pub fn input(value: &GameInput) -> Value {
             payment,
         } => {
             json!({"tag":"ActivatePermanentTargets","source":opaque(source),"ability":ability.0,"targets":targets.iter().copied().map(target).collect::<Vec<_>>(),"payment":payment.as_ref().map(spend)})
+        }
+        GameCommand::ActivateSlotTargets {
+            source,
+            ability,
+            slot_targets,
+            payment,
+        } => {
+            json!({"tag":"ActivateSlotTargets","source":opaque(source),"ability":ability.0,"slot_targets":slot_targets.iter().map(|slot| slot.iter().copied().map(target).collect::<Vec<_>>()).collect::<Vec<_>>(),"payment":payment.as_ref().map(spend)})
         }
         GameCommand::ActivateWithCostObjects {
             source,
@@ -1133,6 +1148,7 @@ pub fn seed_destination(value: spellwake_engine::object_identity::ObjectDestinat
         ObjectDestination::Stack { controller } => json!({"tag":"Stack","controller":controller.0}),
         ObjectDestination::Exile => json!({"tag":"Exile"}),
         ObjectDestination::Command => json!({"tag":"Command"}),
+        ObjectDestination::OutsideTheGame => json!({"tag":"OutsideTheGame"}),
     }
 }
 pub fn game_seed_input(value: &spellwake_engine::setup::GameSeed) -> Value {
@@ -2560,6 +2576,7 @@ fn frame_with_cards(value: &RuleFrame, cards: &GameObjects) -> Result<Value, Str
                     spellwake_engine::effects::ExileCastAbility::RevealedLibrary => {
                         "revealed_library"
                     }
+                    spellwake_engine::effects::ExileCastAbility::ImmediateCast => "immediate_cast",
                     spellwake_engine::effects::ExileCastAbility::Impulse
                     | spellwake_engine::effects::ExileCastAbility::MatchingHand => "impulse_cast",
                 };

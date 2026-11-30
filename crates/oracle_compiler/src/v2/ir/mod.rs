@@ -1025,6 +1025,8 @@ pub enum ChoiceKind {
     ChooseSharedCardTypeAmongCraftCards {
         min_cards: u8,
     },
+    /// Choose one of a fixed list of named mode options (e.g., `choose Khans or Dragons`).
+    ChooseNamedOptions(Vec<String>),
 }
 
 /// Typed iteration domain for `Effect::ForEach`.
@@ -1865,6 +1867,19 @@ pub enum SubjectStaticRule {
     ExtraPowerUpActivation,
 }
 
+/// Scope of attachments retained by a `"This effect doesn't remove ..."` clause.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RetainAttachmentScope {
+    /// `"This effect doesn't remove ~"` (self Aura only).
+    SelfOnly,
+    /// `"This effect doesn't remove Auras"` (all Auras).
+    Auras,
+    /// `"This effect doesn't remove Auras [that are] already attached to it/them/those <noun>"`.
+    AurasAlreadyAttached,
+    /// `"This effect doesn't remove Auras and Equipment [you control] that are already attached to it"`.
+    AurasAndEquipmentAlreadyAttached { you_control: bool },
+}
+
 /// Zero-argument or scalar global static card flag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StaticFlagKind {
@@ -1880,7 +1895,7 @@ pub enum StaticFlagKind {
     EntersPrepared,
     AnyNumberInDeck,
     DraftFaceUp,
-    RetainAttachment,
+    RetainAttachment(RetainAttachmentScope),
     CostReductionRule,
     CrewPowerBonus(i32),
     // --- Stage 4B Pillar 5 ---
@@ -1916,7 +1931,9 @@ pub enum FilterStaticKind {
     AlsoAttacksIfAble,
     ActivateAbilitiesAsHaste,
     SpendManaAsAnyColor,
+    SpendManaAsAnyType,
     SpendManaAsAnyColorForAbilities,
+    SpendManaAsAnyTypeForAbilities,
     AttachmentRestriction,
 }
 

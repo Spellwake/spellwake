@@ -8558,6 +8558,8 @@ pub fn decode_for_owner(
         additional_attack_requirements: Vec::new(),
         additional_life_cost: raw.additional_life_cost.map(|amount|amount.native(vocabulary)).transpose()?,
         printed_loyalty: raw.printed_loyalty,
+        loyalty_is_x: false,
+        sticker_sheet: None,
         printed_defense: raw.printed_defense,
         meld_partner:raw.meld_partner,
         disturb: raw.disturb.map(|value| -> Result<_,String> {Ok(Box::new(spellwake_engine::program::Disturb {cost:value.cost.native()?,back:decode_for_owner(value.back,vocabulary)?}))}).transpose()?,
@@ -10742,146 +10744,153 @@ pub fn resolution_condition(value: &ResolutionCondition) -> Value {
     json!({"left":operand(&value.left),"comparison":format!("{:?}",value.comparison),"right":operand(&value.right)})
 }
 pub fn body(value: &ExecutableBody) -> Value {
-    let target = match value.target {
-        BodyTarget::None => json!({"tag":"None"}),
-        BodyTarget::Object { zone, filter } => match zone {
-            TargetZone::Battlefield => {
-                if filter == ObjectFilter::any() {
-                    json!({"tag":"SinglePermanent"})
-                } else if filter == ObjectFilter::creature() {
-                    json!({"tag":"SingleCreature"})
-                } else if filter == ObjectFilter::planeswalker() {
-                    json!({"tag":"SinglePlaneswalker"})
-                } else if let ObjectFilter::Clause(c) = filter
-                    && let SubtypeFilter::Has(kind) = c.subtypes
-                    && filter == ObjectFilter::creature().with_subtype(kind)
-                {
-                    json!({"tag":"CreatureOfSubtype","subtype":projection::creature_type_id(kind)})
-                } else if let ObjectFilter::Clause(c) = filter
-                    && let SubtypeFilter::Has(kind) = c.subtypes
-                    && c.any_types == CardTypeMask::EMPTY
-                    && filter == ObjectFilter::any().with_subtype(kind)
-                {
-                    json!({"tag":"PermanentOfCreatureSubtype","subtype":projection::creature_type_id(kind)})
+    let target = match &value.target {
+        BodyTarget::MultiTarget(spec) => json!({"tag":"MultiTarget","slots":spec.slots.len()}),
+        other => match other.clone() {
+            BodyTarget::None => json!({"tag":"None"}),
+            BodyTarget::Object { zone, filter } => match zone {
+                TargetZone::Battlefield => {
+                    if filter == ObjectFilter::any() {
+                        json!({"tag":"SinglePermanent"})
+                    } else if filter == ObjectFilter::creature() {
+                        json!({"tag":"SingleCreature"})
+                    } else if filter == ObjectFilter::planeswalker() {
+                        json!({"tag":"SinglePlaneswalker"})
+                    } else if let ObjectFilter::Clause(c) = filter
+                        && let SubtypeFilter::Has(kind) = c.subtypes
+                        && filter == ObjectFilter::creature().with_subtype(kind)
+                    {
+                        json!({"tag":"CreatureOfSubtype","subtype":projection::creature_type_id(kind)})
+                    } else if let ObjectFilter::Clause(c) = filter
+                        && let SubtypeFilter::Has(kind) = c.subtypes
+                        && c.any_types == CardTypeMask::EMPTY
+                        && filter == ObjectFilter::any().with_subtype(kind)
+                    {
+                        json!({"tag":"PermanentOfCreatureSubtype","subtype":projection::creature_type_id(kind)})
+                    } else {
+                        json!({"tag":"FilteredPermanent","filter":battlefield_filter_label(filter)})
+                    }
+                }
+                TargetZone::OwnGraveyard => {
+                    if filter == ObjectFilter::any() {
+                        json!({"tag":"SingleOwnGraveyardCard"})
+                    } else if let ObjectFilter::Clause(c) = filter
+                        && let SubtypeFilter::Has(kind) = c.subtypes
+                        && filter == ObjectFilter::any().with_subtype(kind)
+                    {
+                        json!({"tag":"OwnGraveyardCardWithSubtype","subtype":projection::creature_type_id(kind)})
+                    } else {
+                        json!({"tag":"FilteredOwnGraveyardCard","filter":graveyard_filter_label(filter)})
+                    }
+                }
+                TargetZone::AnyGraveyard { opponents_only } => {
+                    if !opponents_only && filter == ObjectFilter::any() {
+                        json!({"tag":"AnyGraveyardCard"})
+                    } else if !opponents_only && filter == ObjectFilter::creature() {
+                        json!({"tag":"AnyGraveyardCreature"})
+                    } else if !opponents_only && filter == ObjectFilter::creature_or_planeswalker()
+                    {
+                        json!({"tag":"AnyGraveyardCreatureOrPlaneswalker"})
+                    } else {
+                        json!({"tag":"FilteredAnyGraveyardCard","filter":permanent_group_wire(filter),"opponents_only":opponents_only})
+                    }
+                }
+                TargetZone::Exile {
+                    owned_flashback_only,
+                } => {
+                    if owned_flashback_only && filter == ObjectFilter::any() {
+                        json!({"tag":"OwnedExiledFlashbackCard"})
+                    } else {
+                        json!({"tag":"FilteredExiledCard","filter":permanent_group_wire(filter)})
+                    }
+                }
+                TargetZone::RecentlyDiscardedOrFromLibrary => {
+                    json!({"tag":"RecentlyDiscardedOrFromLibrary"})
+                }
+            },
+            BodyTarget::Player { opponents_only } => {
+                if opponents_only {
+                    json!({"tag":"SingleOpponent"})
                 } else {
-                    json!({"tag":"FilteredPermanent","filter":battlefield_filter_label(filter)})
+                    json!({"tag":"SinglePlayer"})
                 }
             }
-            TargetZone::OwnGraveyard => {
-                if filter == ObjectFilter::any() {
-                    json!({"tag":"SingleOwnGraveyardCard"})
-                } else if let ObjectFilter::Clause(c) = filter
-                    && let SubtypeFilter::Has(kind) = c.subtypes
-                    && filter == ObjectFilter::any().with_subtype(kind)
-                {
-                    json!({"tag":"OwnGraveyardCardWithSubtype","subtype":projection::creature_type_id(kind)})
-                } else {
-                    json!({"tag":"FilteredOwnGraveyardCard","filter":graveyard_filter_label(filter)})
+            BodyTarget::AnyTarget(kind) => match kind {
+                AnyTargetKind::Any => json!({"tag":"SingleAnyTarget"}),
+                AnyTargetKind::CreatureOrPlayer => json!({"tag":"SingleCreatureOrPlayer"}),
+                AnyTargetKind::PlayerOrPlaneswalker => json!({"tag":"SinglePlayerOrPlaneswalker"}),
+                AnyTargetKind::OpponentOrPlaneswalker => {
+                    json!({"tag":"SingleOpponentOrPlaneswalker"})
                 }
-            }
-            TargetZone::AnyGraveyard { opponents_only } => {
-                if !opponents_only && filter == ObjectFilter::any() {
-                    json!({"tag":"AnyGraveyardCard"})
-                } else if !opponents_only && filter == ObjectFilter::creature() {
-                    json!({"tag":"AnyGraveyardCreature"})
-                } else if !opponents_only && filter == ObjectFilter::creature_or_planeswalker() {
-                    json!({"tag":"AnyGraveyardCreatureOrPlaneswalker"})
-                } else {
-                    json!({"tag":"FilteredAnyGraveyardCard","filter":permanent_group_wire(filter),"opponents_only":opponents_only})
+                AnyTargetKind::OpponentOrPlaneswalkerThenCreature => {
+                    json!({"tag":"OpponentOrPlaneswalkerThenCreature"})
                 }
-            }
-            TargetZone::Exile {
-                owned_flashback_only,
+            },
+            BodyTarget::Spell {
+                filter: gate,
+                include_abilities,
             } => {
-                if owned_flashback_only && filter == ObjectFilter::any() {
-                    json!({"tag":"OwnedExiledFlashbackCard"})
+                if include_abilities {
+                    json!({"tag":"SingleStackObject","filter":format!("{gate:?}")})
                 } else {
-                    json!({"tag":"FilteredExiledCard","filter":permanent_group_wire(filter)})
+                    let support_gate = if gate == SpellFilter::any() {
+                        "AnySpell".to_owned()
+                    } else if gate == SpellFilter::any().not_from_owners_hand() {
+                        "NotCastFromOwnersHand".to_owned()
+                    } else if gate == SpellFilter::any().single_target() {
+                        "SpellWithSingleTarget".to_owned()
+                    } else if gate == SpellFilter::any().targeting_player() {
+                        "SpellTargetingPlayer".to_owned()
+                    } else if let Some(ordinal) = gate.ordinal_this_turn
+                        && gate == SpellFilter::any().ordinal_this_turn(ordinal)
+                    {
+                        format!("CastNumberThisTurn({})", ordinal.get())
+                    } else if gate == SpellFilter::of_type(CardType::Sorcery) {
+                        "SorcerySpell".to_owned()
+                    } else if gate == SpellFilter::noncreature() {
+                        "NoncreatureSpell".to_owned()
+                    } else if gate == SpellFilter::creature() {
+                        "CreatureSpell".to_owned()
+                    } else if gate == SpellFilter::instant_or_sorcery().controlled() {
+                        "ControlledInstantOrSorcery".to_owned()
+                    } else if gate == SpellFilter::copyable_instruction() {
+                        "CopyableInstructionSpell".to_owned()
+                    } else {
+                        format!("{gate:?}")
+                    };
+                    json!({"tag":"SingleSpell","support_gate":support_gate})
                 }
             }
-            TargetZone::RecentlyDiscardedOrFromLibrary => {
-                json!({"tag":"RecentlyDiscardedOrFromLibrary"})
-            }
-        },
-        BodyTarget::Player { opponents_only } => {
-            if opponents_only {
-                json!({"tag":"SingleOpponent"})
-            } else {
-                json!({"tag":"SinglePlayer"})
-            }
-        }
-        BodyTarget::AnyTarget(kind) => match kind {
-            AnyTargetKind::Any => json!({"tag":"SingleAnyTarget"}),
-            AnyTargetKind::CreatureOrPlayer => json!({"tag":"SingleCreatureOrPlayer"}),
-            AnyTargetKind::PlayerOrPlaneswalker => json!({"tag":"SinglePlayerOrPlaneswalker"}),
-            AnyTargetKind::OpponentOrPlaneswalker => json!({"tag":"SingleOpponentOrPlaneswalker"}),
-            AnyTargetKind::OpponentOrPlaneswalkerThenCreature => {
-                json!({"tag":"OpponentOrPlaneswalkerThenCreature"})
-            }
-        },
-        BodyTarget::Spell {
-            filter: gate,
-            include_abilities,
-        } => {
-            if include_abilities {
-                json!({"tag":"SingleStackObject","filter":format!("{gate:?}")})
-            } else {
-                let support_gate = if gate == SpellFilter::any() {
-                    "AnySpell".to_owned()
-                } else if gate == SpellFilter::any().not_from_owners_hand() {
-                    "NotCastFromOwnersHand".to_owned()
-                } else if gate == SpellFilter::any().single_target() {
-                    "SpellWithSingleTarget".to_owned()
-                } else if gate == SpellFilter::any().targeting_player() {
-                    "SpellTargetingPlayer".to_owned()
-                } else if let Some(ordinal) = gate.ordinal_this_turn
-                    && gate == SpellFilter::any().ordinal_this_turn(ordinal)
-                {
-                    format!("CastNumberThisTurn({})", ordinal.get())
-                } else if gate == SpellFilter::of_type(CardType::Sorcery) {
-                    "SorcerySpell".to_owned()
-                } else if gate == SpellFilter::noncreature() {
-                    "NoncreatureSpell".to_owned()
-                } else if gate == SpellFilter::creature() {
-                    "CreatureSpell".to_owned()
-                } else if gate == SpellFilter::instant_or_sorcery().controlled() {
-                    "ControlledInstantOrSorcery".to_owned()
-                } else if gate == SpellFilter::copyable_instruction() {
-                    "CopyableInstructionSpell".to_owned()
-                } else {
-                    format!("{gate:?}")
-                };
-                json!({"tag":"SingleSpell","support_gate":support_gate})
-            }
-        }
-        BodyTarget::StackEntry(kind) => match kind {
-            StackTargetKind::AnyEntry => json!({"tag":"SingleStackEntry"}),
-            StackTargetKind::TargetingControlledPermanent => {
-                json!({"tag":"StackEntryTargetingControlledPermanent"})
-            }
-            StackTargetKind::ControlledAbility { colorless_source } => {
-                json!({"tag":"ControlledAbility","colorless_source":colorless_source})
-            }
-            StackTargetKind::FilteredAbility {
-                activated_only,
-                triggered_only,
-                controller,
-                source_filter,
-                single_target_only,
-            } => json!({
-                "tag": "FilteredAbility",
-                "activated_only": activated_only,
-                "triggered_only": triggered_only,
-                "controller": format!("{controller:?}"),
-                "source_filter": format!("{source_filter:?}"),
-                "single_target_only": single_target_only,
+            BodyTarget::StackEntry(kind) => match kind {
+                StackTargetKind::AnyEntry => json!({"tag":"SingleStackEntry"}),
+                StackTargetKind::TargetingControlledPermanent => {
+                    json!({"tag":"StackEntryTargetingControlledPermanent"})
+                }
+                StackTargetKind::ControlledAbility { colorless_source } => {
+                    json!({"tag":"ControlledAbility","colorless_source":colorless_source})
+                }
+                StackTargetKind::FilteredAbility {
+                    activated_only,
+                    triggered_only,
+                    controller,
+                    source_filter,
+                    single_target_only,
+                } => json!({
+                    "tag": "FilteredAbility",
+                    "activated_only": activated_only,
+                    "triggered_only": triggered_only,
+                    "controller": format!("{controller:?}"),
+                    "source_filter": format!("{source_filter:?}"),
+                    "single_target_only": single_target_only,
+                }),
+            },
+            BodyTarget::MultiTarget(_) => unreachable!(),
+            BodyTarget::SpellOrPermanent { spell, permanent } => json!({
+                "tag": "SpellOrPermanent",
+                "spell": format!("{spell:?}"),
+                "permanent": format!("{permanent:?}"),
             }),
         },
-        BodyTarget::SpellOrPermanent { spell, permanent } => json!({
-            "tag": "SpellOrPermanent",
-            "spell": format!("{spell:?}"),
-            "permanent": format!("{permanent:?}"),
-        }),
     };
     let instructions = value
         .instructions
@@ -11463,8 +11472,8 @@ pub fn body(value: &ExecutableBody) -> Value {
                 })
             }
             Instruction::FixedTargetClause(clause)=>json!({"op":"FixedTargetClause","body":body(clause)}),
-            Instruction::RepeatLoop { count, body } => {
-                json!({"op":"RepeatLoop","count":instruction_amount(count),"body":format!("{body:?}")})
+            Instruction::RepeatLoop(spec) => {
+                json!({"op":"RepeatLoop","count":spec.count.as_ref().map(instruction_amount),"body":format!("{:?}", spec.body)})
             }
             Instruction::ScheduleDelayedStepTrigger {
                 step,
@@ -13762,6 +13771,9 @@ pub fn view(value: &Program) -> Value {
                         spellwake_engine::mana::HybridAlternative::TwoGeneric => {
                             "TwoGeneric".to_owned()
                         }
+                        spellwake_engine::mana::HybridAlternative::ManaOrTwoLife(color) => {
+                            format!("{color:?}/TwoLife")
+                        }
                     }
                 ])
                 .collect::<Vec<_>>()
@@ -14293,7 +14305,7 @@ mod tests {
                     ),
                 ))],
             ] {
-                let body = ExecutableBody::new(target, instructions);
+                let body = ExecutableBody::new(target.clone(), instructions);
                 let (program, body_pointer) = if role == ResolvingPlayer::UniqueRelatedPlayer {
                     let mut program = Program::artifact(None, vec![]);
                     program.triggered.push(TriggeredAbility {

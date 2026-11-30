@@ -525,6 +525,9 @@ impl PromptChoiceSpec {
                 filter,
             ),
             SourceZoneFilter::CommandZone => ObjectQuery::zone(QueryZone::Command, filter),
+            SourceZoneFilter::OutsideTheGame => {
+                ObjectQuery::zone(QueryZone::OutsideTheGame(Box::new(actor)), filter)
+            }
         }
     }
 

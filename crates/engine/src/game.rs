@@ -382,6 +382,7 @@ pub enum GameCommand {
         permanent: ObjectId,
         ability: usize,
         payment: Option<ManaPayment>,
+        selected_objects: Vec<ObjectId>,
     },
     /// Immediately concede this originally two-player game as the acting seat.
     Concede,
@@ -482,6 +483,12 @@ pub enum GameCommand {
         source: ObjectId,
         ability: ActivatedAbilityId,
         targets: Vec<TargetRef>,
+        payment: Option<ManaPayment>,
+    },
+    ActivateSlotTargets {
+        source: ObjectId,
+        ability: ActivatedAbilityId,
+        slot_targets: Vec<Vec<TargetRef>>,
         payment: Option<ManaPayment>,
     },
     ActivateGranted {
@@ -1949,6 +1956,29 @@ impl GameState {
             }
             (
                 None,
+                GameCommand::ActivateSlotTargets {
+                    source,
+                    ability,
+                    slot_targets,
+                    payment,
+                },
+            ) => {
+                next.activate_for_input(
+                    input.actor,
+                    crate::activated::ActivationRequest {
+                        source,
+                        ability,
+                        chosen_x: None,
+                        granting_effect: None,
+                        origin: crate::activated::ActivationOrigin::slot_targets(slot_targets),
+                    },
+                    payment,
+                    &mut facts,
+                )?;
+                None
+            }
+            (
+                None,
                 GameCommand::ActivateWithRestrictedMana {
                     source,
                     ability,
@@ -2357,14 +2387,16 @@ impl GameState {
                     permanent,
                     ability,
                     payment,
+                    selected_objects,
                 },
             ) => {
-                let action = self.execution.turn_face_up(
+                let action = self.execution.turn_face_up_with_objects(
                     self.execution.revision(),
                     input.actor,
                     permanent,
                     ability,
                     payment.as_ref(),
+                    &selected_objects,
                     self.turn.as_ref(),
                 )?;
                 next.accept_execution(action, &mut facts);

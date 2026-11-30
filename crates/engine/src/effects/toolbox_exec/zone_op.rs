@@ -1548,7 +1548,8 @@ impl EffectWindow {
                         | crate::toolbox::QueryZone::Library(p)
                         | crate::toolbox::QueryZone::Graveyard(p)
                         | crate::toolbox::QueryZone::ExileOwnedBy(p)
-                        | crate::toolbox::QueryZone::BattlefieldControlledBy(p) => Some(p.as_ref()),
+                        | crate::toolbox::QueryZone::BattlefieldControlledBy(p)
+                        | crate::toolbox::QueryZone::OutsideTheGame(p) => Some(p.as_ref()),
                         _ => None,
                     }
                 }

@@ -3249,6 +3249,7 @@ fn phase11_room_split_card_unlock_doors_and_cr709_5e_characteristics() {
                 hybrid_choices: Vec::new(),
                 fixed_targets: Vec::new(),
                 permanent_targets: Vec::new(),
+                slot_targets: Vec::new(),
                 target_division: Vec::new(),
                 modes: Vec::new(),
                 adventure: false,
@@ -3722,6 +3723,7 @@ fn phase15_per_extra_target_cost_strive_charges_for_second_target() {
             hybrid_choices: Vec::new(),
             fixed_targets: Vec::new(),
             permanent_targets: targets,
+            slot_targets: Vec::new(),
             target_division: Vec::new(),
             modes: Vec::new(),
             adventure: false,
@@ -3927,6 +3929,7 @@ fn phase16_cloak_enters_2_2_with_ward_2_and_turns_face_up_for_mana_cost() {
             permanent: card_obj.id(),
             ability: 0,
             payment: Some(ManaPayment::default()),
+            selected_objects: Vec::new(),
         },
     )
     .into_state();

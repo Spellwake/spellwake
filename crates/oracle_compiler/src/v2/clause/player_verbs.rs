@@ -3011,21 +3011,41 @@ pub(super) fn parse_player_verb_frame(
         if ts.eat_phrase(&["left", "or", "right"]) {
             return choose_char(CharacteristicKind::Direction);
         }
-        if ts.eat_any_phrase(&[
-            &["khans", "or", "dragons"],
-            &["dragons", "or", "khans"],
-            &["abzan", "or", "mardu"],
-            &["temur", "or", "sultai"],
-            &["jeskai", "or", "abzan"],
-            &["mardu", "or", "temur"],
-            &["sultai", "or", "jeskai"],
-            &["sultai", "or", "abzan"],
-            &["abzan", "or", "sultai"],
-            &["war", "or", "peace"],
-            &["friend", "or", "foe"],
-            &["friends", "or", "foes"],
-        ]) {
-            return choose_char(CharacteristicKind::BinaryMode);
+        const BINARY_MODE_PAIRS: &[(&str, &str)] = &[
+            ("khans", "dragons"),
+            ("dragons", "khans"),
+            ("abzan", "mardu"),
+            ("temur", "sultai"),
+            ("jeskai", "abzan"),
+            ("mardu", "temur"),
+            ("sultai", "jeskai"),
+            ("sultai", "abzan"),
+            ("abzan", "sultai"),
+            ("war", "peace"),
+            ("friend", "foe"),
+            ("friends", "foes"),
+        ];
+        for &(a, b) in BINARY_MODE_PAIRS {
+            let bcp = ts.checkpoint();
+            if let Some(w1) = ts.peek_word()
+                && w1.eq_ignore_ascii_case(a)
+            {
+                ts.next_word();
+                if ts.eat_word("or")
+                    && let Some(w2) = ts.peek_word()
+                    && w2.eq_ignore_ascii_case(b)
+                {
+                    ts.next_word();
+                    return Ok((
+                        vec![prompt_choice(
+                            actor,
+                            ChoiceKind::ChooseNamedOptions(vec![w1.to_string(), w2.to_string()]),
+                        )],
+                        (),
+                    ));
+                }
+            }
+            ts.restore(bcp);
         }
         {
             let bcp = ts.checkpoint();

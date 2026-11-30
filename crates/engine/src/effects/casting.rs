@@ -298,7 +298,13 @@ impl EffectWindow {
         let cast_from_hand = cast_for_miracle
             || (from_hand
                 && resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::MatchingHand));
+        let cast_immediate =
+            resolving_cast.is_some_and(|cast| cast.kind == ExileCastAbility::ImmediateCast);
+        if cast_immediate && matches!(source.zone(), ObjectZone::Battlefield | ObjectZone::Stack) {
+            return Err(EffectError::InvalidCastResource);
+        }
         if resolving_parent.is_some()
+            && !cast_immediate
             && (!cast_from_command
                 && !cast_graveyard_target
                 && !cast_revealed
@@ -1618,7 +1624,7 @@ impl EffectWindow {
         } else {
             payload
                 .body()
-                .map(|body| body.target)
+                .map(|body| body.target.clone())
                 .unwrap_or_else(|| enchant.map_or(BodyTarget::None, |value| value.target()))
         };
         let requires_own_combat = program.cast_during_own_combat
@@ -1777,7 +1783,7 @@ impl EffectWindow {
                     chosen,
                     &protection::ProtectionSource::from(current_spell).with_controller(actor),
                     &current,
-                ) || !self.legal_target_kind_in(target_contract, chosen, actor, &current)
+                ) || !self.legal_target_kind_in(&target_contract, chosen, actor, &current)
                 {
                     return Err(EffectError::IllegalTarget);
                 }
@@ -1870,7 +1876,68 @@ impl EffectWindow {
         } else if !payment.permanent_targets.is_empty() {
             return Err(EffectError::UnexpectedTarget);
         }
+        let is_multi_target = target_contract.is_multi_target();
+        if let BodyTarget::MultiTarget(multi_spec) = &target_contract {
+            if target.is_some()
+                || !payment.permanent_targets.is_empty()
+                || !payment.fixed_targets.is_empty()
+            {
+                return Err(EffectError::UnexpectedTarget);
+            }
+            let kicker_count: usize = current_spell
+                .printed_text
+                .additional_cast_costs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, cost)| {
+                    if matches!(
+                        cost,
+                        crate::program::AdditionalCastCost::Kicker(_)
+                            | crate::program::AdditionalCastCost::Multikicker(_)
+                            | crate::program::AdditionalCastCost::KickerX(_)
+                            | crate::program::AdditionalCastCost::KickerExtra { .. }
+                    ) {
+                        payment.additional.get(&i).and_then(RulesInteger::to_usize)
+                    } else {
+                        None
+                    }
+                })
+                .sum();
+            let protection =
+                protection::ProtectionSource::from(current_spell).with_controller(actor);
+            let source_ctx = TargetSourceContext {
+                id: Some(spell),
+                names: Some(&current_spell.current_names),
+            };
+            let captured = self.validate_and_capture_multi_targets(
+                multi_spec,
+                &payment.slot_targets,
+                &payment.target_division,
+                actor,
+                source_ctx,
+                &protection,
+                payment.chosen_x.as_ref(),
+                kicker_count,
+                &current,
+                None,
+            )?;
+            mode_clauses = captured.clauses;
+            mode_targets = captured.choices;
+            let StackPayload::Instructions(bound) = &mut payload else {
+                return Err(EffectError::InconsistentProgram);
+            };
+            bound.slot_bindings = captured.slot_bindings;
+            bound.slot_clauses = captured.slot_clauses;
+            bound.slot_target_lki = captured.slot_target_lki;
+            bound.target_division.extend(captured.target_division);
+            bound.target_controllers.extend(captured.target_controllers);
+        } else if !payment.slot_targets.is_empty() {
+            return Err(EffectError::UnexpectedTarget);
+        }
         if !payment.target_division.is_empty()
+            && !target_contract
+                .multi_target()
+                .is_some_and(|spec| spec.division_slot.is_some())
             && payload
                 .body()
                 .and_then(ExecutableBody::target_division_total)
@@ -1882,7 +1949,8 @@ impl EffectWindow {
         {
             return Err(EffectError::InvalidCastResource);
         }
-        match (target_contract, target) {
+        match (&target_contract, target) {
+            (_, None) if is_multi_target => {}
             (_, None) if target_bounds.is_some() => {}
             (BodyTarget::None, Some(_)) => return Err(EffectError::UnexpectedTarget),
             (BodyTarget::None, None) => {}
@@ -2059,6 +2127,26 @@ impl EffectWindow {
                 .ok_or(EffectError::InvalidCastResource)?
                 .mana
                 .clone()
+        } else if let Some(ov) = resolving_cast.and_then(|cast| cast.immediate_override) {
+            if ov.pay_life_equal_to_mv {
+                alternative_life = true;
+            }
+            let mut price = if ov.without_paying_mana_cost {
+                ManaCost::free()
+            } else {
+                if matches!(&program.kind, ProgramKind::Spell(s) if s.uncastable_mana_cost) {
+                    return Err(EffectError::NotCastableSpell);
+                }
+                cost.clone()
+            };
+            if let Some(extra) = &ov.extra_mana_cost {
+                price.generic = price.generic.plus(&extra.generic);
+                for (&color, amount) in &extra.required {
+                    let slot = price.required.entry(color).or_insert_with(|| 0.into());
+                    *slot = slot.plus(amount);
+                }
+            }
+            price
         } else if from_free_exile
             || from_plot
             || resolving_cast.is_some_and(|cast| cast.kind != ExileCastAbility::Impulse)
@@ -3648,6 +3736,14 @@ impl EffectWindow {
                     .ok_or(EffectError::InconsistentProgram)?;
             }
         }
+        if resolving_cast
+            .and_then(|cast| cast.immediate_override)
+            .is_some_and(|ov| ov.exile_if_would_go_to_graveyard)
+            && let StackPayload::Instructions(bound) = &mut payload
+        {
+            bound.exile_if_graveyard = true;
+            bound.exile_on_resolve = true;
+        }
         splice::append_splice_text(&mut payload, &spliced, &mut mode_clauses, &mut mode_targets)?;
         if !mode_clauses.is_empty() {
             window.bind_targets(entry, mode_clauses, mode_targets)?;
@@ -4906,7 +5002,7 @@ impl EffectWindow {
                         target: chosen,
                     });
                     splice_target_bodies.insert(id, half_body.clone());
-                    bound_target = Some((id, half_body.target));
+                    bound_target = Some((id, half_body.target.clone()));
                     half_clause = Some(clause);
                 }
                 let mut segment =

@@ -40,8 +40,9 @@ use spellwake_engine::{
         ColorMask as EngineColorMask, CombatUntapGroup, Comparison, CounterSubjectRef,
         CreatureTypeSlot, DieRollMode, EffectManaYield, EnchantmentSubtype, ExecutableBody,
         Instruction, ObjectFilter as EngineObjectFilter, PermanentDefinition, PlaneswalkerSubtype,
-        PlayerStatExpr, Program, ProgramKind, ProtectionRecipients, ResolvingPlayer, Supertype,
-        TargetZone, TemporaryRuleKind, TriggeredAbility, ValueExpr as EngineValueExpr,
+        PlayerStatExpr, Program, ProgramKind, ProtectionRecipients, RepeatLoopSpec,
+        ResolvingPlayer, Supertype, TargetZone, TemporaryRuleKind, TriggeredAbility,
+        ValueExpr as EngineValueExpr,
     },
     token::{TokenCreation, TokenDefinition, TokenName, TokenRecipients, TokenSize, TokenSubtype},
     toolbox::{
@@ -1506,10 +1507,10 @@ fn lower_player_mutation_inner(
                     }
                     return Ok(());
                 }
-                acc.push(Instruction::RepeatLoop {
-                    count: count_expr,
-                    body: Box::new(ExecutableBody::new(BodyTarget::None, vec![single_choice])),
-                });
+                acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                    count_expr,
+                    ExecutableBody::new(BodyTarget::None, vec![single_choice]),
+                ))));
                 return Ok(());
             }
             let yield_kind = atoms::lower_mana_spec(spec, ctx)?;
@@ -3305,10 +3306,9 @@ fn lower_object_keyword_action(
                         MutateObjectSpec::explore(query),
                     ))],
                 );
-                acc.push(Instruction::RepeatLoop {
-                    count,
-                    body: Box::new(body),
-                });
+                acc.push(Instruction::RepeatLoop(Box::new(RepeatLoopSpec::counted(
+                    count, body,
+                ))));
                 Ok(())
             } else {
                 Err(LoweringError::Unsupported("v2:explore-multi-targeted"))
@@ -3621,7 +3621,14 @@ fn lower_player_action(
             Ok(())
         }
         v2::PlayerActionKind::Forage => Err(LoweringError::Unsupported("v2:player-action-forage")),
-        v2::PlayerActionKind::Learn => Err(LoweringError::Unsupported("v2:player-action-learn")),
+        v2::PlayerActionKind::Learn => {
+            require_instant_duration(duration, "v2:learn-duration")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            acc.push(Instruction::MutatePlayer(Box::new(
+                MutatePlayerSpec::learn(ps),
+            )));
+            Ok(())
+        }
         v2::PlayerActionKind::KeepManaAcrossSteps => Err(LoweringError::Unsupported(
             "v2:player-action-keep-mana-across-steps",
         )),
@@ -4145,7 +4152,7 @@ fn lower_inline_pay_cost(
                 let prev_moved = ctx.last_moved_binding;
                 let prev_unchosen = ctx.last_unchosen_binding;
                 let mut branch_acc = BodyAcc::new();
-                branch_acc.target = acc.target;
+                branch_acc.target = acc.target.clone();
                 branch_acc.target_set = acc.target_set;
                 let res = lower_inline_pay_cost(player, opt_cost, &mut branch_acc, ctx);
                 let sub_ok = ctx.last_succeeded_binding;
@@ -5555,7 +5562,7 @@ fn lower_mutation_source_and_selection(
     if let v2::SubjectRef::OneOfThem(val_expr) = subject {
         let source = if let Some(slot) = ctx.resolve_one_of_them_binding() {
             ObjectQuery::Bound(slot)
-        } else if acc.target_set && atoms::target_is_object_like(acc.target) {
+        } else if acc.target_set && atoms::target_is_object_like(&acc.target) {
             ObjectQuery::Targets
         } else {
             return Err(LoweringError::Unsupported("v2:subject:one-of-them"));
@@ -6457,8 +6464,8 @@ fn lower_mana_rider_spell_clauses(
 }
 
 fn try_apply_mana_spend_rider_to_acc(acc: &mut BodyAcc, rider: ManaSpendRider) -> bool {
-    if let Some(Instruction::RepeatLoop { body, .. }) = acc.instructions.last_mut()
-        && let [Instruction::MutatePlayer(spec)] = body.instructions.as_mut_slice()
+    if let Some(Instruction::RepeatLoop(loop_spec)) = acc.instructions.last_mut()
+        && let [Instruction::MutatePlayer(spec)] = loop_spec.body.instructions.as_mut_slice()
         && spec.players == PlayerSelector::Resolving(ResolvingPlayer::Controller)
         && let EnginePlayerMutation::AddMana(yield_kind) = &mut spec.op
     {

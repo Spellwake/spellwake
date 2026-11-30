@@ -110,6 +110,7 @@ pub use library_top::{
 };
 mod lifecycle_flow;
 mod modes;
+mod multi_target;
 #[cfg(test)]
 mod names_snapshot_tests;
 mod occurrence_flow;
@@ -944,6 +945,10 @@ pub enum DecisionReply {
     TriggerModes(Vec<crate::mana::CastMode>),
     ApplyCounterDoublersFirst(usize),
     TriggerPermanentTargets(Vec<TargetRef>),
+    TriggerSlotTargets {
+        slot_targets: Vec<Vec<TargetRef>>,
+        target_division: Vec<u16>,
+    },
     /// Pay the declaration's locked mana cost; each selected white Phyrexian symbol costs two life.
     PayAttackCost {
         life_symbols: RulesInteger,
@@ -1761,7 +1766,11 @@ struct InstructionPayload {
     pending_copy_targets: Vec<Option<TargetChoice>>,
     rebound_over_buyback: Option<bool>,
     exile_on_resolve: bool,
+    exile_if_graveyard: bool,
     exile_on_resolve_link: Option<ObjectId>,
+    slot_bindings: Vec<(TargetClauseId, crate::toolbox::BindingId)>,
+    slot_clauses: Vec<multi_target::ExpandedSlotClause>,
+    slot_target_lki: BTreeMap<TargetId, multi_target::SlotTargetLki>,
     return_to_hand_on_resolve: bool,
     library_on_resolve: Option<crate::program::LibraryPlacement>,
     cannot_be_countered_by_temp: bool,
@@ -1856,7 +1865,11 @@ impl StackPayload {
             modes: Vec::new(),
             rebound_over_buyback: None,
             exile_on_resolve: false,
+            exile_if_graveyard: false,
             exile_on_resolve_link: None,
+            slot_bindings: Vec::new(),
+            slot_clauses: Vec::new(),
+            slot_target_lki: BTreeMap::new(),
             return_to_hand_on_resolve: false,
             library_on_resolve: None,
             cannot_be_countered_by_temp: false,
@@ -3538,7 +3551,11 @@ impl EffectWindow {
                     modes: chosen_modes,
                     rebound_over_buyback: None,
                     exile_on_resolve: false,
+                    exile_if_graveyard: false,
                     exile_on_resolve_link: None,
+                    slot_bindings: Vec::new(),
+                    slot_clauses: Vec::new(),
+                    slot_target_lki: BTreeMap::new(),
                     return_to_hand_on_resolve: false,
                     library_on_resolve: None,
                     cannot_be_countered_by_temp: false,
@@ -3916,6 +3933,9 @@ impl EffectWindow {
                     }
                     crate::program::SourceZoneFilter::CommandZone => {
                         card.zone() == ObjectZone::Command && card.owner() == player
+                    }
+                    crate::program::SourceZoneFilter::OutsideTheGame => {
+                        card.zone() == ObjectZone::OutsideTheGame(player)
                     }
                 };
                 if !zone_ok {
@@ -5934,6 +5954,7 @@ impl EffectWindow {
             target,
             crate::mana::CastingPayment {
                 permanent_targets: Vec::new(),
+                slot_targets: Vec::new(),
                 target_division: Vec::new(),
                 hybrid_choices: Vec::new(),
                 fixed_targets: Vec::new(),
@@ -7366,6 +7387,7 @@ impl EffectWindow {
                 .and_then(StackPayload::body)
                 .is_some_and(|body| {
                     body.target == BodyTarget::None
+                        || body.target.is_multi_target()
                         || body
                             .permanent_target_bounds()
                             .or_else(|| body.ordered_any_target_bounds())
@@ -7377,6 +7399,13 @@ impl EffectWindow {
                 next.revision = revision;
                 let mut results = ResolutionResults::default();
                 let mut exiled_target = None;
+                let mut env = crate::toolbox::ExecEnv::new();
+                if let Some(StackPayload::Instructions(payload)) = next.payloads.get(&entry.id())
+                    && payload.body.target.is_multi_target()
+                {
+                    let current = next.evaluated_characteristics()?;
+                    next.bind_multi_target_env(entry, payload, None, &current, &mut env);
+                }
                 if let Some(StackPayload::Instructions(payload)) = next.payloads.get(&entry.id())
                     && let Some(ctx) = &payload.reflexive_context
                 {
@@ -7411,7 +7440,7 @@ impl EffectWindow {
                     destroyed_permanents: None,
                     chosen_loyalty_removals: None,
                     discarded_nonland_mana_value: None,
-                    env: crate::toolbox::ExecEnv::new(),
+                    env,
                     pending_prompt_frame: None,
                     pending_prompt_reply: None,
                     impulse: ImpulseState::default(),
@@ -7459,15 +7488,23 @@ impl EffectWindow {
         let source = self.spell_or_ability_source(&entry, &current);
         let mut next = self.clone();
         next.revision = revision;
-        let mut checks = Vec::with_capacity(entry.targets().targets().len());
-        for bound in entry.targets().targets() {
-            let choice = bound.choice();
-            let legal = self.existing_entry_target_legal(&entry, choice, &current, &source)?;
-            checks.push(TargetCheck {
-                target: choice.id,
-                legal,
-            });
-        }
+        let mut checks = if let Some(StackPayload::Instructions(payload)) =
+            self.payloads.get(&entry.id())
+            && payload.body.target.is_multi_target()
+        {
+            self.check_multi_target_resolution_legality(&entry, payload, &current, &source)?
+        } else {
+            let mut checks = Vec::with_capacity(entry.targets().targets().len());
+            for bound in entry.targets().targets() {
+                let choice = bound.choice();
+                let legal = self.existing_entry_target_legal(&entry, choice, &current, &source)?;
+                checks.push(TargetCheck {
+                    target: choice.id,
+                    legal,
+                });
+            }
+            checks
+        };
         if let Some(body) = self.payloads.get(&entry.id()).and_then(StackPayload::body)
             && (body.targets_must_differ_in_controller || body.targets_must_share_card_type)
         {
@@ -7569,6 +7606,13 @@ impl EffectWindow {
                 results.target_lki.insert(id, lki);
             }
         }
+        let mut env = crate::toolbox::ExecEnv::new();
+        if let Some(StackPayload::Instructions(payload)) = next.payloads.get(&entry.id())
+            && payload.body.target.is_multi_target()
+        {
+            let assessment = next.window.target_assessment();
+            next.bind_multi_target_env(&entry, payload, assessment, &current, &mut env);
+        }
         next.pending_work = Some(PendingWork::Resolution(ResolutionCursor {
             revealed_piles: None,
             chosen_opponent: None,
@@ -7588,7 +7632,7 @@ impl EffectWindow {
             destroyed_permanents: None,
             chosen_loyalty_removals: None,
             discarded_nonland_mana_value: None,
-            env: crate::toolbox::ExecEnv::new(),
+            env,
             pending_prompt_frame: None,
             pending_prompt_reply: None,
             impulse: ImpulseState::default(),
@@ -8456,6 +8500,7 @@ impl EffectWindow {
                     parent: deferred.parent_entry,
                     kind: deferred.kind,
                     mana_abilities: std::slice::from_ref(&activation),
+                    immediate_override: None,
                 };
                 match candidate.activate_cast_mana(cast, deferred.prepared.actor, &mut produced) {
                     Ok(damage) => {
@@ -8600,8 +8645,11 @@ impl EffectWindow {
         resolved: bool,
     ) -> Option<ObjectDestination> {
         let rebound_selected = matches!(self.payloads.get(&entry.id()),Some(StackPayload::Instructions(payload)) if payload.rebound_over_buyback==Some(true));
-        let self_exile = resolved
-            && matches!(self.payloads.get(&entry.id()), Some(StackPayload::Instructions(payload)) if payload.exile_on_resolve);
+        let self_exile = matches!(
+            self.payloads.get(&entry.id()),
+            Some(StackPayload::Instructions(payload))
+                if payload.exile_if_graveyard || (resolved && payload.exile_on_resolve)
+        );
         let self_return_to_hand = resolved
             && matches!(self.payloads.get(&entry.id()), Some(StackPayload::Instructions(payload)) if payload.return_to_hand_on_resolve);
         let self_library = if resolved {
@@ -8763,7 +8811,7 @@ impl EffectWindow {
                 return Ok(false);
             }
             return Ok(self.legal_target_kind_with_source(
-                kind,
+                &kind,
                 target,
                 entry.controller(),
                 source_ctx,
@@ -8968,7 +9016,7 @@ impl EffectWindow {
         {
             return false;
         }
-        self.legal_target_kind_with_source(body.target, target, controller, source, evaluated)
+        self.legal_target_kind_with_source(&body.target, target, controller, source, evaluated)
     }
 
     fn ability_source_names<'a>(
@@ -11062,7 +11110,7 @@ impl EffectWindow {
 
     fn legal_target_kind_in(
         &self,
-        kind: BodyTarget,
+        kind: &BodyTarget,
         target: TargetRef,
         controller: SeatId,
         evaluated: &EvaluatedCharacteristics,
@@ -11078,7 +11126,7 @@ impl EffectWindow {
 
     fn legal_target_kind_with_source(
         &self,
-        kind: BodyTarget,
+        kind: &BodyTarget,
         target: TargetRef,
         controller: SeatId,
         source: TargetSourceContext<'_>,
@@ -11186,9 +11234,23 @@ impl EffectWindow {
         {
             return false;
         }
-        match kind {
-            BodyTarget::None => false,
-            BodyTarget::Object { zone, filter } => match zone {
+        let Some(single) = crate::program::SingleTargetKind::from_body_target(kind) else {
+            return false;
+        };
+        self.legal_single_target_kind_with_source(single, target, controller, source, evaluated)
+    }
+
+    pub(super) fn legal_single_target_kind_with_source(
+        &self,
+        single: crate::program::SingleTargetKind,
+        target: TargetRef,
+        controller: SeatId,
+        source: TargetSourceContext<'_>,
+        evaluated: &EvaluatedCharacteristics,
+    ) -> bool {
+        use crate::program::SingleTargetKind;
+        match single {
+            SingleTargetKind::Object { zone, filter } => match zone {
                 TargetZone::Battlefield => {
                     let TargetRef::Object(id) = target else {
                         return false;
@@ -11360,7 +11422,7 @@ impl EffectWindow {
                     self.matches_graveyard_card(filter, p)
                 }
             },
-            BodyTarget::Player { opponents_only } => match target {
+            SingleTargetKind::Player { opponents_only } => match target {
                 TargetRef::Player(seat) if opponents_only => self
                     .combat_rules
                     .opponents(self.window.participants(), controller)
@@ -11368,7 +11430,7 @@ impl EffectWindow {
                 TargetRef::Player(player) => self.window.participants().contains(&player),
                 _ => false,
             },
-            BodyTarget::AnyTarget(any_kind) => match any_kind {
+            SingleTargetKind::AnyTarget(any_kind) => match any_kind {
                 AnyTargetKind::Any => match target {
                     TargetRef::Player(player) => self.window.participants().contains(&player),
                     TargetRef::Object(id) => evaluated
@@ -11416,7 +11478,7 @@ impl EffectWindow {
                     TargetRef::Stack(_) => false,
                 },
             },
-            BodyTarget::StackEntry(stack_kind) => match stack_kind {
+            SingleTargetKind::StackEntry(stack_kind) => match stack_kind {
                 StackTargetKind::ControlledAbility { colorless_source } => {
                     matches!(target, TargetRef::Stack(id) if self.window.entries().iter().any(|ability| {
                         ability.id() == id
@@ -11517,7 +11579,7 @@ impl EffectWindow {
                     matches!(target, TargetRef::Stack(id) if self.window.entries().iter().chain(self.window.resolving()).any(|entry| entry.id() == id))
                 }
             },
-            BodyTarget::Spell {
+            SingleTargetKind::Spell {
                 filter,
                 include_abilities,
             } => match target {
@@ -11747,9 +11809,9 @@ impl EffectWindow {
                     }),
                 _ => false,
             },
-            BodyTarget::SpellOrPermanent { spell, permanent } => match target {
-                TargetRef::Stack(_) => self.legal_target_kind_with_source(
-                    BodyTarget::Spell {
+            SingleTargetKind::SpellOrPermanent { spell, permanent } => match target {
+                TargetRef::Stack(_) => self.legal_single_target_kind_with_source(
+                    SingleTargetKind::Spell {
                         filter: spell,
                         include_abilities: false,
                     },
@@ -11758,8 +11820,8 @@ impl EffectWindow {
                     source,
                     evaluated,
                 ),
-                TargetRef::Object(_) => self.legal_target_kind_with_source(
-                    BodyTarget::Object {
+                TargetRef::Object(_) => self.legal_single_target_kind_with_source(
+                    SingleTargetKind::Object {
                         zone: TargetZone::Battlefield,
                         filter: permanent,
                     },
@@ -12038,7 +12100,7 @@ impl EffectWindow {
             | Instruction::UpdateStateTrack { .. }
             | Instruction::SideDeckOp(_)
             | Instruction::ScheduleDelayedEventTrigger { .. }
-            | Instruction::RepeatLoop { .. }
+            | Instruction::RepeatLoop(_)
             | Instruction::CreateTokens { .. }
             | Instruction::ScheduleDelayedStepTrigger { .. }
             | Instruction::EmitReflexiveTrigger { .. }

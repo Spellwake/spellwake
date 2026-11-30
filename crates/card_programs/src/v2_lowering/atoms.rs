@@ -112,6 +112,15 @@ pub(crate) fn lower_mana_cost(
                         first,
                         alternative: HybridAlternative::Mana(second),
                     });
+                } else if let (Some(first), v2::ManaSymbol::Phyrexian(inner)) =
+                    (lower_single_mana_type(lhs), rhs.as_ref())
+                    && let Some(second) = lower_single_mana_type(inner)
+                {
+                    add_mana_unit(&mut required, first, 1);
+                    hybrids.push(HybridSymbol {
+                        first,
+                        alternative: HybridAlternative::ManaOrTwoLife(second),
+                    });
                 } else if let (v2::ManaSymbol::Generic(2), Some(first)) =
                     (lhs.as_ref(), lower_single_mana_type(rhs))
                 {
@@ -135,14 +144,25 @@ pub(crate) fn lower_mana_cost(
                 }
             }
             v2::ManaSymbol::Phyrexian(inner) => {
-                let first = lower_single_mana_type(inner).ok_or(LoweringError::Unsupported(
-                    "v2:mana-cost:unsupported-phyrexian",
-                ))?;
-                add_mana_unit(&mut required, first, 1);
-                hybrids.push(HybridSymbol {
-                    first,
-                    alternative: HybridAlternative::TwoLife,
-                });
+                if let v2::ManaSymbol::Hybrid(lhs, rhs) = inner.as_ref()
+                    && let (Some(first), Some(second)) =
+                        (lower_single_mana_type(lhs), lower_single_mana_type(rhs))
+                {
+                    add_mana_unit(&mut required, first, 1);
+                    hybrids.push(HybridSymbol {
+                        first,
+                        alternative: HybridAlternative::ManaOrTwoLife(second),
+                    });
+                } else {
+                    let first = lower_single_mana_type(inner).ok_or(LoweringError::Unsupported(
+                        "v2:mana-cost:unsupported-phyrexian",
+                    ))?;
+                    add_mana_unit(&mut required, first, 1);
+                    hybrids.push(HybridSymbol {
+                        first,
+                        alternative: HybridAlternative::TwoLife,
+                    });
+                }
             }
             v2::ManaSymbol::Snow => {
                 return Err(LoweringError::Unsupported("v2:mana-cost:snow"));
@@ -1927,7 +1947,7 @@ pub(crate) fn lower_resolving_player(
             if ctx.in_loop_player {
                 Ok(ResolvingPlayer::LoopPlayer)
             } else if acc.target_set {
-                match acc.target {
+                match &acc.target {
                     BodyTarget::Player { .. } => Ok(ResolvingPlayer::TargetPlayer),
                     BodyTarget::Object {
                         zone: TargetZone::Battlefield,
@@ -1944,6 +1964,9 @@ pub(crate) fn lower_resolving_player(
                     } => Ok(ResolvingPlayer::TargetOwner),
                     BodyTarget::Spell { .. } | BodyTarget::StackEntry(_) => {
                         Ok(ResolvingPlayer::TargetSpellController)
+                    }
+                    BodyTarget::MultiTarget(_) => {
+                        Err(LoweringError::Unsupported("v2:multi-target"))
                     }
                     BodyTarget::None
                     | BodyTarget::Object {
@@ -2503,13 +2526,17 @@ fn lower_zone_owner_selector(
         v2::ZoneOwner::DefendingPlayer => {
             Ok(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer))
         }
+        v2::ZoneOwner::EnchantedPlayer => {
+            Ok(PlayerSelector::Resolving(ResolvingPlayer::EnchantedPlayer))
+        }
         v2::ZoneOwner::ThatPlayer => lower_player_ref(v2::PlayerRef::ThatPlayer, acc, ctx),
         v2::ZoneOwner::ItsOwner | v2::ZoneOwner::TheirOwners | v2::ZoneOwner::ThatCreatureOwner => {
             lower_player_ref(v2::PlayerRef::ItsOwner, acc, ctx)
         }
-        v2::ZoneOwner::ThoseOpponents
-        | v2::ZoneOwner::ThosePlayers
-        | v2::ZoneOwner::EnchantedPlayer => {
+        v2::ZoneOwner::ItsController | v2::ZoneOwner::TheirControllers => {
+            lower_player_ref(v2::PlayerRef::ItsController, acc, ctx)
+        }
+        v2::ZoneOwner::ThoseOpponents | v2::ZoneOwner::ThosePlayers => {
             Err(LoweringError::Unsupported("v2:stage4c:zone-owner"))
         }
     }
@@ -2554,7 +2581,23 @@ pub(crate) fn lower_zone_ref(
             | v2::ZoneOwner::Any
             | v2::ZoneOwner::All
             | v2::ZoneOwner::EachPlayer => Ok(QueryZone::Stack),
-            _ => Err(LoweringError::Unsupported("v2:zone:scoped-stack")),
+            v2::ZoneOwner::You
+            | v2::ZoneOwner::Opponent
+            | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::TargetOpponent
+            | v2::ZoneOwner::TargetPlayer
+            | v2::ZoneOwner::DefendingPlayer
+            | v2::ZoneOwner::ThatPlayer
+            | v2::ZoneOwner::ItsOwner
+            | v2::ZoneOwner::TheirOwners
+            | v2::ZoneOwner::ItsController
+            | v2::ZoneOwner::TheirControllers
+            | v2::ZoneOwner::ThatCreatureOwner
+            | v2::ZoneOwner::ThoseOpponents
+            | v2::ZoneOwner::ThosePlayers
+            | v2::ZoneOwner::EnchantedPlayer => {
+                Err(LoweringError::Unsupported("v2:zone:scoped-stack"))
+            }
         },
         v2::ZoneKind::CommandZone => match zone.owner {
             v2::ZoneOwner::Default
@@ -2562,9 +2605,26 @@ pub(crate) fn lower_zone_ref(
             | v2::ZoneOwner::Any
             | v2::ZoneOwner::All
             | v2::ZoneOwner::EachPlayer => Ok(QueryZone::Command),
-            _ => Err(LoweringError::Unsupported("v2:zone:scoped-command")),
+            v2::ZoneOwner::Opponent
+            | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::TargetOpponent
+            | v2::ZoneOwner::TargetPlayer
+            | v2::ZoneOwner::DefendingPlayer
+            | v2::ZoneOwner::ThatPlayer
+            | v2::ZoneOwner::ItsOwner
+            | v2::ZoneOwner::TheirOwners
+            | v2::ZoneOwner::ItsController
+            | v2::ZoneOwner::TheirControllers
+            | v2::ZoneOwner::ThatCreatureOwner
+            | v2::ZoneOwner::ThoseOpponents
+            | v2::ZoneOwner::ThosePlayers
+            | v2::ZoneOwner::EnchantedPlayer => {
+                Err(LoweringError::Unsupported("v2:zone:scoped-command"))
+            }
         },
-        v2::ZoneKind::OutsideTheGame => Err(LoweringError::Unsupported("v2:zone:outside-the-game")),
+        v2::ZoneKind::OutsideTheGame => Ok(QueryZone::OutsideTheGame(Box::new(
+            lower_zone_owner_selector(zone.owner, acc, ctx)?,
+        ))),
         v2::ZoneKind::PlanarDeck | v2::ZoneKind::DraftPool | v2::ZoneKind::BoosterPack => {
             Err(LoweringError::Unsupported("v2:stage4c:zone-kind"))
         }
@@ -2593,6 +2653,9 @@ pub(crate) fn lower_world_query_zone(
             v2::ZoneOwner::DefendingPlayer => {
                 Ok(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer))
             }
+            v2::ZoneOwner::EnchantedPlayer => {
+                Ok(PlayerSelector::Resolving(ResolvingPlayer::EnchantedPlayer))
+            }
             v2::ZoneOwner::ThatPlayer => Ok(PlayerSelector::Resolving(
                 lower_world_resolving_player(v2::PlayerRef::ThatPlayer, ctx)?,
             )),
@@ -2601,9 +2664,13 @@ pub(crate) fn lower_world_query_zone(
             | v2::ZoneOwner::ThatCreatureOwner => Ok(PlayerSelector::Resolving(
                 lower_world_resolving_player(v2::PlayerRef::ItsOwner, ctx)?,
             )),
-            v2::ZoneOwner::ThoseOpponents
-            | v2::ZoneOwner::ThosePlayers
-            | v2::ZoneOwner::EnchantedPlayer => {
+            v2::ZoneOwner::ItsController | v2::ZoneOwner::TheirControllers => {
+                Ok(PlayerSelector::Resolving(lower_world_resolving_player(
+                    v2::PlayerRef::ItsController,
+                    ctx,
+                )?))
+            }
+            v2::ZoneOwner::ThoseOpponents | v2::ZoneOwner::ThosePlayers => {
                 Err(LoweringError::Unsupported("v2:stage4c:zone-owner"))
             }
         }
@@ -2633,7 +2700,23 @@ pub(crate) fn lower_world_query_zone(
             | v2::ZoneOwner::Any
             | v2::ZoneOwner::All
             | v2::ZoneOwner::EachPlayer => Ok(QueryZone::Stack),
-            _ => Err(LoweringError::Unsupported("v2:zone:scoped-stack")),
+            v2::ZoneOwner::You
+            | v2::ZoneOwner::Opponent
+            | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::TargetOpponent
+            | v2::ZoneOwner::TargetPlayer
+            | v2::ZoneOwner::DefendingPlayer
+            | v2::ZoneOwner::ThatPlayer
+            | v2::ZoneOwner::ItsOwner
+            | v2::ZoneOwner::TheirOwners
+            | v2::ZoneOwner::ItsController
+            | v2::ZoneOwner::TheirControllers
+            | v2::ZoneOwner::ThatCreatureOwner
+            | v2::ZoneOwner::ThoseOpponents
+            | v2::ZoneOwner::ThosePlayers
+            | v2::ZoneOwner::EnchantedPlayer => {
+                Err(LoweringError::Unsupported("v2:zone:scoped-stack"))
+            }
         },
         v2::ZoneKind::CommandZone => match zone.owner {
             v2::ZoneOwner::Default
@@ -2641,9 +2724,26 @@ pub(crate) fn lower_world_query_zone(
             | v2::ZoneOwner::Any
             | v2::ZoneOwner::All
             | v2::ZoneOwner::EachPlayer => Ok(QueryZone::Command),
-            _ => Err(LoweringError::Unsupported("v2:zone:scoped-command")),
+            v2::ZoneOwner::Opponent
+            | v2::ZoneOwner::Opponents
+            | v2::ZoneOwner::TargetOpponent
+            | v2::ZoneOwner::TargetPlayer
+            | v2::ZoneOwner::DefendingPlayer
+            | v2::ZoneOwner::ThatPlayer
+            | v2::ZoneOwner::ItsOwner
+            | v2::ZoneOwner::TheirOwners
+            | v2::ZoneOwner::ItsController
+            | v2::ZoneOwner::TheirControllers
+            | v2::ZoneOwner::ThatCreatureOwner
+            | v2::ZoneOwner::ThoseOpponents
+            | v2::ZoneOwner::ThosePlayers
+            | v2::ZoneOwner::EnchantedPlayer => {
+                Err(LoweringError::Unsupported("v2:zone:scoped-command"))
+            }
         },
-        v2::ZoneKind::OutsideTheGame => Err(LoweringError::Unsupported("v2:zone:outside-the-game")),
+        v2::ZoneKind::OutsideTheGame => {
+            Ok(QueryZone::OutsideTheGame(Box::new(owner_sel(zone.owner)?)))
+        }
         v2::ZoneKind::PlanarDeck | v2::ZoneKind::DraftPool | v2::ZoneKind::BoosterPack => {
             Err(LoweringError::Unsupported("v2:stage4c:zone-kind"))
         }
@@ -2659,6 +2759,7 @@ pub(crate) fn lower_value_zone(zone: v2::ZoneRef, ctx: &LowerCtx<'_>) -> LowerRe
                 Ok(ResolvingPlayer::TargetPlayer)
             }
             v2::ZoneOwner::DefendingPlayer => Ok(ResolvingPlayer::DefendingPlayer),
+            v2::ZoneOwner::EnchantedPlayer => Ok(ResolvingPlayer::EnchantedPlayer),
             v2::ZoneOwner::ThatPlayer => {
                 lower_world_resolving_player(v2::PlayerRef::ThatPlayer, ctx)
             }
@@ -2667,6 +2768,9 @@ pub(crate) fn lower_value_zone(zone: v2::ZoneRef, ctx: &LowerCtx<'_>) -> LowerRe
             | v2::ZoneOwner::ThatCreatureOwner => {
                 lower_world_resolving_player(v2::PlayerRef::ItsOwner, ctx)
             }
+            v2::ZoneOwner::ItsController | v2::ZoneOwner::TheirControllers => {
+                lower_world_resolving_player(v2::PlayerRef::ItsController, ctx)
+            }
             v2::ZoneOwner::Opponent
             | v2::ZoneOwner::Opponents
             | v2::ZoneOwner::EachPlayer
@@ -2674,9 +2778,7 @@ pub(crate) fn lower_value_zone(zone: v2::ZoneRef, ctx: &LowerCtx<'_>) -> LowerRe
             | v2::ZoneOwner::All => {
                 Err(LoweringError::Unsupported("v2:value-zone:ambiguous-owner"))
             }
-            v2::ZoneOwner::ThoseOpponents
-            | v2::ZoneOwner::ThosePlayers
-            | v2::ZoneOwner::EnchantedPlayer => {
+            v2::ZoneOwner::ThoseOpponents | v2::ZoneOwner::ThosePlayers => {
                 Err(LoweringError::Unsupported("v2:stage4c:zone-owner"))
             }
         }
@@ -2786,6 +2888,9 @@ pub(crate) fn lower_source_zone_filter(zone: v2::ZoneRef) -> LowerResult<SourceZ
             v2::ZoneKind::CommandZone,
             v2::ZoneOwner::Default | v2::ZoneOwner::You | v2::ZoneOwner::Any | v2::ZoneOwner::All,
         ) => Ok(SourceZoneFilter::CommandZone),
+        (v2::ZoneKind::OutsideTheGame, v2::ZoneOwner::Default | v2::ZoneOwner::You) => {
+            Ok(SourceZoneFilter::OutsideTheGame)
+        }
         _ => Err(LoweringError::Unsupported("v2:source-zone:unsupported")),
     }
 }
@@ -2811,6 +2916,25 @@ pub(crate) fn lower_zone_dest(
                 v2::ZoneOwner::ItsOwner
                 | v2::ZoneOwner::TheirOwners
                 | v2::ZoneOwner::ThatCreatureOwner => ZoneController::Owner,
+                v2::ZoneOwner::ItsController => ZoneController::Player(Box::new(lower_player_ref(
+                    v2::PlayerRef::ItsController,
+                    acc,
+                    ctx,
+                )?)),
+                v2::ZoneOwner::TheirControllers => {
+                    if ctx.in_loop_object.is_some() {
+                        ZoneController::Player(Box::new(lower_player_ref(
+                            v2::PlayerRef::ItsController,
+                            acc,
+                            ctx,
+                        )?))
+                    } else {
+                        return Err(LoweringError::Unsupported("v2:zone-dest:their-controllers"));
+                    }
+                }
+                v2::ZoneOwner::EnchantedPlayer => ZoneController::Player(Box::new(
+                    PlayerSelector::Resolving(ResolvingPlayer::EnchantedPlayer),
+                )),
                 v2::ZoneOwner::TargetPlayer => {
                     acc.register_target(BodyTarget::SINGLE_PLAYER, v2::TargetCount::Exact(1))?;
                     ZoneController::Player(Box::new(PlayerSelector::Resolving(
@@ -2840,9 +2964,7 @@ pub(crate) fn lower_zone_dest(
                         "v2:zone-dest:ambiguous-bf-controller",
                     ));
                 }
-                v2::ZoneOwner::ThoseOpponents
-                | v2::ZoneOwner::ThosePlayers
-                | v2::ZoneOwner::EnchantedPlayer => {
+                v2::ZoneOwner::ThoseOpponents | v2::ZoneOwner::ThosePlayers => {
                     return Err(LoweringError::Unsupported(
                         "v2:stage4c:zone-dest:bf-controller",
                     ));
@@ -3085,7 +3207,7 @@ fn subject_is_targeting(subj: &v2::SubjectRef) -> bool {
     }
 }
 
-pub(crate) fn target_is_object_like(target: BodyTarget) -> bool {
+pub(crate) fn target_is_object_like(target: &BodyTarget) -> bool {
     matches!(
         target,
         BodyTarget::Object { .. }
@@ -3096,7 +3218,7 @@ pub(crate) fn target_is_object_like(target: BodyTarget) -> bool {
     )
 }
 
-pub(crate) fn target_is_spell_like(target: BodyTarget) -> bool {
+pub(crate) fn target_is_spell_like(target: &BodyTarget) -> bool {
     matches!(target, BodyTarget::Spell { .. } | BodyTarget::StackEntry(_))
 }
 
@@ -3168,10 +3290,10 @@ pub(crate) fn lower_subject_to_target(
                 effective.flags = effective.flags.union(v2::FilterFlags::EXCLUDE_SELF);
             }
             let target = lower_target_object_filter(&effective, ctx)?;
-            if target_is_object_like(target) {
+            if target_is_object_like(&target) {
                 ctx.has_object_target = true;
             }
-            if target_is_spell_like(target) {
+            if target_is_spell_like(&target) {
                 ctx.has_spell_target = true;
             }
             Ok((target, *count))
@@ -3181,10 +3303,10 @@ pub(crate) fn lower_subject_to_target(
                 return Ok((BodyTarget::None, v2::TargetCount::Exact(1)));
             }
             let (target, count) = lower_compound_target(parts, ctx)?;
-            if target_is_object_like(target) {
+            if target_is_object_like(&target) {
                 ctx.has_object_target = true;
             }
-            if target_is_spell_like(target) {
+            if target_is_spell_like(&target) {
                 ctx.has_spell_target = true;
             }
             Ok((target, count))
@@ -3416,6 +3538,10 @@ fn lower_target_object_filter(
                         obj.with_owner(ControllerFilter::DefendingPlayer),
                         false,
                     )),
+                    v2::ZoneOwner::EnchantedPlayer => Ok(BodyTarget::filtered_any_graveyard(
+                        obj.with_owner(ControllerFilter::EnchantedPlayer),
+                        false,
+                    )),
                     v2::ZoneOwner::ThatPlayer => {
                         if ctx.last_player_target == Some(ResolvingPlayer::TargetPlayer) {
                             Ok(BodyTarget::filtered_any_graveyard(
@@ -3434,7 +3560,15 @@ fn lower_target_object_filter(
                             Err(LoweringError::Unsupported("v2:target:scoped-graveyard"))
                         }
                     }
-                    _ => Err(LoweringError::Unsupported("v2:target:scoped-graveyard")),
+                    v2::ZoneOwner::ItsOwner
+                    | v2::ZoneOwner::TheirOwners
+                    | v2::ZoneOwner::ItsController
+                    | v2::ZoneOwner::TheirControllers
+                    | v2::ZoneOwner::ThatCreatureOwner
+                    | v2::ZoneOwner::ThoseOpponents
+                    | v2::ZoneOwner::ThosePlayers => {
+                        Err(LoweringError::Unsupported("v2:target:scoped-graveyard"))
+                    }
                 }
             }
             v2::ZoneKind::Exile => {
@@ -3450,7 +3584,22 @@ fn lower_target_object_filter(
                     v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
                         obj = obj.with_owner(ControllerFilter::OwnerOpponent);
                     }
-                    _ => return Err(LoweringError::Unsupported("v2:target:scoped-exile")),
+                    v2::ZoneOwner::EnchantedPlayer => {
+                        obj = obj.with_owner(ControllerFilter::EnchantedPlayer);
+                    }
+                    v2::ZoneOwner::TargetOpponent
+                    | v2::ZoneOwner::TargetPlayer
+                    | v2::ZoneOwner::DefendingPlayer
+                    | v2::ZoneOwner::ThatPlayer
+                    | v2::ZoneOwner::ItsOwner
+                    | v2::ZoneOwner::TheirOwners
+                    | v2::ZoneOwner::ItsController
+                    | v2::ZoneOwner::TheirControllers
+                    | v2::ZoneOwner::ThatCreatureOwner
+                    | v2::ZoneOwner::ThoseOpponents
+                    | v2::ZoneOwner::ThosePlayers => {
+                        return Err(LoweringError::Unsupported("v2:target:scoped-exile"));
+                    }
                 }
                 Ok(BodyTarget::filtered_exiled(obj))
             }
@@ -3493,13 +3642,16 @@ fn apply_zone_owner_to_bf_filter(
         v2::ZoneOwner::TargetOpponent => ast::ControllerRelation::TargetOpponent,
         v2::ZoneOwner::TargetPlayer => ast::ControllerRelation::TargetPlayer,
         v2::ZoneOwner::DefendingPlayer => ast::ControllerRelation::DefendingPlayer,
+        v2::ZoneOwner::EnchantedPlayer => ast::ControllerRelation::EnchantedPlayer,
         v2::ZoneOwner::ThatPlayer => ast::ControllerRelation::ThatPlayer,
-        v2::ZoneOwner::ItsOwner | v2::ZoneOwner::TheirOwners | v2::ZoneOwner::ThatCreatureOwner => {
+        v2::ZoneOwner::ItsOwner
+        | v2::ZoneOwner::TheirOwners
+        | v2::ZoneOwner::ItsController
+        | v2::ZoneOwner::TheirControllers
+        | v2::ZoneOwner::ThatCreatureOwner => {
             return Err(LoweringError::Unsupported("v2:target:bf-owner-ref"));
         }
-        v2::ZoneOwner::ThoseOpponents
-        | v2::ZoneOwner::ThosePlayers
-        | v2::ZoneOwner::EnchantedPlayer => {
+        v2::ZoneOwner::ThoseOpponents | v2::ZoneOwner::ThosePlayers => {
             return Err(LoweringError::Unsupported("v2:stage4c:target:bf-owner-ref"));
         }
     };
@@ -3657,8 +3809,8 @@ pub(crate) fn lower_subject_to_query(
     acc: &mut BodyAcc,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ObjectQuery> {
-    ctx.has_object_target = acc.target_set && target_is_object_like(acc.target);
-    ctx.has_spell_target = acc.target_set && target_is_spell_like(acc.target);
+    ctx.has_object_target = acc.target_set && target_is_object_like(&acc.target);
+    ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
     match subject {
         v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
         v2::SubjectRef::Anaphora(anaph) => lower_anaphora_to_query(*anaph, acc, ctx),
@@ -3681,8 +3833,8 @@ pub(crate) fn lower_subject_to_query(
         v2::SubjectRef::TargetObject { .. } => {
             let (target, count) = lower_subject_to_target(subject, ctx)?;
             acc.register_target(target, count)?;
-            ctx.has_object_target = acc.target_set && target_is_object_like(acc.target);
-            ctx.has_spell_target = acc.target_set && target_is_spell_like(acc.target);
+            ctx.has_object_target = acc.target_set && target_is_object_like(&acc.target);
+            ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
             Ok(ObjectQuery::Targets)
         }
         v2::SubjectRef::Each(filter)
@@ -3728,8 +3880,8 @@ pub(crate) fn lower_subject_to_query(
             if targeting_count == parts.len() {
                 let (target, count) = lower_compound_target(parts, ctx)?;
                 acc.register_target(target, count)?;
-                ctx.has_object_target = acc.target_set && target_is_object_like(acc.target);
-                ctx.has_spell_target = acc.target_set && target_is_spell_like(acc.target);
+                ctx.has_object_target = acc.target_set && target_is_object_like(&acc.target);
+                ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
                 return Ok(ObjectQuery::Targets);
             }
             if targeting_count == 1 {
@@ -3748,8 +3900,8 @@ pub(crate) fn lower_subject_to_query(
             if targeting_count > 1 {
                 let (target, count) = lower_compound_target(parts, ctx)?;
                 acc.register_target(target, count)?;
-                ctx.has_object_target = acc.target_set && target_is_object_like(acc.target);
-                ctx.has_spell_target = acc.target_set && target_is_spell_like(acc.target);
+                ctx.has_object_target = acc.target_set && target_is_object_like(&acc.target);
+                ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
                 return Ok(ObjectQuery::Targets);
             }
             let mut queries = Vec::with_capacity(parts.len());
@@ -3825,11 +3977,10 @@ fn binding_origin_is_mill(instructions: &[Instruction], binding: BindingId) -> b
                     }
                 )
         }
-        Instruction::ForEach { body, .. }
-        | Instruction::ForEachPlayerQuery { body, .. }
-        | Instruction::RepeatLoop { body, .. } => {
+        Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
             binding_origin_is_mill(&body.instructions, binding)
         }
+        Instruction::RepeatLoop(spec) => binding_origin_is_mill(&spec.body.instructions, binding),
         _ => false,
     })
 }
@@ -3839,10 +3990,11 @@ fn binding_origin_is_object_choice(instructions: &[Instruction], binding: Bindin
         Instruction::PromptChoice(spec) => {
             spec.bind_to == binding && matches!(spec.domain, PromptDomain::Objects { .. })
         }
-        Instruction::ForEach { body, .. }
-        | Instruction::ForEachPlayerQuery { body, .. }
-        | Instruction::RepeatLoop { body, .. } => {
+        Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
             binding_origin_is_object_choice(&body.instructions, binding)
+        }
+        Instruction::RepeatLoop(spec) => {
+            binding_origin_is_object_choice(&spec.body.instructions, binding)
         }
         _ => false,
     })
@@ -3867,7 +4019,7 @@ pub(crate) fn lower_anaphora_to_query(
     acc: &BodyAcc,
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<ObjectQuery> {
-    let has_obj_target = acc.target_set && target_is_object_like(acc.target);
+    let has_obj_target = acc.target_set && target_is_object_like(&acc.target);
     match anaph {
         v2::AnaphoraRef::It
         | v2::AnaphoraRef::Them

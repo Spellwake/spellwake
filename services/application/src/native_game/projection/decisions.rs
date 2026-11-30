@@ -34,7 +34,8 @@ impl Projection<'_, '_> {
             | spellwake_engine::effects::ExileCastAbility::Siege
             | spellwake_engine::effects::ExileCastAbility::FoundSpell
             | spellwake_engine::effects::ExileCastAbility::MatchingHand
-            | spellwake_engine::effects::ExileCastAbility::Impulse => {
+            | spellwake_engine::effects::ExileCastAbility::Impulse
+            | spellwake_engine::effects::ExileCastAbility::ImmediateCast => {
                 let price = offer
                     .normal_price
                     .as_ref()
@@ -94,20 +95,26 @@ impl Projection<'_, '_> {
                     spell: self.visible_object(offer.spell)?,
                     target_required: offer.targets.is_some(),
                     targets,
-                    hybrid_symbols: offer
-                        .hybrid_symbols
-                        .iter()
-                        .map(|symbol| crate::player_wire::PlayerHybridSymbol {
-                            first: mana(symbol.first),
-                            alternate_color: match symbol.alternative {
-                                spellwake_engine::mana::HybridAlternative::Mana(color) => {
-                                    Some(mana(color))
-                                }
-                                spellwake_engine::mana::HybridAlternative::TwoLife
-                                | spellwake_engine::mana::HybridAlternative::TwoGeneric => None,
-                            },
-                        })
-                        .collect(),
+                    hybrid_symbols:
+                        offer
+                            .hybrid_symbols
+                            .iter()
+                            .map(|symbol| crate::player_wire::PlayerHybridSymbol {
+                                first: mana(symbol.first),
+                                alternate_color: match symbol.alternative {
+                                    spellwake_engine::mana::HybridAlternative::Mana(color)
+                                    | spellwake_engine::mana::HybridAlternative::ManaOrTwoLife(
+                                        color,
+                                    ) => Some(mana(color)),
+                                    spellwake_engine::mana::HybridAlternative::TwoLife
+                                    | spellwake_engine::mana::HybridAlternative::TwoGeneric => None,
+                                },
+                                phyrexian: matches!(
+                                    symbol.alternative,
+                                    spellwake_engine::mana::HybridAlternative::ManaOrTwoLife(_)
+                                ),
+                            })
+                            .collect(),
                     allows_x: offer.allows_x,
                     allows_alternative: offer.allows_alternative,
                     alternative_targetless: offer.alternative_targetless,
@@ -147,6 +154,41 @@ impl Projection<'_, '_> {
                                         .collect::<Result<Vec<_>, _>>()
                                 })
                                 .collect::<Result<Vec<_>, _>>()
+                        })
+                        .transpose()?,
+                    target_slots: offer
+                        .target_slots
+                        .as_ref()
+                        .map(|slots| {
+                            slots
+                                    .iter()
+                                    .map(
+                                        |slot| -> Result<
+                                            PlayerTargetSlotDomain,
+                                            NativeProjectionError,
+                                        > {
+                                            Ok(PlayerTargetSlotDomain {
+                                                slot_index: slot.slot_index,
+                                                minimum: u16::try_from(slot.minimum).map_err(
+                                                    |_| NativeProjectionError::MissingNativeValue,
+                                                )?,
+                                                maximum: u16::try_from(slot.maximum).map_err(
+                                                    |_| NativeProjectionError::MissingNativeValue,
+                                                )?,
+                                                targets: slot
+                                                    .targets
+                                                    .iter()
+                                                    .map(|t| self.target(*t))
+                                                    .collect::<Result<Vec<_>, _>>()?,
+                                                per_player_seat_id: slot
+                                                    .per_player_seat
+                                                    .map(|seat| self.app_seat(seat))
+                                                    .transpose()?,
+                                                division_total: slot.division_total,
+                                            })
+                                        },
+                                    )
+                                    .collect::<Result<Vec<_>, _>>()
                         })
                         .transpose()?,
                     generic: quantity(&price.generic)?,
@@ -268,6 +310,7 @@ impl Projection<'_, '_> {
                         targets,
                         minimum: count(2)?,
                         maximum: count(2)?,
+                        target_slots: None,
                     },
                 )
             }
@@ -1429,6 +1472,7 @@ impl Projection<'_, '_> {
                         minimum: count(usize::from(!frame.may_decline()))?,
                         maximum: count(1)?,
                         targets,
+                        target_slots: None,
                     },
                 )
             }
@@ -1444,6 +1488,7 @@ impl Projection<'_, '_> {
                         minimum: count(0)?,
                         maximum: count(targets.len().min(1))?,
                         targets,
+                        target_slots: None,
                     },
                 )
             }
@@ -1525,6 +1570,7 @@ impl Projection<'_, '_> {
                         minimum: count(min)?,
                         maximum: count(limit)?,
                         secondary_targets,
+                        target_slots: None,
                     },
                 )
             }
@@ -1543,6 +1589,52 @@ impl Projection<'_, '_> {
                 (
                     DecisionKind::TriggerTarget,
                     self.objects_range(&ids, min, max.min(ids.len()))?,
+                )
+            }
+            RuleFrame::TriggerTarget(frame) if frame.target_slots().is_some() => {
+                let slots = frame
+                    .target_slots()
+                    .ok_or(NativeProjectionError::MissingNativeValue)?;
+                let projected_slots = slots
+                    .iter()
+                    .map(
+                        |slot| -> Result<PlayerTargetSlotDomain, NativeProjectionError> {
+                            Ok(PlayerTargetSlotDomain {
+                                slot_index: slot.slot_index,
+                                minimum: u16::try_from(slot.minimum)
+                                    .map_err(|_| NativeProjectionError::MissingNativeValue)?,
+                                maximum: u16::try_from(slot.maximum)
+                                    .map_err(|_| NativeProjectionError::MissingNativeValue)?,
+                                targets: slot
+                                    .targets
+                                    .iter()
+                                    .map(|t| self.target(*t))
+                                    .collect::<Result<Vec<_>, _>>()?,
+                                per_player_seat_id: slot
+                                    .per_player_seat
+                                    .map(|seat| self.app_seat(seat))
+                                    .transpose()?,
+                                division_total: slot.division_total,
+                            })
+                        },
+                    )
+                    .collect::<Result<Vec<_>, _>>()?;
+                let targets = frame
+                    .domain()
+                    .iter()
+                    .map(|target| self.target(*target))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let min_total: usize = slots.iter().map(|s| s.minimum).sum();
+                let max_total: usize = slots.iter().map(|s| s.maximum).sum();
+                (
+                    DecisionKind::TriggerTarget,
+                    PlayerDomain::TargetList {
+                        targets,
+                        minimum: quantity(&RulesInteger::from_usize(min_total))?,
+                        maximum: quantity(&RulesInteger::from_usize(max_total))?,
+                        secondary_targets: Vec::new(),
+                        target_slots: Some(projected_slots),
+                    },
                 )
             }
             RuleFrame::TriggerTarget(frame) => {
@@ -2083,6 +2175,7 @@ impl Projection<'_, '_> {
                         .collect::<Result<_, _>>()?,
                     minimum: count(0)?,
                     maximum: count(frame.domain().len())?,
+                    target_slots: None,
                 },
             ),
             RuleFrame::ResolutionManaColor(frame) if frame.split().is_some() => {

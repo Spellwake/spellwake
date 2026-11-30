@@ -130,12 +130,14 @@ pub struct CastMode {
     pub target: Option<crate::targets::TargetRef>,
 }
 
-/// The second way to pay a colored hybrid, twobrid, or Phyrexian symbol.
+/// The alternate way(s) to pay a colored hybrid, twobrid, Phyrexian, or 3-way Phyrexian-hybrid symbol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HybridAlternative {
     Mana(ManaType),
     TwoLife,
     TwoGeneric,
+    /// Three-way Phyrexian hybrid (`{A/B/P}`): `Second` pays `ManaType`, `Third` pays 2 life.
+    ManaOrTwoLife(ManaType),
 }
 
 /// A printed symbol whose first color is included in the base mana cost.
@@ -150,6 +152,7 @@ pub struct HybridSymbol {
 pub enum HybridSide {
     First,
     Second,
+    Third,
 }
 
 /// One card revealed from hand for splice. List order is the chosen resolution order.
@@ -173,6 +176,8 @@ pub struct CastingPayment {
     pub modes: Vec<CastMode>,
     /// Ordered choices for a single printed multiple-permanent target clause.
     pub permanent_targets: Vec<crate::targets::TargetRef>,
+    /// Per-slot target choices for a `BodyTarget::MultiTarget` spell, in expanded clause order.
+    pub slot_targets: Vec<Vec<crate::targets::TargetRef>>,
     /// Positive shares in the order of the selected targets for a divided effect.
     pub target_division: Vec<u16>,
     /// Source whose graveyard-cast permission is used when several are available.
@@ -226,8 +231,14 @@ impl ManaCost {
         }
         let mut life = RulesInteger::from(0);
         for (index, symbol) in symbols.iter().enumerate() {
-            if choices.get(index) != Some(&HybridSide::Second) {
+            let side = choices.get(index).copied().unwrap_or(HybridSide::First);
+            if side == HybridSide::First {
                 continue;
+            }
+            if side == HybridSide::Third
+                && !matches!(symbol.alternative, HybridAlternative::ManaOrTwoLife(_))
+            {
+                return None;
             }
             let first = self.required.get_mut(&symbol.first)?;
             if !first.is_positive() {
@@ -237,13 +248,22 @@ impl ManaCost {
             if !first.is_positive() {
                 self.required.remove(&symbol.first);
             }
-            match symbol.alternative {
-                HybridAlternative::Mana(color) => {
+            match (symbol.alternative, side) {
+                (
+                    HybridAlternative::Mana(color) | HybridAlternative::ManaOrTwoLife(color),
+                    HybridSide::Second,
+                ) => {
                     let amount = self.required.entry(color).or_insert_with(|| 0.into());
                     *amount = amount.plus(&1.into());
                 }
-                HybridAlternative::TwoLife => life = life.plus(&2.into()),
-                HybridAlternative::TwoGeneric => self.generic = self.generic.plus(&2.into()),
+                (HybridAlternative::TwoLife, HybridSide::Second)
+                | (HybridAlternative::ManaOrTwoLife(_), HybridSide::Third) => {
+                    life = life.plus(&2.into());
+                }
+                (HybridAlternative::TwoGeneric, HybridSide::Second) => {
+                    self.generic = self.generic.plus(&2.into());
+                }
+                _ => return None,
             }
         }
         Some(life)
@@ -257,16 +277,22 @@ impl ManaCost {
             self.required.clone(),
         )]);
         for symbol in symbols {
+            let sides: &[HybridSide] = match symbol.alternative {
+                HybridAlternative::ManaOrTwoLife(_) => &[HybridSide::Second, HybridSide::Third],
+                _ => &[HybridSide::Second],
+            };
             let alternatives = prices
                 .iter()
-                .filter_map(|(life, generic, required)| {
-                    let mut cost = Self {
-                        generic: generic.clone(),
-                        required: required.clone(),
-                    };
-                    let additional_life =
-                        cost.choose_hybrid(std::slice::from_ref(symbol), &[HybridSide::Second])?;
-                    Some((life.plus(&additional_life), cost.generic, cost.required))
+                .flat_map(|(life, generic, required)| {
+                    sides.iter().filter_map(|&side| {
+                        let mut cost = Self {
+                            generic: generic.clone(),
+                            required: required.clone(),
+                        };
+                        let additional_life =
+                            cost.choose_hybrid(std::slice::from_ref(symbol), &[side])?;
+                        Some((life.plus(&additional_life), cost.generic, cost.required))
+                    })
                 })
                 .collect::<Vec<_>>();
             prices.extend(alternatives);

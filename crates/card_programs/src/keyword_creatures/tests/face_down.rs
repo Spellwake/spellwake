@@ -179,6 +179,7 @@ fn named_morph_megamorph_disguise_and_land_preserve_identity_and_resolve_real_tr
                 permanent,
                 ability: 0,
                 payment: pay(&price),
+                selected_objects: Vec::new(),
             },
         );
         assert_eq!(obj(&game, id), permanent);

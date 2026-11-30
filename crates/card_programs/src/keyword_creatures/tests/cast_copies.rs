@@ -202,7 +202,7 @@ fn all_real_cast_copy_spells_resolve_original_and_copy() {
         g = proceed(&g);
         g = proceed(&g);
         assert_eq!(zone(&g, 2), ObjectZone::Graveyard(b));
-        let target = match spell.body.target {
+        let target = match spell.body.target.clone() {
             BodyTarget::None => None,
             BodyTarget::SINGLE_PLAYER => Some(TargetRef::Player(b)),
             BodyTarget::SINGLE_CREATURE | BodyTarget::SINGLE_PERMANENT => {
@@ -237,7 +237,7 @@ fn all_real_cast_copy_spells_resolve_original_and_copy() {
                     RuleFrame::Triggers(f) => DecisionReply::OrderTriggers(f.instances().to_vec()),
                     RuleFrame::CopyTargets(_) => {
                         choices += 1;
-                        DecisionReply::CopyTargets(match spell.body.target {
+                        DecisionReply::CopyTargets(match spell.body.target.clone() {
                             BodyTarget::SINGLE_CREATURE | BodyTarget::SINGLE_PERMANENT => {
                                 CopyTargetChoice::Change(TargetRef::Object(obj(&g, 4)))
                             }

@@ -28,6 +28,7 @@ fn native_card_type(
         Wire::Artifact => CardType::Artifact,
         Wire::Enchantment => CardType::Enchantment,
         Wire::Kindred => CardType::Kindred,
+        Wire::Stickers => CardType::Stickers,
     }
 }
 fn native_mana_color(color: ManaColor) -> ManaType {
@@ -61,6 +62,7 @@ fn hybrid_side(value: &crate::player_wire::PlayerHybridSide) -> spellwake_engine
     match value {
         crate::player_wire::PlayerHybridSide::First => spellwake_engine::mana::HybridSide::First,
         crate::player_wire::PlayerHybridSide::Second => spellwake_engine::mana::HybridSide::Second,
+        crate::player_wire::PlayerHybridSide::Third => spellwake_engine::mana::HybridSide::Third,
     }
 }
 
@@ -310,6 +312,9 @@ fn translate_card_type_from_wire(
         crate::player_wire::PlayerCardType::Kindred => spellwake_engine::program::CardType::Kindred,
         crate::player_wire::PlayerCardType::Instant => spellwake_engine::program::CardType::Instant,
         crate::player_wire::PlayerCardType::Sorcery => spellwake_engine::program::CardType::Sorcery,
+        crate::player_wire::PlayerCardType::Stickers => {
+            spellwake_engine::program::CardType::Stickers
+        }
     }
 }
 
@@ -933,10 +938,15 @@ impl NativeScope<'_> {
                 source,
                 ability,
                 payment: price,
+                selected_objects,
             } => GameCommand::TurnFaceUp {
                 permanent: self.object(source)?,
                 ability: usize::from(*ability),
                 payment: price.as_ref().map(plain_payment).transpose()?,
+                selected_objects: selected_objects
+                    .iter()
+                    .map(|handle| self.object(handle))
+                    .collect::<Result<Vec<_>, _>>()?,
             },
             PlayerAction::CastWithResources {
                 face,
@@ -944,6 +954,7 @@ impl NativeScope<'_> {
                 hybrid_choices,
                 fixed_targets,
                 permanent_targets,
+                slot_targets,
                 target_division,
                 chosen_x,
                 modes,
@@ -974,6 +985,14 @@ impl NativeScope<'_> {
                         .iter()
                         .map(|t| self.target(t))
                         .collect::<Result<_, _>>()?;
+                    payment.slot_targets = slot_targets
+                        .iter()
+                        .map(|slot| {
+                            slot.iter()
+                                .map(|t| self.target(t))
+                                .collect::<Result<Vec<_>, _>>()
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
                     payment.target_division = target_division.clone();
                     payment.chosen_x = chosen_x.as_ref().map(|x| x.as_rules_integer().clone());
                     payment.modes = modes
@@ -1216,40 +1235,85 @@ impl NativeScope<'_> {
                 source,
                 ability,
                 targets,
+                slot_targets,
                 payment: allocation,
             } => {
-                let announced = targets
-                    .iter()
-                    .map(|target| self.target(target))
-                    .collect::<Result<Vec<_>, _>>()?;
-                if let Some(command) = self.granted_activation(
-                    source,
-                    ability,
-                    spellwake_engine::activated::ActivationOrigin::PermanentTargets(
-                        announced.clone(),
-                    ),
-                    None,
-                    allocation.as_ref(),
-                )? {
-                    return Ok(command);
-                }
-                if let Some(allocation) = allocation
-                    .as_ref()
-                    .filter(|value| !value.restricted_mana.is_empty())
-                {
-                    return self.restricted_special_ability(
+                if !slot_targets.is_empty() {
+                    let announced_slots = slot_targets
+                        .iter()
+                        .map(|slot| {
+                            slot.iter()
+                                .map(|target| self.target(target))
+                                .collect::<Result<Vec<_>, _>>()
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    if let Some(command) = self.granted_activation(
                         source,
                         ability,
-                        spellwake_engine::activated::ActivationOrigin::PermanentTargets(announced),
-                        allocation,
-                    );
-                }
-                let (source, ability) = self.activated_source(source, ability)?;
-                GameCommand::ActivatePermanentTargets {
-                    source,
-                    ability,
-                    targets: announced,
-                    payment: allocation.as_ref().map(plain_payment).transpose()?,
+                        spellwake_engine::activated::ActivationOrigin::slot_targets(
+                            announced_slots.clone(),
+                        ),
+                        None,
+                        allocation.as_ref(),
+                    )? {
+                        return Ok(command);
+                    }
+                    if let Some(allocation) = allocation
+                        .as_ref()
+                        .filter(|value| !value.restricted_mana.is_empty())
+                    {
+                        return self.restricted_special_ability(
+                            source,
+                            ability,
+                            spellwake_engine::activated::ActivationOrigin::slot_targets(
+                                announced_slots,
+                            ),
+                            allocation,
+                        );
+                    }
+                    let (source, ability) = self.activated_source(source, ability)?;
+                    GameCommand::ActivateSlotTargets {
+                        source,
+                        ability,
+                        slot_targets: announced_slots,
+                        payment: allocation.as_ref().map(plain_payment).transpose()?,
+                    }
+                } else {
+                    let announced = targets
+                        .iter()
+                        .map(|target| self.target(target))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    if let Some(command) = self.granted_activation(
+                        source,
+                        ability,
+                        spellwake_engine::activated::ActivationOrigin::PermanentTargets(
+                            announced.clone(),
+                        ),
+                        None,
+                        allocation.as_ref(),
+                    )? {
+                        return Ok(command);
+                    }
+                    if let Some(allocation) = allocation
+                        .as_ref()
+                        .filter(|value| !value.restricted_mana.is_empty())
+                    {
+                        return self.restricted_special_ability(
+                            source,
+                            ability,
+                            spellwake_engine::activated::ActivationOrigin::PermanentTargets(
+                                announced,
+                            ),
+                            allocation,
+                        );
+                    }
+                    let (source, ability) = self.activated_source(source, ability)?;
+                    GameCommand::ActivatePermanentTargets {
+                        source,
+                        ability,
+                        targets: announced,
+                        payment: allocation.as_ref().map(plain_payment).transpose()?,
+                    }
                 }
             }
             PlayerAction::Ninjutsu {
@@ -1683,6 +1747,7 @@ impl NativeScope<'_> {
             hybrid_choices: Vec::new(),
             fixed_targets: Vec::new(),
             permanent_targets: Vec::new(),
+            slot_targets: Vec::new(),
             target_division: Vec::new(),
             chosen_x: None,
             modes: Vec::new(),
@@ -1965,6 +2030,7 @@ impl NativeScope<'_> {
                     modes,
                     use_alternative,
                     permanent_targets,
+                    slot_targets,
                     target_division,
                     fixed_targets,
                 },
@@ -2381,7 +2447,7 @@ impl NativeScope<'_> {
                 };
                 DecisionReply::ReplacementChooser(seat)
             }
-            (RuleFrame::MyriadDefender(_), PlayerChoice::TargetList { targets })
+            (RuleFrame::MyriadDefender(_), PlayerChoice::TargetList { targets, .. })
                 if targets.len() <= 1 =>
             {
                 DecisionReply::MyriadDefender(
@@ -2391,7 +2457,7 @@ impl NativeScope<'_> {
                         .transpose()?,
                 )
             }
-            (RuleFrame::ReselectAttackDefender(_), PlayerChoice::TargetList { targets })
+            (RuleFrame::ReselectAttackDefender(_), PlayerChoice::TargetList { targets, .. })
                 if targets.len() <= 1 =>
             {
                 DecisionReply::ReselectAttackDefender(
@@ -2428,7 +2494,25 @@ impl NativeScope<'_> {
                         .collect::<Result<_, NativeBridgeError>>()?,
                 )
             }
-            (RuleFrame::TriggerTarget(frame), PlayerChoice::TargetList { targets })
+            (
+                RuleFrame::TriggerTarget(frame),
+                PlayerChoice::TargetList {
+                    slot_targets,
+                    target_division,
+                    ..
+                },
+            ) if frame.target_slots().is_some() => DecisionReply::TriggerSlotTargets {
+                slot_targets: slot_targets
+                    .iter()
+                    .map(|slot| {
+                        slot.iter()
+                            .map(|target| self.target(target))
+                            .collect::<Result<Vec<_>, _>>()
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
+                target_division: target_division.clone(),
+            },
+            (RuleFrame::TriggerTarget(frame), PlayerChoice::TargetList { targets, .. })
                 if frame.ordered_any_target_bounds().is_some() =>
             {
                 DecisionReply::TriggerPermanentTargets(
@@ -2786,14 +2870,14 @@ impl NativeScope<'_> {
                     values.first().copied(),
                 ))
             }
-            (RuleFrame::EntryChoice(frame), PlayerChoice::TargetList { targets })
+            (RuleFrame::EntryChoice(frame), PlayerChoice::TargetList { targets, .. })
                 if frame.rule() == spellwake_engine::land::EntryTap::ChooseTwoPlayers =>
             {
                 DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Players(
                     self.entry_player_pair(targets)?,
                 ))
             }
-            (RuleFrame::TokenEntryChoice(frame), PlayerChoice::TargetList { targets })
+            (RuleFrame::TokenEntryChoice(frame), PlayerChoice::TargetList { targets, .. })
                 if frame.rule() == spellwake_engine::land::EntryTap::ChooseTwoPlayers =>
             {
                 DecisionReply::TokenEntryChoice(spellwake_engine::land::EntryChoice::Players(
@@ -2876,7 +2960,7 @@ impl NativeScope<'_> {
                         .ok_or(NativeBridgeError::WrongReferenceKind)?,
                 ))
             }
-            (RuleFrame::Proliferate(_), PlayerChoice::TargetList { targets }) => {
+            (RuleFrame::Proliferate(_), PlayerChoice::TargetList { targets, .. }) => {
                 DecisionReply::Proliferate(
                     targets
                         .iter()

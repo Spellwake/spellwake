@@ -2136,7 +2136,9 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                     let first_match = matches_mana(hybrid.first);
                     let second_match = matches!(
                         hybrid.alternative,
-                        crate::mana::HybridAlternative::Mana(mt) if matches_mana(mt)
+                        crate::mana::HybridAlternative::Mana(mt)
+                        | crate::mana::HybridAlternative::ManaOrTwoLife(mt)
+                            if matches_mana(mt)
                     );
                     if first_match || second_match {
                         total = total.saturating_add(1);

@@ -31,6 +31,8 @@ use crate::v2_lowering::error::{LowerResult, LoweringError};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct FaceMetaOptions {
     pub printed_loyalty: Option<u16>,
+    pub loyalty_is_x: bool,
+    pub allow_missing_loyalty: bool,
     pub printed_defense: Option<u16>,
     pub color_indicator: Option<Vec<String>>,
     pub allow_empty_mana_cost: bool,
@@ -81,7 +83,11 @@ pub(crate) fn build_base_program(
     let is_planeswalker = types.card_types.contains(&CardType::Planeswalker);
     let is_battle = types.card_types.contains(&CardType::Battle);
 
-    if is_planeswalker && opts.printed_loyalty.is_none() {
+    if is_planeswalker
+        && opts.printed_loyalty.is_none()
+        && !opts.loyalty_is_x
+        && !opts.allow_missing_loyalty
+    {
         return Err(LoweringError::InvalidMetadata("v2:meta:missing-loyalty"));
     }
     if is_battle && (!types.is_siege || opts.printed_defense.is_none()) {
@@ -176,7 +182,12 @@ pub(crate) fn build_base_program(
         p.artifact_subtypes = types.artifact_subtypes;
         p.enchantment_subtypes = types.enchantment_subtypes;
         p.planeswalker_subtypes = types.planeswalker_subtypes;
-        p.printed_loyalty = opts.printed_loyalty.map(|n| i64::from(n).into());
+        p.printed_loyalty = if is_planeswalker && !opts.loyalty_is_x {
+            opts.printed_loyalty.map(|n| i64::from(n).into())
+        } else {
+            None
+        };
+        p.loyalty_is_x = is_planeswalker && opts.loyalty_is_x;
         p.printed_defense = opts.printed_defense.map(|n| i64::from(n).into());
         p
     };
@@ -232,9 +243,19 @@ pub(crate) fn parse_mana_cost_str(raw: &str) -> LowerResult<(ManaCost, u8, Vec<H
             return Err(LoweringError::InvalidMetadata("v2:meta:bad-mana-cost"));
         }
         if let Some((first_s, second_s)) = sym.split_once('/') {
-            // Reject triple-slash or Phyrexian hybrid symbols like `{G/U/P}` unless handled separately.
-            if second_s.contains('/') {
-                return Err(LoweringError::Unsupported("v2:meta:phyrexian-hybrid-mana"));
+            // Three-way Phyrexian hybrid symbols like `{G/U/P}`, `{G/W/P}`, `{R/G/P}`, `{R/W/P}`.
+            if let Some((mid_s, third_s)) = second_s.split_once('/') {
+                if third_s != "P" {
+                    return Err(LoweringError::Unsupported("v2:meta:phyrexian-hybrid-mana"));
+                }
+                let first = parse_colored_mana_code(first_s)?;
+                let second = parse_colored_mana_code(mid_s)?;
+                hybrids.push(HybridSymbol {
+                    first,
+                    alternative: HybridAlternative::ManaOrTwoLife(second),
+                });
+                add_required_mana(&mut cost, first, 1);
+                continue;
             }
             if first_s == "2" {
                 let first = parse_colored_mana_code(second_s)?;
@@ -411,6 +432,9 @@ pub(crate) fn parse_type_line(
             }
             "Battle" => {
                 parsed.card_types.insert(CardType::Battle);
+            }
+            "Stickers" => {
+                parsed.card_types.insert(CardType::Stickers);
             }
             _ => {
                 return Err(LoweringError::InvalidMetadata("v2:meta:unknown-card-type"));

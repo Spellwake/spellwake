@@ -1980,7 +1980,7 @@ impl ValueExpr {
     /// Determine the target operand family required by any target references inside this expression.
     pub(super) fn required_operand_family(
         &self,
-        target: super::BodyTarget,
+        target: &super::BodyTarget,
     ) -> Result<Option<super::OperandFamily>, super::DefinitionError> {
         use super::{AnyTargetKind, BodyTarget, DefinitionError, OperandFamily, TargetZone};
         let merge = |acc: &mut Option<OperandFamily>, next: Option<OperandFamily>| {
@@ -2755,7 +2755,7 @@ impl ValueExpr {
                 CounterSubjectRef::PlayerCounter(role, _) => role
                     .validate(
                         context,
-                        super::BodyTarget::None,
+                        &super::BodyTarget::None,
                         facts.definitely_exiled_target,
                     )
                     .or(
@@ -3026,7 +3026,7 @@ impl ValueExpr {
                     } else {
                         role.validate(
                             context,
-                            super::BodyTarget::None,
+                            &super::BodyTarget::None,
                             facts.definitely_exiled_target,
                         )
                         .map(|_| ())
@@ -3074,7 +3074,7 @@ impl ValueExpr {
                 .map_err(|_| DefinitionError::InvalidInstruction),
             Self::EventValue(kind) => match kind {
                 EventValueKind::ChosenX => {
-                    if facts.defined_resolution_x {
+                    if facts.defined_resolution_x || facts.maybe_defined_resolution_x {
                         Ok(())
                     } else if let BodyContext::TriggerBound {
                         condition,

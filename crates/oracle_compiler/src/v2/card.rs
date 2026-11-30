@@ -16,13 +16,14 @@ use crate::v2::clause::{
 use crate::v2::cost::{parse_cost_atom, parse_cost_list};
 use crate::v2::filter::{parse_keyword_list, parse_subject_ref};
 use crate::v2::ir::{
-    Ability, AnaphoraRef, CastPermissionMode, ChoiceCount, ChoiceKind, CompiledCardV2,
-    CompiledFaceV2, ConditionExpr, ConditionFlag, CopyException, Cost, DelayedTriggerKind,
-    Duration, Effect, EntryModifiers, FilterPredicate, KeywordKind, LoyaltyDelta, ManaCost,
-    ManaSymbol, ModalMode, ObjectFilter, ObjectMutation, ParseError, ParseStage, PlayerMutation,
-    PlayerRef, Replacement, Span, SpreeMode, StaticAbility, StaticFlagKind, StepOwner,
-    StickerPayload, SubjectRef, SubjectStaticRule, SubjectTriggerKind, TableRowPayload, TokenSpec,
-    TriggerEvent, TriggerSpec, ValueExpr, VarName, ZoneKind, ZoneOwner, ZoneRef,
+    Ability, ActivationRestriction, AnaphoraRef, CastPermissionMode, ChoiceCount, ChoiceKind,
+    CompiledCardV2, CompiledFaceV2, ConditionExpr, ConditionFlag, CopyException, Cost,
+    DelayedTriggerKind, Duration, Effect, EntryModifiers, FilterPredicate, KeywordKind,
+    LoyaltyDelta, ManaCost, ManaSymbol, ModalMode, ObjectFilter, ObjectMutation, ParseError,
+    ParseStage, PlayerMutation, PlayerRef, Replacement, Span, SpreeMode, StaticAbility,
+    StaticFlagKind, StepOwner, StickerPayload, SubjectRef, SubjectStaticRule, SubjectTriggerKind,
+    TableRowPayload, TokenSpec, TriggerEvent, TriggerSpec, ValueExpr, VarName, ZoneKind, ZoneOwner,
+    ZoneRef,
 };
 use crate::v2::lexer::{TokenKind, tokenize};
 use crate::v2::parser::{TokenStream, try_parse};
@@ -768,7 +769,7 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                 i += 1;
                 continue;
             }
-            let bullet_body = strip_bullet_label(raw_bullet);
+            let (bullet_label, bullet_body) = split_bullet_label(raw_bullet);
             let compiled = compile_face_v2(
                 FaceInput {
                     name: face.name,
@@ -778,11 +779,59 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                 vocab,
             );
             if compiled.is_ok() {
-                out.keywords.extend(compiled.keywords);
-                out.abilities.extend(compiled.abilities);
-                out.spell_effects.extend(compiled.spell_effects);
-                out.statics.extend(compiled.statics);
-                out.replacements.extend(compiled.replacements);
+                if let Some(label) = bullet_label {
+                    let mode_cond = ConditionExpr::ChosenModeLabel(label);
+                    out.keywords.extend(compiled.keywords);
+                    for ab in compiled.abilities {
+                        let gated = match ab {
+                            Ability::Triggered { mut trigger, body } => {
+                                trigger.intervening_if = Some(match trigger.intervening_if {
+                                    Some(existing) => ConditionExpr::And(
+                                        Box::new(mode_cond.clone()),
+                                        Box::new(existing),
+                                    ),
+                                    None => mode_cond.clone(),
+                                });
+                                Ability::Triggered { trigger, body }
+                            }
+                            Ability::Activated {
+                                cost,
+                                body,
+                                mut restrictions,
+                            } => {
+                                restrictions.push(ActivationRestriction::OnlyIf(Box::new(
+                                    mode_cond.clone(),
+                                )));
+                                Ability::Activated {
+                                    cost,
+                                    body,
+                                    restrictions,
+                                }
+                            }
+                            other => other,
+                        };
+                        out.abilities.push(gated);
+                    }
+                    out.spell_effects.extend(compiled.spell_effects);
+                    for st in compiled.statics {
+                        out.statics.push(StaticAbility::Conditional {
+                            condition: mode_cond.clone(),
+                            inner: Box::new(st),
+                        });
+                    }
+                    for rep in compiled.replacements {
+                        out.replacements.push(Replacement::ConditionalEnters {
+                            condition: mode_cond.clone(),
+                            inner: Box::new(rep),
+                        });
+                    }
+                } else {
+                    out.keywords.extend(compiled.keywords);
+                    out.abilities.extend(compiled.abilities);
+                    out.spell_effects.extend(compiled.spell_effects);
+                    out.statics.extend(compiled.statics);
+                    out.replacements.extend(compiled.replacements);
+                }
             } else {
                 out.errors.extend(compiled.errors);
             }
@@ -2651,11 +2700,24 @@ fn split_repeated_symbol_row<'a>(line: &'a str, sym: &str) -> Option<(u8, &'a st
     (count > 0 && rest.is_empty()).then_some((count, rhs.trim()))
 }
 
-fn strip_bullet_label(raw: &str) -> String {
+fn split_bullet_label(raw: &str) -> (Option<String>, String) {
     if let Some(after) = raw.strip_prefix("~ \u{2014} ") {
-        return after.trim().to_string();
+        return (None, after.trim().to_string());
     }
-    strip_ability_word_prefix(raw)
+    let stripped = strip_ability_word_prefix(raw);
+    if stripped != raw
+        && let Some((label, _)) = raw.split_once(" \u{2014} ")
+    {
+        let label = label.trim();
+        if !label.is_empty() {
+            return (Some(label.to_string()), stripped);
+        }
+    }
+    (None, stripped)
+}
+
+fn strip_bullet_label(raw: &str) -> String {
+    split_bullet_label(raw).1
 }
 
 fn parse_modal_mode_body(

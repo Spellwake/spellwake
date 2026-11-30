@@ -281,6 +281,7 @@ fn zone(value: ObjectZone) -> String {
         ObjectZone::Library(owner) => format!("library:{}", seat(owner)),
         ObjectZone::Exile => "exile".into(),
         ObjectZone::Command => "command".into(),
+        ObjectZone::OutsideTheGame(_) => "outside-the-game".into(),
     }
 }
 fn physical(object: &GameObject) -> PhysicalView {

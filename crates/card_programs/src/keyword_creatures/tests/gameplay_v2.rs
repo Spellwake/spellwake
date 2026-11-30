@@ -175,7 +175,7 @@ fn cast_new_card(
         .seed(id, CardId(1), a, ObjectDestination::Hand)
         .unwrap();
     let target = match &source.program.kind {
-        ProgramKind::Spell(definition) => definition.body.target,
+        ProgramKind::Spell(definition) => definition.body.target.clone(),
         ProgramKind::Permanent(_) => BodyTarget::None,
     };
     let audited = if matches!(kind, "Instant" | "Sorcery") {

@@ -98,9 +98,11 @@ pub(super) fn split_characteristics_pub(
 pub(super) fn face_characteristics_pub(
     face: &spellwake_content::CatalogFace,
     loyalty: Option<&spellwake_contracts::RulesInteger>,
+    loyalty_is_x: bool,
+    allow_missing_loyalty: bool,
     defense: Option<&spellwake_contracts::RulesInteger>,
 ) -> Result<PlayerCharacteristics, NativeInitialError> {
-    face_characteristics(face, loyalty, defense)
+    face_characteristics_with_flags(face, loyalty, loyalty_is_x, allow_missing_loyalty, defense)
 }
 
 fn characteristics(card: &InventoryCard) -> Result<PlayerCharacteristics, NativeInitialError> {
@@ -142,6 +144,21 @@ fn face_characteristics(
     loyalty: Option<&spellwake_contracts::RulesInteger>,
     defense: Option<&spellwake_contracts::RulesInteger>,
 ) -> Result<PlayerCharacteristics, NativeInitialError> {
+    face_characteristics_with_flags(face, loyalty, false, false, defense)
+}
+
+fn face_characteristics_with_flags(
+    face: &spellwake_content::CatalogFace,
+    loyalty: Option<&spellwake_contracts::RulesInteger>,
+    loyalty_is_x: bool,
+    allow_missing_loyalty: bool,
+    defense: Option<&spellwake_contracts::RulesInteger>,
+) -> Result<PlayerCharacteristics, NativeInitialError> {
+    let printed_loyalty = if loyalty_is_x {
+        Some("X".to_owned())
+    } else {
+        loyalty.cloned().map(String::from)
+    };
     let result = PlayerCharacteristics {
         name: face.name.clone(),
         type_line: face.type_line.clone().ok_or(NativeInitialError::Invalid)?,
@@ -150,7 +167,7 @@ fn face_characteristics(
         mana_cost: face.mana_cost.clone(),
         printed_power: face.power.clone(),
         printed_toughness: face.toughness.clone(),
-        printed_loyalty: loyalty.cloned().map(String::from),
+        printed_loyalty,
         printed_defense: defense.cloned().map(String::from),
     };
     if !result.valid()
@@ -158,7 +175,8 @@ fn face_characteristics(
             .type_line
             .split_whitespace()
             .any(|word| word == "Planeswalker")
-            && loyalty.is_none())
+            && result.printed_loyalty.is_none()
+            && !allow_missing_loyalty)
     {
         return Err(NativeInitialError::Invalid);
     }
@@ -218,9 +236,11 @@ impl NativeProgramSource {
                     let [face] = card.faces.as_slice() else {
                         return Err(NativeInitialError::Invalid);
                     };
-                    face_characteristics(
+                    face_characteristics_with_flags(
                         face,
                         program.printed_loyalty.as_ref(),
+                        program.loyalty_is_x,
+                        false,
                         program.printed_defense.as_ref(),
                     )?
                 } else if program.back_face().is_some()
@@ -230,9 +250,11 @@ impl NativeProgramSource {
                     let [front, _] = card.faces.as_slice() else {
                         return Err(NativeInitialError::Invalid);
                     };
-                    face_characteristics(
+                    face_characteristics_with_flags(
                         front,
                         program.printed_loyalty.as_ref(),
+                        program.loyalty_is_x,
+                        false,
                         program.printed_defense.as_ref(),
                     )?
                 } else if program.has_type(spellwake_engine::program::CardType::Planeswalker)
@@ -241,9 +263,11 @@ impl NativeProgramSource {
                     let [face] = card.faces.as_slice() else {
                         return Err(NativeInitialError::Invalid);
                     };
-                    face_characteristics(
+                    face_characteristics_with_flags(
                         face,
                         program.printed_loyalty.as_ref(),
+                        program.loyalty_is_x,
+                        false,
                         program.printed_defense.as_ref(),
                     )?
                 } else {
@@ -271,11 +295,14 @@ impl NativeProgramSource {
                 let [_, back] = card.faces.as_slice() else {
                     return Err(NativeInitialError::Invalid);
                 };
+                let is_transform_back = bound.program().transform_back.as_deref() == Some(program);
                 (
                     false,
-                    face_characteristics(
+                    face_characteristics_with_flags(
                         back,
                         program.printed_loyalty.as_ref(),
+                        program.loyalty_is_x,
+                        is_transform_back,
                         program.printed_defense.as_ref(),
                     )?,
                 )

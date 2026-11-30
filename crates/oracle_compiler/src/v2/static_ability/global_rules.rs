@@ -3006,20 +3006,29 @@ fn try_parse_extended_keyword_line(
     }
     ts.restore(body_cp);
 
-    // `<Type> offering`
-    if let Some(w) = ts.peek_word()
-        && let Some(ct) = crate::vocab::lookup_card_type(&w.to_ascii_lowercase())
-    {
-        ts.next_word();
-        if ts.eat_word("offering") {
-            kws.push(KeywordSpec {
-                kind: KeywordKind::Offering,
-                param: Some(KeywordParam::Filter(Box::new(ObjectFilter {
-                    all_types: ct,
-                    ..Default::default()
-                }))),
-            });
-            return Some(grant_self_keywords(kws, condition));
+    // `<Type/Subtype> offering`
+    if let Some(w) = ts.peek_word() {
+        let low = w.to_ascii_lowercase();
+        let flt_opt = if let Some(ct) = crate::vocab::lookup_card_type(&low) {
+            Some(ObjectFilter {
+                all_types: ct,
+                ..Default::default()
+            })
+        } else {
+            ts.vocab.lookup_subtype(&low).map(|sub| ObjectFilter {
+                subtypes: vec![sub.to_string()],
+                ..Default::default()
+            })
+        };
+        if let Some(flt) = flt_opt {
+            ts.next_word();
+            if ts.eat_word("offering") {
+                kws.push(KeywordSpec {
+                    kind: KeywordKind::Offering,
+                    param: Some(KeywordParam::Filter(Box::new(flt))),
+                });
+                return Some(grant_self_keywords(kws, condition));
+            }
         }
     }
     ts.restore(body_cp);

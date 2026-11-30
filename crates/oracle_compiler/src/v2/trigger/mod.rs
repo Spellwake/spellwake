@@ -1212,6 +1212,8 @@ fn parse_trigger_event_list_with_cond(
                             | ZoneOwner::Default
                             | ZoneOwner::ItsOwner
                             | ZoneOwner::TheirOwners
+                            | ZoneOwner::ItsController
+                            | ZoneOwner::TheirControllers
                             | ZoneOwner::EachPlayer => Some(None),
                             ZoneOwner::TargetOpponent
                             | ZoneOwner::TargetPlayer
@@ -1247,6 +1249,8 @@ fn parse_trigger_event_list_with_cond(
                                 | ZoneOwner::All
                                 | ZoneOwner::ItsOwner
                                 | ZoneOwner::TheirOwners
+                                | ZoneOwner::ItsController
+                                | ZoneOwner::TheirControllers
                                 | ZoneOwner::EachPlayer
                         )
                     };
