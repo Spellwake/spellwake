@@ -367,7 +367,7 @@ use control::FlowFacts;
 pub use control::{Comparison, ResolutionCondition};
 pub use object_filter::{
     CardTypeMask, ColorMask, CombatFilter, ControllerFilter, DynamicStatAnchor, EffectSubject,
-    ExactNameKey, ManaValueFilter, ObjectClause, ObjectColorFilter, ObjectFilter,
+    ExactNameKey, KeywordTag, ManaValueFilter, ObjectClause, ObjectColorFilter, ObjectFilter,
     ObjectFilterFlags, PowerFilter, SingleSubtype, SourceRelation, SubtypeFilter, SubtypeList,
     SupertypeMask, ToughnessFilter,
 };
@@ -2270,7 +2270,7 @@ pub enum EntryCopyRule {
 
 /// Destination for kept/matched cards in [`crate::toolbox::zone_op::look_top_choose_instructions`]
 /// and [`crate::toolbox::zone_op::reveal_until_match_instructions`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LookTopKeepDest {
     Hand,
     Battlefield {

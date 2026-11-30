@@ -2422,7 +2422,7 @@ pub(crate) fn lower_temporary_static(
                 return Ok(());
             }
             for part in parts {
-                lower_temporary_static(part, duration, acc, ctx)?;
+                lower_temporary_static(part, duration.clone(), acc, ctx)?;
             }
             Ok(())
         }
@@ -12049,7 +12049,7 @@ fn lower_temp_next_spell_modifier(
     match effect {
         v2::StaticAbility::Compound(parts) => {
             for part in parts {
-                lower_temp_next_spell_modifier(filter, part, duration, acc, ctx)?;
+                lower_temp_next_spell_modifier(filter, part, duration.clone(), acc, ctx)?;
             }
             Ok(())
         }
@@ -12231,7 +12231,7 @@ fn lower_temp_next_spell_modifier(
                     }
                 };
                 acc.push(Instruction::ApplyContinuous(Box::new(
-                    ApplyContinuousSpec::temporary_rule(rule, duration),
+                    ApplyContinuousSpec::temporary_rule(rule, duration.clone()),
                 )));
             }
             Ok(())
@@ -12588,7 +12588,7 @@ fn lower_temp_rule_restriction(
                                 colors: spec.colors,
                             },
                         }),
-                        duration,
+                        duration.clone(),
                     ),
                 )));
             }
@@ -12781,7 +12781,7 @@ fn lower_temp_player_restriction(
                             id: ctx.alloc_static_id(),
                             rule: StaticModifierRule::RetainMana(mt),
                         }),
-                        duration,
+                        duration.clone(),
                     ),
                 )));
             }
@@ -13114,7 +13114,7 @@ fn lower_temp_zone_cast_permission_ext(
                     id: ctx.alloc_static_id(),
                     permission: perm,
                 }),
-                duration,
+                duration.clone(),
             ),
         )));
         if let Some(rule) = spend_rule {

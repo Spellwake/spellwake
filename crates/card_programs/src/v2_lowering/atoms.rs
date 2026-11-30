@@ -1736,13 +1736,31 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
             {
                 return Ok(ResolvedDuration::WhileTargetTapped);
             }
-            let _ = cond;
+            if let v2::ConditionExpr::SubjectCheck {
+                kind: v2::SubjectConditionKind::RemainsExiled,
+                ..
+            } = cond.as_ref()
+            {
+                return Ok(ResolvedDuration::WhileObjectInZone {
+                    zone: SourceZoneFilter::Exile,
+                    watched: None,
+                });
+            }
+            if let v2::ConditionExpr::InZone { zone, .. } = cond.as_ref()
+                && let Some(szf) = lower_duration_source_zone(*zone)
+            {
+                return Ok(ResolvedDuration::WhileObjectInZone {
+                    zone: szf,
+                    watched: None,
+                });
+            }
             Err(LoweringError::Unsupported("v2:duration:for-as-long-as"))
         }
         v2::Duration::Instant => Err(LoweringError::Unsupported("v2:duration:instant")),
-        v2::Duration::ForAsLongAsExiled => Err(LoweringError::Unsupported(
-            "v2:duration:for-as-long-as-exiled",
-        )),
+        v2::Duration::ForAsLongAsExiled => Ok(ResolvedDuration::WhileObjectInZone {
+            zone: SourceZoneFilter::Exile,
+            watched: None,
+        }),
         v2::Duration::UntilNextTurnOf(v2::PlayerRef::You) => {
             Ok(ResolvedDuration::UntilControllerNextTurn)
         }
@@ -1793,7 +1811,12 @@ pub(crate) fn lower_duration_with_ctx(
     match lower_duration(dur) {
         Ok(resolved) => Ok(resolved),
         Err(LoweringError::Unsupported("v2:duration:for-as-long-as")) => {
-            let _ = ctx;
+            if let v2::Duration::ForAsLongAs(cond) = dur {
+                let rc = crate::v2_lowering::condition::lower_resolution_condition(cond, ctx)?;
+                if rc.left.is_world_evaluable() && rc.right.is_world_evaluable() {
+                    return Ok(ResolvedDuration::WhileCondition(Box::new(rc)));
+                }
+            }
             Err(LoweringError::Unsupported("v2:duration:for-as-long-as"))
         }
         Err(err) => Err(err),
@@ -4780,4 +4803,43 @@ fn lower_group_filter_to_query(
         parts.push(ObjectQuery::zone(qz, obj_filter));
     }
     Ok(ObjectQuery::Union(parts))
+}
+
+fn lower_duration_source_zone(zone: v2::ZoneRef) -> Option<SourceZoneFilter> {
+    match zone.zone {
+        v2::ZoneKind::Exile => Some(match zone.owner {
+            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents | v2::ZoneOwner::TargetOpponent => {
+                SourceZoneFilter::OpponentExile
+            }
+            _ => SourceZoneFilter::Exile,
+        }),
+        v2::ZoneKind::Battlefield => Some(match zone.owner {
+            v2::ZoneOwner::You => SourceZoneFilter::Battlefield,
+            _ => SourceZoneFilter::AnyBattlefield,
+        }),
+        v2::ZoneKind::Graveyard => Some(match zone.owner {
+            v2::ZoneOwner::You => SourceZoneFilter::Graveyard,
+            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+                SourceZoneFilter::OpponentGraveyard
+            }
+            v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent => {
+                SourceZoneFilter::TargetPlayerGraveyard
+            }
+            _ => SourceZoneFilter::AnyGraveyard,
+        }),
+        v2::ZoneKind::Hand => Some(match zone.owner {
+            v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => SourceZoneFilter::OpponentHand,
+            v2::ZoneOwner::TargetPlayer | v2::ZoneOwner::TargetOpponent => {
+                SourceZoneFilter::TargetPlayerHand
+            }
+            _ => SourceZoneFilter::Hand,
+        }),
+        v2::ZoneKind::Library => Some(SourceZoneFilter::YourLibrary),
+        v2::ZoneKind::CommandZone => Some(SourceZoneFilter::CommandZone),
+        v2::ZoneKind::OutsideTheGame => Some(SourceZoneFilter::OutsideTheGame),
+        v2::ZoneKind::Stack
+        | v2::ZoneKind::PlanarDeck
+        | v2::ZoneKind::DraftPool
+        | v2::ZoneKind::BoosterPack => None,
+    }
 }

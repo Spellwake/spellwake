@@ -7278,7 +7278,7 @@ fn lower_one_effect(
             duration,
         } => {
             if matches!(duration, v2::Duration::ForAsLongAs(_))
-                && atoms::lower_duration(duration).is_ok_and(ResolvedDuration::is_target_bound)
+                && atoms::lower_duration(duration).is_ok_and(|d| d.is_target_bound())
             {
                 return Err(LoweringError::Unsupported("v2:duration:for-as-long-as"));
             }
@@ -7358,7 +7358,7 @@ fn lower_one_effect(
                 return Ok(());
             }
             let dur = atoms::lower_duration_with_ctx(duration, ctx)?;
-            if try_lower_temp_library_top_play(effect, dur, acc, ctx)? {
+            if try_lower_temp_library_top_play(effect, dur.clone(), acc, ctx)? {
                 return Ok(());
             }
             static_ability::lower_temporary_static(effect, dur, acc, ctx)?;
@@ -9914,7 +9914,7 @@ fn lower_prompt_choice(
                             ResolvedPartsSpec(vec![ResolvedPartSpec::Abilities(
                                 AbilityChange::grant_keywords([engine_kw]),
                             )]),
-                            dur,
+                            dur.clone(),
                         ),
                     ))],
                 ));
@@ -15182,7 +15182,7 @@ fn lower_delayed_event_trigger(
         acc.push(Instruction::ScheduleDelayedEventTrigger {
             trigger: Box::new(spec),
             body: Box::new(sub_body.clone()),
-            expires,
+            expires: expires.clone(),
             once: force_once || is_lose_control,
             bind_target,
         });
@@ -15332,7 +15332,7 @@ fn lower_scoped_duration(
             } => {
                 let effective = merge_scoped_duration(outer_duration, inner_dur)?;
                 if matches!(effective, v2::Duration::ForAsLongAs(_))
-                    && atoms::lower_duration(effective).is_ok_and(ResolvedDuration::is_target_bound)
+                    && atoms::lower_duration(effective).is_ok_and(|d| d.is_target_bound())
                 {
                     return Err(LoweringError::Unsupported("v2:duration:for-as-long-as"));
                 }
@@ -15349,7 +15349,7 @@ fn lower_scoped_duration(
                     continue;
                 }
                 let dur = atoms::lower_duration_with_ctx(effective, ctx)?;
-                if try_lower_temp_library_top_play(effect, dur, acc, ctx)? {
+                if try_lower_temp_library_top_play(effect, dur.clone(), acc, ctx)? {
                     continue;
                 }
                 static_ability::lower_temporary_static(effect, dur, acc, ctx)?;
@@ -15573,7 +15573,7 @@ fn lower_scoped_duration(
                 {
                     let effective = merge_scoped_duration(outer_duration, inner_dur)?;
                     let dur = atoms::lower_duration_with_ctx(effective, ctx)?;
-                    if try_lower_temp_library_top_play(effect, dur, acc, ctx)? {
+                    if try_lower_temp_library_top_play(effect, dur.clone(), acc, ctx)? {
                         continue;
                     }
                 }

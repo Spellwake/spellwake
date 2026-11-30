@@ -149,7 +149,7 @@ impl EffectWindow {
         let (controller_divides, target_opponent, chosen_dest, other_dest) = (
             *controller_divides,
             *target_opponent,
-            *chosen_dest,
+            chosen_dest.clone(),
             *other_dest,
         );
         let count_expr = count_expr.clone();
@@ -609,7 +609,7 @@ impl EffectWindow {
             cast_only,
             any_color,
             duration,
-        } = chosen_dest
+        } = &chosen_dest
         {
             let link_to_source = matches!(
                 chosen_dest,
@@ -622,6 +622,8 @@ impl EffectWindow {
                     ..
                 }
             );
+            let (playable, free, cast_only, any_color, duration) =
+                (*playable, *free, *cast_only, *any_color, duration.clone());
             if link_to_source || playable {
                 let kept_before: BTreeSet<ObjectId> = work
                     .hand

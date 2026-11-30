@@ -233,6 +233,56 @@ pub(crate) struct CharacteristicState {
     pub(crate) combat_damage_dealt_to_player_this_turn: BTreeSet<ObjectId>,
     /// Permanent objects that received excess damage this turn.
     pub(crate) excess_damage_received_this_turn: BTreeSet<ObjectId>,
+    /// Objects that attacked during the previous turn (rotated on turn start).
+    pub(crate) attacked_objects_last_turn: BTreeSet<ObjectId>,
+    /// Attacking creatures that became blocked this turn.
+    pub(crate) was_blocked_this_turn: BTreeSet<ObjectId>,
+    /// Permanents turned face up this turn.
+    pub(crate) turned_face_up_this_turn: BTreeSet<ObjectId>,
+    /// Creatures that fought another creature this turn.
+    pub(crate) fought_this_turn: BTreeSet<ObjectId>,
+    /// Cards milled into a graveyard this turn.
+    pub(crate) milled_this_turn: BTreeSet<ObjectId>,
+    /// Cards surveilled this turn.
+    pub(crate) surveilled_this_turn: BTreeSet<ObjectId>,
+    /// Permanents that had one or more counters put on them this turn.
+    pub(crate) counters_put_on_objects_this_turn: BTreeSet<ObjectId>,
+    /// Map from Vehicle object to creatures that crewed it this turn.
+    pub(crate) crewed_by_this_turn: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
+    /// Map from Mount object to creatures that saddled it this turn.
+    pub(crate) saddled_by_this_turn: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
+    /// Lands tapped for mana this turn.
+    pub(crate) tapped_land_for_mana_this_turn: BTreeSet<ObjectId>,
+    /// Permanents controlled continuously by their current controller since turn start.
+    pub(crate) controlled_continuously_since_turn_start: BTreeSet<ObjectId>,
+    /// Permanents that came under their current controller's control this turn.
+    pub(crate) came_under_control_this_turn: BTreeSet<ObjectId>,
+    /// Permanents whose activated abilities were activated this turn.
+    pub(crate) activated_this_turn: BTreeSet<ObjectId>,
+    /// Objects that dealt combat damage this turn.
+    pub(crate) dealt_combat_damage_this_turn: BTreeSet<ObjectId>,
+    /// Objects dealt damage by each source object at any point this game.
+    pub(crate) dealt_damage_by_source_this_game: BTreeMap<ObjectId, BTreeSet<ObjectId>>,
+    /// Number of creatures controlled by each seat that left the battlefield this turn.
+    pub(crate) creatures_left_bf_this_turn: BTreeMap<SeatId, u16>,
+    /// Number of opponents' creatures exiled by each seat this turn.
+    pub(crate) opponents_creatures_exiled_this_turn: BTreeMap<SeatId, u16>,
+    /// Amount of energy counters paid or lost by each seat this turn.
+    pub(crate) energy_paid_or_lost_this_turn: BTreeMap<SeatId, u16>,
+    /// Total damage dealt to each player this turn.
+    pub(crate) damage_dealt_to_player_this_turn: BTreeMap<SeatId, u32>,
+    /// Total noncombat damage dealt to opponents of each seat this turn.
+    pub(crate) noncombat_damage_dealt_to_opponents_this_turn: BTreeMap<SeatId, u32>,
+    /// Number of permanents destroyed by each seat this turn.
+    pub(crate) destroyed_by_controller_this_turn: BTreeMap<SeatId, u16>,
+    /// Number of permanents returned to hand from the battlefield per seat this turn.
+    pub(crate) returned_to_hand_from_bf_this_turn: BTreeMap<SeatId, u16>,
+    /// Number of permanents that entered under each seat's control during the previous turn.
+    pub(crate) entered_under_control_last_turn: BTreeMap<SeatId, u16>,
+    /// Seats that cast a spell or put a permanent onto the battlefield during the previous turn.
+    pub(crate) cast_spell_or_put_permanent_last_turn: BTreeSet<SeatId>,
+    /// Colors of the most recently cast spell in the game.
+    pub(crate) most_recent_spell_colors: BTreeSet<Color>,
     /// Origin zone each battlefield permanent entered from.
     pub(crate) entered_from_zone: BTreeMap<ObjectId, crate::program::SourceZoneFilter>,
     /// Battlefield permanents cast by their current controller.
@@ -405,6 +455,31 @@ impl Default for CharacteristicState {
             damage_dealt_to_players_this_turn: BTreeMap::new(),
             combat_damage_dealt_to_player_this_turn: BTreeSet::new(),
             excess_damage_received_this_turn: BTreeSet::new(),
+            attacked_objects_last_turn: BTreeSet::new(),
+            was_blocked_this_turn: BTreeSet::new(),
+            turned_face_up_this_turn: BTreeSet::new(),
+            fought_this_turn: BTreeSet::new(),
+            milled_this_turn: BTreeSet::new(),
+            surveilled_this_turn: BTreeSet::new(),
+            counters_put_on_objects_this_turn: BTreeSet::new(),
+            crewed_by_this_turn: BTreeMap::new(),
+            saddled_by_this_turn: BTreeMap::new(),
+            tapped_land_for_mana_this_turn: BTreeSet::new(),
+            controlled_continuously_since_turn_start: BTreeSet::new(),
+            came_under_control_this_turn: BTreeSet::new(),
+            activated_this_turn: BTreeSet::new(),
+            dealt_combat_damage_this_turn: BTreeSet::new(),
+            dealt_damage_by_source_this_game: BTreeMap::new(),
+            creatures_left_bf_this_turn: BTreeMap::new(),
+            opponents_creatures_exiled_this_turn: BTreeMap::new(),
+            energy_paid_or_lost_this_turn: BTreeMap::new(),
+            damage_dealt_to_player_this_turn: BTreeMap::new(),
+            noncombat_damage_dealt_to_opponents_this_turn: BTreeMap::new(),
+            destroyed_by_controller_this_turn: BTreeMap::new(),
+            returned_to_hand_from_bf_this_turn: BTreeMap::new(),
+            entered_under_control_last_turn: BTreeMap::new(),
+            cast_spell_or_put_permanent_last_turn: BTreeSet::new(),
+            most_recent_spell_colors: BTreeSet::new(),
             entered_from_zone: BTreeMap::new(),
             cast_by_controller_objects: BTreeSet::new(),
             cast_from_hand_objects: BTreeSet::new(),
@@ -1143,6 +1218,28 @@ impl CharacteristicState {
         self.expire_effects_matching(ResolvedDuration::expires_at_end_of_combat)
     }
 
+    fn rotate_last_turn_history(&mut self) {
+        self.attacked_objects_last_turn = self.attacked_objects_this_turn.clone();
+        self.entered_under_control_last_turn = self.permanents_entered_this_turn.clone();
+        let mut active_last_turn = BTreeSet::new();
+        for (&seat, &count) in &self.spells_cast_this_turn {
+            if count > 0 {
+                active_last_turn.insert(seat);
+            }
+        }
+        for (&seat, records) in &self.cast_spells_this_turn {
+            if !records.is_empty() {
+                active_last_turn.insert(seat);
+            }
+        }
+        for (&seat, &count) in &self.permanents_entered_this_turn {
+            if count > 0 {
+                active_last_turn.insert(seat);
+            }
+        }
+        self.cast_spell_or_put_permanent_last_turn = active_last_turn;
+    }
+
     pub(crate) fn clear_extra_turn_history(&mut self) {
         self.combat_phases_this_turn = 0;
         self.cards_entered_graveyard_this_turn.clear();
@@ -1153,6 +1250,29 @@ impl CharacteristicState {
         self.attacked_records_this_turn.clear();
         self.put_into_gy_this_turn.clear();
         self.put_into_gy_from_library_this_turn.clear();
+        self.was_blocked_this_turn.clear();
+        self.turned_face_up_this_turn.clear();
+        self.fought_this_turn.clear();
+        self.milled_this_turn.clear();
+        self.surveilled_this_turn.clear();
+        self.counters_put_on_objects_this_turn.clear();
+        self.crewed_by_this_turn.clear();
+        self.saddled_by_this_turn.clear();
+        self.tapped_land_for_mana_this_turn.clear();
+        self.controlled_continuously_since_turn_start =
+            self.object_timestamps.keys().copied().collect();
+        self.came_under_control_this_turn.clear();
+        self.activated_this_turn.clear();
+        self.dealt_combat_damage_this_turn.clear();
+        self.creatures_left_bf_this_turn.clear();
+        self.opponents_creatures_exiled_this_turn.clear();
+        self.energy_paid_or_lost_this_turn.clear();
+        self.damage_dealt_to_player_this_turn.clear();
+        self.noncombat_damage_dealt_to_opponents_this_turn.clear();
+        self.destroyed_by_controller_this_turn.clear();
+        self.returned_to_hand_from_bf_this_turn.clear();
+        // Keep game-scoped `dealt_damage_by_source_this_game` and `most_recent_spell_colors`
+        // as well as the rotated `*_last_turn` snapshots across turns.
     }
 
     pub(crate) fn expire_at_turn_start(
@@ -1160,6 +1280,7 @@ impl CharacteristicState {
         active: crate::priority::SeatId,
         turn: u64,
     ) -> Vec<ContinuousEffectId> {
+        self.rotate_last_turn_history();
         self.clear_extra_turn_history();
         self.expire_effects_matching(|duration| duration.expires_at_turn_start(active, turn))
     }
@@ -1191,7 +1312,7 @@ impl CharacteristicState {
                 duration,
                 ResolvedDuration::ThroughNextTurn { player, .. }
                     | ResolvedDuration::UntilPlayerNextTurn { player, .. }
-                if skipped.contains(&player)
+                if skipped.contains(player)
             )
         })
     }
@@ -1243,54 +1364,171 @@ impl CharacteristicState {
 
     fn expire_effects_matching(
         &mut self,
-        mut ends: impl FnMut(ResolvedDuration) -> bool,
+        mut ends: impl FnMut(&ResolvedDuration) -> bool,
     ) -> Vec<ContinuousEffectId> {
         let mut expired = Vec::new();
         self.resolved.retain(|&id, effect| {
-            let ended = ends(effect.duration);
+            let ended = ends(&effect.duration);
             if ended {
                 expired.push(id);
             }
             !ended
         });
         self.temporary_statics
-            .retain(|_, temp| !ends(temp.duration));
+            .retain(|_, temp| !ends(&temp.duration));
         expired
     }
 
-    /// Remove effects whose exact source left, phased out, untapped, or changed controller.
+    /// Remove effects whose exact source left, phased out, untapped, changed controller,
+    /// left its watched zone, or whose world-evaluable condition no longer holds.
     pub(crate) fn expire_source_control(
         &mut self,
         cards: &GameObjects,
         evaluated: &EvaluatedCharacteristics,
     ) -> Vec<ContinuousEffectId> {
         let mut expired = Vec::new();
-        let still_ok = |duration: ResolvedDuration| -> bool {
+        let has_while_condition = self
+            .resolved
+            .values()
+            .any(|effect| matches!(effect.duration, ResolvedDuration::WhileCondition(_)))
+            || self
+                .temporary_statics
+                .values()
+                .any(|temp| matches!(temp.duration, ResolvedDuration::WhileCondition(_)));
+        let mut resolved_cond_ok = BTreeMap::new();
+        let mut temp_cond_ok = BTreeMap::new();
+        if has_while_condition {
+            let participants: Vec<SeatId> = cards
+                .iter()
+                .map(crate::object_identity::GameObject::owner)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let empty_programs = BTreeMap::new();
+            let name_rules = spellwake_contracts::names::NameRules::literal_names();
+            let eval_cond = |cond: &crate::program::ResolutionCondition,
+                             source: ObjectId,
+                             controller: SeatId|
+             -> bool {
+                if !cond.is_world_evaluable()
+                    || !world_eval::can_eval_in_characteristics_prune(cond)
+                {
+                    return true;
+                }
+                let ctx = world_eval::WorldEvalCtx {
+                    active_player: controller,
+                    step: None,
+                    participants: &participants,
+                    life: None,
+                    combat: None,
+                    cards,
+                    programs: &empty_programs,
+                    state: self,
+                    objects: &evaluated.objects,
+                    source,
+                    controller,
+                    name_rules: &name_rules,
+                    trigger_subject: None,
+                    related_player: None,
+                    defending_player: None,
+                };
+                world_eval::eval_world_condition(&ctx, cond)
+            };
+            for (&id, effect) in &self.resolved {
+                if let ResolvedDuration::WhileCondition(cond) = &effect.duration {
+                    let source = effect
+                        .condition_object
+                        .or_else(|| effect.affected.iter().next().copied())
+                        .unwrap_or(ObjectId::SENTINEL);
+                    let controller = evaluated
+                        .get(source)
+                        .and_then(|o| o.controller)
+                        .or_else(|| {
+                            cards
+                                .get(source)
+                                .map(crate::object_identity::GameObject::owner)
+                        })
+                        .unwrap_or(SeatId(0));
+                    resolved_cond_ok.insert(id, eval_cond(cond, source, controller));
+                }
+            }
+            for (&id, temp) in &self.temporary_statics {
+                if let ResolvedDuration::WhileCondition(cond) = &temp.duration {
+                    let source = temp.source_object.unwrap_or(ObjectId::SENTINEL);
+                    temp_cond_ok.insert(id, eval_cond(cond, source, temp.controller));
+                }
+            }
+        }
+        let in_source_zone = |watch: ObjectId, zone: crate::program::SourceZoneFilter| -> bool {
+            use crate::object_identity::ObjectZone;
+            use crate::program::SourceZoneFilter;
+            match zone {
+                SourceZoneFilter::Battlefield | SourceZoneFilter::AnyBattlefield => {
+                    cards.get(watch).is_some_and(|card| {
+                        card.zone() == ObjectZone::Battlefield
+                            && cards.phased_out_under(watch).is_none()
+                    })
+                }
+                SourceZoneFilter::Exile
+                | SourceZoneFilter::OpponentExile
+                | SourceZoneFilter::LinkedExile => cards
+                    .get(watch)
+                    .is_some_and(|card| card.zone() == ObjectZone::Exile),
+                SourceZoneFilter::Graveyard
+                | SourceZoneFilter::OpponentGraveyard
+                | SourceZoneFilter::AnyGraveyard
+                | SourceZoneFilter::TargetPlayerGraveyard => cards
+                    .get(watch)
+                    .is_some_and(|card| matches!(card.zone(), ObjectZone::Graveyard(_))),
+                SourceZoneFilter::Hand
+                | SourceZoneFilter::OpponentHand
+                | SourceZoneFilter::TargetPlayerHand => cards
+                    .get(watch)
+                    .is_some_and(|card| matches!(card.zone(), ObjectZone::Hand(_))),
+                SourceZoneFilter::HandOrGraveyard => cards.get(watch).is_some_and(|card| {
+                    matches!(card.zone(), ObjectZone::Hand(_) | ObjectZone::Graveyard(_))
+                }),
+                SourceZoneFilter::YourLibrary => cards
+                    .get(watch)
+                    .is_some_and(|card| matches!(card.zone(), ObjectZone::Library(_))),
+                SourceZoneFilter::CommandZone => cards
+                    .get(watch)
+                    .is_some_and(|card| card.zone() == ObjectZone::Command),
+                SourceZoneFilter::OutsideTheGame => cards
+                    .get(watch)
+                    .is_some_and(|card| matches!(card.zone(), ObjectZone::OutsideTheGame(_))),
+                SourceZoneFilter::LastMoved => true,
+            }
+        };
+        let still_ok = |duration: &ResolvedDuration,
+                        fallback_watch: Option<ObjectId>,
+                        cond_result: Option<bool>|
+         -> bool {
             match duration {
                 ResolvedDuration::WhileSourceControlled {
                     source,
                     controller,
                     epoch,
                 } => {
-                    cards.get(source).is_some_and(|card| {
+                    cards.get(*source).is_some_and(|card| {
                         card.zone() == crate::object_identity::ObjectZone::Battlefield
-                            && cards.phased_out_under(source).is_none()
-                            && card.control_epoch() == Some(epoch)
-                    }) && evaluated.get(source).is_some_and(|object| {
-                        object.controller == Some(controller)
+                            && cards.phased_out_under(*source).is_none()
+                            && card.control_epoch() == Some(*epoch)
+                    }) && evaluated.get(*source).is_some_and(|object| {
+                        object.controller == Some(*controller)
                             && object.zone == crate::object_identity::ObjectZone::Battlefield
                     })
                 }
                 ResolvedDuration::WhileSourceOnBattlefield { source } => {
-                    cards.get(source).is_some_and(|card| {
+                    cards.get(*source).is_some_and(|card| {
                         card.zone() == crate::object_identity::ObjectZone::Battlefield
-                            && cards.phased_out_under(source).is_none()
+                            && cards.phased_out_under(*source).is_none()
                     })
                 }
                 ResolvedDuration::WhileSourceTapped { source } => {
-                    cards.get(source).is_some_and(|card| {
+                    cards.get(*source).is_some_and(|card| {
                         card.zone() == crate::object_identity::ObjectZone::Battlefield
-                            && cards.phased_out_under(source).is_none()
+                            && cards.phased_out_under(*source).is_none()
                             && card.tapped() == Some(true)
                     })
                 }
@@ -1299,20 +1537,24 @@ impl CharacteristicState {
                     controller,
                     epoch,
                 } => {
-                    cards.get(source).is_some_and(|card| {
+                    cards.get(*source).is_some_and(|card| {
                         card.zone() == crate::object_identity::ObjectZone::Battlefield
-                            && cards.phased_out_under(source).is_none()
-                            && card.control_epoch() == Some(epoch)
+                            && cards.phased_out_under(*source).is_none()
+                            && card.control_epoch() == Some(*epoch)
                             && card.tapped() == Some(true)
-                    }) && evaluated.get(source).is_some_and(|object| {
-                        object.controller == Some(controller)
+                    }) && evaluated.get(*source).is_some_and(|object| {
+                        object.controller == Some(*controller)
                             && object.zone == crate::object_identity::ObjectZone::Battlefield
                     })
                 }
+                ResolvedDuration::WhileObjectInZone { zone, watched } => watched
+                    .or(fallback_watch)
+                    .is_none_or(|watch| in_source_zone(watch, *zone)),
+                ResolvedDuration::WhileCondition(_) => cond_result.unwrap_or(true),
                 _ => true,
             }
         };
-        let target_still_ok = |duration: ResolvedDuration, watch: ObjectId| -> bool {
+        let target_still_ok = |duration: &ResolvedDuration, watch: ObjectId| -> bool {
             let on_bf = cards.get(watch).is_some_and(|card| {
                 card.zone() == crate::object_identity::ObjectZone::Battlefield
                     && cards.phased_out_under(watch).is_none()
@@ -1322,7 +1564,7 @@ impl CharacteristicState {
                     on_bf
                         && evaluated
                             .get(watch)
-                            .is_some_and(|obj| obj.present_counter_kinds.contains(&kind))
+                            .is_some_and(|obj| obj.present_counter_kinds.contains(kind))
                 }
                 ResolvedDuration::WhileTargetEnchanted => {
                     on_bf
@@ -1346,12 +1588,16 @@ impl CharacteristicState {
             }
         };
         self.resolved.retain(|id, effect| {
-            let mut keep = still_ok(effect.duration);
+            let mut keep = still_ok(
+                &effect.duration,
+                effect.condition_object,
+                resolved_cond_ok.get(id).copied(),
+            );
             if keep && effect.duration.is_target_bound() {
                 let cond_obj = effect.condition_object;
                 effect
                     .affected
-                    .retain(|&obj| target_still_ok(effect.duration, cond_obj.unwrap_or(obj)));
+                    .retain(|&obj| target_still_ok(&effect.duration, cond_obj.unwrap_or(obj)));
                 keep = !effect.affected.is_empty();
             }
             if !keep {
@@ -1359,14 +1605,18 @@ impl CharacteristicState {
             }
             keep
         });
-        self.temporary_statics.retain(|_, temp| {
-            if !still_ok(temp.duration) {
+        self.temporary_statics.retain(|id, temp| {
+            if !still_ok(
+                &temp.duration,
+                temp.source_object,
+                temp_cond_ok.get(id).copied(),
+            ) {
                 return false;
             }
             if temp.duration.is_target_bound()
                 && let Some(locked) = &mut temp.locked_objects
             {
-                locked.retain(|&obj| target_still_ok(temp.duration, obj));
+                locked.retain(|&obj| target_still_ok(&temp.duration, obj));
                 return !locked.is_empty();
             }
             true
@@ -1525,6 +1775,8 @@ impl CharacteristicState {
         self.exhausted
             .retain(|(object, _, _, _)| live.contains(object));
         self.counters.retain(|object, _| live.contains(object));
+        self.controlled_continuously_since_turn_start
+            .retain(|object| live.contains(object));
         self.object_timestamps
             .retain(|object, _| live.contains(object));
         // World departures remain until the actual publisher reconciles history

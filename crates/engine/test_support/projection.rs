@@ -2236,7 +2236,7 @@ pub(crate) fn continuous_effect(value: &ResolvedContinuousEffect) -> Value {
         "creator":opaque(value.creator),
         "affected":value.affected.iter().map(opaque).collect::<Vec<_>>(),
         "parts":program::resolved_parts(&value.parts),
-        "duration":program::duration(value.duration),
+        "duration":program::duration(value.duration.clone()),
     })
 }
 fn effect_instance(value: EffectInstanceKey) -> Value {
