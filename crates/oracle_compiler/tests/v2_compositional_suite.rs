@@ -4901,9 +4901,8 @@ fn v2_wave12_compositional_grammar_deep_ir_assertions() {
 fn v2_wave13_compositional_grammar_deep_ir_assertions() {
     use spellwake_oracle_compiler::v2::ir::{
         Ability, CopyException, DelayedTriggerKind, Duration, Effect, FilterFlags, KeywordKind,
-        KeywordParam, ObjectMutation, PlayerMutation, PlayerRef, PriorActionKind,
-        RuleRestrictionKind, ScaledPlayerAction, StaticAbility, SubjectRef, SubjectStaticRule,
-        TriggerEvent, ValueExpr, ZoneKind,
+        KeywordParam, ObjectMutation, PlayerRef, PriorActionKind, RuleRestrictionKind,
+        StaticAbility, SubjectRef, SubjectStaticRule, TriggerEvent, ValueExpr, ZoneKind,
     };
 
     let vocab = v2_vocab_or_env();
@@ -5089,7 +5088,7 @@ fn v2_wave13_compositional_grammar_deep_ir_assertions() {
         } if targets.len() == 4
     )));
 
-    // 4. Raffine, Scheming Seer -> ScaledPlayerAction::Connive bound to X
+    // 4. Raffine, Scheming Seer -> ObjectMutation::Connive bound to X on target attacking creature
     let raffine = compile_v2_strict(
         "Raffine, Scheming Seer",
         "Legendary Creature - Sphinx Demon",
@@ -5102,11 +5101,8 @@ fn v2_wave13_compositional_grammar_deep_ir_assertions() {
             Effect::BindVariable { body: inner, .. }
                 if inner.iter().any(|ie| matches!(
                     ie,
-                    Effect::MutatePlayer {
-                        mutation: PlayerMutation::ScaledAction {
-                            kind: ScaledPlayerAction::Connive,
-                            ..
-                        },
+                    Effect::MutateObject {
+                        mutation: ObjectMutation::Connive(_),
                         ..
                     }
                 ))
@@ -10439,4 +10435,133 @@ fn test_c2_parser_ir_precision_fixes() {
                     if matches!(lhs.as_ref(), ConditionExpr::ChosenModeLabel(lbl) if lbl == "Mardu")
             )
     )));
+}
+
+#[test]
+fn v2_c7_phase_a0_ir_disambiguation_fixes() {
+    use spellwake_oracle_compiler::v2::ir::{AnaphoraRef, CounterTriggerKind};
+    let vocab = Vocabulary::from_creature_members(
+        &[
+            "Avatar", "Demon", "Human", "Illusion", "Knight", "Ninja", "Rebel", "Spirit", "Turtle",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect::<Vec<_>>(),
+    );
+
+    // 1. Pronoun "they" / "They each" disambiguation for damage & enters-tapped-and-attacking
+    let terrific = compile_v2_strict(
+        "Terrific Team-Up",
+        "Instant",
+        "This spell costs {2} less to cast if you control a permanent with mana value 4 or greater.\nOne or two target creatures you control each get +1/+0 until end of turn. They each deal damage equal to their power to target creature an opponent controls.",
+        &vocab,
+    );
+    assert!(
+        terrific.faces[0].spell_effects.iter().any(|e| matches!(
+            e,
+            Effect::DealDamage {
+                source: SubjectRef::Anaphora(AnaphoraRef::Them),
+                ..
+            }
+        )),
+        "Terrific Team-Up should emit DealDamage source Them, got: {:#?}",
+        terrific.faces[0].spell_effects
+    );
+
+    let ronin = compile_v2_strict(
+        "The Last Ronin's Technique",
+        "Instant",
+        "Sneak {1}{W}\nCreate three 1/1 white Ninja Turtle Spirit creature tokens. If this spell's sneak cost was paid, they enter tapped and attacking.",
+        &vocab,
+    );
+    assert!(
+        ronin.faces[0].spell_effects.iter().any(|e| matches!(
+            e,
+            Effect::BranchCondition { then_body, .. }
+                if then_body.iter().any(|inner| matches!(
+                    inner,
+                    Effect::EntersTappedAndAttacking {
+                        subject: SubjectRef::Anaphora(AnaphoraRef::Them),
+                        ..
+                    }
+                ))
+        )),
+        "The Last Ronin's Technique should emit EntersTappedAndAttacking subject Them, got: {:#?}",
+        ronin.faces[0].spell_effects
+    );
+
+    // 2. CounterTriggerKind::Removed preserves last_counter distinction
+    let veiling = compile_v2_strict(
+        "Veiling Oddity",
+        "Creature — Illusion",
+        "Suspend 4—{1}{U}\nWhen the last time counter is removed from this card while it's exiled, creatures can't be blocked this turn.",
+        &vocab,
+    );
+    assert!(
+        veiling.faces[0].abilities.iter().any(|a| matches!(
+            a,
+            Ability::Triggered { trigger, .. }
+                if trigger.events.iter().any(|ev| matches!(
+                    ev,
+                    TriggerEvent::CounterEvent {
+                        event: CounterTriggerKind::Removed {
+                            while_exiled: true,
+                            last_counter: true,
+                        },
+                        ..
+                    }
+                ))
+        )),
+        "Veiling Oddity must preserve last_counter: true, got: {:#?}",
+        veiling.faces[0].abilities
+    );
+
+    let aeon = compile_v2_strict(
+        "Aeon Chronicler",
+        "Creature — Avatar",
+        "Aeon Chronicler's power and toughness are each equal to the number of cards in your hand.\nSuspend X—{X}{3}{U}. X can't be 0.\nWhenever a time counter is removed from this card while it's exiled, draw a card.",
+        &vocab,
+    );
+    assert!(
+        aeon.faces[0].abilities.iter().any(|a| matches!(
+            a,
+            Ability::Triggered { trigger, .. }
+                if trigger.events.iter().any(|ev| matches!(
+                    ev,
+                    TriggerEvent::CounterEvent {
+                        event: CounterTriggerKind::Removed {
+                            while_exiled: true,
+                            last_counter: false,
+                        },
+                        ..
+                    }
+                ))
+        )),
+        "Aeon Chronicler must preserve last_counter: false, got: {:#?}",
+        aeon.faces[0].abilities
+    );
+
+    // 3. Doomsday Excruciator emits PlayerRef::EachPlayer for ExileAllButBottom
+    let doomsday = compile_v2_strict(
+        "Doomsday Excruciator",
+        "Creature — Demon",
+        "Flying\nWhen this creature enters, if it was cast, each player exiles all but the bottom six cards of their library face down.\nAt the beginning of your upkeep, draw a card.",
+        &vocab,
+    );
+    assert!(
+        doomsday.faces[0].abilities.iter().any(|a| matches!(
+            a,
+            Ability::Triggered { body, .. }
+                if body.iter().any(|e| matches!(
+                    e,
+                    Effect::ExileAllButBottom {
+                        player: PlayerRef::EachPlayer,
+                        face_down: true,
+                        ..
+                    }
+                ))
+        )),
+        "Doomsday Excruciator must emit ExileAllButBottom player EachPlayer, got: {:#?}",
+        doomsday.faces[0].abilities
+    );
 }

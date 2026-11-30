@@ -954,9 +954,27 @@ mod tests {
             },
         ];
         let mut ctx_b7 = LowerCtx::new(&vocab, "Mana Rule Guard", "Mana Rule Guard");
+        let b7_mismatch_body =
+            crate::v2_lowering::effect::lower_effect_body(&b7_color_mismatch, &mut ctx_b7).expect(
+                "B7: unfused AddMana(Green) + standalone RetainManaMask(RED) lowers cleanly",
+            );
+        assert_eq!(
+            b7_mismatch_body.instructions.len(),
+            2,
+            "B7: KeepColorAcrossSteps(RED) must NOT fuse onto Green mana (must remain 2 separate instructions)"
+        );
         assert!(
-            crate::v2_lowering::effect::lower_effect_body(&b7_color_mismatch, &mut ctx_b7).is_err(),
-            "B7: KeepColorAcrossSteps(RED) must NOT fuse onto Green mana"
+            !matches!(
+                &b7_mismatch_body.instructions[0],
+                spellwake_engine::program::Instruction::MutatePlayer(spec)
+                    if matches!(
+                        &spec.op,
+                        spellwake_engine::toolbox::PlayerMutation::AddMana(
+                            spellwake_engine::program::EffectManaYield::RetainedUntilCleanup(_)
+                        )
+                    )
+            ),
+            "B7: Green mana must NOT be marked RetainedUntilCleanup by KeepColorAcrossSteps(RED)"
         );
         let b7_bad_duration = vec![
             v2::Effect::MutatePlayer {
@@ -974,8 +992,13 @@ mod tests {
                 duration: v2::Duration::UntilYourNextTurn,
             },
         ];
-        assert!(
-            crate::v2_lowering::effect::lower_effect_body(&b7_bad_duration, &mut ctx_b7).is_err(),
+        let b7_dur_body =
+            crate::v2_lowering::effect::lower_effect_body(&b7_bad_duration, &mut ctx_b7).expect(
+                "B7: unfused AddMana(Red) + RetainManaMask(RED, UntilYourNextTurn) lowers cleanly",
+            );
+        assert_eq!(
+            b7_dur_body.instructions.len(),
+            2,
             "B7: KeepColorAcrossSteps with UntilYourNextTurn must NOT fuse into RetainedUntilCleanup"
         );
 

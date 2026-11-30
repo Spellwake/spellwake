@@ -7280,11 +7280,6 @@ fn lower_one_effect(
             mutation: player_mut,
             duration,
         } => {
-            if matches!(duration, v2::Duration::ForAsLongAs(_))
-                && atoms::lower_duration(duration).is_ok_and(|d| d.is_target_bound())
-            {
-                return Err(LoweringError::Unsupported("v2:duration:for-as-long-as"));
-            }
             mutation::lower_player_mutation(*player, player_mut, duration, acc, ctx)?;
             if matches!(
                 player_mut,
@@ -15349,11 +15344,6 @@ fn lower_scoped_duration(
                 duration: inner_dur,
             } => {
                 let effective = merge_scoped_duration(outer_duration, inner_dur)?;
-                if matches!(effective, v2::Duration::ForAsLongAs(_))
-                    && atoms::lower_duration(effective).is_ok_and(|d| d.is_target_bound())
-                {
-                    return Err(LoweringError::Unsupported("v2:duration:for-as-long-as"));
-                }
                 mutation::lower_player_mutation(*player, player_mut, effective, acc, ctx)?;
             }
             v2::Effect::ApplyContinuous {
@@ -15591,7 +15581,7 @@ fn lower_scoped_duration(
                 {
                     let effective = merge_scoped_duration(outer_duration, inner_dur)?;
                     let dur = atoms::lower_duration_with_ctx(effective, ctx)?;
-                    if try_lower_temp_library_top_play(effect, dur.clone(), acc, ctx)? {
+                    if try_lower_temp_library_top_play(effect, dur, acc, ctx)? {
                         continue;
                     }
                 }
@@ -20162,11 +20152,11 @@ fn try_lower_optional_immediate_cast(
 fn mark_prompts_secret(instructions: &mut [Instruction]) {
     for ins in instructions {
         match ins {
-            Instruction::PromptChoice(spec) => {
-                if let PromptDomain::Objects { hidden, .. } = &mut spec.domain {
-                    *hidden = true;
-                }
-            }
+            Instruction::PromptChoice(spec) => match &mut spec.domain {
+                PromptDomain::Options { secret, .. } => *secret = true,
+                PromptDomain::Objects { hidden, .. } => *hidden = true,
+                _ => {}
+            },
             Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
                 mark_prompts_secret(&mut body.instructions);
             }
@@ -20775,8 +20765,15 @@ fn rewrite_instruction_target_refs(ins: &mut Instruction, slot: BindingId, is_pl
                 PromptDomain::Partition { query, .. } => {
                     rewrite_object_query_target_refs(query, slot, is_player_slot);
                 }
-                PromptDomain::ManaPayment { extra_generic, .. } => {
+                PromptDomain::ManaPayment {
+                    extra_generic,
+                    from_object,
+                    ..
+                } => {
                     rewrite_value_expr_target_refs(extra_generic, slot, is_player_slot);
+                    if let Some(q) = from_object {
+                        rewrite_object_query_target_refs(q, slot, is_player_slot);
+                    }
                 }
                 _ => {}
             }
@@ -21189,6 +21186,10 @@ fn instruction_references_binding(ins: &Instruction, target_slot: BindingId) -> 
                         check_q(query)
                     }
                     PromptDomain::Players { selector, .. } => check_p(selector),
+                    PromptDomain::ManaPayment {
+                        from_object: Some(q),
+                        ..
+                    } => check_q(q),
                     _ => false,
                 }
                 || spec

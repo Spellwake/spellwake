@@ -597,6 +597,16 @@ fn rewrite_they_object_mutations(effects: &mut [Effect]) {
             {
                 *subject = SubjectRef::Anaphora(AnaphoraRef::Them);
             }
+            Effect::DealDamage { source, .. }
+                if *source == SubjectRef::Player(PlayerRef::ThatPlayer) =>
+            {
+                *source = SubjectRef::Anaphora(AnaphoraRef::Them);
+            }
+            Effect::EntersTappedAndAttacking { subject, .. }
+                if *subject == SubjectRef::Player(PlayerRef::ThatPlayer) =>
+            {
+                *subject = SubjectRef::Anaphora(AnaphoraRef::Them);
+            }
             Effect::BranchCondition {
                 then_body,
                 else_body,
@@ -609,7 +619,11 @@ fn rewrite_they_object_mutations(effects: &mut [Effect]) {
             | Effect::IfPrevious { body, .. }
             | Effect::ScopedDuration { body, .. }
             | Effect::ForEach { body, .. }
-            | Effect::BindVariable { body, .. } => {
+            | Effect::BindVariable { body, .. }
+            | Effect::DelayedTrigger { body, .. } => {
+                rewrite_they_object_mutations(body);
+            }
+            Effect::ReplacePrevious(body) => {
                 rewrite_they_object_mutations(body);
             }
             _ => {}
@@ -1757,7 +1771,9 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             return Ok(out);
         }
         let duration = parse_trailing_duration(ts).unwrap_or(Duration::Instant);
-        if !matches!(duration, Duration::Instant) {
+        if !matches!(duration, Duration::Instant)
+            || !matches!(subject, SubjectRef::SelfObject | SubjectRef::Anaphora(_))
+        {
             return Ok(vec![apply_continuous(
                 StaticAbility::SubjectRule {
                     subject,
@@ -3912,6 +3928,13 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
     }
     if ts.eat_any_word(&["connives", "connive"]) {
         let amount = opt(ts, parse_value_expr).unwrap_or(ValueExpr::Const(1));
+        if !matches!(subject, SubjectRef::Player(_)) {
+            return Ok(vec![mutate_obj(
+                subject,
+                ObjectMutation::Connive(amount),
+                Duration::Instant,
+            )]);
+        }
         return Ok(vec![mutate_player(
             PlayerRef::You,
             PlayerMutation::ScaledAction {

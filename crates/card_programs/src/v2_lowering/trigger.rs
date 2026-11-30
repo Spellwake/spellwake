@@ -4473,7 +4473,8 @@ fn lower_counter_event_trigger(
         && matches!(
             event,
             v2::CounterTriggerKind::Removed {
-                while_exiled: false
+                while_exiled: false,
+                ..
             }
         )
     {
@@ -4509,7 +4510,13 @@ fn lower_counter_event_trigger(
     match event {
         v2::CounterTriggerKind::Removed {
             while_exiled: false,
+            last_counter,
         } => {
+            if last_counter {
+                return Err(LoweringError::Unsupported(
+                    "v2:trigger-last-counter-removed",
+                ));
+            }
             let (filters, grouping) = lower_trigger_subject_list(subject, ctx)?;
             let specs = filters
                 .into_iter()
@@ -4526,7 +4533,9 @@ fn lower_counter_event_trigger(
                 .collect();
             Ok((specs, grouping))
         }
-        v2::CounterTriggerKind::Removed { while_exiled: true } => Err(LoweringError::Unsupported(
+        v2::CounterTriggerKind::Removed {
+            while_exiled: true, ..
+        } => Err(LoweringError::Unsupported(
             "v2:trigger-counter-removed-exiled",
         )),
         v2::CounterTriggerKind::Threshold { min_count } => {
