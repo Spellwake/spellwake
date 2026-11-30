@@ -171,8 +171,8 @@ function supportedLink(value: string) {
       [
         "moxfield.com",
         "www.moxfield.com",
-        "tappedout.net",
-        "www.tappedout.net",
+        "archidekt.com",
+        "www.archidekt.com",
       ].includes(url.hostname) &&
       url.pathname.length > 1
     );
@@ -227,8 +227,8 @@ export function ImportControls({
             id="deck-link"
             label="Deck link"
             type="url"
-            hint="Moxfield or TappedOut"
-            error={showError ? "Use a Moxfield or TappedOut deck link." : ""}
+            hint="Moxfield or Archidekt"
+            error={showError ? "Use a Moxfield or Archidekt deck link." : ""}
             readOnly={busy}
             value={link}
             onValueChange={(value) => {

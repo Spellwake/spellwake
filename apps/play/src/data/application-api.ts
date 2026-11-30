@@ -151,6 +151,8 @@ import {
   importDeckAckSchema,
   importDeckDispositionSchema,
   importDeckSchema,
+  resolveDeckLinkRequestSchema,
+  resolveDeckLinkResponseSchema,
   ownProfileArtSchema,
   validOwnProfileArt,
   type ImportDeck,
@@ -709,6 +711,20 @@ export class ApplicationApi {
       : Promise.resolve<
           ApiResponse<z.infer<typeof importDeckDispositionSchema>>
         >({ status: "fail", data: { import: "invalid" } });
+  }
+  /** Fetches a public Moxfield or Archidekt deck link and normalizes it to deck list text. */
+  resolveDeckLink(bearer: string, url: string) {
+    const parsed = resolveDeckLinkRequestSchema.safeParse({ url });
+    return parsed.success
+      ? this.request(
+          "/v1/decks/import/link",
+          bearer,
+          resolveDeckLinkResponseSchema,
+          parsed.data,
+        )
+      : Promise.resolve<
+          ApiResponse<z.infer<typeof resolveDeckLinkResponseSchema>>
+        >({ status: "fail", data: { url: "unsupported" } });
   }
   /** A room this person is in, with its seats. Read whole: a room holds at most six. */
   roomDetail(

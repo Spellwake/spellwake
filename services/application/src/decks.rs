@@ -4,6 +4,7 @@ use crate::amount::Amount;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use uuid::Uuid;
 pub mod import;
+pub mod link_import;
 pub mod reads;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

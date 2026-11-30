@@ -134,7 +134,7 @@ export function useDemoDeckShelf(mode: PlayMode): DeckShelfSource {
       );
     },
     // The preview knows only its own small card set, so only those cards are found.
-    importDeck: (formatId, text) => {
+    importDeck: (formatId, text, name) => {
       const format = formatNamed(formatId);
       if (!format || !catalogue) return Promise.resolve(failed(IMPORT_FAILED));
       let lines;
@@ -156,6 +156,7 @@ export function useDemoDeckShelf(mode: PlayMode): DeckShelfSource {
             ]
           : [];
       });
+      const deckName = name?.trim().slice(0, 120) || "Untitled";
       return new Promise((resolve) =>
         // Long enough for the working notice to be read.
         window.setTimeout(
@@ -165,7 +166,7 @@ export function useDemoDeckShelf(mode: PlayMode): DeckShelfSource {
                 dispatch({
                   type: "create",
                   input: {
-                    name: "Untitled",
+                    name: deckName,
                     mode,
                     format,
                     entries,
@@ -180,6 +181,10 @@ export function useDemoDeckShelf(mode: PlayMode): DeckShelfSource {
         ),
       );
     },
+    resolveDeckLink: () =>
+      Promise.resolve(
+        failed("Sign in to import from a link, or paste a deck list."),
+      ),
   };
 }
 

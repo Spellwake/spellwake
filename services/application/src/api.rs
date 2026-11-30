@@ -778,6 +778,7 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/decks/import/disposition",
             post(import_routes::disposition),
         )
+        .route("/v1/decks/import/link", post(import_routes::resolve_link))
         .route("/v1/decks", get(deck_library).post(deck_routes::create))
         .route(
             "/v1/decks/{deck}",

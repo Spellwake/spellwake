@@ -117,19 +117,36 @@ export function deckTextFromFile(
 }
 
 /**
- * Whether an address is a public Moxfield or TappedOut deck. Anything else is
+ * Whether an address is a public Moxfield or Archidekt deck. Anything else is
  * refused before anything is fetched.
  */
 export function isDeckLink(value: string): boolean {
   try {
     const url = new URL(value.trim());
-    if (url.protocol !== "https:" || url.username || url.password) return false;
-    const host = url.hostname.replace(/^www\./, "");
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.port !== ""
+    )
+      return false;
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
     const path = url.pathname.split("/").filter(Boolean);
-    return (
-      (host === "moxfield.com" && path[0] === "decks" && path.length >= 2) ||
-      (host === "tappedout.net" && path[0] === "mtg-decks" && path.length >= 2)
-    );
+    if (host === "moxfield.com") {
+      return (
+        path.length === 2 &&
+        path[0] === "decks" &&
+        /^[A-Za-z0-9_-]{1,64}$/.test(path[1] ?? "")
+      );
+    }
+    if (host === "archidekt.com") {
+      return (
+        (path.length === 2 || path.length === 3) &&
+        path[0] === "decks" &&
+        /^\d{1,18}$/.test(path[1] ?? "")
+      );
+    }
+    return false;
   } catch {
     return false;
   }

@@ -124,15 +124,21 @@ export function DeckShelfPage({
   /** The format a new deck starts in: the shelf's filter, then the last used, then the first. */
   const newDeckFormat = (): string | undefined =>
     format?.id ?? shelf?.lastFormatId ?? formats[0]?.id;
-  async function importList(text: string): Promise<Outcome> {
+  async function importList(text: string, name?: string): Promise<Outcome> {
     const formatId = newDeckFormat();
     if (!shelf || formatId === undefined)
       return failed("Couldn’t import deck.");
-    const result = await shelf.importDeck(formatId, text);
+    const result = await shelf.importDeck(formatId, text, name);
     if (result.status !== "success") return result;
     shelf.rememberFormat(formatId);
     void navigate(`/decks/${result.value.deckId}`);
     return succeeded(undefined);
+  }
+  async function resolveDeckLink(
+    url: string,
+  ): Promise<Outcome<{ name: string | null; text: string }>> {
+    if (!shelf) return failed("Couldn’t open link. Paste or upload a list.");
+    return shelf.resolveDeckLink(url);
   }
   function clearFilters(): void {
     void setQuery(null);
@@ -306,6 +312,7 @@ export function DeckShelfPage({
       {isImporting && shelf && (
         <ImportDeckDialog
           onImport={importList}
+          onResolveLink={resolveDeckLink}
           onClose={() => void setIsImporting(null)}
         />
       )}
