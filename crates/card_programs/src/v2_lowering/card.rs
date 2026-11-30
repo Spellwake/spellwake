@@ -19,8 +19,8 @@ use spellwake_engine::{
     characteristics::{
         AbilityChange, ControllerSelector, KeywordAbility, NumericExpression, NumericPair,
         PermanentSelector, PrintedPowerToughness, PrintedStat, ResolvedDuration, ResolvedPartSpec,
-        ResolvedPartsSpec, StaticContinuousAbility, StaticPart, StaticParts, StaticSourceCondition,
-        StaticTypeChange, StaticUntapRule, SubtypeOperation, TypeOperation,
+        ResolvedPartsSpec, StaticContinuousAbility, StaticPart, StaticParts, StaticTypeChange,
+        StaticUntapRule, SubtypeOperation, TypeOperation,
     },
     effects::CounterKind as EngineCounterKind,
     land::EntryTap,
@@ -30,8 +30,8 @@ use spellwake_engine::{
         EnchantmentSubtype, ExecutableBody, GrowthKeyword, Instruction, ModalUniqueness,
         ObjectClause, ObjectFilter, PlayerRelation, Program, ProgramKind, ResolvingPlayer,
         SelfFlashPermission, SourceRelation, SpellModes, SpellSubtype, SplitCard,
-        StatusTriggerKind, TargetZone, TriggerCondition, TriggerEvent, TriggerGrouping,
-        TriggerSpec, TriggerZone, TriggeredAbility, TriggeredModes, ValueExpr as EngineValueExpr,
+        StatusTriggerKind, TargetZone, TriggerEvent, TriggerGrouping, TriggerSpec, TriggerZone,
+        TriggeredAbility, TriggeredModes, ValueExpr as EngineValueExpr,
     },
     toolbox::{
         ApplyContinuousSpec, ChoiceCategory, CounterOp, MutateObjectSpec, ObjectMutation,
@@ -235,7 +235,7 @@ fn fold_granted_static_condition(
     ability: &mut StaticContinuousAbility,
     static_conditions: &mut std::collections::BTreeMap<
         spellwake_engine::characteristics::StaticAbilityId,
-        StaticSourceCondition,
+        spellwake_engine::toolbox::ConditionExpr,
     >,
 ) {
     let id = ability.id();
@@ -246,9 +246,8 @@ fn fold_granted_static_condition(
         StaticContinuousAbility::Battlefield { selector, .. } => {
             static_conditions.remove(&id);
             selector.source_condition = match selector.source_condition.take() {
-                Some(existing) => Some(StaticSourceCondition::And(
-                    Box::new(existing),
-                    Box::new(cond),
+                Some(existing) => Some(spellwake_engine::toolbox::ConditionExpr::and(
+                    existing, cond,
                 )),
                 None => Some(cond),
             };
@@ -256,10 +255,8 @@ fn fold_granted_static_condition(
         StaticContinuousAbility::UntapRule {
             rule: StaticUntapRule::SourceSkipsUntap,
             ..
-        } => match cond {
-            StaticSourceCondition::SourceCounterAtLeast { kind, minimum: 1 }
-                if kind.is_permanent() =>
-            {
+        } => match cond.source_counter_at_least_one() {
+            Some(Some(kind)) if kind.is_permanent() => {
                 static_conditions.remove(&id);
                 *ability = StaticContinuousAbility::Battlefield {
                     id,
@@ -274,7 +271,7 @@ fn fold_granted_static_condition(
                     })]),
                 };
             }
-            StaticSourceCondition::SourceAnyCounterAtLeast(1) => {
+            Some(None) => {
                 static_conditions.remove(&id);
                 *ability = StaticContinuousAbility::Battlefield {
                     id,
@@ -2240,7 +2237,7 @@ fn lower_face_v2_inner(
                             added.id,
                             combine_restrictions(
                                 existing,
-                                ActivationRestriction::MinClassLevel(lvl),
+                                ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::source_class_level_at_least(lvl)),
                             ),
                         );
                     }
@@ -2415,7 +2412,8 @@ fn lower_face_v2_inner(
                     }
                 }
                 if is_class && let Some(lvl) = current_class_level {
-                    let gate = TriggerCondition::SourceClassLevelAtLeast(lvl);
+                    let gate =
+                        spellwake_engine::toolbox::ConditionExpr::source_class_level_at_least(lvl);
                     for tr in &mut lowered {
                         let is_level_reached = matches!(
                             tr.condition.event,
@@ -2426,10 +2424,12 @@ fn lower_face_v2_inner(
                         );
                         if !is_level_reached {
                             tr.condition.intervening_if = match tr.condition.intervening_if.take() {
-                                Some(existing) => Some(TriggerCondition::And(
-                                    Box::new(gate.clone()),
-                                    Box::new(existing),
-                                )),
+                                Some(existing) => {
+                                    Some(spellwake_engine::toolbox::ConditionExpr::and(
+                                        gate.clone(),
+                                        existing,
+                                    ))
+                                }
                                 None => Some(gate.clone()),
                             };
                         }
@@ -3670,9 +3670,9 @@ fn lower_case_solve_condition(
     if !rc.is_trigger_world_evaluable() {
         return Err(LoweringError::Unsupported("v2:ability:case-solve-cond"));
     }
-    let gate = TriggerCondition::And(
-        Box::new(TriggerCondition::SourceIsUnsolved),
-        Box::new(TriggerCondition::Eval(Box::new(rc))),
+    let gate = spellwake_engine::toolbox::ConditionExpr::and(
+        spellwake_engine::toolbox::ConditionExpr::source_is_unsolved(),
+        spellwake_engine::toolbox::ConditionExpr::from_resolution(rc),
     );
     program.triggered.push(TriggeredAbility {
         id: ctx.alloc_triggered_id(),
@@ -3795,7 +3795,7 @@ fn lower_case_solved(
         return Err(LoweringError::Unsupported("v2:ability:case-solved-ungated"));
     }
 
-    // Gate every newly added static ability with `StaticSourceCondition::SourceIsSolved`.
+    // Gate every newly added static ability with `spellwake_engine::toolbox::ConditionExpr::SourceIsSolved`.
     let mut added_static_ids = Vec::new();
     if let Some(ref c) = program.continuous
         && !existing_static_ids.contains(&c.id())
@@ -3809,32 +3809,37 @@ fn lower_case_solved(
     }
     for id in added_static_ids {
         let combined = match program.static_conditions.remove(&id) {
-            Some(prev) => StaticSourceCondition::And(
-                Box::new(StaticSourceCondition::SourceIsSolved),
-                Box::new(prev),
+            Some(prev) => spellwake_engine::toolbox::ConditionExpr::and(
+                spellwake_engine::toolbox::ConditionExpr::source_is_solved(),
+                prev,
             ),
-            None => StaticSourceCondition::SourceIsSolved,
+            None => spellwake_engine::toolbox::ConditionExpr::source_is_solved(),
         };
         program.static_conditions.insert(id, combined);
     }
 
-    // Gate every newly added activated ability with `ActivationRestriction::SourceIsSolved`.
+    // Gate every newly added activated ability with `ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::source_is_solved())`.
     for added in &program.activated[prev_act_len..] {
         let existing = program.activation_restrictions.remove(&added.id);
         program.activation_restrictions.insert(
             added.id,
-            combine_restrictions(existing, ActivationRestriction::SourceIsSolved),
+            combine_restrictions(
+                existing,
+                ActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::source_is_solved(),
+                ),
+            ),
         );
     }
 
     // Gate every newly added triggered ability with `TriggerCondition::SourceIsSolved`.
     for tr in &mut program.triggered[prev_trig_len..] {
         tr.condition.intervening_if = match tr.condition.intervening_if.take() {
-            Some(existing) => Some(TriggerCondition::And(
-                Box::new(TriggerCondition::SourceIsSolved),
-                Box::new(existing),
+            Some(existing) => Some(spellwake_engine::toolbox::ConditionExpr::and(
+                spellwake_engine::toolbox::ConditionExpr::source_is_solved(),
+                existing,
             )),
-            None => Some(TriggerCondition::SourceIsSolved),
+            None => Some(spellwake_engine::toolbox::ConditionExpr::source_is_solved()),
         };
     }
 
@@ -3860,7 +3865,7 @@ fn lower_leveler_statics(
         return Err(LoweringError::Unsupported("v2:static-level-structure"));
     }
 
-    let mut current_band_cond: Option<StaticSourceCondition> = None;
+    let mut current_band_cond: Option<spellwake_engine::toolbox::ConditionExpr> = None;
     for st in &compiled.statics {
         match st {
             v2::StaticAbility::LevelStructure(v2::LevelMarker::Band { min, max }) => {
@@ -3869,22 +3874,23 @@ fn lower_leveler_statics(
                 {
                     return Err(LoweringError::Unsupported("v2:static-level-structure"));
                 }
-                let at_least_min = StaticSourceCondition::SourceCounterAtLeast {
-                    kind: EngineCounterKind::Level,
-                    minimum: u16::from(*min),
-                };
+                let at_least_min =
+                    spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
+                        EngineCounterKind::Level,
+                        u16::from(*min),
+                    );
                 let cond = if let Some(hi) = *max {
                     let upper_excl = u16::from(hi)
                         .checked_add(1)
                         .ok_or(LoweringError::Unsupported("v2:static-level-structure"))?;
-                    StaticSourceCondition::And(
-                        Box::new(at_least_min),
-                        Box::new(StaticSourceCondition::Not(Box::new(
-                            StaticSourceCondition::SourceCounterAtLeast {
-                                kind: EngineCounterKind::Level,
-                                minimum: upper_excl,
-                            },
-                        ))),
+                    spellwake_engine::toolbox::ConditionExpr::and(
+                        at_least_min,
+                        spellwake_engine::toolbox::ConditionExpr::Not(Box::new(
+                            spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
+                                EngineCounterKind::Level,
+                                upper_excl,
+                            ),
+                        )),
                     )
                 } else {
                     at_least_min
@@ -3944,7 +3950,7 @@ fn lower_leveler_statics(
                         if let Some(prev) = program.static_conditions.remove(&id) {
                             program.static_conditions.insert(
                                 id,
-                                StaticSourceCondition::And(Box::new(prev), Box::new(cond.clone())),
+                                spellwake_engine::toolbox::ConditionExpr::and(prev, cond.clone()),
                             );
                         } else {
                             program.static_conditions.insert(id, cond.clone());
@@ -4205,22 +4211,22 @@ fn lower_leveler_table_rows(
         {
             return Err(LoweringError::Unsupported("v2:static-level-structure"));
         }
-        let at_least_min = StaticSourceCondition::SourceCounterAtLeast {
-            kind: EngineCounterKind::Level,
-            minimum: min,
-        };
+        let at_least_min = spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
+            EngineCounterKind::Level,
+            min,
+        );
         let band_cond = if let Some(hi) = max {
             let upper_excl = hi
                 .checked_add(1)
                 .ok_or(LoweringError::Unsupported("v2:static-level-structure"))?;
-            StaticSourceCondition::And(
-                Box::new(at_least_min),
-                Box::new(StaticSourceCondition::Not(Box::new(
-                    StaticSourceCondition::SourceCounterAtLeast {
-                        kind: EngineCounterKind::Level,
-                        minimum: upper_excl,
-                    },
-                ))),
+            spellwake_engine::toolbox::ConditionExpr::and(
+                at_least_min,
+                spellwake_engine::toolbox::ConditionExpr::Not(Box::new(
+                    spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
+                        EngineCounterKind::Level,
+                        upper_excl,
+                    ),
+                )),
             )
         } else {
             at_least_min
@@ -4337,7 +4343,7 @@ fn lower_leveler_table_rows(
             for st in rep_statics {
                 let effective_cond = match rep_scratch.static_conditions.remove(&st.id()) {
                     Some(inner) => {
-                        StaticSourceCondition::And(Box::new(band_cond.clone()), Box::new(inner))
+                        spellwake_engine::toolbox::ConditionExpr::and(band_cond.clone(), inner)
                     }
                     None => band_cond.clone(),
                 };
@@ -4462,10 +4468,10 @@ fn lower_station_table_rows(
         if !granted.statics.is_empty() {
             let min_u8 = u8::try_from(min)
                 .map_err(|_| LoweringError::Unsupported("v2:station:threshold-u8"))?;
-            let cond = StaticSourceCondition::SourceCounterAtLeast {
-                kind: EngineCounterKind::Charge,
-                minimum: u16::from(min_u8),
-            };
+            let cond = spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
+                EngineCounterKind::Charge,
+                u16::from(min_u8),
+            );
             for st in granted.statics {
                 push_static_ability(program, st, Some(cond.clone()))?;
             }

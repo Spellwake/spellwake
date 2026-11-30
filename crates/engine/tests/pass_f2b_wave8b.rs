@@ -47,7 +47,7 @@ use spellwake_engine::{
         DamagePreventFollowup, DamagePreventMode, KeywordAbility, NumericExpression, NumericPair,
         PermanentSelector, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec, StaticAbilityId,
         StaticContinuousAbility, StaticDamageKind, StaticDamageOp, StaticDamageRecipient,
-        StaticDamageRule, StaticPart, StaticParts, StaticRestriction, StaticSourceCondition,
+        StaticDamageRule, StaticPart, StaticParts, StaticRestriction,
     },
     combat::{AttackDeclaration, BlockDeclaration, CombatError, CombatRules},
     draw::GameOutcome,

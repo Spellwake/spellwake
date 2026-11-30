@@ -86,7 +86,7 @@ pub(crate) fn compile(
     program.triggered.push(TriggeredAbility {
         id: TriggeredAbilityId(1),
         condition: spellwake_engine::program::TriggerSpec::self_attacks()
-            .only_if(spellwake_engine::program::TriggerCondition::SourceSaddled),
+            .only_if(spellwake_engine::toolbox::ConditionExpr::source_saddled()),
         grouping: TriggerGrouping::EachOccurrence,
         body: ExecutableBody::new(
             BodyTarget::None,

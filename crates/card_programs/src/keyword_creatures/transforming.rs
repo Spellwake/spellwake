@@ -123,7 +123,7 @@ fn compile_face(
             {
                 transforms = true;
                 (
-                    spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::Upkeep, spellwake_engine::program::PlayerRelation::AnyParticipant).only_if(spellwake_engine::program::TriggerCondition::PreviousTurnCasts(PreviousTurnCastCondition::NoSpells)),
+                    spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::Upkeep, spellwake_engine::program::PlayerRelation::AnyParticipant).only_if(spellwake_engine::toolbox::ConditionExpr::PreviousTurnCasts(PreviousTurnCastCondition::NoSpells)),
                     vec![crate::keyword_creatures::toolbox_emit::transform_source()],
                 )
             }
@@ -132,7 +132,7 @@ fn compile_face(
             {
                 transforms = true;
                 (
-                    spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::Upkeep, spellwake_engine::program::PlayerRelation::AnyParticipant).only_if(spellwake_engine::program::TriggerCondition::PreviousTurnCasts(PreviousTurnCastCondition::OnePlayerCastAtLeastTwo,)),
+                    spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::Upkeep, spellwake_engine::program::PlayerRelation::AnyParticipant).only_if(spellwake_engine::toolbox::ConditionExpr::PreviousTurnCasts(PreviousTurnCastCondition::OnePlayerCastAtLeastTwo,)),
                     vec![crate::keyword_creatures::toolbox_emit::transform_source()],
                 )
             }
@@ -430,10 +430,7 @@ fn compile_face(
                 ability.id = ActivatedAbilityId(program.activated.len() as u64);
                 program.activation_restrictions.insert(
                     ability.id,
-                    ActivationRestriction::ControlsSubtypeCount {
-                        kind: vocabulary.resolve_label("Vampire")?,
-                        minimum: std::num::NonZeroU8::new(5)?,
-                    },
+                    ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::controls_subtype(vocabulary.resolve_label("Vampire")?, u16::from(std::num::NonZeroU8::new(5)?.get()))),
                 );
                 program.activated.push(ability);
                 transforms = true;
@@ -502,7 +499,7 @@ fn compile_face(
                 );
                 program.activation_restrictions.insert(
                     ability.id,
-                    spellwake_engine::activated::ActivationRestriction::OnceEachTurn,
+                    spellwake_engine::activated::ActivationRestriction::once_each_turn(),
                 );
                 program.activated.push(ability);
                 continue;
@@ -535,7 +532,7 @@ fn compile_face(
                 continue;
             }
             "At the beginning of your end step, if this creature didn't attack this turn, tap this creature, then transform it." => (
-                spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::program::TriggerCondition::SourceDidNotAttackThisTurn),
+                spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::toolbox::ConditionExpr::source_did_not_attack_this_turn()),
                 vec![
                     BranchCondition { condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(ResolutionCondition {
                             left: spellwake_engine::program::ValueExpr::event(spellwake_engine::program::EventValueKind::SourceAttackedThisTurn),

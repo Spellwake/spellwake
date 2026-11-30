@@ -524,7 +524,7 @@ pub(super) fn compile(
         {
             Some((
                 spellwake_engine::program::TriggerSpec::self_enters().only_if(
-                    spellwake_engine::program::TriggerCondition::DuringStep(
+                    spellwake_engine::toolbox::ConditionExpr::during_step(
                         spellwake_engine::turn::Step::DeclareAttackers,
                     ),
                 ),

@@ -37,9 +37,8 @@ use spellwake_engine::{
         PlayerTriggerAction, PowerFilter, Program, ProgramKind, ResolutionCondition,
         ResolvingPlayer, SourceRelation, SpellDefinition, SpellFilter, StackTargetKind,
         StatAggregate, StateThresholdKind, StatusTriggerKind, SubtypeFilter, Supertype, TargetZone,
-        TriggerCondition, TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
-        TriggerSpec, TriggerZone, TriggeredAbility, TriggeredAbilityId, ValueExpr, ValueObjectRef,
-        ValueZone,
+        TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope, TriggerSpec,
+        TriggerZone, TriggeredAbility, TriggeredAbilityId, ValueExpr, ValueObjectRef, ValueZone,
     },
     program::{
         PublicZoneDestination, ZoneActionKind, ZoneActionPredicate, ZoneObjectKind,
@@ -6759,7 +6758,7 @@ impl Condition {
             ),
             Self::UnrenownedSelfDealsCombatDamageToPlayer {} => {
                 TriggerSpec::self_deals_combat_damage_to_player()
-                    .only_if(TriggerCondition::UnrenownedSource)
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::unrenowned_source())
             }
             Self::SelfBecomesBlockedCaptureDefender {} => TriggerSpec::blocks_or_blocked(
                 ObjectFilter::self_object(),
@@ -6874,12 +6873,14 @@ impl Condition {
                 true,
             ),
             Self::SelfDealsCombatDamageToPlayerWithoutOtherCreatures {} => {
-                TriggerSpec::self_deals_combat_damage_to_player()
-                    .only_if(TriggerCondition::NoOtherControlledCreatures)
+                TriggerSpec::self_deals_combat_damage_to_player().only_if(
+                    spellwake_engine::toolbox::ConditionExpr::no_other_controlled_creatures(),
+                )
             }
             Self::SelfDealsCombatDamageToPlayerWithMoreLands {} => {
-                TriggerSpec::self_deals_combat_damage_to_player()
-                    .only_if(TriggerCondition::DefendingPlayerHasMoreLands)
+                TriggerSpec::self_deals_combat_damage_to_player().only_if(
+                    spellwake_engine::toolbox::ConditionExpr::defending_player_has_more_lands(),
+                )
             }
             Self::SelfDealsCombatDamageToPlayer {} => {
                 TriggerSpec::self_deals_combat_damage_to_player()
@@ -6916,7 +6917,7 @@ impl Condition {
             ),
             Self::OwnMeldPairAtStep { at } => {
                 TriggerSpec::step_began(step(&at)?, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::ControlsMeldPair)
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::ControlsMeldPair)
             }
             Self::Soulbond { entrant_only } => {
                 TriggerSpec::keyword(TriggerKeywordEvent::Soulbond { entrant_only })
@@ -6958,8 +6959,9 @@ impl Condition {
                 cast_origin: None,
                 attached_to_creature: false,
             }),
-            Self::SelfEntersDuringDeclareAttackers {} => TriggerSpec::self_enters()
-                .only_if(TriggerCondition::DuringStep(Step::DeclareAttackers)),
+            Self::SelfEntersDuringDeclareAttackers {} => TriggerSpec::self_enters().only_if(
+                spellwake_engine::toolbox::ConditionExpr::during_step(Step::DeclareAttackers),
+            ),
             Self::SelfFirstAttack { highest_life } => TriggerSpec::attacks(
                 ObjectFilter::self_object(),
                 AttackTriggerMode::FirstThisTurn { highest_life },
@@ -6974,9 +6976,8 @@ impl Condition {
                     capture_defender: true,
                 },
             ),
-            Self::SelfAttacksWhileSaddled {} => {
-                TriggerSpec::self_attacks().only_if(TriggerCondition::SourceSaddled)
-            }
+            Self::SelfAttacksWhileSaddled {} => TriggerSpec::self_attacks()
+                .only_if(spellwake_engine::toolbox::ConditionExpr::source_saddled()),
             Self::SelfAttacksOrBlocks {} => TriggerSpec::any_of(vec![
                 TriggerEvent::Attacks {
                     subject: ObjectFilter::self_object(),
@@ -7191,9 +7192,9 @@ impl Condition {
                     amount,
                 })
             }
-            Self::SelfCastBelowHandSize { cards } => {
-                TriggerSpec::self_cast().only_if(TriggerCondition::HandSizeBelow(cards))
-            }
+            Self::SelfCastBelowHandSize { cards } => TriggerSpec::self_cast().only_if(
+                spellwake_engine::toolbox::ConditionExpr::hand_size_below(cards),
+            ),
             Self::SelfCast {} => TriggerSpec::self_cast(),
             Self::SpellCast { player, filter } => {
                 TriggerSpec::spell_cast(player_relation(&player)?, filter.native(vocabulary)?)
@@ -7214,7 +7215,7 @@ impl Condition {
                 ObjectFilter::any_types(CardTypeMask::from_card_type(card_type(&kind)?))
                     .controlled(),
             )
-            .only_if(TriggerCondition::SourceHasLoyalty),
+            .only_if(spellwake_engine::toolbox::ConditionExpr::source_has_loyalty()),
             Self::Enters { object } => TriggerSpec::enters(object_relation(&object)?),
             Self::LeavesBattlefield { object } => {
                 TriggerSpec::leaves_battlefield(object_relation(&object)?)
@@ -7280,23 +7281,26 @@ impl Condition {
             ),
             Self::UpkeepWithCityBlessing {} => {
                 TriggerSpec::step_began(Step::Upkeep, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::ControllerHasCityBlessing)
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::has_city_blessing())
             }
             Self::MonarchUpkeep { opponent } => {
                 TriggerSpec::step_began(Step::Upkeep, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::Monarch { opponent })
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::monarch(opponent))
             }
             Self::CombatWhileControllingOwnCommander {} => {
                 TriggerSpec::step_began(Step::BeginningCombat, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::ControlsOwnCommander)
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::controls_own_commander())
             }
             Self::OpponentAttacksController {} => TriggerSpec::attacks(
                 ObjectFilter::any(),
                 AttackTriggerMode::OpponentsAtController { minimum: 1 },
             ),
             Self::OwnBeginningCombatTotalPowerAtLeast { minimum } => {
-                TriggerSpec::step_began(Step::BeginningCombat, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::TotalControlledPowerAtLeast(minimum))
+                TriggerSpec::step_began(Step::BeginningCombat, PlayerRelation::Controller).only_if(
+                    spellwake_engine::toolbox::ConditionExpr::total_controlled_power_at_least(
+                        minimum,
+                    ),
+                )
             }
             Self::ControllerCastsOrCopiesInstantOrSorcery {} => {
                 TriggerSpec::new(TriggerEvent::SpellCast {
@@ -7323,24 +7327,30 @@ impl Condition {
                 },
             ]),
             Self::OwnEndPowerAtLeast { minimum } => {
-                TriggerSpec::step_began(Step::End, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::ControlledCreaturePowerAtLeast(minimum))
+                TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(
+                    spellwake_engine::toolbox::ConditionExpr::controlled_creature_power_at_least(
+                        minimum,
+                    ),
+                )
             }
             Self::UpkeepOpponentMoreLands {} => {
                 TriggerSpec::step_began(Step::Upkeep, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::OpponentHasMoreLands)
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::opponent_has_more_lands())
             }
             Self::OwnEndWithoutAttacking {} => {
-                TriggerSpec::step_began(Step::End, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::SourceDidNotAttackThisTurn)
+                TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(
+                    spellwake_engine::toolbox::ConditionExpr::source_did_not_attack_this_turn(),
+                )
             }
             Self::EndWithoutLoyaltyActivation {} => {
-                TriggerSpec::step_began(Step::End, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::NoLoyaltyActivationThisTurn)
+                TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(
+                    spellwake_engine::toolbox::ConditionExpr::no_loyalty_activation_this_turn(),
+                )
             }
             Self::EndOpponentLostLife { amount } => {
-                TriggerSpec::step_began(Step::End, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::OpponentLostLifeAtLeast(amount))
+                TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(
+                    spellwake_engine::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(amount),
+                )
             }
             Self::OpponentGraveyardWithQuestCounters { amount } => {
                 TriggerSpec::new(TriggerEvent::PutIntoGraveyard {
@@ -7350,14 +7360,16 @@ impl Condition {
                     own_turn_only: false,
                     exclude_battlefield: false,
                 })
-                .only_if(TriggerCondition::SourceCounterAtLeast {
-                    kind: spellwake_engine::effects::CounterKind::Quest,
-                    minimum: amount,
-                })
+                .only_if(
+                    spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
+                        spellwake_engine::effects::CounterKind::Quest,
+                        u16::from(amount),
+                    ),
+                )
             }
             Self::UpkeepGreatestArtifact {} => {
                 TriggerSpec::step_began(Step::Upkeep, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::ControlsGreatestArtifact)
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::controls_greatest_artifact())
             }
             Self::ControllerCastsSpellTargetingOnlySource {} => TriggerSpec::spell_cast(
                 PlayerRelation::Controller,
@@ -7373,8 +7385,9 @@ impl Condition {
                     .in_zone(TriggerZone::Graveyard)
             }
             Self::ControllerStepWithCreatureCount { step: name, count } => {
-                TriggerSpec::step_began(step(&name)?, PlayerRelation::Controller)
-                    .only_if(TriggerCondition::ControlledCreatureCount(count))
+                TriggerSpec::step_began(step(&name)?, PlayerRelation::Controller).only_if(
+                    spellwake_engine::toolbox::ConditionExpr::controlled_creature_count(count),
+                )
             }
             Self::StepBegan { step: name, player } => {
                 TriggerSpec::step_began(step(&name)?, player_relation(&player)?)
@@ -8487,18 +8500,18 @@ pub fn decode_for_owner(
                     ActivatedAbilityId(id),
                     match rule.as_str() {
                         "Sorcery" => spellwake_engine::activated::ActivationRestriction::Sorcery,
-                        "HasCityBlessing" => spellwake_engine::activated::ActivationRestriction::HasCityBlessing,
-                        "EmptyHand" => spellwake_engine::activated::ActivationRestriction::EmptyHand,
-                        "ControlsCreaturePowerFourOrGreater" => spellwake_engine::activated::ActivationRestriction::ControlsCreaturePowerFourOrGreater,
-                        "CreatedTokenThisTurn" => spellwake_engine::activated::ActivationRestriction::CreatedTokenThisTurn,
-                        "CreatureDiedThisTurn" => spellwake_engine::activated::ActivationRestriction::CreatureDiedThisTurn,
-                        "ControlsThreeLandsWithSameName" => spellwake_engine::activated::ActivationRestriction::ControlsThreeLandsWithSameName,
-                        "DuringUpkeep" => spellwake_engine::activated::ActivationRestriction::DuringUpkeep,
+                        "HasCityBlessing" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::has_city_blessing()),
+                        "EmptyHand" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::empty_hand()),
+                        "ControlsCreaturePowerFourOrGreater" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::controlled_creature_power_at_least(4)),
+                        "CreatedTokenThisTurn" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::created_token_this_turn()),
+                        "CreatureDiedThisTurn" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::morbid()),
+                        "ControlsThreeLandsWithSameName" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::ControlsSameNameCount { filter: Box::new(spellwake_engine::program::ObjectFilter::land().controlled()), minimum: 3 }),
+                        "DuringUpkeep" => spellwake_engine::activated::ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::during_step(Step::Upkeep)),
                         "OwnTurnBeforeAttackers" => spellwake_engine::activated::ActivationRestriction::OwnTurnBeforeAttackers,
                         "AnyPlayer" => spellwake_engine::activated::ActivationRestriction::AnyPlayer,
                         "DiscountLegendaryCreaturesAndPlaneswalkers" => spellwake_engine::activated::ActivationRestriction::DiscountLegendaryCreaturesAndPlaneswalkers,
                         "PowerUp" => spellwake_engine::activated::ActivationRestriction::PowerUp,
-                        "OnceEachTurn" => spellwake_engine::activated::ActivationRestriction::OnceEachTurn,
+                        "OnceEachTurn" => spellwake_engine::activated::ActivationRestriction::once_each_turn(),
                         "Exhaust" => spellwake_engine::activated::ActivationRestriction::Exhaust,
                         "Boast" => spellwake_engine::activated::ActivationRestriction::Boast,
                         _ => return Err("invalid activation restriction".to_owned()),
@@ -11574,8 +11587,10 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 combat_only: true,
             },
             _,
-            Some(TriggerCondition::UnrenownedSource),
-        ) if *source == ObjectFilter::self_object() => {
+            Some(cond),
+        ) if *source == ObjectFilter::self_object()
+            && *cond == spellwake_engine::toolbox::ConditionExpr::unrenowned_source() =>
+        {
             json!({"tag":"UnrenownedSelfDealsCombatDamageToPlayer"})
         }
         (
@@ -11775,8 +11790,11 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 combat_only: true,
             },
             _,
-            Some(TriggerCondition::NoOtherControlledCreatures),
-        ) if *source == ObjectFilter::self_object() => {
+            Some(cond),
+        ) if *source == ObjectFilter::self_object()
+            && *cond
+                == spellwake_engine::toolbox::ConditionExpr::no_other_controlled_creatures() =>
+        {
             json!({"tag":"SelfDealsCombatDamageToPlayerWithoutOtherCreatures"})
         }
         (
@@ -11786,8 +11804,11 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 combat_only: true,
             },
             _,
-            Some(TriggerCondition::DefendingPlayerHasMoreLands),
-        ) if *source == ObjectFilter::self_object() => {
+            Some(cond),
+        ) if *source == ObjectFilter::self_object()
+            && *cond
+                == spellwake_engine::toolbox::ConditionExpr::defending_player_has_more_lands() =>
+        {
             json!({"tag":"SelfDealsCombatDamageToPlayerWithMoreLands"})
         }
         (
@@ -11876,14 +11897,18 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::Upkeep, ..
             },
             _,
-            Some(TriggerCondition::PreviousTurnCasts(cond)),
+            Some(spellwake_engine::toolbox::ConditionExpr::PreviousTurnCasts(cond)),
         ) => {
             json!({"tag":"PreviousTurnUpkeep","condition":format!("{cond:?}")})
         }
-        (TriggerEvent::Enters { .. }, _, Some(TriggerCondition::Morbid)) => {
+        (TriggerEvent::Enters { .. }, _, Some(cond))
+            if *cond == spellwake_engine::toolbox::ConditionExpr::morbid() =>
+        {
             json!({"tag":"MorbidEnters"})
         }
-        (TriggerEvent::StepBegan { step, .. }, _, Some(TriggerCondition::Morbid)) => {
+        (TriggerEvent::StepBegan { step, .. }, _, Some(cond))
+            if *cond == spellwake_engine::toolbox::ConditionExpr::morbid() =>
+        {
             json!({"tag":"MorbidStep","step":format!("{step:?}")})
         }
         (
@@ -11896,7 +11921,11 @@ pub fn condition(value: &TriggerSpec) -> Value {
         ) => {
             json!({"tag":"SelfTurnsFaceUp"})
         }
-        (TriggerEvent::StepBegan { step: at, .. }, _, Some(TriggerCondition::ControlsMeldPair)) => {
+        (
+            TriggerEvent::StepBegan { step: at, .. },
+            _,
+            Some(spellwake_engine::toolbox::ConditionExpr::ControlsMeldPair),
+        ) => {
             json!({"tag":"OwnMeldPairAtStep","at":format!("{at:?}")})
         }
         (TriggerEvent::Keyword(TriggerKeywordEvent::Soulbond { entrant_only }), _, _) => {
@@ -11975,11 +12004,12 @@ pub fn condition(value: &TriggerSpec) -> Value {
         ) => {
             json!({"tag":"SelfEntersFromGraveyard"})
         }
-        (
-            TriggerEvent::Enters { .. },
-            _,
-            Some(TriggerCondition::DuringStep(Step::DeclareAttackers)),
-        ) => {
+        (TriggerEvent::Enters { .. }, _, Some(cond))
+            if *cond
+                == spellwake_engine::toolbox::ConditionExpr::during_step(
+                    Step::DeclareAttackers,
+                ) =>
+        {
             json!({"tag":"SelfEntersDuringDeclareAttackers"})
         }
         (
@@ -12015,8 +12045,9 @@ pub fn condition(value: &TriggerSpec) -> Value {
         ) if *subject == ObjectFilter::self_object() => {
             json!({"tag":"SelfAttacksCaptureDefender"})
         }
-        (TriggerEvent::Attacks { subject, .. }, _, Some(TriggerCondition::SourceSaddled))
-            if *subject == ObjectFilter::self_object() =>
+        (TriggerEvent::Attacks { subject, .. }, _, Some(cond))
+            if *subject == ObjectFilter::self_object()
+                && *cond == spellwake_engine::toolbox::ConditionExpr::source_saddled() =>
         {
             json!({"tag":"SelfAttacksWhileSaddled"})
         }
@@ -12471,8 +12502,9 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 self_cast: true, ..
             },
             _,
-            Some(TriggerCondition::HandSizeBelow(cards)),
-        ) => {
+            Some(cond),
+        ) if cond.as_hand_size_below().is_some() => {
+            let cards = cond.as_hand_size_below().unwrap();
             json!({"tag":"SelfCastBelowHandSize","cards":cards})
         }
         (
@@ -12600,8 +12632,8 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 ..
             },
             _,
-            Some(TriggerCondition::SourceHasLoyalty),
-        ) => {
+            Some(cond),
+        ) if *cond == spellwake_engine::toolbox::ConditionExpr::source_has_loyalty() => {
             let types = mask_card_types(c.any_types);
             json!({"tag":"EntersWhileSourceHasLoyalty","kind":format!("{:?}", types[0])})
         }
@@ -12769,8 +12801,8 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::Upkeep, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::ControllerHasCityBlessing),
-        ) => {
+            Some(cond),
+        ) if *cond == spellwake_engine::toolbox::ConditionExpr::has_city_blessing() => {
             json!({"tag":"UpkeepWithCityBlessing"})
         }
         (
@@ -12778,8 +12810,11 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::Upkeep, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::Monarch { opponent }),
-        ) => {
+            Some(cond),
+        ) if *cond == spellwake_engine::toolbox::ConditionExpr::monarch(false)
+            || *cond == spellwake_engine::toolbox::ConditionExpr::monarch(true) =>
+        {
+            let opponent = *cond == spellwake_engine::toolbox::ConditionExpr::monarch(true);
             json!({"tag":"MonarchUpkeep","opponent":opponent})
         }
         (
@@ -12788,8 +12823,8 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::ControlsOwnCommander),
-        ) => {
+            Some(cond),
+        ) if *cond == spellwake_engine::toolbox::ConditionExpr::controls_own_commander() => {
             json!({"tag":"CombatWhileControllingOwnCommander"})
         }
         (
@@ -12798,8 +12833,9 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::TotalControlledPowerAtLeast(minimum)),
-        ) => {
+            Some(cond),
+        ) if cond.as_total_controlled_power_at_least().is_some() => {
+            let minimum = cond.as_total_controlled_power_at_least().unwrap();
             json!({"tag":"OwnBeginningCombatTotalPowerAtLeast","minimum":minimum})
         }
         (
@@ -12807,8 +12843,9 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::End, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::ControlledCreaturePowerAtLeast(minimum)),
-        ) => {
+            Some(cond),
+        ) if cond.as_controlled_creature_power_at_least().is_some() => {
+            let minimum = cond.as_controlled_creature_power_at_least().unwrap();
             json!({"tag":"OwnEndPowerAtLeast","minimum":minimum})
         }
         (
@@ -12816,8 +12853,8 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::Upkeep, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::OpponentHasMoreLands),
-        ) => {
+            Some(cond),
+        ) if *cond == spellwake_engine::toolbox::ConditionExpr::opponent_has_more_lands() => {
             json!({"tag":"UpkeepOpponentMoreLands"})
         }
         (
@@ -12825,8 +12862,8 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::End, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::SourceDidNotAttackThisTurn),
-        ) => {
+            Some(cond),
+        ) if cond.is_source_did_not_attack_this_turn() => {
             json!({"tag":"OwnEndWithoutAttacking"})
         }
         (
@@ -12834,8 +12871,10 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::End, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::NoLoyaltyActivationThisTurn),
-        ) => {
+            Some(cond),
+        ) if *cond
+            == spellwake_engine::toolbox::ConditionExpr::no_loyalty_activation_this_turn() =>
+        {
             json!({"tag":"EndWithoutLoyaltyActivation"})
         }
         (
@@ -12843,7 +12882,7 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::End, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::OpponentLostLifeAtLeast(amount)),
+            Some(spellwake_engine::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(amount)),
         ) => {
             json!({"tag":"EndOpponentLostLife","amount":amount})
         }
@@ -12853,11 +12892,13 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 ..
             },
             _,
-            Some(TriggerCondition::SourceCounterAtLeast {
-                kind: spellwake_engine::effects::CounterKind::Quest,
-                minimum: amount,
-            }),
-        ) => {
+            Some(cond),
+        ) if matches!(
+            cond.as_source_counter_at_least(),
+            Some((spellwake_engine::effects::CounterKind::Quest, _))
+        ) =>
+        {
+            let amount = cond.as_source_counter_at_least().unwrap().1;
             json!({"tag":"OpponentGraveyardWithQuestCounters","amount":amount})
         }
         (
@@ -12865,8 +12906,8 @@ pub fn condition(value: &TriggerSpec) -> Value {
                 step: Step::Upkeep, ..
             },
             TriggerZone::Battlefield,
-            Some(TriggerCondition::ControlsGreatestArtifact),
-        ) => {
+            Some(cond),
+        ) if *cond == spellwake_engine::toolbox::ConditionExpr::controls_greatest_artifact() => {
             json!({"tag":"UpkeepGreatestArtifact"})
         }
         (
@@ -12878,11 +12919,10 @@ pub fn condition(value: &TriggerSpec) -> Value {
         ) => {
             json!({"tag":"GraveyardUpkeep"})
         }
-        (
-            TriggerEvent::StepBegan { step, .. },
-            _,
-            Some(TriggerCondition::ControlledCreatureCount(count)),
-        ) => {
+        (TriggerEvent::StepBegan { step, .. }, _, Some(cond))
+            if cond.as_controlled_creature_count().is_some() =>
+        {
+            let count = cond.as_controlled_creature_count().unwrap();
             json!({"tag":"ControllerStepWithCreatureCount","step":format!("{step:?}"),"count":count})
         }
         (
@@ -13556,7 +13596,7 @@ pub fn printed_text(value: &PrintedText) -> Value {
             value
                 .activation_restrictions
                 .iter()
-                .map(|(id, rule)| (id.0, format!("{rule:?}")))
+                .map(|(id, rule)| (id.0, format_activation_restriction(rule)))
                 .collect::<BTreeMap<_, _>>()
         );
     }
@@ -13998,6 +14038,41 @@ pub fn token_member(value: &Value) -> Result<spellwake_engine::token::TokenBatch
     usize::try_from(value)
         .map(spellwake_engine::token::TokenBatchMember::new)
         .map_err(|error| error.to_string())
+}
+
+fn format_activation_restriction(
+    rule: &spellwake_engine::activated::ActivationRestriction,
+) -> String {
+    use spellwake_engine::activated::ActivationRestriction;
+    use spellwake_engine::toolbox::ConditionExpr;
+    match rule {
+        ActivationRestriction::MaxPerTurn(1) => "OnceEachTurn".to_string(),
+        ActivationRestriction::Condition(cond) => {
+            if **cond == ConditionExpr::has_city_blessing() {
+                "HasCityBlessing".to_string()
+            } else if **cond == ConditionExpr::empty_hand() {
+                "EmptyHand".to_string()
+            } else if **cond == ConditionExpr::controlled_creature_power_at_least(4) {
+                "ControlsCreaturePowerFourOrGreater".to_string()
+            } else if **cond == ConditionExpr::created_token_this_turn() {
+                "CreatedTokenThisTurn".to_string()
+            } else if **cond == ConditionExpr::morbid() {
+                "CreatureDiedThisTurn".to_string()
+            } else if **cond
+                == (ConditionExpr::ControlsSameNameCount {
+                    filter: Box::new(spellwake_engine::program::ObjectFilter::land().controlled()),
+                    minimum: 3,
+                })
+            {
+                "ControlsThreeLandsWithSameName".to_string()
+            } else if **cond == ConditionExpr::during_step(Step::Upkeep) {
+                "DuringUpkeep".to_string()
+            } else {
+                format!("{rule:?}")
+            }
+        }
+        other => format!("{other:?}"),
+    }
 }
 
 #[cfg(test)]

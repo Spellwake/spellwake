@@ -15,10 +15,9 @@ use spellwake_engine::{
         DamageTriggerRecipient, DiesTriggerMode, EventValueKind, ExecutableBody, Instruction,
         MatchObjectRef, ModalUniqueness, ObjectClause, ObjectFilter, ObjectFilterFlags,
         PlayerRelation, PlayerTriggerAction, ResolutionCondition, SpellFilter, SpellSpecialFilter,
-        StateThresholdKind, StatusTriggerKind, TriggerCondition,
-        TriggerEvent as EngineTriggerEvent, TriggerGrouping, TriggerPlayerScope,
-        TriggerSpec as EngineTriggerSpec, TriggerZone, TriggeredAbility, TriggeredModes,
-        ValueExpr as EngineValueExpr, ValueZone,
+        StateThresholdKind, StatusTriggerKind, TriggerEvent as EngineTriggerEvent, TriggerGrouping,
+        TriggerPlayerScope, TriggerSpec as EngineTriggerSpec, TriggerZone, TriggeredAbility,
+        TriggeredModes, ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::ConditionExpr as EngineConditionExpr,
 };
@@ -639,9 +638,12 @@ fn lower_trigger_events_inner(
             ctx.attached_host_antecedent = prev_attached_host_antecedent;
 
             match res {
-                Ok(rc) if rc.is_trigger_world_evaluable() => {
-                    (Some(TriggerCondition::Eval(Box::new(rc.clone()))), Some(rc))
-                }
+                Ok(rc) if rc.is_trigger_world_evaluable() => (
+                    Some(spellwake_engine::toolbox::ConditionExpr::from_resolution(
+                        rc.clone(),
+                    )),
+                    Some(rc),
+                ),
                 Ok(rc) => (None, Some(rc)),
                 Err(_) => {
                     // Fail closed if the intervening-if cannot even lower to ConditionExpr.
@@ -655,10 +657,16 @@ fn lower_trigger_events_inner(
     // Attach any world-evaluable intervening-if condition to each emitted TriggerSpec.
     if let Some(cond) = trigger_cond {
         for s in &mut lowered_specs {
+            let had_existing = s.intervening_if.is_some();
             s.intervening_if = Some(match s.intervening_if.take() {
-                Some(existing) => TriggerCondition::And(Box::new(existing), Box::new(cond.clone())),
+                Some(existing) => {
+                    spellwake_engine::toolbox::ConditionExpr::and(existing, cond.clone())
+                }
                 None => cond.clone(),
             });
+            if !had_existing {
+                s.recheck_on_resolution = true;
+            }
         }
     }
 
@@ -1426,9 +1434,12 @@ fn merge_compatible_trigger_specs(specs: Vec<EngineTriggerSpec>) -> Vec<EngineTr
     }
     let first_zone = specs[0].zone;
     let first_if = &specs[0].intervening_if;
-    let all_compatible = specs
-        .iter()
-        .all(|s| s.zone == first_zone && &s.intervening_if == first_if);
+    let first_recheck = specs[0].recheck_on_resolution;
+    let all_compatible = specs.iter().all(|s| {
+        s.zone == first_zone
+            && &s.intervening_if == first_if
+            && s.recheck_on_resolution == first_recheck
+    });
     if !all_compatible {
         return specs;
     }
@@ -1444,6 +1455,7 @@ fn merge_compatible_trigger_specs(specs: Vec<EngineTriggerSpec>) -> Vec<EngineTr
         event: EngineTriggerEvent::AnyOf(events),
         zone: first_zone,
         intervening_if,
+        recheck_on_resolution: first_recheck,
     }]
 }
 
@@ -2198,7 +2210,8 @@ fn lower_single_trigger_event(
                 source_filter,
             });
             if *non_mana_only || extracted.ability_non_mana_only || filter_had_not_mana {
-                spec = spec.only_if(TriggerCondition::TriggeringAbilityNotMana);
+                spec = spec
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::TriggeringAbilityNotMana);
             }
             Ok((vec![spec], TriggerGrouping::EachOccurrence))
         }
@@ -2925,7 +2938,10 @@ fn apply_spell_cast_keywords(
 fn lower_spell_cast_any_of_filter(
     filter: &v2::ObjectFilter,
     ctx: &mut LowerCtx<'_>,
-) -> LowerResult<(SpellFilter, Option<TriggerCondition>)> {
+) -> LowerResult<(
+    SpellFilter,
+    Option<spellwake_engine::toolbox::ConditionExpr>,
+)> {
     let any_of_indices: Vec<usize> = filter
         .predicates
         .iter()
@@ -2943,7 +2959,7 @@ fn lower_spell_cast_any_of_filter(
     let mut base = filter.clone();
     base.predicates.remove(*idx);
     let sf = lower_spell_filter(&base, ctx)?;
-    let mut combined: Option<TriggerCondition> = None;
+    let mut combined: Option<spellwake_engine::toolbox::ConditionExpr> = None;
     for sub in subs {
         let sub_ef = lower_object_filter(sub, ctx)?;
         let rc = ResolutionCondition {
@@ -2954,10 +2970,10 @@ fn lower_spell_cast_any_of_filter(
         if !rc.is_trigger_world_evaluable() {
             return Err(LoweringError::Unsupported("v2:filter:pred:any-of-arity"));
         }
-        let arm = TriggerCondition::Eval(Box::new(rc));
+        let arm = spellwake_engine::toolbox::ConditionExpr::from_resolution(rc);
         combined = Some(match combined {
             None => arm,
-            Some(prev) => TriggerCondition::Or(Box::new(prev), Box::new(arm)),
+            Some(prev) => spellwake_engine::toolbox::ConditionExpr::or(prev, arm),
         });
     }
     Ok((sf, combined))
@@ -3210,7 +3226,9 @@ fn lower_deals_damage_trigger(
                         }
                         (
                             DamageTriggerRecipient::Creature,
-                            Some(TriggerCondition::Eval(Box::new(rc))),
+                            Some(spellwake_engine::toolbox::ConditionExpr::from_resolution(
+                                rc,
+                            )),
                         )
                     } else {
                         return Err(err);

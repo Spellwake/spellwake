@@ -299,7 +299,9 @@ pub(crate) fn lower_activated_ability(
                 combine_restrictions(restriction, EngineActivationRestriction::Sorcery);
             let full_res = combine_restrictions(
                 Some(with_sorcery),
-                EngineActivationRestriction::ClassLevelExact(*lvl - 1),
+                EngineActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::source_class_level_exact(*lvl - 1),
+                ),
             );
             program.activation_restrictions.insert(id, full_res);
             program.activated.push(ActivatedAbility {
@@ -1408,17 +1410,21 @@ pub(crate) fn lower_activation_restrictions(
             v2::ActivationRestriction::DuringYourTurn => {
                 EngineActivationRestriction::DuringYourTurn
             }
-            v2::ActivationRestriction::DuringYourUpkeep => {
-                EngineActivationRestriction::DuringOwnStep(Step::Upkeep)
-            }
-            v2::ActivationRestriction::DuringCombat => EngineActivationRestriction::DuringCombat,
-            v2::ActivationRestriction::DuringEndOfCombat => {
-                EngineActivationRestriction::DuringStep(Step::EndCombat)
-            }
+            v2::ActivationRestriction::DuringYourUpkeep => EngineActivationRestriction::condition(
+                spellwake_engine::toolbox::ConditionExpr::during_own_step(Step::Upkeep),
+            ),
+            v2::ActivationRestriction::DuringCombat => EngineActivationRestriction::condition(
+                spellwake_engine::toolbox::ConditionExpr::during_combat(),
+            ),
+            v2::ActivationRestriction::DuringEndOfCombat => EngineActivationRestriction::condition(
+                spellwake_engine::toolbox::ConditionExpr::during_step(Step::EndCombat),
+            ),
             v2::ActivationRestriction::BeforeAttackers => {
                 EngineActivationRestriction::OwnTurnBeforeAttackers
             }
-            v2::ActivationRestriction::OnceEachTurn => EngineActivationRestriction::OnceEachTurn,
+            v2::ActivationRestriction::OnceEachTurn => {
+                EngineActivationRestriction::once_each_turn()
+            }
             v2::ActivationRestriction::MaxTimesPerTurn(n) => {
                 if *n == 0 {
                     return Err(LoweringError::Unsupported("v2:restriction:max-times-zero"));
@@ -1427,15 +1433,15 @@ pub(crate) fn lower_activation_restrictions(
             }
             v2::ActivationRestriction::Once => EngineActivationRestriction::Exhaust,
             v2::ActivationRestriction::DuringCombatStep(step) => match step {
-                v2::CombatStepKind::DeclareAttackers => {
-                    EngineActivationRestriction::DuringStep(Step::DeclareAttackers)
-                }
-                v2::CombatStepKind::DeclareBlockers => {
-                    EngineActivationRestriction::DuringStep(Step::DeclareBlockers)
-                }
-                v2::CombatStepKind::CombatDamage => {
-                    EngineActivationRestriction::DuringStep(Step::CombatDamage)
-                }
+                v2::CombatStepKind::DeclareAttackers => EngineActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::during_step(Step::DeclareAttackers),
+                ),
+                v2::CombatStepKind::DeclareBlockers => EngineActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::during_step(Step::DeclareBlockers),
+                ),
+                v2::CombatStepKind::CombatDamage => EngineActivationRestriction::condition(
+                    spellwake_engine::toolbox::ConditionExpr::during_step(Step::CombatDamage),
+                ),
             },
             v2::ActivationRestriction::AllowedPlayer(p) => match p {
                 v2::PlayerRef::AnyPlayer | v2::PlayerRef::EachPlayer => {
@@ -3617,16 +3623,22 @@ fn lower_condition_restriction(
             subject,
             state: v2::ObjectStateKind::Tapped,
         } if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) => {
-            Ok(EngineActivationRestriction::SourceIsTapped)
+            Ok(EngineActivationRestriction::condition(
+                spellwake_engine::toolbox::ConditionExpr::source_is_tapped(),
+            ))
         }
         v2::ConditionExpr::SubjectState {
             subject,
             state: v2::ObjectStateKind::Untapped,
         } if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) => {
-            Ok(EngineActivationRestriction::SourceIsUntapped)
+            Ok(EngineActivationRestriction::condition(
+                spellwake_engine::toolbox::ConditionExpr::source_is_untapped(),
+            ))
         }
         v2::ConditionExpr::Flag(v2::ConditionFlag::HasCitysBlessing) => {
-            Ok(EngineActivationRestriction::HasCityBlessing)
+            Ok(EngineActivationRestriction::condition(
+                spellwake_engine::toolbox::ConditionExpr::has_city_blessing(),
+            ))
         }
         v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn) => {
             Ok(EngineActivationRestriction::DuringYourTurn)
@@ -3637,7 +3649,9 @@ fn lower_condition_restriction(
                 v2::ConditionExpr::Flag(v2::ConditionFlag::IsYourTurn)
             ) =>
         {
-            Ok(EngineActivationRestriction::DuringOpponentsTurn)
+            Ok(EngineActivationRestriction::condition(
+                spellwake_engine::toolbox::ConditionExpr::opponents_turn(),
+            ))
         }
         v2::ConditionExpr::Controls {
             player: v2::PlayerRef::You,
@@ -3645,20 +3659,23 @@ fn lower_condition_restriction(
             min_count,
         } if *min_count > 0 && *min_count <= u16::from(u8::MAX) => {
             let obj_filter = lower_object_filter(filter, ctx)?;
-            Ok(EngineActivationRestriction::ControlsMatching {
-                filter: obj_filter,
-                minimum: *min_count as u8,
-            })
+            Ok(EngineActivationRestriction::condition(
+                spellwake_engine::toolbox::ConditionExpr::controls_matching(obj_filter, *min_count),
+            ))
         }
         v2::ConditionExpr::SubjectMatches { subject, filter }
             if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) =>
         {
             let obj_filter = lower_object_filter(filter, ctx)?;
-            Ok(EngineActivationRestriction::SourceMatches(obj_filter))
+            Ok(EngineActivationRestriction::condition(
+                spellwake_engine::toolbox::ConditionExpr::source_matches(obj_filter),
+            ))
         }
         other => {
             let res_cond = lower_resolution_condition(other, ctx)?;
-            Ok(EngineActivationRestriction::Condition(Box::new(res_cond)))
+            Ok(EngineActivationRestriction::condition(
+                spellwake_engine::toolbox::ConditionExpr::from_resolution(res_cond),
+            ))
         }
     }
 }

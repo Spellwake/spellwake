@@ -13,113 +13,56 @@ use crate::{
 pub struct ActivatedAbilityId(pub u64);
 
 /// Printed restriction on activating this particular ability (CR 602.5).
-#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActivationRestriction {
-    DuringUpkeep,
-    /// Each player can activate this battlefield ability and pays its mana cost.
+    /// Any player can activate this battlefield ability and pays its mana cost.
     AnyPlayer,
     /// Only opponents of this permanent's controller may activate this battlefield ability.
     OnlyOpponents,
-    CreatedTokenThisTurn,
-    HasCityBlessing,
-    EmptyHand,
-    /// A creature died earlier during the current turn.
-    CreatureDiedThisTurn,
-    ControlsCreaturePowerFourOrGreater,
-    /// Require a minimum number of controlled permanents with this subtype.
-    ControlsSubtypeCount {
-        kind: spellwake_contracts::creature_types::CreatureTypeId,
-        minimum: std::num::NonZeroU8,
-    },
-    ControlsThreeLandsWithSameName,
+    /// Activate only as a sorcery.
     Sorcery,
     /// Activate on your turn before the declare attackers step begins.
     OwnTurnBeforeAttackers,
+    /// Activate only during your turn.
+    DuringYourTurn,
+    /// Activate at most `n` times each turn (CR 602.5b). `MaxPerTurn(1)` is once each turn.
+    MaxPerTurn(u8),
+    /// CR 702.180 Exhaust: activate each exhaust ability only once per permanent instance.
+    Exhaust,
     /// CR 702.193. Activate once; reduce the mana cost if this permanent entered this turn.
     PowerUp,
     /// Reduce the generic payment once per controlled legendary creature or planeswalker.
     DiscountLegendaryCreaturesAndPlaneswalkers,
-    Exhaust,
-    /// The same ability of this object may be activated once each turn.
-    OnceEachTurn,
-    /// Activate only during your turn.
-    DuringYourTurn,
-    /// Activate only during an opponent's turn.
-    DuringOpponentsTurn,
-    /// Activate only during combat.
-    DuringCombat,
-    /// Activate only during a specific turn step.
-    DuringStep(crate::turn::Step),
-    /// Activate only during a specific step of your turn.
-    DuringOwnStep(crate::turn::Step),
-    /// Activate only during a specific step of an opponent's turn.
-    DuringOpponentsStep(crate::turn::Step),
-    /// Activate at most `n` times each turn (CR 602.5b).
-    MaxPerTurn(u8),
-    /// Activate only as a sorcery and only once each turn.
-    SorceryOnceEachTurn,
-    /// Activate only during your turn and only once each turn.
-    DuringYourTurnOnceEachTurn,
-    /// Activate only if seven or more cards are in your graveyard (Threshold).
-    Threshold,
-    /// Activate only if four or more card types are among cards in your graveyard (Delirium).
-    Delirium,
-    /// Activate only if you control three or more artifacts (Metalcraft).
-    Metalcraft,
-    /// Activate only if this permanent is tapped.
-    SourceIsTapped,
-    /// Activate only if this permanent is untapped.
-    SourceIsUntapped,
-    /// Activate only while this Class permanent is at exactly this level (CR 716.2a).
-    ClassLevelExact(u8),
-    /// Activate only while this Class permanent is at least this level (CR 716.2b).
-    MinClassLevel(u8),
-    /// Activate only while this Case permanent is solved (CR 719.3b).
-    SourceIsSolved,
-    /// Activate only while this Room permanent's specified door is unlocked (CR 709.5e).
-    RoomDoorUnlocked(crate::program::SplitHalf),
-    /// Activate only while this Room permanent's specified door is locked (CR 709.5e).
-    RoomDoorLocked(crate::program::SplitHalf),
-    /// Activate only if your life total is at least this amount.
-    ControllerLifeAtLeast(u16),
-    /// Activate only if your life total is at most this amount.
-    ControllerLifeAtMost(u16),
-    /// Activate only if you control at least `minimum` permanents of `kind`.
-    ControlsCardType {
-        kind: crate::program::CardType,
-        minimum: u8,
-    },
-    /// Activate only if you control at least `minimum` permanents matching `filter`.
-    ControlsMatching {
-        filter: crate::program::ObjectFilter,
-        minimum: u8,
-    },
-    /// Activate only if the ability source itself matches `filter` (e.g., Vehicle is a creature).
-    SourceMatches(crate::program::ObjectFilter),
-    /// Activate only if an arbitrary resolution condition evaluates true at activation time.
-    Condition(Box<crate::program::ResolutionCondition>),
-    /// Activate only if announced X is strictly greater than zero.
-    XNonZero,
-    /// Activate only while this permanent's entry option index equals the given value (Siege modes).
-    SourceEntryOption(u8),
     /// Spend only mana of this type to activate this ability (e.g. Crypt Rats).
     OnlySpendManaType(crate::mana::ManaType),
+    /// Activate only if announced X is strictly greater than zero.
+    XNonZero,
     /// CR 702.142 Boast: activate only if this creature attacked this turn and only once each turn.
     Boast,
+    /// Activate only if a composable [`crate::toolbox::ConditionExpr`] evaluates true at activation time.
+    Condition(Box<crate::toolbox::ConditionExpr>),
     /// Activate only if every sub-restriction is satisfied.
     All(Vec<ActivationRestriction>),
 }
 
 impl ActivationRestriction {
+    /// Construct a once-each-turn restriction (`MaxPerTurn(1)`).
+    #[must_use]
+    pub const fn once_each_turn() -> Self {
+        Self::MaxPerTurn(1)
+    }
+
+    /// Construct a condition-gated activation restriction.
+    #[must_use]
+    pub fn condition(cond: crate::toolbox::ConditionExpr) -> Self {
+        Self::Condition(Box::new(cond))
+    }
+
     /// Tightest per-turn activation cap imposed by this restriction, if any.
     #[must_use]
     pub fn max_per_turn(&self) -> Option<u8> {
         match self {
-            Self::OnceEachTurn
-            | Self::SorceryOnceEachTurn
-            | Self::DuringYourTurnOnceEachTurn
-            | Self::Boast => Some(1),
+            Self::Boast => Some(1),
             Self::MaxPerTurn(limit) => Some(*limit),
             Self::All(items) => items.iter().filter_map(Self::max_per_turn).min(),
             _ => None,
@@ -136,10 +79,7 @@ impl ActivationRestriction {
     #[must_use]
     pub fn has_once_each_turn(&self) -> bool {
         match self {
-            Self::OnceEachTurn
-            | Self::SorceryOnceEachTurn
-            | Self::DuringYourTurnOnceEachTurn
-            | Self::Boast => true,
+            Self::MaxPerTurn(1) | Self::Boast => true,
             Self::All(items) => items.iter().any(Self::has_once_each_turn),
             _ => false,
         }
@@ -212,16 +152,7 @@ impl ActivationRestriction {
     ) -> Result<(), crate::program::DefinitionError> {
         match self {
             Self::MaxPerTurn(0) => Err(crate::program::DefinitionError::InvalidInstruction),
-            Self::ControlsSubtypeCount { kind, .. } => {
-                if vocabulary.label(*kind).is_none() {
-                    return Err(crate::program::DefinitionError::ForeignCreatureType);
-                }
-                Ok(())
-            }
-            Self::ControlsMatching { filter, .. } | Self::SourceMatches(filter) => {
-                filter.validate_vocabulary(vocabulary)
-            }
-            Self::Condition(cond) => cond.validate(
+            Self::Condition(cond) => cond.validate_in_context(
                 crate::program::BodyContext::Activated {
                     named_counter_cost: false,
                 },

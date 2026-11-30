@@ -4,7 +4,7 @@ use crate::program::{
     AttackTriggerMode, BlockTriggerKind, CastEntryKind, CounterTriggerKind, DamageTriggerRecipient,
     DiesTriggerMode, ObjectFilterFlags, PlayerTriggerAction, SpellCastZoneFilter,
     SpellSpecialFilter, SpellTargetShape, StateThresholdKind, StatusTriggerKind, SubtypeFilter,
-    TriggerCondition, TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
+    TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
 };
 
 pub(super) fn player_matches(
@@ -58,477 +58,27 @@ fn player_scope_matches(
     }
 }
 
-// Kept for future trigger-body inspection hooks in recursive matcher.
-#[allow(clippy::only_used_in_recursion)]
+fn trigger_condition_needs_event_context(cond: &crate::toolbox::ConditionExpr) -> bool {
+    !cond.is_world_evaluable()
+}
+
 fn check_intervening_if(
-    condition: Option<&TriggerCondition>,
+    condition: Option<&crate::toolbox::ConditionExpr>,
     ability: &TriggeredAbility,
     source: &SupportedAppearance,
     controller: SeatId,
     occurrence_value: &RulesOccurrence,
     after: &RulesView<'_>,
 ) -> bool {
-    let Some(cond) = condition else {
-        return true;
-    };
-    match cond {
-        TriggerCondition::Morbid => after.morbid,
-        TriggerCondition::DuringStep(step) => after.step == Some(*step),
-        TriggerCondition::SourceHasLoyalty => after
-            .characteristics
-            .loyalty
-            .get(&source.object.id())
-            .is_some_and(RulesInteger::is_positive),
-        TriggerCondition::SourceCounterAtLeast { kind, minimum } => {
-            after
-                .characteristics
-                .permanent_counter_count(source.object.id(), *kind)
-                >= i64::from(*minimum).into()
-        }
-        TriggerCondition::NoOtherControlledCreatures => !after
-            .evaluated
-            .has_other_controlled_creatures(controller, source.object.id()),
-        TriggerCondition::DefendingPlayerHasMoreLands => true,
-        TriggerCondition::UnrenownedSource => !source.renowned,
-        TriggerCondition::SourceSaddled => source.saddled,
-        TriggerCondition::SourceDidNotAttackThisTurn => true,
-        TriggerCondition::ControllerHasCityBlessing => {
-            after.characteristics.city_blessing.contains(&controller)
-        }
-        TriggerCondition::Monarch { opponent } => after.characteristics.monarch.is_some_and(|m| {
-            if *opponent {
-                m != controller
-            } else {
-                m == controller
-            }
-        }),
-        TriggerCondition::ControlsOwnCommander => after.controls_own_commander(controller),
-        TriggerCondition::OpponentHasMoreLands => after.opponent_has_more_lands(controller),
-        TriggerCondition::ControlsGreatestArtifact => after.controls_greatest_artifact(controller),
-        TriggerCondition::NoLoyaltyActivationThisTurn => !after
-            .characteristics
-            .loyalty_activators
-            .contains(&controller),
-        TriggerCondition::OpponentLostLifeAtLeast(min) => {
-            after.opponent_lost_life(controller, *min)
-        }
-        TriggerCondition::PreviousTurnCasts(expected) => {
-            after.previous_turn_casts == Some(*expected)
-        }
-        TriggerCondition::ControlledCreatureCount(count) => {
-            after.evaluated.controlled_creature_count(controller) == usize::from(*count)
-        }
-        TriggerCondition::ControlledCreaturePowerAtLeast(min) => {
-            after.evaluated.objects.values().any(|o| {
-                o.zone == ObjectZone::Battlefield
-                    && o.controller == Some(controller)
-                    && o.is_creature()
-                    && o.power_toughness
-                        .as_ref()
-                        .is_some_and(|pt| pt.derived.power >= i64::from(*min).into())
-            })
-        }
-        TriggerCondition::TotalControlledPowerAtLeast(min) => {
-            after.evaluated.total_creature_power(controller) >= i64::from(*min).into()
-        }
-        TriggerCondition::HandSizeBelow(limit) => {
-            after
-                .cards
-                .iter()
-                .filter(|o| o.zone() == ObjectZone::Hand(controller))
-                .count()
-                < usize::from(*limit)
-        }
-        TriggerCondition::ControlsMeldPair => false,
-        TriggerCondition::ControllersTurn => after.window.active_player() == controller,
-        TriggerCondition::OpponentsTurn => after.window.active_player() != controller,
-        TriggerCondition::Delirium => {
-            let mut types = BTreeSet::new();
-            for card in after
-                .evaluated
-                .objects
-                .values()
-                .filter(|c| c.zone == ObjectZone::Graveyard(controller))
-            {
-                types.extend(card.current_types.iter().copied());
-            }
-            types.len() >= 4
-        }
-        TriggerCondition::Metalcraft => {
-            after
-                .evaluated
-                .objects
-                .values()
-                .filter(|o| {
-                    o.zone == ObjectZone::Battlefield
-                        && o.controller == Some(controller)
-                        && o.has_type(CardType::Artifact)
-                })
-                .count()
-                >= 3
-        }
-        TriggerCondition::Threshold => {
-            after
-                .cards
-                .iter()
-                .filter(|o| o.zone() == ObjectZone::Graveyard(controller))
-                .count()
-                >= 7
-        }
-        TriggerCondition::HandSizeAtMost(limit) => {
-            after
-                .cards
-                .iter()
-                .filter(|o| o.zone() == ObjectZone::Hand(controller))
-                .count()
-                <= usize::from(*limit)
-        }
-        TriggerCondition::HandSizeAtLeast(limit) => {
-            after
-                .cards
-                .iter()
-                .filter(|o| o.zone() == ObjectZone::Hand(controller))
-                .count()
-                >= usize::from(*limit)
-        }
-        TriggerCondition::ControllerLifeAtLeast(limit) => after
-            .life
-            .get(controller)
-            .is_some_and(|life| *life >= i64::from(*limit).into()),
-        TriggerCondition::ControllerLifeAtMost(limit) => after
-            .life
-            .get(controller)
-            .is_some_and(|life| *life <= i64::from(*limit).into()),
-        TriggerCondition::ControlsCardType { kind, minimum } => {
-            after
-                .evaluated
-                .objects
-                .values()
-                .filter(|o| {
-                    o.zone == ObjectZone::Battlefield
-                        && o.controller == Some(controller)
-                        && o.has_type(*kind)
-                })
-                .count()
-                >= usize::from(*minimum)
-        }
-        TriggerCondition::ControlsSubtype { kind, minimum } => {
-            after
-                .evaluated
-                .objects
-                .values()
-                .filter(|o| {
-                    o.zone == ObjectZone::Battlefield
-                        && o.controller == Some(controller)
-                        && o.current_creature_subtypes.contains(kind)
-                })
-                .count()
-                >= usize::from(*minimum)
-        }
-        TriggerCondition::GraveyardCardTypeCount { kind, minimum } => {
-            after
-                .evaluated
-                .objects
-                .values()
-                .filter(|o| {
-                    o.zone == ObjectZone::Graveyard(controller)
-                        && kind.is_none_or(|t| o.has_type(t))
-                })
-                .count()
-                >= usize::from(*minimum)
-        }
-        TriggerCondition::SourceIsTapped => source.object.tapped() == Some(true),
-        TriggerCondition::SourceIsUntapped => source.object.tapped() == Some(false),
-        TriggerCondition::SourceIsAttacking => after
-            .combat
-            .is_some_and(|c| c.attacker(source.object.id()).is_some()),
-        TriggerCondition::SourceClassLevelAtLeast(min) => {
-            after
-                .characteristics
-                .class_levels
-                .get(&source.object.id())
-                .copied()
-                .unwrap_or(1)
-                >= *min
-        }
-        TriggerCondition::SourceIsSolved => after
-            .characteristics
-            .solved_cases
-            .contains(&source.object.id()),
-        TriggerCondition::RoomDoorUnlocked(half) => after
-            .characteristics
-            .unlocked_doors
-            .get(&source.object.id())
-            .is_some_and(|doors| doors.is_unlocked(*half)),
-        TriggerCondition::SourceIsUnsolved => !after
-            .characteristics
-            .solved_cases
-            .contains(&source.object.id()),
-        TriggerCondition::SourceIsPrepared => {
-            after.characteristics.prepared.contains(&source.object.id())
-        }
-        TriggerCondition::SourceEntryOption(expected) => {
-            after
-                .characteristics
-                .entry_option_choices
-                .get(&source.object.id())
-                == Some(expected)
-        }
-        TriggerCondition::ControllerGainedLifeThisTurn => after
-            .characteristics
-            .life_gained_this_turn
-            .get(&controller)
-            .is_some_and(RulesInteger::is_positive),
-        TriggerCondition::ControllerLostLifeThisTurn => after
-            .characteristics
-            .life_lost_this_turn
-            .get(&controller)
-            .is_some_and(RulesInteger::is_positive),
-        TriggerCondition::ControllerAttackedThisTurn => after
-            .characteristics
-            .attacked_this_turn_players
-            .contains(&controller),
-        TriggerCondition::ControllerCastSpellsThisTurn(min) => {
-            after
-                .characteristics
-                .spells_cast_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= *min
-        }
-        TriggerCondition::ControllerDiscardedThisTurn => {
-            after
-                .characteristics
-                .cards_discarded_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= 1
-        }
-        TriggerCondition::ControllerSacrificedThisTurn => {
-            after
-                .characteristics
-                .permanents_sacrificed_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= 1
-        }
-        TriggerCondition::PermanentLeftBattlefieldThisTurn => {
-            after
-                .characteristics
-                .permanents_left_battlefield_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= 1
-        }
-        TriggerCondition::CreatureEnteredUnderControlThisTurn => {
-            after
-                .characteristics
-                .creatures_entered_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= 1
-        }
-        TriggerCondition::DescendedThisTurn => after
-            .characteristics
-            .descended_this_turn
-            .contains(&controller),
-        TriggerCondition::CommittedCrimeThisTurn => after
-            .characteristics
-            .committed_crime_this_turn
-            .contains(&controller),
-        TriggerCondition::ControllerDrewCardsThisTurn(min) => {
-            after
-                .characteristics
-                .cards_drawn_this_turn_counts
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= *min
-        }
-        TriggerCondition::OpponentHasMoreLife => {
-            let Some(own) = after.life.get(controller) else {
-                return false;
-            };
-            after
-                .window
-                .participants()
-                .iter()
-                .any(|&p| p != controller && after.life.get(p).is_some_and(|l| l > own))
-        }
-        TriggerCondition::OpponentControlsMoreCreatures => {
-            let count_creatures = |seat: SeatId| {
-                after
-                    .evaluated
-                    .objects
-                    .values()
-                    .filter(|o| {
-                        o.zone == ObjectZone::Battlefield
-                            && o.controller == Some(seat)
-                            && o.is_creature()
-                    })
-                    .count()
-            };
-            let own = count_creatures(controller);
-            after
-                .window
-                .participants()
-                .iter()
-                .any(|&p| p != controller && count_creatures(p) > own)
-        }
-        TriggerCondition::OpponentHasMoreCardsInHand => {
-            let count_hand = |seat: SeatId| {
-                after
-                    .cards
-                    .iter()
-                    .filter(|o| o.zone() == ObjectZone::Hand(seat))
-                    .count()
-            };
-            let own = count_hand(controller);
-            after
-                .window
-                .participants()
-                .iter()
-                .any(|&p| p != controller && count_hand(p) > own)
-        }
-        TriggerCondition::ControlsMatching { filter, minimum } => {
-            after
-                .evaluated
-                .objects
-                .values()
-                .filter(|o| {
-                    o.zone == ObjectZone::Battlefield
-                        && o.controller == Some(controller)
-                        && matches_evaluated_permanent(*filter, source, controller, o, after)
-                })
-                .count()
-                >= usize::from(*minimum)
-        }
-        TriggerCondition::OpponentControlsMatching { filter, minimum } => {
-            after
-                .evaluated
-                .objects
-                .values()
-                .filter(|o| {
-                    o.zone == ObjectZone::Battlefield
-                        && o.controller.is_some_and(|seat| seat != controller)
-                        && matches_evaluated_permanent(*filter, source, controller, o, after)
-                })
-                .count()
-                >= usize::from(*minimum)
-        }
-        TriggerCondition::SourceMatches(filter) => after
-            .evaluated
-            .get(source.object.id())
-            .is_some_and(|o| matches_evaluated_permanent(**filter, source, controller, o, after)),
-        TriggerCondition::GraveyardMatching { filter, minimum } => {
-            let excluded = BTreeSet::new();
-            after
-                .evaluated
-                .objects
-                .values()
-                .filter(|o| {
-                    o.zone == ObjectZone::Graveyard(controller)
-                        && filter.matches_static_characteristics(o, &excluded, || {
-                            Some(o.defined.mana_value.clone())
-                        })
-                })
-                .count()
-                >= usize::from(*minimum)
-        }
-        TriggerCondition::TriggeringAbilityNotMana => !matches!(
-            occurrence_value,
-            RulesOccurrence::ManaAbility { .. }
-                | RulesOccurrence::ManaProduced { .. }
-                | RulesOccurrence::ArtifactTappedForMana { .. }
-                | RulesOccurrence::PermanentTappedForMana { .. }
-        ),
-        TriggerCondition::SourceNotOwnedByController => source.object.owner() != controller,
-        TriggerCondition::Eval(cond) => {
-            let ctx = crate::characteristics::WorldEvalCtx {
-                active_player: after.window.active_player(),
-                step: after.step,
-                participants: after.window.participants(),
-                life: Some(after.life),
-                combat: after.combat,
-                cards: after.cards,
-                programs: after.programs,
-                state: after.characteristics,
-                objects: &after.evaluated.objects,
-                source: source.object.id(),
-                controller,
-                name_rules: after.name_rules,
-                trigger_subject: None,
-                related_player: None,
-                defending_player: after.combat.and_then(|c| {
-                    c.attacker(source.object.id())
-                        .or_else(|| match source.attached_to {
-                            Some(crate::targets::TargetRef::Object(host)) => c.attacker(host),
-                            _ => None,
-                        })
-                        .map(crate::combat::AttackingCreature::defender)
-                }),
-            };
-            crate::characteristics::eval_world_condition(&ctx, cond)
-        }
-        TriggerCondition::Not(inner) => !check_intervening_if(
-            Some(inner),
-            ability,
-            source,
-            controller,
-            occurrence_value,
-            after,
-        ),
-        TriggerCondition::And(a, b) => {
-            check_intervening_if(
-                Some(a),
-                ability,
-                source,
-                controller,
-                occurrence_value,
-                after,
-            ) && check_intervening_if(
-                Some(b),
-                ability,
-                source,
-                controller,
-                occurrence_value,
-                after,
-            )
-        }
-        TriggerCondition::Or(a, b) => {
-            check_intervening_if(
-                Some(a),
-                ability,
-                source,
-                controller,
-                occurrence_value,
-                after,
-            ) || check_intervening_if(
-                Some(b),
-                ability,
-                source,
-                controller,
-                occurrence_value,
-                after,
-            )
-        }
-    }
-}
-
-fn trigger_condition_needs_event_context(cond: &TriggerCondition) -> bool {
-    match cond {
-        TriggerCondition::Eval(rc) => !rc.is_world_evaluable(),
-        TriggerCondition::Not(inner) => trigger_condition_needs_event_context(inner),
-        TriggerCondition::And(a, b) | TriggerCondition::Or(a, b) => {
-            trigger_condition_needs_event_context(a) || trigger_condition_needs_event_context(b)
-        }
-        _ => false,
-    }
+    check_intervening_if_with_ctx(
+        condition,
+        ability,
+        source,
+        controller,
+        occurrence_value,
+        after,
+        (None, None, None),
+    )
 }
 
 fn member_event_context(
@@ -579,8 +129,8 @@ fn member_event_context(
 }
 
 fn check_intervening_if_with_ctx(
-    condition: Option<&TriggerCondition>,
-    ability: &TriggeredAbility,
+    condition: Option<&crate::toolbox::ConditionExpr>,
+    _ability: &TriggeredAbility,
     source: &SupportedAppearance,
     controller: SeatId,
     occurrence_value: &RulesOccurrence,
@@ -590,93 +140,44 @@ fn check_intervening_if_with_ctx(
     let Some(cond) = condition else {
         return true;
     };
-    match cond {
-        TriggerCondition::Eval(rc) => {
-            let (trigger_subject, related_player, defending_player) = event_ctx;
-            let ctx = crate::characteristics::WorldEvalCtx {
-                active_player: after.window.active_player(),
-                step: after.step,
-                participants: after.window.participants(),
-                life: Some(after.life),
-                combat: after.combat,
-                cards: after.cards,
-                programs: after.programs,
-                state: after.characteristics,
-                objects: &after.evaluated.objects,
-                source: source.object.id(),
-                controller,
-                name_rules: after.name_rules,
-                trigger_subject,
-                related_player,
-                defending_player: defending_player.or_else(|| {
-                    after.combat.and_then(|c| {
-                        c.attacker(source.object.id())
-                            .or_else(|| match source.attached_to {
-                                Some(crate::targets::TargetRef::Object(host)) => c.attacker(host),
-                                _ => None,
-                            })
-                            .map(crate::combat::AttackingCreature::defender)
+    let (trigger_subject, related_player, defending_player) = event_ctx;
+    let ctx = crate::characteristics::WorldEvalCtx {
+        active_player: after.window.active_player(),
+        step: after.step,
+        participants: after.window.participants(),
+        life: Some(after.life),
+        combat: after.combat,
+        cards: after.cards,
+        programs: after.programs,
+        state: after.characteristics,
+        objects: &after.evaluated.objects,
+        source: source.object.id(),
+        controller,
+        name_rules: after.name_rules,
+        trigger_subject,
+        related_player,
+        defending_player: defending_player.or_else(|| {
+            after.combat.and_then(|c| {
+                c.attacker(source.object.id())
+                    .or_else(|| match source.attached_to {
+                        Some(crate::targets::TargetRef::Object(host)) => c.attacker(host),
+                        _ => None,
                     })
-                }),
-            };
-            crate::characteristics::eval_world_condition(&ctx, rc)
-        }
-        TriggerCondition::Not(inner) => !check_intervening_if_with_ctx(
-            Some(inner),
-            ability,
-            source,
-            controller,
+                    .map(crate::combat::AttackingCreature::defender)
+            })
+        }),
+    };
+    let overlay = crate::characteristics::TriggerEvalOverlay {
+        previous_turn_casts: after.previous_turn_casts,
+        triggering_ability_is_mana: Some(matches!(
             occurrence_value,
-            after,
-            event_ctx,
-        ),
-        TriggerCondition::And(a, b) => {
-            check_intervening_if_with_ctx(
-                Some(a),
-                ability,
-                source,
-                controller,
-                occurrence_value,
-                after,
-                event_ctx,
-            ) && check_intervening_if_with_ctx(
-                Some(b),
-                ability,
-                source,
-                controller,
-                occurrence_value,
-                after,
-                event_ctx,
-            )
-        }
-        TriggerCondition::Or(a, b) => {
-            check_intervening_if_with_ctx(
-                Some(a),
-                ability,
-                source,
-                controller,
-                occurrence_value,
-                after,
-                event_ctx,
-            ) || check_intervening_if_with_ctx(
-                Some(b),
-                ability,
-                source,
-                controller,
-                occurrence_value,
-                after,
-                event_ctx,
-            )
-        }
-        _ => check_intervening_if(
-            Some(cond),
-            ability,
-            source,
-            controller,
-            occurrence_value,
-            after,
-        ),
-    }
+            RulesOccurrence::ManaAbility { .. }
+                | RulesOccurrence::ManaProduced { .. }
+                | RulesOccurrence::ArtifactTappedForMana { .. }
+                | RulesOccurrence::PermanentTappedForMana { .. }
+        )),
+    };
+    crate::characteristics::eval_world_condition_expr_with_overlay(&ctx, cond, overlay)
 }
 
 fn matches_evaluated_permanent(
@@ -1205,7 +706,7 @@ impl AppearanceFilterExt for ObjectFilter {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn match_trigger_event(
     event: &TriggerEvent,
-    intervening_if: Option<&TriggerCondition>,
+    intervening_if: Option<&crate::toolbox::ConditionExpr>,
     ability: &TriggeredAbility,
     source: &SupportedAppearance,
     controller: SeatId,
@@ -3396,10 +2897,7 @@ pub(super) fn match_trigger_event(
                     }
                 }
                 DamageTriggerRecipient::AnyPlayer => {
-                    if let DamageRecipient::Player(player) = damage.target
-                        && (intervening_if != Some(&TriggerCondition::DefendingPlayerHasMoreLands)
-                            || after.land_count(player) > after.land_count(controller))
-                    {
+                    if let DamageRecipient::Player(player) = damage.target {
                         let related = if is_subtype_filtered {
                             TriggerRelated::SubtypeCombatDamage {
                                 creature: dealer,

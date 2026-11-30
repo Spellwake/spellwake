@@ -478,8 +478,11 @@ pub(crate) fn parse_type_line(
         }
         if is_creature_family
             && i + 1 < sub_tokens.len()
-            && let Some(ct) =
-                vocab.resolve_label(&format!("{} {}", sub_tokens[i], sub_tokens[i + 1]))
+            && let Some(ct) = vocab.resolve_label_normalized_apostrophe(&format!(
+                "{} {}",
+                sub_tokens[i],
+                sub_tokens[i + 1]
+            ))
         {
             parsed.creature_subtypes.insert(ct);
             i += 2;
@@ -510,7 +513,7 @@ pub(crate) fn parse_type_line(
             i += 1;
             continue;
         }
-        if is_creature_family && let Some(ct) = vocab.resolve_label(tok) {
+        if is_creature_family && let Some(ct) = vocab.resolve_label_normalized_apostrophe(tok) {
             parsed.creature_subtypes.insert(ct);
             i += 1;
             continue;

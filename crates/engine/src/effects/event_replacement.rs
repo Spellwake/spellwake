@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     characteristics::{
         EvaluatedCharacteristics, ReplaceableEvent, StaticAbilityId, StaticContinuousAbility,
-        StaticReplacementAction, StaticSourceCondition, WorldEvalCtx, eval_world_condition,
+        StaticReplacementAction, WorldEvalCtx,
     },
     life::LifeAdjustment,
     occurrence::{EventCause, RulesOccurrence, StatusReason, ZoneReason},
@@ -91,6 +91,15 @@ fn is_supported_inline_condition(cond: &crate::toolbox::ConditionExpr) -> bool {
         crate::toolbox::ConditionExpr::And(cs) | crate::toolbox::ConditionExpr::Or(cs) => {
             cs.iter().all(is_supported_inline_condition)
         }
+        crate::toolbox::ConditionExpr::RoomDoorUnlocked(_)
+        | crate::toolbox::ConditionExpr::ClassLevel { .. }
+        | crate::toolbox::ConditionExpr::SelectorCount { .. }
+        | crate::toolbox::ConditionExpr::AttachedHostMatches(_)
+        | crate::toolbox::ConditionExpr::PreviousTurnCasts(_)
+        | crate::toolbox::ConditionExpr::TriggeringAbilityNotMana
+        | crate::toolbox::ConditionExpr::ControlsMeldPair
+        | crate::toolbox::ConditionExpr::ControlsSameNameCount { .. }
+        | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_) => true,
         crate::toolbox::ConditionExpr::HasTag { .. } => false,
     }
 }
@@ -494,421 +503,33 @@ impl EffectWindow {
         Ok(None)
     }
 
-    /// Evaluate a [`StaticSourceCondition`] against an already-evaluated characteristic cut.
+    /// Evaluate a static [`crate::toolbox::ConditionExpr`] against an already-evaluated characteristic cut.
     pub(super) fn eval_static_source_condition_at(
         &self,
         evaluated: &EvaluatedCharacteristics,
-        condition: &StaticSourceCondition,
+        condition: &crate::toolbox::ConditionExpr,
         source: Option<ObjectId>,
         controller: SeatId,
         related_player: Option<SeatId>,
     ) -> bool {
-        use crate::characteristics::Color;
-        use StaticSourceCondition::*;
-        match condition {
-            ControllerLifeAtMost(limit) => self
-                .life
-                .get(controller)
-                .is_some_and(|life| *life <= i64::from(*limit).into()),
-            ControllerLifeAtLeast(limit) => self
-                .life
-                .get(controller)
-                .is_some_and(|life| *life >= i64::from(*limit).into()),
-            ControllerControlsSubtype(kind) | OpponentControlsSubtype(kind) => {
-                let opponents = matches!(condition, OpponentControlsSubtype(_));
-                evaluated.objects.values().any(|card| {
-                    card.zone == ObjectZone::Battlefield
-                        && card
-                            .controller
-                            .is_some_and(|owner| (owner != controller) == opponents)
-                        && card.current_creature_subtypes.contains(kind)
-                })
-            }
-            OpponentsTurn => self.window.active_player() != controller,
-            ControllersTurn => self.window.active_player() == controller,
-            HasKeyword(keyword) => source
-                .and_then(|s| evaluated.get(s))
-                .is_some_and(|o| o.has_keyword(*keyword)),
-            Delirium => {
-                let mut types = BTreeSet::new();
-                for card in evaluated
-                    .objects
-                    .values()
-                    .filter(|c| c.zone == ObjectZone::Graveyard(controller))
-                {
-                    types.extend(card.current_types.iter().copied());
-                }
-                types.len() >= 4
-            }
-            Metalcraft => {
-                evaluated
-                    .objects
-                    .values()
-                    .filter(|c| {
-                        c.zone == ObjectZone::Battlefield
-                            && c.controller == Some(controller)
-                            && c.has_type(CardType::Artifact)
-                    })
-                    .count()
-                    >= 3
-            }
-            Threshold => {
-                evaluated
-                    .objects
-                    .values()
-                    .filter(|c| c.zone == ObjectZone::Graveyard(controller))
-                    .count()
-                    >= 7
-            }
-            ControlsCardType { kind, minimum } => {
-                evaluated
-                    .objects
-                    .values()
-                    .filter(|c| {
-                        c.zone == ObjectZone::Battlefield
-                            && c.controller == Some(controller)
-                            && c.has_type(*kind)
-                    })
-                    .count()
-                    >= usize::from(*minimum)
-            }
-            GraveyardCountAtLeast { types, minimum } => {
-                evaluated
-                    .objects
-                    .values()
-                    .filter(|c| {
-                        c.zone == ObjectZone::Graveyard(controller)
-                            && types.matches_any(&c.current_types)
-                    })
-                    .count()
-                    >= usize::from(*minimum)
-            }
-            HandCountAtMost(limit) => {
-                evaluated
-                    .objects
-                    .values()
-                    .filter(|c| c.zone == ObjectZone::Hand(controller))
-                    .count()
-                    <= usize::from(*limit)
-            }
-            HandCountAtLeast(limit) => {
-                evaluated
-                    .objects
-                    .values()
-                    .filter(|c| c.zone == ObjectZone::Hand(controller))
-                    .count()
-                    >= usize::from(*limit)
-            }
-            SourceCounterAtLeast { kind, minimum } => source.is_some_and(|s| {
-                self.characteristics.permanent_counter_count(s, *kind) >= i64::from(*minimum).into()
-            }),
-            SourceAnyCounterAtLeast(minimum) => source.is_some_and(|s| {
-                self.characteristics.total_permanent_counters(s) >= i64::from(*minimum).into()
-            }),
-            SourceIsEquipped => source.is_some_and(|s| {
-                evaluated.objects.values().any(|equipment| {
-                    equipment.zone == ObjectZone::Battlefield
-                        && equipment.attached_to == Some(TargetRef::Object(s))
-                        && equipment.has_type(CardType::Artifact)
-                        && equipment
-                            .current_artifact_subtypes
-                            .contains(&crate::program::ArtifactSubtype::Equipment)
-                })
-            }),
-            SourceIsEnchanted => source.is_some_and(|s| {
-                evaluated.objects.values().any(|aura| {
-                    aura.zone == ObjectZone::Battlefield
-                        && aura.attached_to == Some(TargetRef::Object(s))
-                        && aura.has_type(CardType::Enchantment)
-                })
-            }),
-            AttachedHostMatches(selector) => source
-                .and_then(|s| evaluated.get(s))
-                .and_then(|src| match src.attached_to {
-                    Some(TargetRef::Object(host)) => Some(host),
-                    _ => None,
-                })
-                .is_some_and(|host| {
-                    crate::characteristics::selector_matches_permanent(
-                        self.window.cards(),
-                        evaluated,
-                        source.unwrap_or(ObjectId::SENTINEL),
-                        controller,
-                        selector,
-                        host,
-                        &self.name_rules,
-                    )
-                }),
-            ControlsExactCount { selector, count } => {
-                let mut sel = selector.as_ref().clone();
-                if sel.controller == crate::characteristics::ControllerSelector::Any {
-                    sel.controller = crate::characteristics::ControllerSelector::SourceController;
-                }
-                crate::characteristics::count_permanents(
-                    self.window.cards(),
-                    evaluated,
-                    source.unwrap_or(ObjectId::SENTINEL),
-                    controller,
-                    &sel,
-                    &self.name_rules,
-                ) == i64::from(*count).into()
-            }
-            SourceIsTapped => source
-                .and_then(|s| evaluated.get(s))
-                .is_some_and(|o| o.tapped == Some(true)),
-            SourceIsUntapped => source
-                .and_then(|s| evaluated.get(s))
-                .is_some_and(|o| o.tapped == Some(false)),
-            SourceClassLevelAtLeast(min) => source.is_some_and(|s| {
-                self.characteristics
-                    .class_levels
-                    .get(&s)
-                    .copied()
-                    .unwrap_or(1)
-                    >= *min
-            }),
-            SourceIsSolved => {
-                source.is_some_and(|s| self.characteristics.solved_cases.contains(&s))
-            }
-            SourceEnteredThisTurn => {
-                source.is_some_and(|s| self.characteristics.entered_objects_this_turn.contains(&s))
-            }
-            SourcePaired => {
-                source.is_some_and(|s| self.characteristics.paired_creatures.contains_key(&s))
-            }
-            SourceIsPrepared => source.is_some_and(|s| self.characteristics.prepared.contains(&s)),
-            EntryOptionChosen(expected) => source.is_some_and(|s| {
-                self.characteristics.entry_option_choices.get(&s) == Some(expected)
-            }),
-            NonlandPermanentsEnteredThisTurnAtLeast(min) => {
-                let total = self
-                    .characteristics
-                    .permanents_entered_this_turn
-                    .get(&controller)
-                    .copied()
-                    .unwrap_or(0);
-                let lands = self
-                    .characteristics
-                    .entered_types_this_turn
-                    .get(&controller)
-                    .and_then(|by_type| by_type.get(&CardType::Land))
-                    .copied()
-                    .unwrap_or(0);
-                total.saturating_sub(lands) >= *min
-            }
-            AnyLibraryAtMost(max) => self
-                .window
-                .participants()
-                .iter()
-                .any(|&seat| self.window.cards().library(seat).len() <= usize::from(*max)),
-            AnyPlayerHandCountAtMost(max) => self.window.participants().iter().any(|&seat| {
-                evaluated
-                    .objects
-                    .values()
-                    .filter(|c| c.zone == ObjectZone::Hand(seat))
-                    .count()
-                    <= usize::from(*max)
-            }),
-            MostCommonPermanentColor { color, or_tied } => {
-                let mut counts = [0usize; 5];
-                let idx = |c: Color| match c {
-                    Color::White => 0,
-                    Color::Blue => 1,
-                    Color::Black => 2,
-                    Color::Red => 3,
-                    Color::Green => 4,
-                };
-                for perm in evaluated
-                    .objects
-                    .values()
-                    .filter(|p| p.zone == ObjectZone::Battlefield)
-                {
-                    for &c in &perm.current_colors {
-                        counts[idx(c)] += 1;
-                    }
-                }
-                let target = counts[idx(*color)];
-                let max_other = counts
-                    .iter()
-                    .enumerate()
-                    .filter(|&(i, _)| i != idx(*color))
-                    .map(|(_, &n)| n)
-                    .max()
-                    .unwrap_or(0);
-                if *or_tied {
-                    target >= max_other
-                } else {
-                    target > max_other
-                }
-            }
-            ControllerHasCityBlessing => self.characteristics.city_blessing.contains(&controller),
-            ControllerGainedLifeThisTurn => self
-                .characteristics
-                .life_gained_this_turn
-                .get(&controller)
-                .is_some_and(RulesInteger::is_positive),
-            ControllerLostLifeThisTurn => self
-                .characteristics
-                .life_lost_this_turn
-                .get(&controller)
-                .is_some_and(RulesInteger::is_positive),
-            OpponentLostLifeThisTurn => self
-                .characteristics
-                .life_lost_this_turn
-                .iter()
-                .any(|(&seat, amount)| seat != controller && amount.is_positive()),
-            ControllerAttackedThisTurn => self
-                .characteristics
-                .attacked_this_turn_players
-                .contains(&controller),
-            ControllerCastSpellsThisTurn(min) => {
-                self.characteristics
-                    .spells_cast_this_turn
-                    .get(&controller)
-                    .copied()
-                    .unwrap_or(0)
-                    >= *min
-            }
-            ControllerDiscardedThisTurn => {
-                self.characteristics
-                    .cards_discarded_this_turn
-                    .get(&controller)
-                    .copied()
-                    .unwrap_or(0)
-                    >= 1
-            }
-            ControllerSacrificedThisTurn => {
-                self.characteristics
-                    .permanents_sacrificed_this_turn
-                    .get(&controller)
-                    .copied()
-                    .unwrap_or(0)
-                    >= 1
-            }
-            PermanentLeftBattlefieldThisTurn => {
-                self.characteristics
-                    .permanents_left_battlefield_this_turn
-                    .get(&controller)
-                    .copied()
-                    .unwrap_or(0)
-                    >= 1
-            }
-            CreatureEnteredUnderControlThisTurn => {
-                self.characteristics
-                    .creatures_entered_this_turn
-                    .get(&controller)
-                    .copied()
-                    .unwrap_or(0)
-                    >= 1
-            }
-            DescendedThisTurn => self
-                .characteristics
-                .descended_this_turn
-                .contains(&controller),
-            CommittedCrimeThisTurn => self
-                .characteristics
-                .committed_crime_this_turn
-                .contains(&controller),
-            ControllerDrewCardsThisTurn(min) => {
-                self.characteristics
-                    .cards_drawn_this_turn_counts
-                    .get(&controller)
-                    .copied()
-                    .unwrap_or(0)
-                    >= *min
-            }
-            ControlsMatching { selector, minimum } => {
-                let mut sel = selector.as_ref().clone();
-                if sel.controller == crate::characteristics::ControllerSelector::Any {
-                    sel.controller = crate::characteristics::ControllerSelector::SourceController;
-                }
-                crate::characteristics::count_permanents(
-                    self.window.cards(),
-                    evaluated,
-                    source.unwrap_or(ObjectId::SENTINEL),
-                    controller,
-                    &sel,
-                    &self.name_rules,
-                ) >= i64::from(*minimum).into()
-            }
-            OpponentControlsMatching { selector, minimum } => {
-                let mut sel = selector.as_ref().clone();
-                if sel.controller == crate::characteristics::ControllerSelector::Any {
-                    sel.controller = crate::characteristics::ControllerSelector::Opponents;
-                }
-                crate::characteristics::count_permanents(
-                    self.window.cards(),
-                    evaluated,
-                    source.unwrap_or(ObjectId::SENTINEL),
-                    controller,
-                    &sel,
-                    &self.name_rules,
-                ) >= i64::from(*minimum).into()
-            }
-            Eval(rc) => {
-                let ctx = WorldEvalCtx {
-                    active_player: self.window.active_player(),
-                    step: self.current_step,
-                    participants: self.window.participants(),
-                    life: Some(&self.life),
-                    combat: self.combat.as_ref(),
-                    cards: self.window.cards(),
-                    programs: &self.programs,
-                    state: &self.characteristics,
-                    objects: &evaluated.objects,
-                    source: source.unwrap_or(ObjectId::SENTINEL),
-                    controller,
-                    name_rules: &self.name_rules,
-                    trigger_subject: None,
-                    related_player,
-                    defending_player: None,
-                };
-                eval_world_condition(&ctx, rc)
-            }
-            RoomDoorUnlocked(half) => source
-                .and_then(|s| self.characteristics.unlocked_doors.get(&s))
-                .is_some_and(|doors| doors.is_unlocked(*half)),
-            RoomFullyUnlocked => source
-                .and_then(|s| self.characteristics.unlocked_doors.get(&s))
-                .is_some_and(|doors| doors.fully_unlocked()),
-            Not(inner) => !self.eval_static_source_condition_at(
-                evaluated,
-                inner,
-                source,
-                controller,
-                related_player,
-            ),
-            And(a, b) => {
-                self.eval_static_source_condition_at(
-                    evaluated,
-                    a,
-                    source,
-                    controller,
-                    related_player,
-                ) && self.eval_static_source_condition_at(
-                    evaluated,
-                    b,
-                    source,
-                    controller,
-                    related_player,
-                )
-            }
-            Or(a, b) => {
-                self.eval_static_source_condition_at(
-                    evaluated,
-                    a,
-                    source,
-                    controller,
-                    related_player,
-                ) || self.eval_static_source_condition_at(
-                    evaluated,
-                    b,
-                    source,
-                    controller,
-                    related_player,
-                )
-            }
-        }
+        let ctx = WorldEvalCtx {
+            active_player: self.window.active_player(),
+            step: self.current_step,
+            participants: self.window.participants(),
+            life: Some(&self.life),
+            combat: self.combat.as_ref(),
+            cards: self.window.cards(),
+            programs: &self.programs,
+            state: &self.characteristics,
+            objects: &evaluated.objects,
+            source: source.unwrap_or(ObjectId::SENTINEL),
+            controller,
+            name_rules: &self.name_rules,
+            trigger_subject: None,
+            related_player,
+            defending_player: None,
+        };
+        crate::characteristics::eval_world_condition_expr(&ctx, condition)
     }
 
     /// Execute an inline replacement body without putting an object on the stack (CR 614.1),
@@ -1567,6 +1188,24 @@ impl EffectWindow {
                     }
                 }
                 Ok(false)
+            }
+            crate::toolbox::ConditionExpr::RoomDoorUnlocked(_)
+            | crate::toolbox::ConditionExpr::ClassLevel { .. }
+            | crate::toolbox::ConditionExpr::SelectorCount { .. }
+            | crate::toolbox::ConditionExpr::AttachedHostMatches(_)
+            | crate::toolbox::ConditionExpr::PreviousTurnCasts(_)
+            | crate::toolbox::ConditionExpr::TriggeringAbilityNotMana
+            | crate::toolbox::ConditionExpr::ControlsMeldPair
+            | crate::toolbox::ConditionExpr::ControlsSameNameCount { .. }
+            | crate::toolbox::ConditionExpr::AnyOpponentLostLifeAtLeast(_) => {
+                let evaluated = self.evaluated_characteristics()?;
+                Ok(self.eval_static_source_condition_at(
+                    &evaluated,
+                    cond,
+                    rep.source,
+                    rep.controller,
+                    Some(rep.affected_player),
+                ))
             }
             crate::toolbox::ConditionExpr::HasTag { .. } => Ok(false),
         }

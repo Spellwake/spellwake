@@ -20,8 +20,7 @@ use spellwake_engine::{
         AbilityChange, BlockingRestriction, CombatSelector, ControllerSelector, KeywordAbility,
         NumericExpression, NumericPair, PermanentSelector, ResolvedDuration, ResolvedPartSpec,
         ResolvedPartsSpec, StaticAbilityId, StaticContinuousAbility, StaticLandSubtypeOperand,
-        StaticPart, StaticParts, StaticSourceCondition, StaticTypeChange, SubtypeOperation,
-        TypeOperation,
+        StaticPart, StaticParts, StaticTypeChange, SubtypeOperation, TypeOperation,
     },
     combat::{AttackDeclaration, BlockDeclaration},
     effects::SeedCard,
@@ -174,7 +173,7 @@ fn entry_tap_choose_options_gates_named_siege_modes() {
     });
     siege.static_conditions.insert(
         StaticAbilityId(1),
-        StaticSourceCondition::EntryOptionChosen(0),
+        spellwake_engine::toolbox::ConditionExpr::source_entry_option(0),
     );
     // Option 1 ("Mardu"): creatures you control get +4/+0.
     siege
@@ -193,7 +192,7 @@ fn entry_tap_choose_options_gates_named_siege_modes() {
         });
     siege.static_conditions.insert(
         StaticAbilityId(2),
-        StaticSourceCondition::EntryOptionChosen(1),
+        spellwake_engine::toolbox::ConditionExpr::source_entry_option(1),
     );
 
     let bear = Program::creature(None, 2.into(), 2.into(), BTreeSet::new());

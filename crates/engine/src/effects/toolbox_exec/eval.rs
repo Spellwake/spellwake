@@ -1546,21 +1546,44 @@ impl EffectWindow {
     }
 
     /// Evaluate a universal [`ConditionExpr`] against live game state and `ExecEnv`.
-    pub(super) fn eval_condition_expr_at(
+    pub(in crate::effects) fn eval_condition_expr_at(
         &self,
         controller: SeatId,
         entry: Option<&StackEntry>,
         cond: &ConditionExpr,
         cursor: Option<&ResolutionCursor>,
     ) -> Result<bool, EffectError> {
-        let source_id = self.entry_source_object(entry);
+        self.eval_condition_expr_with_source(controller, entry, cond, cursor, None, None)
+    }
+
+    /// Evaluate a universal [`ConditionExpr`] with optional explicit source and step overrides.
+    pub(in crate::effects) fn eval_condition_expr_with_source(
+        &self,
+        controller: SeatId,
+        entry: Option<&StackEntry>,
+        cond: &ConditionExpr,
+        cursor: Option<&ResolutionCursor>,
+        explicit_source: Option<ObjectId>,
+        step_override: Option<crate::turn::Step>,
+    ) -> Result<bool, EffectError> {
+        let source_id = explicit_source.or_else(|| self.entry_source_object(entry));
         match cond {
             ConditionExpr::Always(v) => Ok(*v),
             ConditionExpr::Compare { left, op, right } => {
-                let lhs =
-                    self.resolve_value_expr_with_source(controller, left, cursor, source_id)?;
-                let rhs =
-                    self.resolve_value_expr_with_source(controller, right, cursor, source_id)?;
+                let lhs = self.resolve_value_expr_with_source_and_step(
+                    controller,
+                    left,
+                    cursor,
+                    source_id,
+                    step_override,
+                )?;
+                let rhs = self.resolve_value_expr_with_source_and_step(
+                    controller,
+                    right,
+                    cursor,
+                    source_id,
+                    step_override,
+                )?;
                 Ok(compare_values(&lhs, *op, &rhs))
             }
             ConditionExpr::BoundBool(binding) => Ok(cursor
@@ -1602,7 +1625,14 @@ impl EffectWindow {
             }
             ConditionExpr::And(cs) => {
                 for c in cs {
-                    if !self.eval_condition_expr_at(controller, entry, c, cursor)? {
+                    if !self.eval_condition_expr_with_source(
+                        controller,
+                        entry,
+                        c,
+                        cursor,
+                        explicit_source,
+                        step_override,
+                    )? {
                         return Ok(false);
                     }
                 }
@@ -1610,29 +1640,74 @@ impl EffectWindow {
             }
             ConditionExpr::Or(cs) => {
                 for c in cs {
-                    if self.eval_condition_expr_at(controller, entry, c, cursor)? {
+                    if self.eval_condition_expr_with_source(
+                        controller,
+                        entry,
+                        c,
+                        cursor,
+                        explicit_source,
+                        step_override,
+                    )? {
                         return Ok(true);
                     }
                 }
                 Ok(false)
             }
-            ConditionExpr::Not(c) => {
-                Ok(!self.eval_condition_expr_at(controller, entry, c, cursor)?)
-            }
+            ConditionExpr::Not(c) => Ok(!self.eval_condition_expr_with_source(
+                controller,
+                entry,
+                c,
+                cursor,
+                explicit_source,
+                step_override,
+            )?),
             ConditionExpr::Resolution(res_cond) => {
-                let lhs = self.resolve_value_expr_with_source(
+                let lhs = self.resolve_value_expr_with_source_and_step(
                     controller,
                     &res_cond.left,
                     cursor,
                     source_id,
+                    step_override,
                 )?;
-                let rhs = self.resolve_value_expr_with_source(
+                let rhs = self.resolve_value_expr_with_source_and_step(
                     controller,
                     &res_cond.right,
                     cursor,
                     source_id,
+                    step_override,
                 )?;
                 Ok(res_cond.comparison.evaluate(&lhs, &rhs))
+            }
+            ConditionExpr::RoomDoorUnlocked(_)
+            | ConditionExpr::ClassLevel { .. }
+            | ConditionExpr::SelectorCount { .. }
+            | ConditionExpr::AttachedHostMatches(_)
+            | ConditionExpr::PreviousTurnCasts(_)
+            | ConditionExpr::TriggeringAbilityNotMana
+            | ConditionExpr::ControlsMeldPair
+            | ConditionExpr::ControlsSameNameCount { .. }
+            | ConditionExpr::AnyOpponentLostLifeAtLeast(_) => {
+                let evaluated = self.evaluated_characteristics()?;
+                let ctx = crate::characteristics::WorldEvalCtx {
+                    active_player: self.window.active_player(),
+                    step: step_override.or(self.current_step),
+                    participants: self.window.participants(),
+                    life: Some(&self.life),
+                    combat: self.combat.as_ref(),
+                    cards: self.window.cards(),
+                    programs: &self.programs,
+                    state: &self.characteristics,
+                    objects: &evaluated.objects,
+                    source: source_id.unwrap_or(ObjectId::SENTINEL),
+                    controller,
+                    name_rules: &self.name_rules,
+                    trigger_subject: None,
+                    related_player: None,
+                    defending_player: None,
+                };
+                Ok(crate::characteristics::eval_world_condition_expr(
+                    &ctx, cond,
+                ))
             }
         }
     }

@@ -2054,6 +2054,24 @@ impl Default for ObjectFilter {
 }
 
 impl ObjectFilter {
+    /// Whether this filter depends on the ability or trigger source permanent.
+    #[must_use]
+    pub fn references_source(self) -> bool {
+        self.any_clause(|c| {
+            !matches!(c.source_relation, SourceRelation::Any)
+                || c.flags.contains(ObjectFilterFlags::EXILED_WITH_SELF)
+                || c.flags
+                    .contains(ObjectFilterFlags::DEALT_DAMAGE_BY_SELF_THIS_TURN)
+                || c.flags
+                    .contains(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_COLOR)
+                || c.flags
+                    .contains(ObjectFilterFlags::MATCHES_SOURCE_ENTRY_TYPE)
+                || c.flags
+                    .contains(ObjectFilterFlags::MATCHES_CHOSEN_CARD_TYPE)
+                || c.flags.contains(ObjectFilterFlags::MATCHES_CHOSEN_NAME)
+        })
+    }
+
     #[must_use]
     pub const fn any() -> Self {
         Self::Clause(ObjectClause::any())

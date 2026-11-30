@@ -26,7 +26,7 @@ use spellwake_engine::{
     characteristics::{
         ControlRecipient, ControllerSelector, KeywordAbility, NumericExpression, NumericPair,
         PermanentSelector, ResolvedDuration, ResolvedPartSpec, ResolvedPartsSpec, StaticAbilityId,
-        StaticContinuousAbility, StaticPart, StaticParts, StaticSourceCondition,
+        StaticContinuousAbility, StaticPart, StaticParts,
     },
     effects::{CounterKind, SeedCard},
     game::{GameCommand, GameState, NativeCandidate, RuleFrame},

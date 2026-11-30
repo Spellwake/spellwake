@@ -1118,7 +1118,7 @@ pub struct PermanentSelector {
     pub matches_source_entry_type: bool,
     pub controller_type_threshold: Option<(CardType, std::num::NonZeroU16)>,
     /// Additional condition on the source and its evaluated controller.
-    pub source_condition: Option<StaticSourceCondition>,
+    pub source_condition: Option<crate::toolbox::ConditionExpr>,
     /// Require flying when evaluating this selector.
     pub requires_flying: bool,
     /// Require a specific keyword ability on this recipient.
@@ -1305,101 +1305,7 @@ impl Default for PermanentSelector {
         }
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StaticSourceCondition {
-    ControllerLifeAtMost(u16),
-    ControllerLifeAtLeast(u16),
-    ControllerControlsSubtype(CreatureTypeId),
-    OpponentControlsSubtype(CreatureTypeId),
-    OpponentsTurn,
-    ControllersTurn,
-    HasKeyword(KeywordAbility),
-    Delirium,
-    Metalcraft,
-    Threshold,
-    ControlsCardType {
-        kind: CardType,
-        minimum: u16,
-    },
-    GraveyardCountAtLeast {
-        types: crate::program::CardTypeMask,
-        minimum: u16,
-    },
-    HandCountAtMost(u16),
-    HandCountAtLeast(u16),
-    SourceCounterAtLeast {
-        kind: crate::effects::CounterKind,
-        minimum: u16,
-    },
-    /// Active while this permanent has at least `minimum` total counters of any kind.
-    SourceAnyCounterAtLeast(u16),
-    /// Active while at least one Equipment is attached to this permanent.
-    SourceIsEquipped,
-    /// Active while at least one Aura enchantment is attached to this permanent.
-    SourceIsEnchanted,
-    /// Active while this Aura or Equipment is attached to a permanent matching `selector`.
-    AttachedHostMatches(Box<PermanentSelector>),
-    /// Active while the source controller controls exactly `count` permanents matching `selector`.
-    ControlsExactCount {
-        selector: Box<PermanentSelector>,
-        count: u16,
-    },
-    SourceIsTapped,
-    SourceIsUntapped,
-    /// Active while this Class permanent's current level is at least the given level (CR 716).
-    SourceClassLevelAtLeast(u8),
-    /// Active while this Case permanent is solved (CR 719).
-    SourceIsSolved,
-    /// Active while this permanent entered the battlefield during the current turn.
-    SourceEnteredThisTurn,
-    /// Active while this permanent is currently paired with another creature via soulbond.
-    SourcePaired,
-    /// Active while this permanent is currently in the prepared state.
-    SourceIsPrepared,
-    /// Active while this permanent's entry option index equals the given value (e.g. Siege Khans/Dragons).
-    EntryOptionChosen(u8),
-    /// Active while at least `minimum` nonland permanents entered under controller's control this turn (Celebration).
-    NonlandPermanentsEnteredThisTurnAtLeast(u16),
-    /// Active while any participant's library has at most `maximum` cards in it.
-    AnyLibraryAtMost(u16),
-    /// Active while any participant has at most `maximum` cards in hand.
-    AnyPlayerHandCountAtMost(u16),
-    /// Active while `color` is the most common color (or tied for most common when `or_tied`) among all permanents.
-    MostCommonPermanentColor {
-        color: Color,
-        or_tied: bool,
-    },
-    ControllerHasCityBlessing,
-    ControllerGainedLifeThisTurn,
-    ControllerLostLifeThisTurn,
-    OpponentLostLifeThisTurn,
-    ControllerAttackedThisTurn,
-    ControllerCastSpellsThisTurn(u16),
-    ControllerDiscardedThisTurn,
-    ControllerSacrificedThisTurn,
-    PermanentLeftBattlefieldThisTurn,
-    CreatureEnteredUnderControlThisTurn,
-    DescendedThisTurn,
-    CommittedCrimeThisTurn,
-    ControllerDrewCardsThisTurn(u16),
-    ControlsMatching {
-        selector: Box<PermanentSelector>,
-        minimum: u16,
-    },
-    OpponentControlsMatching {
-        selector: Box<PermanentSelector>,
-        minimum: u16,
-    },
-    /// General world-evaluable condition expression evaluated against the current scratch world.
-    Eval(Box<crate::program::ResolutionCondition>),
-    /// Active while the given Room door half is unlocked on the source permanent (CR 709.5).
-    RoomDoorUnlocked(crate::program::SplitHalf),
-    /// Active while both Room doors are unlocked on the source permanent (CR 709.5).
-    RoomFullyUnlocked,
-    Not(Box<StaticSourceCondition>),
-    And(Box<StaticSourceCondition>, Box<StaticSourceCondition>),
-    Or(Box<StaticSourceCondition>, Box<StaticSourceCondition>),
-}
+
 /// Zone scanned by [`NumericExpression::ZoneCount`] during static characteristic evaluation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StaticZone {
@@ -1812,7 +1718,7 @@ impl PermanentSelector {
             return Err(CharacteristicDefinitionError::ContradictorySelector);
         }
         if let Some(cond) = &self.source_condition {
-            validate_static_source_condition(cond, vocabulary)?;
+            cond.validate_static_world(vocabulary)?;
         }
         for branch in &self.any_of {
             branch.validate(vocabulary)?;
@@ -1831,41 +1737,6 @@ impl PermanentSelector {
     }
 }
 
-pub(crate) fn validate_static_source_condition(
-    cond: &StaticSourceCondition,
-    vocabulary: &CreatureTypeVocabulary,
-) -> Result<(), CharacteristicDefinitionError> {
-    match cond {
-        StaticSourceCondition::ControllerControlsSubtype(kind)
-        | StaticSourceCondition::OpponentControlsSubtype(kind) => {
-            if vocabulary.label(*kind).is_none() {
-                return Err(CharacteristicDefinitionError::ForeignCreatureType);
-            }
-            Ok(())
-        }
-        StaticSourceCondition::ControlsMatching { selector, minimum }
-        | StaticSourceCondition::OpponentControlsMatching { selector, minimum } => {
-            if *minimum == 0 {
-                return Err(CharacteristicDefinitionError::ContradictorySelector);
-            }
-            selector.validate(vocabulary)
-        }
-        StaticSourceCondition::Eval(cond) => {
-            cond.validate_world(vocabulary).map_err(|err| match err {
-                crate::program::DefinitionError::ForeignCreatureType => {
-                    CharacteristicDefinitionError::ForeignCreatureType
-                }
-                _ => CharacteristicDefinitionError::ContradictorySelector,
-            })
-        }
-        StaticSourceCondition::Not(inner) => validate_static_source_condition(inner, vocabulary),
-        StaticSourceCondition::And(a, b) | StaticSourceCondition::Or(a, b) => {
-            validate_static_source_condition(a, vocabulary)?;
-            validate_static_source_condition(b, vocabulary)
-        }
-        _ => Ok(()),
-    }
-}
 /// Finite type-changing effects operate on battlefield objects only.
 pub(super) fn validate_battlefield_types(
     operation: &TypeOperation,
@@ -2656,7 +2527,8 @@ pub struct PrintedText {
     pub triggered: Vec<TriggeredAbility>,
     pub continuous: Option<StaticContinuousAbility>,
     pub additional_battlefield_abilities: Vec<StaticContinuousAbility>,
-    pub static_conditions: std::collections::BTreeMap<StaticAbilityId, StaticSourceCondition>,
+    pub static_conditions:
+        std::collections::BTreeMap<StaticAbilityId, crate::toolbox::ConditionExpr>,
 }
 impl PrintedText {
     pub(crate) fn from_program(program: &Program) -> Self {
@@ -3783,18 +3655,6 @@ impl EvaluatedCharacteristics {
                     && permanent.is_creature()
             })
             .count()
-    }
-
-    pub(crate) fn total_creature_power(&self, controller: SeatId) -> RulesInteger {
-        self.objects
-            .values()
-            .filter(|permanent| {
-                permanent.zone == ObjectZone::Battlefield
-                    && permanent.controller == Some(controller)
-                    && permanent.is_creature()
-            })
-            .filter_map(|permanent| permanent.power_toughness.as_ref())
-            .fold(0.into(), |sum, stats| sum.plus(&stats.derived.power))
     }
 
     pub(crate) fn auras_and_equipment_attached_to(&self, host: ObjectId) -> RulesInteger {

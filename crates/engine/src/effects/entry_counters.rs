@@ -114,35 +114,11 @@ fn condition_expr_uses_damage_pairs(cond: &crate::toolbox::ConditionExpr) -> boo
     }
 }
 
-fn static_cond_uses_damage_pairs(cond: &crate::characteristics::StaticSourceCondition) -> bool {
-    use crate::characteristics::StaticSourceCondition;
-    match cond {
-        StaticSourceCondition::Eval(c) => condition_uses_damage_pairs(c),
-        StaticSourceCondition::Not(inner) => static_cond_uses_damage_pairs(inner),
-        StaticSourceCondition::And(a, b) | StaticSourceCondition::Or(a, b) => {
-            static_cond_uses_damage_pairs(a) || static_cond_uses_damage_pairs(b)
-        }
-        _ => false,
-    }
-}
-
 fn restriction_uses_damage_pairs(res: &crate::activated::ActivationRestriction) -> bool {
     use crate::activated::ActivationRestriction;
     match res {
-        ActivationRestriction::Condition(c) => condition_uses_damage_pairs(c),
+        ActivationRestriction::Condition(c) => condition_expr_uses_damage_pairs(c),
         ActivationRestriction::All(list) => list.iter().any(restriction_uses_damage_pairs),
-        _ => false,
-    }
-}
-
-fn trigger_cond_uses_damage_pairs(cond: &crate::program::TriggerCondition) -> bool {
-    use crate::program::TriggerCondition;
-    match cond {
-        TriggerCondition::Eval(c) => condition_uses_damage_pairs(c),
-        TriggerCondition::Not(inner) => trigger_cond_uses_damage_pairs(inner),
-        TriggerCondition::And(a, b) | TriggerCondition::Or(a, b) => {
-            trigger_cond_uses_damage_pairs(a) || trigger_cond_uses_damage_pairs(b)
-        }
         _ => false,
     }
 }
@@ -249,7 +225,7 @@ fn body_uses_damage_pairs(body: &crate::program::ExecutableBody) -> bool {
                     || trigger
                         .intervening_if
                         .as_ref()
-                        .is_some_and(trigger_cond_uses_damage_pairs)
+                        .is_some_and(condition_expr_uses_damage_pairs)
                     || body_uses_damage_pairs(body)
             }
             Instruction::BranchCondition { condition, .. } => {
@@ -283,7 +259,7 @@ fn static_uses_damage_pairs(ability: &crate::characteristics::StaticContinuousAb
         } => {
             condition
                 .as_deref()
-                .is_some_and(static_cond_uses_damage_pairs)
+                .is_some_and(condition_expr_uses_damage_pairs)
                 || match action {
                     StaticReplacementAction::ReplaceWithBody { body, .. } => {
                         body_uses_damage_pairs(body)
@@ -300,7 +276,7 @@ fn static_uses_damage_pairs(ability: &crate::characteristics::StaticContinuousAb
                 ..
             } => value_expr_uses_damage_pairs(e),
             StaticDamageRule::ConditionalModifyDamage { condition, op, .. } => {
-                static_cond_uses_damage_pairs(condition)
+                condition_expr_uses_damage_pairs(condition)
                     || matches!(
                         op,
                         StaticDamageOp::AddExpr(e) | StaticDamageOp::PreventUpToExpr(e)
@@ -334,7 +310,7 @@ fn static_uses_damage_pairs(ability: &crate::characteristics::StaticContinuousAb
                             .condition
                             .intervening_if
                             .as_ref()
-                            .is_some_and(trigger_cond_uses_damage_pairs)
+                            .is_some_and(condition_expr_uses_damage_pairs)
                         || body_uses_damage_pairs(&trig.body)
                 }
                 StaticPart::ModifyPT(pair) | StaticPart::SetPT(pair) => {
@@ -361,7 +337,7 @@ fn program_tree_uses_damage_pairs(program: &Program) -> bool {
                     .condition
                     .intervening_if
                     .as_ref()
-                    .is_some_and(trigger_cond_uses_damage_pairs)
+                    .is_some_and(condition_expr_uses_damage_pairs)
                 || body_uses_damage_pairs(&ability.body)
         }) || p
             .activated
@@ -389,7 +365,7 @@ fn program_tree_uses_damage_pairs(program: &Program) -> bool {
                 .any(static_uses_damage_pairs)
             || p.static_conditions
                 .values()
-                .any(static_cond_uses_damage_pairs)
+                .any(condition_expr_uses_damage_pairs)
             || p.activation_restrictions
                 .values()
                 .any(restriction_uses_damage_pairs)
@@ -485,35 +461,11 @@ fn condition_expr_uses_damage_dealt_by(cond: &crate::toolbox::ConditionExpr) -> 
     }
 }
 
-fn static_cond_uses_damage_dealt_by(cond: &crate::characteristics::StaticSourceCondition) -> bool {
-    use crate::characteristics::StaticSourceCondition;
-    match cond {
-        StaticSourceCondition::Eval(c) => condition_uses_damage_dealt_by(c),
-        StaticSourceCondition::Not(inner) => static_cond_uses_damage_dealt_by(inner),
-        StaticSourceCondition::And(a, b) | StaticSourceCondition::Or(a, b) => {
-            static_cond_uses_damage_dealt_by(a) || static_cond_uses_damage_dealt_by(b)
-        }
-        _ => false,
-    }
-}
-
 fn restriction_uses_damage_dealt_by(res: &crate::activated::ActivationRestriction) -> bool {
     use crate::activated::ActivationRestriction;
     match res {
-        ActivationRestriction::Condition(c) => condition_uses_damage_dealt_by(c),
+        ActivationRestriction::Condition(c) => condition_expr_uses_damage_dealt_by(c),
         ActivationRestriction::All(list) => list.iter().any(restriction_uses_damage_dealt_by),
-        _ => false,
-    }
-}
-
-fn trigger_cond_uses_damage_dealt_by(cond: &crate::program::TriggerCondition) -> bool {
-    use crate::program::TriggerCondition;
-    match cond {
-        TriggerCondition::Eval(c) => condition_uses_damage_dealt_by(c),
-        TriggerCondition::Not(inner) => trigger_cond_uses_damage_dealt_by(inner),
-        TriggerCondition::And(a, b) | TriggerCondition::Or(a, b) => {
-            trigger_cond_uses_damage_dealt_by(a) || trigger_cond_uses_damage_dealt_by(b)
-        }
         _ => false,
     }
 }
@@ -539,7 +491,7 @@ fn static_uses_damage_dealt_by(ability: &crate::characteristics::StaticContinuou
                 ..
             } => value_expr_uses_damage_dealt_by(e),
             StaticDamageRule::ConditionalModifyDamage { condition, op, .. } => {
-                static_cond_uses_damage_dealt_by(condition)
+                condition_expr_uses_damage_dealt_by(condition)
                     || matches!(
                         op,
                         StaticDamageOp::AddExpr(e) | StaticDamageOp::PreventUpToExpr(e)
@@ -571,7 +523,7 @@ fn static_uses_damage_dealt_by(ability: &crate::characteristics::StaticContinuou
                     trig.condition
                         .intervening_if
                         .as_ref()
-                        .is_some_and(trigger_cond_uses_damage_dealt_by)
+                        .is_some_and(condition_expr_uses_damage_dealt_by)
                         || body_uses_damage_dealt_by(&trig.body)
                 }
                 StaticPart::ModifyPT(pair) | StaticPart::SetPT(pair) => {
@@ -677,7 +629,7 @@ fn program_tree_uses_damage_dealt_by(program: &Program) -> bool {
                 .condition
                 .intervening_if
                 .as_ref()
-                .is_some_and(trigger_cond_uses_damage_dealt_by)
+                .is_some_and(condition_expr_uses_damage_dealt_by)
                 || body_uses_damage_dealt_by(&ability.body)
         }) || p
             .activated
@@ -717,7 +669,7 @@ fn program_tree_uses_damage_dealt_by(program: &Program) -> bool {
                 .any(static_uses_damage_dealt_by)
             || p.static_conditions
                 .values()
-                .any(static_cond_uses_damage_dealt_by)
+                .any(condition_expr_uses_damage_dealt_by)
             || p.activation_restrictions
                 .values()
                 .any(restriction_uses_damage_dealt_by)

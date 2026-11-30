@@ -865,7 +865,7 @@ pub(crate) fn evaluate(
             }
         }
     }
-    // Disable any conditional static battlefield rule whose StaticSourceCondition is not met.
+    // Disable any conditional static battlefield rule whose crate::toolbox::ConditionExpr is not met.
     let mut disabled_statics: Vec<(ObjectId, StaticAbilityId)> = Vec::new();
     for o in objects.values() {
         if o.zone != ObjectZone::Battlefield || o.printed_text.static_conditions.is_empty() {
@@ -1393,7 +1393,7 @@ fn selector_subtype_matches(sub: SelectorSubtype, object: &ObjectCharacteristics
 
 // Private selector helper passes borrowed evaluation context slices directly to avoid allocating a wrapper struct on hot layer sweeps.
 #[allow(clippy::too_many_arguments)]
-fn select_affected(
+pub(super) fn select_affected(
     selector: &PermanentSelector,
     source: ObjectId,
     controller: SeatId,
@@ -1986,375 +1986,31 @@ fn select_affected(
         .collect()
 }
 fn static_source_condition_met(
-    condition: &StaticSourceCondition,
+    condition: &crate::toolbox::ConditionExpr,
     world: CharacteristicWorld<'_>,
     source: ObjectId,
     controller: SeatId,
     objects: &BTreeMap<ObjectId, ObjectCharacteristics>,
-    battlefield: &BTreeSet<ObjectId>,
+    _battlefield: &BTreeSet<ObjectId>,
 ) -> bool {
-    use StaticSourceCondition::*;
-    match condition {
-        ControllerLifeAtMost(limit) => world
-            .life
-            .and_then(|life| life.get(controller))
-            .is_some_and(|life| *life <= i64::from(*limit).into()),
-        ControllerLifeAtLeast(limit) => world
-            .life
-            .and_then(|life| life.get(controller))
-            .is_some_and(|life| *life >= i64::from(*limit).into()),
-        ControllerControlsSubtype(kind) | OpponentControlsSubtype(kind) => {
-            let opponents = matches!(condition, OpponentControlsSubtype(_));
-            battlefield
-                .iter()
-                .filter_map(|id| objects.get(id))
-                .any(|card| {
-                    card.controller
-                        .is_some_and(|owner| (owner != controller) == opponents)
-                        && card.current_creature_subtypes.contains(kind)
-                })
-        }
-        OpponentsTurn => world.active_player != controller,
-        ControllersTurn => world.active_player == controller,
-        HasKeyword(keyword) => objects
-            .get(&source)
-            .is_some_and(|o| o.has_keyword(*keyword)),
-        Delirium => {
-            let mut types = BTreeSet::new();
-            for card in objects
-                .values()
-                .filter(|c| c.zone == ObjectZone::Graveyard(controller))
-            {
-                types.extend(card.current_types.iter().copied());
-            }
-            types.len() >= 4
-        }
-        Metalcraft => {
-            battlefield
-                .iter()
-                .filter_map(|id| objects.get(id))
-                .filter(|c| c.controller == Some(controller) && c.has_type(CardType::Artifact))
-                .count()
-                >= 3
-        }
-        Threshold => {
-            objects
-                .values()
-                .filter(|c| c.zone == ObjectZone::Graveyard(controller))
-                .count()
-                >= 7
-        }
-        ControlsCardType { kind, minimum } => {
-            battlefield
-                .iter()
-                .filter_map(|id| objects.get(id))
-                .filter(|c| c.controller == Some(controller) && c.has_type(*kind))
-                .count()
-                >= usize::from(*minimum)
-        }
-        GraveyardCountAtLeast { types, minimum } => {
-            objects
-                .values()
-                .filter(|c| {
-                    c.zone == ObjectZone::Graveyard(controller)
-                        && types.matches_any(&c.current_types)
-                })
-                .count()
-                >= usize::from(*minimum)
-        }
-        HandCountAtMost(limit) => {
-            objects
-                .values()
-                .filter(|c| c.zone == ObjectZone::Hand(controller))
-                .count()
-                <= usize::from(*limit)
-        }
-        HandCountAtLeast(limit) => {
-            objects
-                .values()
-                .filter(|c| c.zone == ObjectZone::Hand(controller))
-                .count()
-                >= usize::from(*limit)
-        }
-        SourceCounterAtLeast { kind, minimum } => {
-            world.state.permanent_counter_count(source, *kind) >= i64::from(*minimum).into()
-        }
-        SourceAnyCounterAtLeast(minimum) => {
-            world.state.total_permanent_counters(source) >= i64::from(*minimum).into()
-        }
-        SourceIsEquipped => battlefield
-            .iter()
-            .filter_map(|id| objects.get(id))
-            .any(|equipment| {
-                equipment.attached_to == Some(crate::targets::TargetRef::Object(source))
-                    && equipment.has_type(CardType::Artifact)
-                    && equipment
-                        .current_artifact_subtypes
-                        .contains(&crate::program::ArtifactSubtype::Equipment)
-            }),
-        SourceIsEnchanted => battlefield
-            .iter()
-            .filter_map(|id| objects.get(id))
-            .any(|aura| {
-                aura.attached_to == Some(crate::targets::TargetRef::Object(source))
-                    && aura.has_type(CardType::Enchantment)
-            }),
-        AttachedHostMatches(selector) => objects
-            .get(&source)
-            .and_then(|src| match src.attached_to {
-                Some(crate::targets::TargetRef::Object(host)) => Some(host),
-                _ => None,
-            })
-            .is_some_and(|host| {
-                select_affected(
-                    selector,
-                    source,
-                    controller,
-                    objects,
-                    battlefield,
-                    world.name_rules,
-                    world.combat,
-                    Some(world.state),
-                )
-                .contains(&host)
-            }),
-        ControlsExactCount { selector, count } => {
-            let mut sel = selector.as_ref().clone();
-            if sel.controller == ControllerSelector::Any {
-                sel.controller = ControllerSelector::SourceController;
-            }
-            count_matching(
-                &sel,
-                source,
-                controller,
-                objects,
-                battlefield,
-                world.name_rules,
-                world.combat,
-                Some(world.state),
-            ) == i64::from(*count).into()
-        }
-        SourceIsTapped => objects.get(&source).is_some_and(|o| o.tapped == Some(true)),
-        SourceIsUntapped => objects
-            .get(&source)
-            .is_some_and(|o| o.tapped == Some(false)),
-        SourceClassLevelAtLeast(min) => {
-            world.state.class_levels.get(&source).copied().unwrap_or(1) >= *min
-        }
-        SourceIsSolved => world.state.solved_cases.contains(&source),
-        SourceEnteredThisTurn => world.state.entered_objects_this_turn.contains(&source),
-        SourcePaired => world.state.paired_creatures.contains_key(&source),
-        SourceIsPrepared => world.state.prepared.contains(&source),
-        EntryOptionChosen(expected) => {
-            world.state.entry_option_choices.get(&source) == Some(expected)
-        }
-        NonlandPermanentsEnteredThisTurnAtLeast(min) => {
-            let total = world
-                .state
-                .permanents_entered_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0);
-            let lands = world
-                .state
-                .entered_types_this_turn
-                .get(&controller)
-                .and_then(|by_type| by_type.get(&CardType::Land))
-                .copied()
-                .unwrap_or(0);
-            total.saturating_sub(lands) >= *min
-        }
-        AnyLibraryAtMost(max) => world.participants.iter().any(|&seat| {
-            objects
-                .values()
-                .filter(|c| c.zone == ObjectZone::Library(seat))
-                .count()
-                <= usize::from(*max)
-        }),
-        AnyPlayerHandCountAtMost(max) => world.participants.iter().any(|&seat| {
-            objects
-                .values()
-                .filter(|c| c.zone == ObjectZone::Hand(seat))
-                .count()
-                <= usize::from(*max)
-        }),
-        MostCommonPermanentColor { color, or_tied } => {
-            let mut counts = [0usize; 5];
-            let idx = |c: Color| match c {
-                Color::White => 0,
-                Color::Blue => 1,
-                Color::Black => 2,
-                Color::Red => 3,
-                Color::Green => 4,
-            };
-            for id in battlefield {
-                if let Some(perm) = objects.get(id) {
-                    for &c in &perm.current_colors {
-                        counts[idx(c)] += 1;
-                    }
-                }
-            }
-            let target = counts[idx(*color)];
-            let max_other = counts
-                .iter()
-                .enumerate()
-                .filter(|&(i, _)| i != idx(*color))
-                .map(|(_, &n)| n)
-                .max()
-                .unwrap_or(0);
-            if *or_tied {
-                target >= max_other
-            } else {
-                target > max_other
-            }
-        }
-        ControllerHasCityBlessing => world.state.city_blessing.contains(&controller),
-        ControllerGainedLifeThisTurn => world
-            .state
-            .life_gained_this_turn
-            .get(&controller)
-            .is_some_and(RulesInteger::is_positive),
-        ControllerLostLifeThisTurn => world
-            .state
-            .life_lost_this_turn
-            .get(&controller)
-            .is_some_and(RulesInteger::is_positive),
-        OpponentLostLifeThisTurn => world
-            .state
-            .life_lost_this_turn
-            .iter()
-            .any(|(&seat, amount)| seat != controller && amount.is_positive()),
-        ControllerAttackedThisTurn => world.state.attacked_this_turn_players.contains(&controller),
-        ControllerCastSpellsThisTurn(min) => {
-            world
-                .state
-                .spells_cast_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= *min
-        }
-        ControllerDiscardedThisTurn => {
-            world
-                .state
-                .cards_discarded_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= 1
-        }
-        ControllerSacrificedThisTurn => {
-            world
-                .state
-                .permanents_sacrificed_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= 1
-        }
-        PermanentLeftBattlefieldThisTurn => {
-            world
-                .state
-                .permanents_left_battlefield_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= 1
-        }
-        CreatureEnteredUnderControlThisTurn => {
-            world
-                .state
-                .creatures_entered_this_turn
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= 1
-        }
-        DescendedThisTurn => world.state.descended_this_turn.contains(&controller),
-        CommittedCrimeThisTurn => world.state.committed_crime_this_turn.contains(&controller),
-        ControllerDrewCardsThisTurn(min) => {
-            world
-                .state
-                .cards_drawn_this_turn_counts
-                .get(&controller)
-                .copied()
-                .unwrap_or(0)
-                >= *min
-        }
-        ControlsMatching { selector, minimum } => {
-            let mut sel = selector.as_ref().clone();
-            if sel.controller == ControllerSelector::Any {
-                sel.controller = ControllerSelector::SourceController;
-            }
-            count_matching(
-                &sel,
-                source,
-                controller,
-                objects,
-                battlefield,
-                world.name_rules,
-                world.combat,
-                Some(world.state),
-            ) >= i64::from(*minimum).into()
-        }
-        OpponentControlsMatching { selector, minimum } => {
-            let mut sel = selector.as_ref().clone();
-            if sel.controller == ControllerSelector::Any {
-                sel.controller = ControllerSelector::Opponents;
-            }
-            count_matching(
-                &sel,
-                source,
-                controller,
-                objects,
-                battlefield,
-                world.name_rules,
-                world.combat,
-                Some(world.state),
-            ) >= i64::from(*minimum).into()
-        }
-        Eval(cond) => {
-            let ctx = super::WorldEvalCtx {
-                active_player: world.active_player,
-                step: world.step,
-                participants: world.participants,
-                life: world.life,
-                combat: world.combat,
-                cards: world.cards,
-                programs: world.programs,
-                state: world.state,
-                objects,
-                source,
-                controller,
-                name_rules: world.name_rules,
-                trigger_subject: None,
-                related_player: None,
-                defending_player: defending_player_for_source(world.combat, objects, source),
-            };
-            super::eval_world_condition(&ctx, cond)
-        }
-        RoomDoorUnlocked(half) => world
-            .state
-            .unlocked_doors
-            .get(&source)
-            .is_some_and(|doors| doors.is_unlocked(*half)),
-        RoomFullyUnlocked => world
-            .state
-            .unlocked_doors
-            .get(&source)
-            .is_some_and(|doors| doors.fully_unlocked()),
-        Not(inner) => {
-            !static_source_condition_met(inner, world, source, controller, objects, battlefield)
-        }
-        And(a, b) => {
-            static_source_condition_met(a, world, source, controller, objects, battlefield)
-                && static_source_condition_met(b, world, source, controller, objects, battlefield)
-        }
-        Or(a, b) => {
-            static_source_condition_met(a, world, source, controller, objects, battlefield)
-                || static_source_condition_met(b, world, source, controller, objects, battlefield)
-        }
-    }
+    let ctx = super::WorldEvalCtx {
+        active_player: world.active_player,
+        step: world.step,
+        participants: world.participants,
+        life: world.life,
+        combat: world.combat,
+        cards: world.cards,
+        programs: world.programs,
+        state: world.state,
+        objects,
+        source,
+        controller,
+        name_rules: world.name_rules,
+        trigger_subject: None,
+        related_player: None,
+        defending_player: defending_player_for_source(world.combat, objects, source),
+    };
+    super::eval_world_condition_expr(&ctx, condition)
 }
 
 fn devotion(
@@ -2702,7 +2358,7 @@ fn defending_player_for_source(
 }
 // Private wrapper forwarding the same borrowed layer-evaluation context to select_affected.
 #[allow(clippy::too_many_arguments)]
-fn count_matching(
+pub(super) fn count_matching(
     selector: &PermanentSelector,
     source: ObjectId,
     controller: SeatId,

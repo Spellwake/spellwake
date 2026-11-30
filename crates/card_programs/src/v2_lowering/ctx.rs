@@ -283,7 +283,7 @@ impl<'a> LowerCtx<'a> {
     }
 
     pub fn lookup_creature_type(&self, raw: &str) -> Option<CreatureTypeId> {
-        if let Some(id) = self.vocab.resolve_label(raw) {
+        if let Some(id) = self.vocab.resolve_label_normalized_apostrophe(raw) {
             return Some(id);
         }
         let mut chars = raw.chars();
@@ -291,14 +291,14 @@ impl<'a> LowerCtx<'a> {
         let mut titled = String::with_capacity(raw.len());
         titled.extend(first.to_uppercase());
         titled.push_str(&chars.as_str().to_ascii_lowercase());
-        if let Some(id) = self.vocab.resolve_label(&titled) {
+        if let Some(id) = self.vocab.resolve_label_normalized_apostrophe(&titled) {
             return Some(id);
         }
         self.vocab
             .members()
             .iter()
             .find(|m| m.eq_ignore_ascii_case(raw))
-            .and_then(|m| self.vocab.resolve_label(m))
+            .and_then(|m| self.vocab.resolve_label_normalized_apostrophe(m))
     }
 
     #[must_use]

@@ -24,8 +24,8 @@ use spellwake_engine::{
         NumericExpression, NumericPair, PermanentSelector, PowerToughness, ResolvedDuration,
         ResolvedPartSpec, ResolvedPartsSpec, SpellCostModifier, SpellDiscount,
         StaticContinuousAbility, StaticDamageRule, StaticDrawRule, StaticModifierRule, StaticPart,
-        StaticParts, StaticRestriction, StaticSourceCondition, StaticUntapRule, StaticZone,
-        SubtypeOperation, TypeChangeSpec, TypeOperation,
+        StaticParts, StaticRestriction, StaticUntapRule, StaticZone, SubtypeOperation,
+        TypeChangeSpec, TypeOperation,
     },
     day_night::DayNight,
     effects::CounterKind as EngineCounterKind,
@@ -5066,100 +5066,8 @@ fn is_prevent_all_but_one_emblem_face(face: &v2::CompiledFaceV2) -> bool {
     has_you && has_pw
 }
 
-fn emblem_selector_is_source_free(sel: &PermanentSelector) -> bool {
-    !sel.attached_to_source
-        && !sel.exclude_source
-        && !sel.matches_source_entry_type
-        && !sel.matches_source_entry_color
-        && !sel.source_has_imprinted_creature
-        && !sel.attached_to_source_permanent
-        && !sel.attached_to_source_host
-        && !sel.paired_with_source
-        && sel.station_at.is_none()
-        && sel
-            .source_condition
-            .as_ref()
-            .is_none_or(emblem_static_condition_is_safe)
-        && !matches!(
-            sel.controller,
-            ControllerSelector::SourceItself
-                | ControllerSelector::SourcePair
-                | ControllerSelector::SelfAtMaxSpeed
-                | ControllerSelector::EnchantedPlayer
-        )
-        && !sel.enchanted_by_controller_aura
-        && !matches!(
-            sel.combat_role,
-            Some(spellwake_engine::characteristics::CombatSelector::AttackingChosenPlayer)
-        )
-        && !matches!(
-            sel.name,
-            NameFilter::SharesWithSource
-                | NameFilter::DifferentFromSource
-                | NameFilter::MatchesSourceChosenName
-        )
-        && sel.any_of.iter().all(selector_is_source_independent)
-}
-
-fn emblem_static_condition_is_safe(cond: &StaticSourceCondition) -> bool {
-    match cond {
-        StaticSourceCondition::ControllerLifeAtMost(_)
-        | StaticSourceCondition::ControllerLifeAtLeast(_)
-        | StaticSourceCondition::ControllerControlsSubtype(_)
-        | StaticSourceCondition::OpponentControlsSubtype(_)
-        | StaticSourceCondition::OpponentsTurn
-        | StaticSourceCondition::ControllersTurn
-        | StaticSourceCondition::Delirium
-        | StaticSourceCondition::Metalcraft
-        | StaticSourceCondition::Threshold
-        | StaticSourceCondition::ControlsCardType { .. }
-        | StaticSourceCondition::GraveyardCountAtLeast { .. }
-        | StaticSourceCondition::HandCountAtMost(_)
-        | StaticSourceCondition::HandCountAtLeast(_)
-        | StaticSourceCondition::NonlandPermanentsEnteredThisTurnAtLeast(_)
-        | StaticSourceCondition::AnyLibraryAtMost(_)
-        | StaticSourceCondition::AnyPlayerHandCountAtMost(_)
-        | StaticSourceCondition::MostCommonPermanentColor { .. }
-        | StaticSourceCondition::ControllerHasCityBlessing
-        | StaticSourceCondition::ControllerGainedLifeThisTurn
-        | StaticSourceCondition::ControllerLostLifeThisTurn
-        | StaticSourceCondition::OpponentLostLifeThisTurn
-        | StaticSourceCondition::ControllerAttackedThisTurn
-        | StaticSourceCondition::ControllerCastSpellsThisTurn(_)
-        | StaticSourceCondition::ControllerDiscardedThisTurn
-        | StaticSourceCondition::ControllerSacrificedThisTurn
-        | StaticSourceCondition::PermanentLeftBattlefieldThisTurn
-        | StaticSourceCondition::CreatureEnteredUnderControlThisTurn
-        | StaticSourceCondition::DescendedThisTurn
-        | StaticSourceCondition::CommittedCrimeThisTurn
-        | StaticSourceCondition::ControllerDrewCardsThisTurn(_) => true,
-        StaticSourceCondition::ControlsExactCount { selector, .. }
-        | StaticSourceCondition::ControlsMatching { selector, .. }
-        | StaticSourceCondition::OpponentControlsMatching { selector, .. } => {
-            emblem_selector_is_source_free(selector)
-        }
-        StaticSourceCondition::Not(inner) => emblem_static_condition_is_safe(inner),
-        StaticSourceCondition::And(a, b) | StaticSourceCondition::Or(a, b) => {
-            emblem_static_condition_is_safe(a) && emblem_static_condition_is_safe(b)
-        }
-        StaticSourceCondition::HasKeyword(_)
-        | StaticSourceCondition::SourceCounterAtLeast { .. }
-        | StaticSourceCondition::SourceAnyCounterAtLeast(_)
-        | StaticSourceCondition::SourceIsEquipped
-        | StaticSourceCondition::SourceIsEnchanted
-        | StaticSourceCondition::AttachedHostMatches(_)
-        | StaticSourceCondition::SourceIsTapped
-        | StaticSourceCondition::SourceIsUntapped
-        | StaticSourceCondition::SourceClassLevelAtLeast(_)
-        | StaticSourceCondition::SourceIsSolved
-        | StaticSourceCondition::SourceEnteredThisTurn
-        | StaticSourceCondition::SourcePaired
-        | StaticSourceCondition::SourceIsPrepared
-        | StaticSourceCondition::EntryOptionChosen(_)
-        | StaticSourceCondition::RoomDoorUnlocked(_)
-        | StaticSourceCondition::RoomFullyUnlocked
-        | StaticSourceCondition::Eval(_) => false,
-    }
+fn emblem_static_condition_is_safe(cond: &spellwake_engine::toolbox::ConditionExpr) -> bool {
+    !cond.uses_source()
 }
 
 fn lower_granted_static_into_parts(

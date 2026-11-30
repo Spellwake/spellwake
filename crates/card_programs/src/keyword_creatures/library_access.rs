@@ -300,7 +300,7 @@ pub(super) fn impulse(
             right: spellwake_engine::program::ValueExpr::Literal(i64::from(minimum).into()),
         };
         program.triggered.push(trigger(
-            spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::program::TriggerCondition::ControlledCreaturePowerAtLeast(minimum)),
+            spellwake_engine::program::TriggerSpec::step_began(spellwake_engine::turn::Step::End, spellwake_engine::program::PlayerRelation::Controller).only_if(spellwake_engine::toolbox::ConditionExpr::controlled_creature_power_at_least(minimum)),
             vec![
                 Instruction::BranchCondition { condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(Box::new(gate))), destination: 3 },
                 crate::keyword_creatures::toolbox_emit::exile_top_library_group(

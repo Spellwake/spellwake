@@ -34,9 +34,9 @@ use spellwake_engine::{
         Instruction, LibrarySearch, MoveSubjectRef, ObjectFilter as EngineObjectFilter,
         ObjectStatKind, PermanentDefinition, Program, ProgramKind, ResolutionCondition,
         ResolvingPlayer, SearchBattlefieldPostEntry, SearchCardMatcher, SearchCount,
-        SearchDestination, SearchSource, StackCopyTarget, TriggerCondition, TriggerEvent,
-        TriggerGrouping, TriggerSpec, TriggeredAbility, TriggeredAbilityId,
-        ValueExpr as EngineValueExpr, ValueObjectRef,
+        SearchDestination, SearchSource, StackCopyTarget, TriggerEvent, TriggerGrouping,
+        TriggerSpec, TriggeredAbility, TriggeredAbilityId, ValueExpr as EngineValueExpr,
+        ValueObjectRef,
     },
     token::{
         AttackingDefenderScope, TokenCreation, TokenDefinition, TokenName, TokenRecipients,
@@ -1592,16 +1592,18 @@ fn build_role_token_program(kind: v2::PredefinedToken) -> LowerResult<(Program, 
         v2::PredefinedToken::YoungHeroRole => {
             let attack_trig = TriggeredAbility {
                 id: TriggeredAbilityId(1),
-                condition: TriggerSpec::self_attacks().only_if(TriggerCondition::Eval(Box::new(
-                    ResolutionCondition {
-                        left: EngineValueExpr::ObjectStat {
-                            subject: ValueObjectRef::AbilitySource,
-                            stat: ObjectStatKind::Toughness,
+                condition: TriggerSpec::self_attacks().only_if_rechecked(
+                    spellwake_engine::toolbox::ConditionExpr::from_resolution(
+                        ResolutionCondition {
+                            left: EngineValueExpr::ObjectStat {
+                                subject: ValueObjectRef::AbilitySource,
+                                stat: ObjectStatKind::Toughness,
+                            },
+                            comparison: Comparison::LessOrEqual,
+                            right: EngineValueExpr::literal(3),
                         },
-                        comparison: Comparison::LessOrEqual,
-                        right: EngineValueExpr::literal(3),
-                    },
-                ))),
+                    ),
+                ),
                 grouping: TriggerGrouping::EachOccurrence,
                 body: ExecutableBody::new(
                     BodyTarget::None,

@@ -2782,7 +2782,7 @@ impl EffectWindow {
         restriction: &crate::activated::ActivationRestriction,
         actor: SeatId,
         source: ObjectId,
-        card: &GameObject,
+        _card: &GameObject,
         evaluated: &crate::characteristics::EvaluatedCharacteristics,
         turn: Option<&TurnScheduler>,
         exhausted_id: &(
@@ -2795,78 +2795,7 @@ impl EffectWindow {
         defer_x_nonzero: bool,
     ) -> Result<(), EffectError> {
         use crate::activated::ActivationRestriction;
-        let controlled = || {
-            evaluated
-                .objects
-                .values()
-                .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(actor))
-        };
         match restriction {
-            ActivationRestriction::HasCityBlessing if !self.has_city_blessing(actor) => {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::CreatedTokenThisTurn
-                if !self.token_creators_this_turn.contains(&actor) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::CreatureDiedThisTurn
-                if !self.creatures_died_this_turn.is_positive() =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::EmptyHand
-                if self
-                    .window
-                    .cards()
-                    .iter()
-                    .any(|c| c.zone() == ObjectZone::Hand(actor)) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::ControlsCreaturePowerFourOrGreater
-                if !controlled().any(|p| {
-                    p.is_creature()
-                        && p.power_toughness
-                            .as_ref()
-                            .is_some_and(|pt| pt.derived.power >= 4.into())
-                }) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::ControlsSubtypeCount { kind, minimum }
-                if controlled()
-                    .filter(|permanent| permanent.current_creature_subtypes.contains(kind))
-                    .take(usize::from(minimum.get()))
-                    .count()
-                    < usize::from(minimum.get()) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::ControlsThreeLandsWithSameName => {
-                let mut counts = BTreeMap::new();
-                let legal = controlled()
-                    .filter(|p| p.has_type(CardType::Land))
-                    .any(|p| {
-                        self.name_rules
-                            .comparison_forms(&p.current_names)
-                            .into_iter()
-                            .any(|name| {
-                                let count = counts.entry(name).or_insert(0usize);
-                                *count += 1;
-                                *count >= 3
-                            })
-                    });
-                if !legal {
-                    return Err(EffectError::ActivationConditionNotMet);
-                }
-            }
-            ActivationRestriction::DuringUpkeep
-                if turn.map(|t| t.position().step).or(self.current_step)
-                    != Some(crate::turn::Step::Upkeep) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
             ActivationRestriction::OwnTurnBeforeAttackers => {
                 let turn = turn.ok_or(TimingError::TurnRequired)?;
                 if self.window.active_player() != actor {
@@ -2883,16 +2812,6 @@ impl EffectWindow {
                     return Err(TimingError::BeforeAttackersRequired.into());
                 }
             }
-            ActivationRestriction::OnceEachTurn
-                if self
-                    .activated_this_turn
-                    .get(exhausted_id)
-                    .copied()
-                    .unwrap_or(0)
-                    >= 1 =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
             ActivationRestriction::MaxPerTurn(limit)
                 if self
                     .activated_this_turn
@@ -2904,229 +2823,46 @@ impl EffectWindow {
                 return Err(EffectError::ActivationConditionNotMet);
             }
             ActivationRestriction::Sorcery => validate_main_phase(&self.window, turn, actor)?,
-            ActivationRestriction::SorceryOnceEachTurn => {
-                if self
-                    .activated_this_turn
-                    .get(exhausted_id)
-                    .copied()
-                    .unwrap_or(0)
-                    >= 1
-                {
-                    return Err(EffectError::ActivationConditionNotMet);
-                }
-                validate_main_phase(&self.window, turn, actor)?;
-            }
             ActivationRestriction::DuringYourTurn if self.window.active_player() != actor => {
                 return Err(TimingError::NotActivePlayer.into());
-            }
-            ActivationRestriction::DuringYourTurnOnceEachTurn => {
-                if self.window.active_player() != actor {
-                    return Err(TimingError::NotActivePlayer.into());
-                }
-                if self
-                    .activated_this_turn
-                    .get(exhausted_id)
-                    .copied()
-                    .unwrap_or(0)
-                    >= 1
-                {
-                    return Err(EffectError::ActivationConditionNotMet);
-                }
-            }
-            ActivationRestriction::DuringOpponentsTurn if self.window.active_player() == actor => {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::DuringCombat
-                if !turn
-                    .map(|t| t.position().step)
-                    .or(self.current_step)
-                    .is_some_and(|s| s.phase() == crate::turn::Phase::Combat) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::DuringStep(expected)
-                if turn.map(|t| t.position().step).or(self.current_step) != Some(*expected) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::DuringOwnStep(expected)
-                if self.window.active_player() != actor
-                    || turn.map(|t| t.position().step).or(self.current_step) != Some(*expected) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::DuringOpponentsStep(expected)
-                if self.window.active_player() == actor
-                    || turn.map(|t| t.position().step).or(self.current_step) != Some(*expected) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::Threshold
-                if self
-                    .window
-                    .cards()
-                    .iter()
-                    .filter(|c| c.zone() == ObjectZone::Graveyard(actor))
-                    .count()
-                    < 7 =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::Delirium => {
-                let mut types = BTreeSet::new();
-                for c in evaluated
-                    .objects
-                    .values()
-                    .filter(|o| o.zone == ObjectZone::Graveyard(actor))
-                {
-                    types.extend(c.current_types.iter().copied());
-                }
-                if types.len() < 4 {
-                    return Err(EffectError::ActivationConditionNotMet);
-                }
-            }
-            ActivationRestriction::Metalcraft
-                if controlled()
-                    .filter(|p| p.has_type(CardType::Artifact))
-                    .count()
-                    < 3 =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::SourceIsTapped if card.tapped() != Some(true) => {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::SourceIsUntapped if card.tapped() != Some(false) => {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::ClassLevelExact(expected)
-                if self
-                    .characteristics
-                    .class_levels
-                    .get(&source)
-                    .copied()
-                    .unwrap_or(1)
-                    != *expected =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::MinClassLevel(minimum)
-                if self
-                    .characteristics
-                    .class_levels
-                    .get(&source)
-                    .copied()
-                    .unwrap_or(1)
-                    < *minimum =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::SourceIsSolved
-                if !self.characteristics.solved_cases.contains(&source) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::RoomDoorUnlocked(half)
-                if !self
-                    .characteristics
-                    .unlocked_doors
-                    .get(&source)
-                    .is_some_and(|doors| doors.is_unlocked(*half)) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::RoomDoorLocked(half)
-                if self
-                    .characteristics
-                    .unlocked_doors
-                    .get(&source)
-                    .is_some_and(|doors| doors.is_unlocked(*half)) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::ControllerLifeAtLeast(min)
-                if !self
-                    .life
-                    .get(actor)
-                    .is_some_and(|life| *life >= i64::from(*min).into()) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::ControllerLifeAtMost(max)
-                if !self
-                    .life
-                    .get(actor)
-                    .is_some_and(|life| *life <= i64::from(*max).into()) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::ControlsCardType { kind, minimum }
-                if controlled().filter(|p| p.has_type(*kind)).count() < usize::from(*minimum) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::ControlsMatching { filter, minimum }
-                if {
-                    let empty = BTreeSet::new();
-                    controlled()
-                        .filter(|p| {
-                            let same = p.object == source;
-                            let shares_name = || {
-                                evaluated.objects.get(&source).is_some_and(|src| {
-                                    self.name_rules
-                                        .shares_name(&p.current_names, &src.current_names)
-                                })
-                            };
-                            let src_ok = |c: &crate::program::ObjectClause| match c.source_relation {
-                                crate::program::SourceRelation::Any => true,
-                                crate::program::SourceRelation::SelfObject => same,
-                                crate::program::SourceRelation::OtherThanAbilitySource
-                                | crate::program::SourceRelation::OtherThanTriggerSource => !same,
-                                crate::program::SourceRelation::SharingNameWithAbilitySource => {
-                                    shares_name()
-                                }
-                                crate::program::SourceRelation::OtherThanAbilitySourceSharingName => {
-                                    !same && shares_name()
-                                }
-                                _ => false,
-                            };
-                            filter.any_clause(src_ok)
-                                && filter.matches_static_characteristics(p, &empty, || {
-                                    self.copiable_program(p.object).map(Program::mana_value)
-                                })
-                        })
-                        .count()
-                        < usize::from(*minimum)
-                } =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
             }
             ActivationRestriction::Exhaust | ActivationRestriction::PowerUp
                 if self.characteristics.exhausted.contains(exhausted_id) =>
             {
                 return Err(EffectError::AlreadyExhausted);
             }
-            ActivationRestriction::SourceMatches(filter) => {
-                let empty = BTreeSet::new();
-                if evaluated.get(source).is_none_or(|permanent| {
-                    !self.matches_object_filter(
-                        *filter,
-                        permanent,
-                        actor,
-                        Some(source),
-                        &empty,
-                        evaluated,
-                    )
-                }) {
-                    return Err(EffectError::ActivationConditionNotMet);
-                }
-            }
             ActivationRestriction::Condition(cond) => {
-                let left =
-                    self.resolve_value_expr_with_source(actor, &cond.left, None, Some(source))?;
-                let right =
-                    self.resolve_value_expr_with_source(actor, &cond.right, None, Some(source))?;
-                if !cond.comparison.evaluate(&left, &right) {
+                let met = if cond.is_world_evaluable() {
+                    let ctx = crate::characteristics::WorldEvalCtx {
+                        active_player: self.window.active_player(),
+                        step: turn.map(|t| t.position().step).or(self.current_step),
+                        participants: self.window.participants(),
+                        life: Some(&self.life),
+                        combat: self.combat.as_ref(),
+                        cards: self.window.cards(),
+                        programs: &self.programs,
+                        state: &self.characteristics,
+                        objects: &evaluated.objects,
+                        source,
+                        controller: actor,
+                        name_rules: &self.name_rules,
+                        trigger_subject: None,
+                        related_player: None,
+                        defending_player: None,
+                    };
+                    crate::characteristics::eval_world_condition_expr(&ctx, cond)
+                } else {
+                    let step = turn.map(|t| t.position().step).or(self.current_step);
+                    self.eval_condition_expr_with_source(
+                        actor,
+                        None,
+                        cond,
+                        None,
+                        Some(source),
+                        step,
+                    )?
+                };
+                if !met {
                     return Err(EffectError::ActivationConditionNotMet);
                 }
             }
@@ -3135,12 +2871,6 @@ impl EffectWindow {
             {
                 return Err(EffectError::ActivationConditionNotMet);
             }
-            ActivationRestriction::SourceEntryOption(expected)
-                if self.characteristics.entry_option_choices.get(&source) != Some(expected) =>
-            {
-                return Err(EffectError::ActivationConditionNotMet);
-            }
-            ActivationRestriction::OnlySpendManaType(_) => {}
             ActivationRestriction::Boast => {
                 if !self.triggers.attacked_this_turn(source) {
                     return Err(EffectError::ActivationConditionNotMet);
@@ -3161,7 +2891,7 @@ impl EffectWindow {
                         item,
                         actor,
                         source,
-                        card,
+                        _card,
                         evaluated,
                         turn,
                         exhausted_id,
@@ -3170,7 +2900,15 @@ impl EffectWindow {
                     )?;
                 }
             }
-            _ => {}
+            ActivationRestriction::AnyPlayer
+            | ActivationRestriction::OnlyOpponents
+            | ActivationRestriction::DiscountLegendaryCreaturesAndPlaneswalkers
+            | ActivationRestriction::OnlySpendManaType(_)
+            | ActivationRestriction::MaxPerTurn(_)
+            | ActivationRestriction::DuringYourTurn
+            | ActivationRestriction::Exhaust
+            | ActivationRestriction::PowerUp
+            | ActivationRestriction::XNonZero => {}
         }
         Ok(())
     }

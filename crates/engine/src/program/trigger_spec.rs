@@ -1,8 +1,8 @@
 //! Composable trigger specification unifying ordinary triggers, keyword triggers,
 //! supplemental paper formats (Planechase, Archenemy), and opt-in Tabletop Honor-System triggers.
 use super::{
-    Comparison, CounterKeyword, DefinitionError, ObjectFilter, PlayerRelation,
-    PreviousTurnCastCondition, SpellFilter, UpkeepKeyword,
+    Comparison, CounterKeyword, DefinitionError, ObjectFilter, PlayerRelation, SpellFilter,
+    UpkeepKeyword,
 };
 use crate::{effects::CounterKind, life::LifeChangeKind, object_identity::ObjectZone, turn::Step};
 use spellwake_contracts::creature_types::{CreatureTypeId, CreatureTypeVocabulary};
@@ -348,168 +348,6 @@ pub enum PlanarTriggerEvent {
     PlaneswalkAwayFromSelf,
     ChaosEnsues,
     EncounterPhenomenon,
-}
-
-/// Intervening-if or trigger-time condition attached to a [`TriggerSpec`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TriggerCondition {
-    Morbid,
-    DuringStep(Step),
-    SourceHasLoyalty,
-    SourceCounterAtLeast {
-        kind: CounterKind,
-        minimum: u8,
-    },
-    NoOtherControlledCreatures,
-    DefendingPlayerHasMoreLands,
-    UnrenownedSource,
-    SourceSaddled,
-    SourceDidNotAttackThisTurn,
-    ControllerHasCityBlessing,
-    Monarch {
-        opponent: bool,
-    },
-    ControlsOwnCommander,
-    OpponentHasMoreLands,
-    ControlsGreatestArtifact,
-    NoLoyaltyActivationThisTurn,
-    OpponentLostLifeAtLeast(u8),
-    PreviousTurnCasts(PreviousTurnCastCondition),
-    ControlledCreatureCount(u16),
-    ControlledCreaturePowerAtLeast(u16),
-    TotalControlledPowerAtLeast(u16),
-    HandSizeBelow(u8),
-    ControlsMeldPair,
-    ControllersTurn,
-    OpponentsTurn,
-    Delirium,
-    Metalcraft,
-    Threshold,
-    HandSizeAtMost(u8),
-    HandSizeAtLeast(u8),
-    ControllerLifeAtLeast(u16),
-    ControllerLifeAtMost(u16),
-    ControlsCardType {
-        kind: super::CardType,
-        minimum: u8,
-    },
-    ControlsSubtype {
-        kind: CreatureTypeId,
-        minimum: u8,
-    },
-    GraveyardCardTypeCount {
-        kind: Option<super::CardType>,
-        minimum: u8,
-    },
-    SourceIsTapped,
-    SourceIsUntapped,
-    SourceIsAttacking,
-    /// Source Class permanent is currently at least this level (CR 716).
-    SourceClassLevelAtLeast(u8),
-    /// Source Case permanent is currently solved (CR 719).
-    SourceIsSolved,
-    /// Source Case permanent is not yet solved (CR 719).
-    SourceIsUnsolved,
-    /// Source permanent is currently prepared.
-    SourceIsPrepared,
-    /// Source permanent's entry option index equals this value (e.g. Siege Khans/Dragons).
-    SourceEntryOption(u8),
-    ControllerGainedLifeThisTurn,
-    ControllerLostLifeThisTurn,
-    ControllerAttackedThisTurn,
-    ControllerCastSpellsThisTurn(u16),
-    ControllerDiscardedThisTurn,
-    ControllerSacrificedThisTurn,
-    PermanentLeftBattlefieldThisTurn,
-    CreatureEnteredUnderControlThisTurn,
-    DescendedThisTurn,
-    CommittedCrimeThisTurn,
-    ControllerDrewCardsThisTurn(u16),
-    OpponentHasMoreLife,
-    OpponentControlsMoreCreatures,
-    OpponentHasMoreCardsInHand,
-    ControlsMatching {
-        filter: ObjectFilter,
-        minimum: u8,
-    },
-    OpponentControlsMatching {
-        filter: ObjectFilter,
-        minimum: u8,
-    },
-    /// The trigger source permanent matches `filter` on the battlefield.
-    SourceMatches(Box<ObjectFilter>),
-    /// Controller's graveyard contains at least `minimum` cards matching `filter`.
-    GraveyardMatching {
-        filter: Box<ObjectFilter>,
-        minimum: u8,
-    },
-    /// Triggering activated ability is not a mana ability.
-    TriggeringAbilityNotMana,
-    /// Trigger source permanent is not owned by its current controller.
-    SourceNotOwnedByController,
-    /// Source Room permanent has the specified door half unlocked (CR 709.5e).
-    RoomDoorUnlocked(super::SplitHalf),
-    /// General world-evaluable condition expression (also re-checked on resolution per CR 603.4).
-    Eval(Box<super::ResolutionCondition>),
-    Not(Box<TriggerCondition>),
-    And(Box<TriggerCondition>, Box<TriggerCondition>),
-    Or(Box<TriggerCondition>, Box<TriggerCondition>),
-}
-
-impl TriggerCondition {
-    /// Rewrite printed creature-type words when a text-changing effect applies.
-    pub(crate) fn rewrite_creature_type(&mut self, from: CreatureTypeId, to: CreatureTypeId) {
-        match self {
-            Self::ControlsSubtype { kind, .. } => {
-                if *kind == from {
-                    *kind = to;
-                }
-            }
-            Self::ControlsMatching { filter, .. }
-            | Self::OpponentControlsMatching { filter, .. } => {
-                filter.rewrite_creature_type(from, to);
-            }
-            Self::SourceMatches(filter) | Self::GraveyardMatching { filter, .. } => {
-                filter.rewrite_creature_type(from, to);
-            }
-            Self::Eval(cond) => cond.rewrite_creature_type(from, to),
-            Self::Not(inner) => inner.rewrite_creature_type(from, to),
-            Self::And(a, b) | Self::Or(a, b) => {
-                a.rewrite_creature_type(from, to);
-                b.rewrite_creature_type(from, to);
-            }
-            _ => {}
-        }
-    }
-
-    /// Validate creature types and world-evaluable condition invariants.
-    pub(crate) fn validate_vocabulary(
-        &self,
-        vocabulary: &CreatureTypeVocabulary,
-    ) -> Result<(), DefinitionError> {
-        match self {
-            Self::ControlsSubtype { kind, .. } => {
-                if vocabulary.label(*kind).is_none() {
-                    return Err(DefinitionError::ForeignCreatureType);
-                }
-                Ok(())
-            }
-            Self::ControlsMatching { filter, .. }
-            | Self::OpponentControlsMatching { filter, .. } => {
-                filter.validate_vocabulary(vocabulary)
-            }
-            Self::SourceMatches(filter) | Self::GraveyardMatching { filter, .. } => {
-                filter.validate_vocabulary(vocabulary)
-            }
-            Self::Eval(cond) => cond.validate_trigger_world(vocabulary),
-            Self::Not(inner) => inner.validate_vocabulary(vocabulary),
-            Self::And(a, b) | Self::Or(a, b) => {
-                a.validate_vocabulary(vocabulary)?;
-                b.validate_vocabulary(vocabulary)
-            }
-            _ => Ok(()),
-        }
-    }
 }
 
 /// Core orthogonal trigger event replacing the flat 135-variant `OrdinaryCondition` enum.
@@ -958,7 +796,9 @@ impl TriggerEvent {
 pub struct TriggerSpec {
     pub event: TriggerEvent,
     pub zone: TriggerZone,
-    pub intervening_if: Option<TriggerCondition>,
+    pub intervening_if: Option<crate::toolbox::ConditionExpr>,
+    /// Whether `intervening_if` should also be automatically re-checked on resolution (CR 603.4).
+    pub recheck_on_resolution: bool,
 }
 
 impl TriggerSpec {
@@ -969,6 +809,7 @@ impl TriggerSpec {
             event,
             zone: TriggerZone::Battlefield,
             intervening_if: None,
+            recheck_on_resolution: false,
         }
     }
 
@@ -979,10 +820,18 @@ impl TriggerSpec {
         self
     }
 
-    /// Attach an intervening-if or trigger-time condition.
+    /// Attach a trigger-time condition (resolution re-checking is handled by body guards if needed).
     #[must_use]
-    pub fn only_if(mut self, condition: TriggerCondition) -> Self {
+    pub fn only_if(mut self, condition: crate::toolbox::ConditionExpr) -> Self {
         self.intervening_if = Some(condition);
+        self
+    }
+
+    /// Attach an intervening-if condition that is also automatically re-checked on resolution (CR 603.4).
+    #[must_use]
+    pub fn only_if_rechecked(mut self, condition: crate::toolbox::ConditionExpr) -> Self {
+        self.intervening_if = Some(condition);
+        self.recheck_on_resolution = true;
         self
     }
 
@@ -1201,7 +1050,7 @@ impl TriggerSpec {
     ) -> Result<(), DefinitionError> {
         self.event.validate_vocabulary(vocabulary)?;
         if let Some(cond) = &self.intervening_if {
-            cond.validate_vocabulary(vocabulary)?;
+            cond.validate_trigger_world(vocabulary)?;
         }
         Ok(())
     }

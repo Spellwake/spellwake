@@ -15,7 +15,7 @@ use spellwake_engine::{
         KeywordAbility, PowerToughness, ReplaceableEvent, ResolvedDuration, ResolvedPart,
         StaticContinuousAbility, StaticDamageKind, StaticDamageOp, StaticDamageRecipient,
         StaticDamageRule, StaticDrawRule, StaticModifierRule, StaticReplacementAction,
-        StaticRestriction, StaticSourceCondition, SubtypeOperation, TypeChange, TypeOperation,
+        StaticRestriction, SubtypeOperation, TypeChange, TypeOperation,
     },
     effects::CounterKind as EngineCounterKind,
     land::{EntryTap, LandType},
@@ -3258,7 +3258,9 @@ fn lower_player_replacement_static(
             }
             let affected = lower_world_affected_players(player, ctx)?;
             let condition = if *during_your_turn {
-                Some(Box::new(StaticSourceCondition::ControllersTurn))
+                Some(Box::new(
+                    spellwake_engine::toolbox::ConditionExpr::controllers_turn(),
+                ))
             } else {
                 None
             };
@@ -4135,6 +4137,15 @@ fn is_supported_inline_condition(cond: &spellwake_engine::toolbox::ConditionExpr
         }
         Ce::Not(inner) => is_supported_inline_condition(inner),
         Ce::And(cs) | Ce::Or(cs) => cs.iter().all(is_supported_inline_condition),
+        Ce::RoomDoorUnlocked(_)
+        | Ce::ClassLevel { .. }
+        | Ce::SelectorCount { .. }
+        | Ce::AttachedHostMatches(_)
+        | Ce::PreviousTurnCasts(_)
+        | Ce::TriggeringAbilityNotMana
+        | Ce::ControlsMeldPair
+        | Ce::ControlsSameNameCount { .. }
+        | Ce::AnyOpponentLostLifeAtLeast(_) => true,
         Ce::HasTag { .. } => false,
     }
 }
@@ -4372,7 +4383,7 @@ fn is_exile_that_many_top_library_rider(rider: &[v2::Effect]) -> bool {
 }
 
 fn build_modify_damage_ability(
-    static_cond: Option<StaticSourceCondition>,
+    static_cond: Option<spellwake_engine::toolbox::ConditionExpr>,
     source: Option<ObjectFilter>,
     source_controller: PlayerRelation,
     recipient: StaticDamageRecipient,
@@ -4406,10 +4417,15 @@ fn build_modify_damage_ability(
 fn try_lower_damage_event_instead(
     event: &v2::TriggerEvent,
     instead: &[v2::Effect],
-    static_cond: Option<StaticSourceCondition>,
+    static_cond: Option<spellwake_engine::toolbox::ConditionExpr>,
     is_self_creature: bool,
     ctx: &mut LowerCtx<'_>,
-) -> LowerResult<Option<(StaticContinuousAbility, Option<StaticSourceCondition>)>> {
+) -> LowerResult<
+    Option<(
+        StaticContinuousAbility,
+        Option<spellwake_engine::toolbox::ConditionExpr>,
+    )>,
+> {
     let (damage_kind, event_source, event_target) = match event {
         v2::TriggerEvent::DealsDamage {
             combat_only,
@@ -5296,7 +5312,7 @@ fn try_lower_zone_replacement(
 fn try_lower_event_replacement_static(
     event: &v2::TriggerEvent,
     instead: &[v2::Effect],
-    condition: Option<StaticSourceCondition>,
+    condition: Option<spellwake_engine::toolbox::ConditionExpr>,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<StaticContinuousAbility>> {
     let replaceable = match event {

@@ -573,8 +573,8 @@ native!(TriggeredAbility, self, {
     use spellwake_engine::program::{
         AttackTriggerMode, BlockTriggerKind, CardTypeMask, ControllerFilter, CounterTriggerKind,
         DamageTriggerRecipient, DiesTriggerMode, ObjectFilter, ObjectFilterFlags,
-        PlayerTriggerAction, SourceRelation, SpellFilter, StatusTriggerKind, TriggerCondition,
-        TriggerEvent, TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
+        PlayerTriggerAction, SourceRelation, SpellFilter, StatusTriggerKind, TriggerEvent,
+        TriggerFromZone, TriggerKeywordEvent, TriggerPlayerScope,
     };
     if matches!(
         &self.condition.event,
@@ -636,12 +636,10 @@ native!(TriggeredAbility, self, {
             true
         }
         TriggerEvent::Enters { .. }
-            if matches!(
-                self.condition.intervening_if,
-                Some(TriggerCondition::DuringStep(
-                    spellwake_engine::turn::Step::DeclareAttackers
-                ))
-            ) =>
+            if self.condition.intervening_if.as_ref()
+                == Some(&spellwake_engine::toolbox::ConditionExpr::during_step(
+                    spellwake_engine::turn::Step::DeclareAttackers,
+                )) =>
         {
             true
         }
@@ -657,7 +655,8 @@ native!(TriggeredAbility, self, {
                         if c.controller == ControllerFilter::Any
                             && matches!(c.subtypes, spellwake_engine::program::SubtypeFilter::Has(_))
                 )
-                || self.condition.intervening_if == Some(TriggerCondition::UnrenownedSource)
+                || self.condition.intervening_if.as_ref()
+                    == Some(&spellwake_engine::toolbox::ConditionExpr::unrenowned_source())
         }
         TriggerEvent::DealsDamage {
             source,
@@ -717,7 +716,8 @@ native!(TriggeredAbility, self, {
             ..
         } => true,
         TriggerEvent::StepBegan { .. }
-            if self.condition.intervening_if == Some(TriggerCondition::ControlsMeldPair) =>
+            if self.condition.intervening_if
+                == Some(spellwake_engine::toolbox::ConditionExpr::ControlsMeldPair) =>
         {
             true
         }
