@@ -194,7 +194,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
         ? succeeded({ deckId: result.value })
         : result;
     },
-    importDeck: async (formatId, text) => {
+    importDeck: async (formatId, text, name) => {
       const owner =
         state.status === "ready" && state.session.accountId
           ? state.session
@@ -226,10 +226,11 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
           pause(600),
         );
         if (found.status !== "found") return failed(IMPORT_FAILED);
+        const deckName = name?.trim().slice(0, 120) || "Untitled";
         let journal = await importCommand.run.mutateAsync({
           type: "submit",
           expected,
-          draft: { name: "Untitled", mode, formatId, entries: found.entries },
+          draft: { name: deckName, mode, formatId, entries: found.entries },
         });
         for (
           let attempt = 1;
@@ -250,6 +251,38 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
       } catch {
         // No answer is not a refusal: the deck may have been made.
         return failed(IMPORT_UNCONFIRMED);
+      }
+    },
+    resolveDeckLink: async (url) => {
+      const owner =
+        state.status === "ready" && state.session.accountId
+          ? state.session
+          : null;
+      if (!owner || !services) {
+        return failed("Couldn’t open link. Paste or upload a list.");
+      }
+      try {
+        const bearer = await ownerBearer(services, owner);
+        const res = await services.api.resolveDeckLink(bearer, url);
+        if (res.status === "success") {
+          return succeeded({ name: res.data.name, text: res.data.text });
+        }
+        if (res.status === "fail") {
+          if (res.data.url === "not_found") {
+            return failed(
+              "Deck not found or private. Check the link or paste a list.",
+            );
+          }
+          if (res.data.url === "unsupported") {
+            return failed("Use a Moxfield or Archidekt deck link.");
+          }
+          if (res.data.url === "too_large") {
+            return failed("Deck is too large to import.");
+          }
+        }
+        return failed("Couldn’t open link. Paste or upload a list.");
+      } catch {
+        return failed("Couldn’t open link. Paste or upload a list.");
       }
     },
   };

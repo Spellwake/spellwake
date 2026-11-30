@@ -1,6 +1,59 @@
 //! Resolved deck import executes and recovers one original verified-session intent.
 use super::*;
-use crate::decks::import::{ImportDeck, ImportDisposition, ImportResponse, valid_failure};
+use crate::decks::{
+    import::{ImportDeck, ImportDisposition, ImportResponse, valid_failure},
+    link_import::{DeckLinkError, DeckLinkSource, ResolveDeckLinkRequest, fetch_deck_link},
+};
+
+pub(super) async fn resolve_link(State(state): State<ApiState>, request: Request) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let token = match bearer(request.headers()) {
+        Ok(value) => value,
+        Err(error) => return actor_error(error),
+    };
+    if !is_json_content_type(request.headers()) {
+        return fail(StatusCode::BAD_REQUEST, "body", "json_required");
+    }
+    let input: ResolveDeckLinkRequest = match to_bytes(request.into_body(), 8192)
+        .await
+        .ok()
+        .and_then(|bytes| parse_object(&bytes).ok())
+    {
+        Some(input) => input,
+        None => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
+    };
+    let source = match DeckLinkSource::parse(&input.url) {
+        Ok(source) => source,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "url", "unsupported"),
+    };
+    state
+        .blocking(move |config| {
+            let actor = match config.actor().and_then(|client| client.resolve(&token)) {
+                Ok(actor) => actor,
+                Err(error) => return actor_error(error),
+            };
+            if actor.account().is_none() {
+                return fail(StatusCode::CONFLICT, "account", "unavailable");
+            }
+            match fetch_deck_link(&source) {
+                Ok(resolved) => success(resolved),
+                Err(DeckLinkError::UnsupportedUrl) => {
+                    fail(StatusCode::BAD_REQUEST, "url", "unsupported")
+                }
+                Err(DeckLinkError::NotFound) => fail(StatusCode::NOT_FOUND, "url", "not_found"),
+                Err(DeckLinkError::TooLarge) => {
+                    fail(StatusCode::UNPROCESSABLE_ENTITY, "url", "too_large")
+                }
+                Err(DeckLinkError::InvalidPayload) => {
+                    fail(StatusCode::UNPROCESSABLE_ENTITY, "url", "invalid_deck")
+                }
+                Err(DeckLinkError::UpstreamUnavailable) => unavailable(),
+            }
+        })
+        .await
+}
 
 pub(super) async fn execute(State(state): State<ApiState>, request: Request) -> Response {
     handle(state, request, false).await

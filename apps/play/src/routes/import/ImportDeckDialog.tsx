@@ -10,41 +10,50 @@ import {
   Dialog,
   FeedbackMessages,
   PanelTabs,
+  TextField,
 } from "@spellwake/ui";
 import {
   DECK_FILE_TYPES,
   MAX_DECK_FILE_BYTES,
   deckTextFromFile,
+  isDeckLink,
 } from "../../data/deck-files";
 import { parseCubeCobraList } from "../../data/cube-importer";
 import type { Outcome } from "../../decks/deck-sources";
 import { useCommand, useNotice } from "../account/operation";
 import * as s from "./import.css";
 
-type SourceTab = "paste" | "cube" | "file";
+type SourceTab = "paste" | "link" | "cube" | "file";
 const TABS: readonly { value: SourceTab; label: string }[] = [
   { value: "paste", label: "Paste list" },
+  { value: "link", label: "Link" },
   { value: "cube", label: "Cube list" },
   { value: "file", label: "File" },
 ];
 const FILE_TYPES = DECK_FILE_TYPES.join(", ");
 
 /**
- * Import deck: a list pasted, a link, or a file, made into one saved Untitled
- * deck that then opens in the builder. Each tab keeps what was entered while
- * the dialog is open; closing clears it all. While an import runs, the dialog
- * cannot be closed and nothing can be edited.
+ * Import deck: a list pasted, a Moxfield/Archidekt link, a cube list, or a
+ * file, made into one saved deck that then opens in the builder. Each tab keeps
+ * what was entered while the dialog is open; closing clears it all. While an
+ * import runs, the dialog cannot be closed and nothing can be edited.
  */
 export function ImportDeckDialog({
   onImport,
+  onResolveLink,
   onClose,
 }: {
   /** Imports a list. On success the caller opens the deck, which closes this. */
-  onImport: (text: string) => Promise<Outcome>;
+  onImport: (text: string, name?: string) => Promise<Outcome>;
+  /** Resolves a public Moxfield or Archidekt deck link to plain-text deck intake. */
+  onResolveLink: (
+    url: string,
+  ) => Promise<Outcome<{ name: string | null; text: string }>>;
   onClose: () => void;
 }): ReactElement {
   const [tab, setTab] = useState<SourceTab>("paste");
   const [pasted, setPasted] = useState("");
+  const [link, setLink] = useState("");
   const [cubeText, setCubeText] = useState("");
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const cubePreview = useMemo(
@@ -96,6 +105,28 @@ export function ImportDeckDialog({
     if (isBusy) return;
     setProblem(null);
     notice.clear();
+    if (tab === "link") {
+      if (!isDeckLink(link)) {
+        setProblem({ tab, text: "Use a Moxfield or Archidekt deck link." });
+        return;
+      }
+      const targetUrl = link.trim();
+      say("Importing deck…", "working");
+      void command
+        .run(async () => {
+          const resolved = await onResolveLink(targetUrl);
+          if (resolved.status === "fail") return resolved;
+          return onImport(
+            resolved.value.text,
+            resolved.value.name ?? undefined,
+          );
+        })
+        .then((outcome) => {
+          if (outcome?.status === "fail") say(outcome.message);
+          else notice.clear();
+        });
+      return;
+    }
     let text: string;
     if (tab === "paste") {
       if (pasted.trim() === "") {
@@ -184,7 +215,10 @@ export function ImportDeckDialog({
           onValueChange={(value) => {
             if (
               !isBusy &&
-              (value === "paste" || value === "cube" || value === "file")
+              (value === "paste" ||
+                value === "link" ||
+                value === "cube" ||
+                value === "file")
             )
               setTab(value);
           }}
@@ -216,6 +250,33 @@ export function ImportDeckDialog({
                       }}
                     />
                   </>
+                )}
+                {value === "link" && (
+                  // A form so Enter in the one field imports, as the button does.
+                  <form
+                    noValidate
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      submit();
+                    }}
+                  >
+                    <TextField
+                      label="Deck link"
+                      type="url"
+                      inputMode="url"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="https://moxfield.com/decks/… or https://archidekt.com/decks/…"
+                      value={link}
+                      onValueChange={(nextValue) => {
+                        setLink(nextValue);
+                        setProblem(null);
+                      }}
+                      {...(fieldProblem
+                        ? { error: fieldProblem }
+                        : { hint: "Moxfield or Archidekt" })}
+                    />
+                  </form>
                 )}
                 {value === "cube" && (
                   <>
@@ -285,7 +346,7 @@ export function ImportDeckDialog({
                     />
                   </div>
                 )}
-                {fieldProblem && (
+                {fieldProblem && value !== "link" && (
                   <p id="import-deck-problem" className={s.message}>
                     {fieldProblem}
                   </p>

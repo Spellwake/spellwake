@@ -58,14 +58,23 @@ export type DeckShelfSource =
       /** Saves an empty Untitled deck. The caller opens it in the builder. */
       createDeck: (formatId: string) => Promise<Outcome<{ deckId: string }>>;
       /**
-       * Saves one Untitled deck holding the cards a list names that are
-       * found. The caller opens it in the builder. `message` on failure is
-       * ready to show, and tells a failed import from an unconfirmed one.
+       * Saves one deck holding the cards a list names that are found. Defaults
+       * to "Untitled" when `name` is omitted. The caller opens it in the builder.
+       * `message` on failure is ready to show, and tells a failed import from
+       * an unconfirmed one.
        */
       importDeck: (
         formatId: string,
         text: string,
+        name?: string,
       ) => Promise<Outcome<{ deckId: string }>>;
+      /**
+       * Fetches a public Moxfield or Archidekt deck link and returns its deck
+       * list text and optional deck name.
+       */
+      resolveDeckLink: (
+        url: string,
+      ) => Promise<Outcome<{ name: string | null; text: string }>>;
     };
 
 export type DeckDraft = {

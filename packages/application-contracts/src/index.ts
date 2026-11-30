@@ -433,6 +433,20 @@ export const importDeckAckSchema = z
   .refine((value) => value.resourceId !== value.revisionId);
 export type ImportDeck = z.infer<typeof importDeckSchema>;
 export type ImportDeckAck = z.infer<typeof importDeckAckSchema>;
+export const resolveDeckLinkRequestSchema = z.strictObject({
+  url: z.string().trim().min(1).max(2048),
+});
+export const resolveDeckLinkResponseSchema = z.strictObject({
+  provider: z.enum(["moxfield", "archidekt"]),
+  name: z.string().max(120).nullable(),
+  text: z.string().min(1).max(1_000_000),
+});
+export type ResolveDeckLinkRequest = z.infer<
+  typeof resolveDeckLinkRequestSchema
+>;
+export type ResolveDeckLinkResponse = z.infer<
+  typeof resolveDeckLinkResponseSchema
+>;
 export const saveDeckSchema = z
   .strictObject({
     requestId: identifierSchema,
