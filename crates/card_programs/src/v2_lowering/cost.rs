@@ -23,10 +23,10 @@ use spellwake_engine::{
         SpecialColorYield, SpellCastMode, SpellColorRule, SpellManaClause,
     },
     program::{
-        BodyTarget, CardType, Comparison, ConditionalCastCost, ControllerFilter, ExecutableBody,
-        Instruction, ModalUniqueness, ObjectClause, ObjectFilter, ObjectFilterFlags,
-        PlaneswalkerSubtype, Program, ProgramKind, ResolutionCondition, SpellModes,
-        ValueExpr as EngineValueExpr, ValueZone,
+        BodyTarget, CardType, Comparison, ConditionalCastCost, ControllerFilter, DynamicModalCount,
+        EventValueKind, ExecutableBody, Instruction, ModalUniqueness, ObjectClause, ObjectFilter,
+        ObjectFilterFlags, PlaneswalkerSubtype, Program, ProgramKind, ResolutionCondition,
+        SpellModes, ValueExpr as EngineValueExpr, ValueZone,
     },
     toolbox::MutateObjectSpec,
     turn::Step,
@@ -322,11 +322,17 @@ pub(crate) fn lower_activated_ability(
         let prev_self_antecedent = ctx.self_antecedent;
         let cost_energy_paid = ctx.last_energy_paid;
         ctx.self_antecedent = cost_establishes_self_antecedent(cost, &source_cost, &extra_costs);
-        if let Some((prefix_effs, choice_count, modes, suffix_effs)) =
-            extract_modal_choice(&exec_effects)
-        {
+        if let Some(mc) = extract_conditional_modal_choice(&exec_effects) {
+            let prefix_effs = mc.prefix;
+            let modes = mc.modes;
+            let suffix_effs = mc.suffix;
             let modal_res: LowerResult<()> = (|| {
-                let modal_spec = lower_modal_choice_spec(choice_count, modes.len())?;
+                let modal_spec = lower_conditional_modal_choice_spec(
+                    mc.base_count,
+                    mc.conditional_alt,
+                    modes.len(),
+                    ctx,
+                )?;
                 let prefix = if prefix_effs.is_empty() {
                     None
                 } else {
@@ -407,6 +413,7 @@ pub(crate) fn lower_activated_ability(
                         prefix,
                         suffix,
                         additional: lowered_modes,
+                        dynamic_count: modal_spec.dynamic_count,
                     },
                 );
                 program.activated.push(ActivatedAbility {
@@ -1072,10 +1079,8 @@ pub(crate) fn lower_extra_cost_atom(
         v2::Cost::PayCostUpToTimes { .. } => {
             Err(LoweringError::Unsupported("v2:cost:pay-up-to-times"))
         }
-        v2::Cost::PayAnyAmountMana
-        | v2::Cost::ChooseObject(_)
-        | v2::Cost::RevealChosenPlayer
-        | v2::Cost::UnattachEquipment => {
+        v2::Cost::UnattachEquipment => Ok(ExtraActivationCost::Unattach { self_source: false }),
+        v2::Cost::PayAnyAmountMana | v2::Cost::ChooseObject(_) | v2::Cost::RevealChosenPlayer => {
             Err(LoweringError::Unsupported("v2:cost:unsupported-atom"))
         }
         v2::Cost::HavePlayerGainLife { .. } => Err(LoweringError::Unsupported(
@@ -1274,6 +1279,7 @@ pub(crate) fn lower_additional_cast_costs(
     for atom in costs {
         if let v2::Cost::PayLife(val) = atom
             && program.additional_life_cost.is_none()
+            && !program.has_type(CardType::Land)
         {
             match val {
                 v2::ValueExpr::Const(n) if *n > 0 => {
@@ -1281,13 +1287,34 @@ pub(crate) fn lower_additional_cast_costs(
                     continue;
                 }
                 v2::ValueExpr::Var(v2::VarName::X) => {
-                    program.additional_life_cost = Some(EngineValueExpr::EventValue(
-                        spellwake_engine::program::EventValueKind::ChosenX,
-                    ));
+                    program.additional_life_cost =
+                        Some(EngineValueExpr::EventValue(EventValueKind::ChosenX));
                     continue;
                 }
-                _ => {}
+                other => {
+                    if let Ok(expr) = lower_value_expr(other, ctx)
+                        && expr.is_world_evaluable()
+                    {
+                        program.additional_life_cost = Some(expr);
+                        continue;
+                    }
+                }
             }
+        }
+        if let v2::Cost::RevealFromHand {
+            count: v2::ValueExpr::Const(1),
+            filter,
+        } = atom
+            && is_bare_any_card_filter(filter)
+        {
+            program
+                .extra_cast_costs
+                .push(ExtraActivationCost::RevealHand {
+                    filter: ObjectFilter::any(),
+                    count: NonZeroU8::MIN,
+                    allow_controlled: false,
+                });
+            continue;
         }
         if let v2::Cost::Sacrifice {
             count: v2::ValueExpr::Const(1),
@@ -1334,6 +1361,17 @@ fn lower_alternative_cast_cost_parts(
             if let Some(nz) = NonZeroU8::new(snow) {
                 extra.push(ExtraActivationCost::PaySnowMana(nz));
             }
+        } else if let v2::Cost::RevealFromHand {
+            count: v2::ValueExpr::Const(1),
+            filter,
+        } = atom
+            && is_bare_any_card_filter(filter)
+        {
+            extra.push(ExtraActivationCost::RevealHand {
+                filter: ObjectFilter::any(),
+                count: NonZeroU8::MIN,
+                allow_controlled: false,
+            });
         } else {
             let lowered = lower_extra_cost_atom(atom, ctx)?;
             if is_battlefield_only_source_cost(&lowered) {
@@ -2615,7 +2653,8 @@ pub(crate) fn try_lower_mana_spend_rule(
             }
             (None, None) => None,
         },
-        v2::ManaRuleKind::SpendOnlyColorOnX(_) | v2::ManaRuleKind::KeepColorAcrossSteps(_) => None,
+        v2::ManaRuleKind::SpendOnlyColorOnX(_) => None,
+        v2::ManaRuleKind::KeepColorAcrossSteps(_) => None,
     }
 }
 
@@ -2803,8 +2842,14 @@ fn lower_mana_spend_purpose(
                 pred,
             )))
         }
-        v2::ManaSpendPurpose::UnlockDoor
-        | v2::ManaSpendPurpose::PayMorphCost
+        v2::ManaSpendPurpose::UnlockDoor => {
+            let mut pred = ManaSpendPredicate::default();
+            pred.special_actions.insert(ManaSpecialAction::UnlockDoor);
+            Some(ManaOutputRestriction::Fixed(ManaRestriction::Predicate(
+                pred,
+            )))
+        }
+        v2::ManaSpendPurpose::PayMorphCost
         | v2::ManaSpendPurpose::CastLastExiledWithSelf
         | v2::ManaSpendPurpose::TurnManifestedFaceUp
         | v2::ManaSpendPurpose::ActivateThisAbilityWithColor => None,
@@ -2927,8 +2972,11 @@ fn append_purpose_to_predicate(
             pred.special_actions.insert(action);
             Some(())
         }
-        v2::ManaSpendPurpose::UnlockDoor
-        | v2::ManaSpendPurpose::PayMorphCost
+        v2::ManaSpendPurpose::UnlockDoor => {
+            pred.special_actions.insert(ManaSpecialAction::UnlockDoor);
+            Some(())
+        }
+        v2::ManaSpendPurpose::PayMorphCost
         | v2::ManaSpendPurpose::CastLastExiledWithSelf
         | v2::ManaSpendPurpose::TurnManifestedFaceUp
         | v2::ManaSpendPurpose::ActivateThisAbilityWithColor => None,
@@ -3946,6 +3994,7 @@ pub(crate) fn extract_modal_choice(effects: &[v2::Effect]) -> Option<ModalChoice
     None
 }
 
+#[allow(dead_code)]
 pub(crate) fn lower_choice_count(count: v2::ChoiceCount, mode_len: usize) -> LowerResult<(u8, u8)> {
     let cap = u8::try_from(mode_len)
         .map_err(|_| LoweringError::Unsupported("v2:modal:too-many-modes"))?;
@@ -3983,10 +4032,11 @@ pub(crate) struct ModalChoiceSpec {
     pub allow_repeat: bool,
     pub uniqueness: ModalUniqueness,
     pub conditional_maximum: Option<(Box<ResolutionCondition>, u8)>,
+    pub dynamic_count: Option<Box<DynamicModalCount>>,
 }
 
 /// Lower a [`v2::ChoiceCount`] into a full [`ModalChoiceSpec`] supporting repeat, uniqueness,
-/// and commander conditional maximums.
+/// commander conditional maximums, and dynamic mode counts.
 pub(crate) fn lower_modal_choice_spec(
     count: v2::ChoiceCount,
     mode_len: usize,
@@ -4000,6 +4050,7 @@ pub(crate) fn lower_modal_choice_spec(
             allow_repeat: false,
             uniqueness: ModalUniqueness::None,
             conditional_maximum: None,
+            dynamic_count: None,
         }),
         v2::ChoiceCount::UpTo(n) if n > 0 => Ok(ModalChoiceSpec {
             min: 0,
@@ -4007,6 +4058,7 @@ pub(crate) fn lower_modal_choice_spec(
             allow_repeat: false,
             uniqueness: ModalUniqueness::None,
             conditional_maximum: None,
+            dynamic_count: None,
         }),
         v2::ChoiceCount::OneOrBoth => Ok(ModalChoiceSpec {
             min: 1,
@@ -4014,6 +4066,7 @@ pub(crate) fn lower_modal_choice_spec(
             allow_repeat: false,
             uniqueness: ModalUniqueness::None,
             conditional_maximum: None,
+            dynamic_count: None,
         }),
         v2::ChoiceCount::OneOrMore => Ok(ModalChoiceSpec {
             min: 1,
@@ -4021,6 +4074,7 @@ pub(crate) fn lower_modal_choice_spec(
             allow_repeat: false,
             uniqueness: ModalUniqueness::None,
             conditional_maximum: None,
+            dynamic_count: None,
         }),
         v2::ChoiceCount::AnyNumber => Ok(ModalChoiceSpec {
             min: 0,
@@ -4028,6 +4082,7 @@ pub(crate) fn lower_modal_choice_spec(
             allow_repeat: false,
             uniqueness: ModalUniqueness::None,
             conditional_maximum: None,
+            dynamic_count: None,
         }),
         v2::ChoiceCount::Repeatable(n) if n > 0 => Ok(ModalChoiceSpec {
             min: n,
@@ -4035,6 +4090,7 @@ pub(crate) fn lower_modal_choice_spec(
             allow_repeat: true,
             uniqueness: ModalUniqueness::None,
             conditional_maximum: None,
+            dynamic_count: None,
         }),
         v2::ChoiceCount::RepeatableUpTo(n) if n > 0 => Ok(ModalChoiceSpec {
             min: 0,
@@ -4042,6 +4098,7 @@ pub(crate) fn lower_modal_choice_spec(
             allow_repeat: true,
             uniqueness: ModalUniqueness::None,
             conditional_maximum: None,
+            dynamic_count: None,
         }),
         v2::ChoiceCount::UniqueOne | v2::ChoiceCount::UniqueOneNotChosen => Ok(ModalChoiceSpec {
             min: 1,
@@ -4049,6 +4106,7 @@ pub(crate) fn lower_modal_choice_spec(
             allow_repeat: false,
             uniqueness: ModalUniqueness::OncePerGame,
             conditional_maximum: None,
+            dynamic_count: None,
         }),
         v2::ChoiceCount::UniqueOnePerTurn => Ok(ModalChoiceSpec {
             min: 1,
@@ -4056,6 +4114,7 @@ pub(crate) fn lower_modal_choice_spec(
             allow_repeat: false,
             uniqueness: ModalUniqueness::OncePerTurn,
             conditional_maximum: None,
+            dynamic_count: None,
         }),
         v2::ChoiceCount::OneOrBothWithCommander => {
             let mut cmd_clause = ObjectClause::any();
@@ -4076,20 +4135,97 @@ pub(crate) fn lower_modal_choice_spec(
                 allow_repeat: false,
                 uniqueness: ModalUniqueness::None,
                 conditional_maximum: Some((Box::new(cond), 2u8.min(cap))),
+                dynamic_count: None,
             })
         }
-        v2::ChoiceCount::VariableX
-        | v2::ChoiceCount::Exact(_)
+        v2::ChoiceCount::VariableX => Ok(ModalChoiceSpec {
+            min: 0,
+            max: cap,
+            allow_repeat: false,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+            dynamic_count: Some(Box::new(DynamicModalCount::ExactExpr(
+                EngineValueExpr::EventValue(EventValueKind::ChosenX),
+            ))),
+        }),
+        v2::ChoiceCount::UpToX => Ok(ModalChoiceSpec {
+            min: 0,
+            max: cap,
+            allow_repeat: false,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+            dynamic_count: Some(Box::new(DynamicModalCount::UpToExpr(
+                EngineValueExpr::EventValue(EventValueKind::ChosenX),
+            ))),
+        }),
+        v2::ChoiceCount::RepeatableX => Ok(ModalChoiceSpec {
+            min: 0,
+            max: cap,
+            allow_repeat: true,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+            dynamic_count: Some(Box::new(DynamicModalCount::ExactExpr(
+                EngineValueExpr::EventValue(EventValueKind::ChosenX),
+            ))),
+        }),
+        v2::ChoiceCount::RepeatableUpToX => Ok(ModalChoiceSpec {
+            min: 0,
+            max: cap,
+            allow_repeat: true,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+            dynamic_count: Some(Box::new(DynamicModalCount::UpToExpr(
+                EngineValueExpr::EventValue(EventValueKind::ChosenX),
+            ))),
+        }),
+        v2::ChoiceCount::RandomOne => Ok(ModalChoiceSpec {
+            min: 1,
+            max: 1,
+            allow_repeat: false,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+            dynamic_count: Some(Box::new(DynamicModalCount::Random(1))),
+        }),
+        v2::ChoiceCount::Random(n) if n > 0 && n <= cap => Ok(ModalChoiceSpec {
+            min: n,
+            max: n,
+            allow_repeat: false,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+            dynamic_count: Some(Box::new(DynamicModalCount::Random(n))),
+        }),
+        v2::ChoiceCount::UpToThatMany => Ok(ModalChoiceSpec {
+            min: 0,
+            max: cap,
+            allow_repeat: false,
+            uniqueness: ModalUniqueness::None,
+            conditional_maximum: None,
+            dynamic_count: Some(Box::new(DynamicModalCount::UpToExpr(
+                EngineValueExpr::EventValue(EventValueKind::LastActionCount),
+            ))),
+        }),
+        v2::ChoiceCount::EachModeDifferentPlayer { min, max, up_to } => {
+            let eff_max = max.unwrap_or(cap).min(cap);
+            let eff_min = if up_to { 0 } else { min };
+            if eff_max == 0 || eff_min > eff_max {
+                return Err(LoweringError::Unsupported(
+                    "v2:modal:unsupported-choice-count",
+                ));
+            }
+            Ok(ModalChoiceSpec {
+                min: eff_min,
+                max: eff_max,
+                allow_repeat: false,
+                uniqueness: ModalUniqueness::None,
+                conditional_maximum: None,
+                dynamic_count: Some(Box::new(DynamicModalCount::EachModeDifferentPlayer)),
+            })
+        }
+        v2::ChoiceCount::Exact(_)
         | v2::ChoiceCount::UpTo(_)
         | v2::ChoiceCount::Repeatable(_)
         | v2::ChoiceCount::RepeatableUpTo(_)
-        | v2::ChoiceCount::RepeatableX
-        | v2::ChoiceCount::RepeatableUpToX
-        | v2::ChoiceCount::RandomOne
-        | v2::ChoiceCount::Random(_)
-        | v2::ChoiceCount::UpToX
-        | v2::ChoiceCount::UpToThatMany
-        | v2::ChoiceCount::EachModeDifferentPlayer { .. } => Err(LoweringError::Unsupported(
+        | v2::ChoiceCount::Random(_) => Err(LoweringError::Unsupported(
             "v2:modal:unsupported-choice-count",
         )),
     }
@@ -4232,28 +4368,74 @@ pub(crate) fn lower_conditional_modal_choice_spec(
     let mut spec = lower_modal_choice_spec(base_count, mode_len)?;
     if let Some((cond, alt_count, alt_optional)) = conditional_alt {
         let alt_spec = lower_modal_choice_spec(alt_count, mode_len)?;
-        let min_compatible = if alt_optional {
-            alt_spec.min >= spec.min && alt_spec.min <= spec.max.saturating_add(1)
-        } else {
-            alt_spec.min == spec.min
-        };
         if spec.conditional_maximum.is_some()
             || alt_spec.conditional_maximum.is_some()
             || alt_spec.allow_repeat != spec.allow_repeat
             || alt_spec.uniqueness != spec.uniqueness
-            || alt_spec.max <= spec.max
             || (!spec.allow_repeat && usize::from(alt_spec.max) > mode_len)
-            || !min_compatible
         {
             return Err(LoweringError::Unsupported(
                 "v2:modal:conditional-count-mismatch",
             ));
         }
-        let rc = lower_resolution_condition(cond, ctx)?;
-        if !rc.is_world_evaluable() {
-            return Err(LoweringError::Unsupported("v2:modal:conditional-nonworld"));
+        let dyn_compatible_for_max = spec.dynamic_count == alt_spec.dynamic_count
+            && spec
+                .dynamic_count
+                .as_deref()
+                .is_none_or(|d| matches!(d, DynamicModalCount::EachModeDifferentPlayer));
+        let min_compatible = if alt_optional {
+            alt_spec.min >= spec.min && alt_spec.min <= spec.max.saturating_add(1)
+        } else {
+            alt_spec.min == spec.min
+        };
+        if dyn_compatible_for_max && alt_spec.max > spec.max && min_compatible {
+            let rc = lower_resolution_condition(cond, ctx)?;
+            if !rc.is_world_evaluable() {
+                return Err(LoweringError::Unsupported("v2:modal:conditional-nonworld"));
+            }
+            spec.conditional_maximum = Some((Box::new(rc), alt_spec.max));
+        } else if spec.dynamic_count.is_none()
+            && alt_spec.dynamic_count.is_none()
+            && !alt_optional
+            && spec.min == spec.max
+            && alt_spec.min == alt_spec.max
+        {
+            let rc = lower_resolution_condition(cond, ctx)?;
+            if !rc.is_world_evaluable() {
+                return Err(LoweringError::Unsupported("v2:modal:conditional-nonworld"));
+            }
+            spec.dynamic_count = Some(Box::new(DynamicModalCount::ExactExpr(
+                EngineValueExpr::conditional(
+                    rc.left,
+                    rc.comparison,
+                    rc.right,
+                    EngineValueExpr::literal(i64::from(alt_spec.max)),
+                    EngineValueExpr::literal(i64::from(spec.max)),
+                ),
+            )));
+        } else if spec.dynamic_count.is_none()
+            && alt_spec.dynamic_count.is_none()
+            && spec.min == 0
+            && alt_spec.min == 0
+        {
+            let rc = lower_resolution_condition(cond, ctx)?;
+            if !rc.is_world_evaluable() {
+                return Err(LoweringError::Unsupported("v2:modal:conditional-nonworld"));
+            }
+            spec.dynamic_count = Some(Box::new(DynamicModalCount::UpToExpr(
+                EngineValueExpr::conditional(
+                    rc.left,
+                    rc.comparison,
+                    rc.right,
+                    EngineValueExpr::literal(i64::from(alt_spec.max)),
+                    EngineValueExpr::literal(i64::from(spec.max)),
+                ),
+            )));
+        } else {
+            return Err(LoweringError::Unsupported(
+                "v2:modal:conditional-count-mismatch",
+            ));
         }
-        spec.conditional_maximum = Some((Box::new(rc), alt_spec.max));
     }
     Ok(spec)
 }

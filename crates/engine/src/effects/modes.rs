@@ -106,6 +106,55 @@ impl EffectWindow {
             .collect::<Vec<_>>();
         let bounds = if entwined {
             (bodies.len(), bodies.len())
+        } else if let Some(dynamic) = &spec.dynamic_count {
+            match dynamic.as_ref() {
+                crate::program::DynamicModalCount::ExactExpr(expr) => {
+                    let count = self
+                        .resolve_value_expr_at(actor, expr, None)?
+                        .max(0.into())
+                        .to_usize()
+                        .unwrap_or(0);
+                    let capped = if spec.allow_repeat {
+                        count
+                    } else {
+                        count.min(bodies.len())
+                    };
+                    (capped, capped)
+                }
+                crate::program::DynamicModalCount::UpToExpr(expr) => {
+                    let count = self
+                        .resolve_value_expr_at(actor, expr, None)?
+                        .max(0.into())
+                        .to_usize()
+                        .unwrap_or(0);
+                    let capped = if spec.allow_repeat {
+                        count
+                    } else {
+                        count.min(bodies.len())
+                    };
+                    (0, capped)
+                }
+                crate::program::DynamicModalCount::Random(n) => {
+                    let count = usize::from(*n);
+                    let capped = if spec.allow_repeat {
+                        count
+                    } else {
+                        count.min(bodies.len())
+                    };
+                    (capped, capped)
+                }
+                crate::program::DynamicModalCount::EachModeDifferentPlayer => {
+                    let mut max_modes = usize::from(spec.maximum);
+                    if let Some((cond, cond_max)) = &spec.conditional_maximum {
+                        let lhs = self.resolve_value_expr_at(actor, &cond.left, None)?;
+                        let rhs = self.resolve_value_expr_at(actor, &cond.right, None)?;
+                        if cond.comparison.evaluate(&lhs, &rhs) {
+                            max_modes = max_modes.max(usize::from(*cond_max));
+                        }
+                    }
+                    (usize::from(spec.minimum), max_modes)
+                }
+            }
         } else {
             let mut max_modes = usize::from(spec.maximum);
             if let Some((cond, cond_max)) = &spec.conditional_maximum {
@@ -141,6 +190,19 @@ impl EffectWindow {
                 != targets.len()
         {
             return Err(EffectError::IllegalTarget);
+        }
+        if matches!(
+            spec.dynamic_count.as_deref(),
+            Some(crate::program::DynamicModalCount::EachModeDifferentPlayer)
+        ) {
+            let mut seen_players = BTreeSet::new();
+            for choice in &targets {
+                if let TargetRef::Player(seat) = choice.target
+                    && !seen_players.insert(seat)
+                {
+                    return Err(EffectError::IllegalTarget);
+                }
+            }
         }
         Ok((body, modes, targets))
     }

@@ -53,6 +53,7 @@ pub(super) fn compile(
         prefix: None,
         suffix: None,
         additional,
+        dynamic_count: None,
     });
     if let Some(price) = entwine {
         program

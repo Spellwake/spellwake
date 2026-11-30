@@ -7257,6 +7257,7 @@ impl ExecutableBody {
                             extra_generic,
                             paid_destination,
                             declined_destination,
+                            from_object: _,
                         } => {
                             if !fixed.valid() {
                                 return Err(DefinitionError::InvalidResolutionPaymentCost);
@@ -9330,6 +9331,8 @@ pub struct SpellModes {
     pub prefix: Option<Box<ExecutableBody>>,
     pub suffix: Option<Box<ExecutableBody>>,
     pub additional: Vec<ExecutableBody>,
+    /// Optional dynamic mode-count specification overriding static `minimum`/`maximum`.
+    pub dynamic_count: Option<Box<DynamicModalCount>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

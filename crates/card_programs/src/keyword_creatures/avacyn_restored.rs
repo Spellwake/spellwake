@@ -2028,6 +2028,7 @@ fn rain_of_thorns(cost: ManaCost) -> Program {
             prefix: None,
             suffix: None,
             additional: vec![enchantment, land],
+            dynamic_count: None,
         });
     }
     program

@@ -3486,6 +3486,7 @@ fn lower_spell_effects_v2(
                 prefix: None,
                 suffix: None,
                 additional: bodies,
+                dynamic_count: None,
             }),
         ));
     }
@@ -3556,6 +3557,7 @@ fn lower_spell_effects_v2(
                 prefix,
                 suffix,
                 additional: lowered_modes,
+                dynamic_count: modal_spec.dynamic_count,
             }),
         ));
     }
@@ -3634,6 +3636,7 @@ fn lower_loyalty_ability(
                 prefix,
                 suffix,
                 additional: lowered,
+                dynamic_count: modal_spec.dynamic_count,
             }),
         )
     } else {

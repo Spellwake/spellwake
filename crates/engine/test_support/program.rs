@@ -8020,6 +8020,7 @@ pub fn decode_for_owner(
             modes: modes
                 .map(|spec| {
                     Ok::<_, String>(spellwake_engine::program::SpellModes {
+                        dynamic_count: None,
                         minimum: spec.minimum,
                         maximum: spec.maximum,
                         conditional_maximum: None,

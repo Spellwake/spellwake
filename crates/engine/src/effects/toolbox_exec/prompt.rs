@@ -12,7 +12,7 @@ use crate::{
     stack_window::StackEntry,
     toolbox::{
         ChoiceCategory, ChoiceRecord, ExecValue, PromptChoiceReply, PromptChoiceSpec, PromptDomain,
-        ResolvedPromptDomain, SelectionConstraint, SubtypeChoiceKind, TagValue,
+        ResolvedPromptDomain, SelectionConstraint, SubtypeChoiceKind, TagKey, TagValue,
     },
 };
 use spellwake_contracts::RulesInteger;
@@ -252,6 +252,78 @@ impl EffectWindow {
         )
     }
 
+    pub(super) fn available_option_indices(
+        &self,
+        source_id: Option<ObjectId>,
+        labels: &[String],
+        exclude_used_on_source: bool,
+    ) -> Vec<u8> {
+        labels
+            .iter()
+            .enumerate()
+            .filter_map(|(i, _)| {
+                let idx = u8::try_from(i).ok()?;
+                if exclude_used_on_source
+                    && let Some(src) = source_id
+                    && self
+                        .object_tags
+                        .has(src, &TagKey::Label(format!("used_option:{idx}")), None)
+                {
+                    return None;
+                }
+                Some(idx)
+            })
+            .collect()
+    }
+
+    pub(super) fn resolve_mana_payment_spec(
+        &self,
+        entry: &StackEntry,
+        spec: &PromptChoiceSpec,
+    ) -> Result<Option<PromptChoiceSpec>, EffectError> {
+        let PromptDomain::ManaPayment {
+            fixed,
+            extra_generic,
+            paid_destination,
+            declined_destination,
+            from_object: Some(query),
+        } = &spec.domain
+        else {
+            return Ok(Some(spec.clone()));
+        };
+        let ids = self.eval_object_query_at(
+            entry.controller(),
+            Some(entry),
+            query,
+            self.resolution_cursor(),
+        )?;
+        let Some(obj_cost) = ids
+            .first()
+            .and_then(|&id| self.copiable_program(id))
+            .and_then(|prog| prog.printed_mana_cost().cloned())
+        else {
+            return Ok(None);
+        };
+        let mut combined = fixed.clone();
+        combined.generic = combined.generic.plus(&obj_cost.generic);
+        for (mana_type, amount) in obj_cost.required {
+            let cur = combined
+                .required
+                .entry(mana_type)
+                .or_insert_with(|| RulesInteger::from(0));
+            *cur = cur.plus(&amount);
+        }
+        let mut resolved = spec.clone();
+        resolved.domain = PromptDomain::ManaPayment {
+            fixed: combined,
+            extra_generic: extra_generic.clone(),
+            paid_destination: *paid_destination,
+            declined_destination: *declined_destination,
+            from_object: None,
+        };
+        Ok(Some(resolved))
+    }
+
     pub(super) fn resolve_prompt_domain(
         &self,
         entry: &StackEntry,
@@ -306,12 +378,55 @@ impl EffectWindow {
                 min,
                 max,
                 allow_repeat,
-            } => ResolvedPromptDomain::Options {
-                labels: labels.clone(),
-                min: *min,
-                max: *max,
-                allow_repeat: *allow_repeat,
-            },
+                secret: _,
+                exclude_used_on_source,
+                dynamic_count,
+            } => {
+                let avail =
+                    self.available_option_indices(source_id, labels, *exclude_used_on_source);
+                let offered: Vec<String> = avail
+                    .iter()
+                    .filter_map(|&idx| labels.get(usize::from(idx)).cloned())
+                    .collect();
+                let cap = u8::try_from(offered.len()).unwrap_or(u8::MAX);
+                let (raw_min, raw_max) = match dynamic_count.as_deref() {
+                    None => (*min, *max),
+                    Some(crate::program::DynamicModalCount::ExactExpr(expr)) => {
+                        let n = self
+                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(0);
+                        let n = u8::try_from(n).unwrap_or(u8::MAX);
+                        (n, n)
+                    }
+                    Some(crate::program::DynamicModalCount::UpToExpr(expr)) => {
+                        let n = self
+                            .resolve_value_expr_with_source(controller, expr, cursor, source_id)?
+                            .max(0.into())
+                            .to_usize()
+                            .unwrap_or(0);
+                        let n = u8::try_from(n).unwrap_or(u8::MAX);
+                        (0, n)
+                    }
+                    Some(crate::program::DynamicModalCount::Random(n)) => (*n, *n),
+                    Some(crate::program::DynamicModalCount::EachModeDifferentPlayer) => {
+                        (*min, *max)
+                    }
+                };
+                let eff_max = if *allow_repeat {
+                    raw_max
+                } else {
+                    raw_max.min(cap)
+                };
+                let eff_min = raw_min.min(eff_max);
+                ResolvedPromptDomain::Options {
+                    labels: offered,
+                    min: eff_min,
+                    max: eff_max,
+                    allow_repeat: *allow_repeat,
+                }
+            }
             PromptDomain::Number { min, max } => {
                 let lo = self.resolve_value_expr_with_source(controller, min, cursor, source_id)?;
                 let hi = self.resolve_value_expr_with_source(controller, max, cursor, source_id)?;
@@ -407,6 +522,12 @@ impl EffectWindow {
             } if usize::from(*min) == candidates.len() && usize::from(*max) == candidates.len() => {
                 Some(PromptChoiceReply::Players(candidates.clone()))
             }
+            ResolvedPromptDomain::Options {
+                labels,
+                min: 0,
+                max: 0,
+                ..
+            } if labels.is_empty() => Some(PromptChoiceReply::Options(Vec::new())),
             ResolvedPromptDomain::Number { min, max } if min == max => {
                 Some(PromptChoiceReply::Number(min.clone()))
             }
@@ -535,10 +656,41 @@ impl EffectWindow {
                 }
             }
             PromptChoiceReply::Options(indices) => {
-                chosen_count = indices.len();
-                option_indices = indices.clone();
-                if let Some(cur) = self.resolution_cursor_mut() {
-                    let first = indices.first().copied().unwrap_or(0);
+                let (is_secret, exclude_used, orig_labels) = match &spec.domain {
+                    PromptDomain::Options {
+                        labels,
+                        secret,
+                        exclude_used_on_source,
+                        ..
+                    } => (*secret, *exclude_used_on_source, Some(labels.as_slice())),
+                    _ => (false, false, None),
+                };
+                let source_id = self.entry_source_object(Some(entry));
+                let mapped_indices: Vec<u8> = if exclude_used && let Some(labels) = orig_labels {
+                    let avail = self.available_option_indices(source_id, labels, true);
+                    indices
+                        .iter()
+                        .filter_map(|&idx| avail.get(usize::from(idx)).copied())
+                        .collect()
+                } else {
+                    indices
+                };
+                if exclude_used && let Some(src) = source_id {
+                    for &orig_idx in &mapped_indices {
+                        self.object_tags.set(
+                            src,
+                            TagKey::Label(format!("used_option:{orig_idx}")),
+                            TagValue::Flag(true),
+                        );
+                    }
+                }
+                chosen_count = mapped_indices.len();
+                if !is_secret {
+                    option_indices = mapped_indices.clone();
+                }
+                if let Some(cur) = self.resolution_cursor_mut()
+                    && let Some(&first) = mapped_indices.first()
+                {
                     cur.results.chosen_option_index = Some(first);
                     cur.env.bind(spec.bind_to, ExecValue::OptionIndex(first));
                 }
