@@ -767,6 +767,11 @@ pub enum StaticModifierRule {
         filter: Option<Box<SpellFilter>>,
         any_type: bool,
     },
+    /// Other matching permanents enter with the given `EntryTap` replacement.
+    OtherPermanentsEntryTap {
+        selector: Box<PermanentSelector>,
+        entry_tap: crate::land::EntryTap,
+    },
 }
 
 /// Scope of activated abilities affected by [`StaticModifierRule::ActivatedAbilityCost`].

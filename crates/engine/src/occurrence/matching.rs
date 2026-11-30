@@ -758,6 +758,352 @@ pub(super) fn match_trigger_event(
     let start_len = members.len();
 
     match event {
+        TriggerEvent::AttractionVisited => {
+            if let RulesOccurrence::DieRolled {
+                player,
+                sides: 6,
+                result,
+            } = value
+                && *player == controller
+                && source.object.zone() == ObjectZone::Battlefield
+                && (1..=6).contains(result)
+                && source
+                    .object
+                    .card_id()
+                    .and_then(|cid| after.programs.get(&cid))
+                    .is_some_and(|prog| (prog.attraction_lights & (1u8 << *result)) != 0)
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(*player),
+                    related: TriggerRelated::StateTriggerSource(source.object.id()),
+                });
+            }
+        }
+        TriggerEvent::PutSticker { subject } => {
+            if let RulesOccurrence::PermanentCounterChanged {
+                object: target,
+                kind: crate::effects::CounterKind::Custom(key),
+                before: old_cnt,
+                after: new_cnt,
+            } = value
+                && new_cnt > old_cnt
+                && key.as_str().eq_ignore_ascii_case("sticker")
+                && let Some(app) = after.appearance(*target)
+                && subject.matches_appearance_with_names(source, controller, &app, after)
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: app.object.controller().or(Some(controller)),
+                    related: TriggerRelated::ManaSource(*target),
+                });
+            }
+        }
+        TriggerEvent::PlayerCountersChanged {
+            player,
+            kind,
+            added,
+        } => {
+            let matched = match value {
+                RulesOccurrence::PlayerCounterChanged {
+                    player: actor,
+                    kind: seen_kind,
+                    before: old_cnt,
+                    after: new_cnt,
+                } => Some((*actor, *seen_kind, old_cnt, new_cnt)),
+                RulesOccurrence::ExperienceCountersChanged {
+                    player: actor,
+                    before: old_cnt,
+                    after: new_cnt,
+                } => Some((
+                    *actor,
+                    crate::effects::CounterKind::Experience,
+                    old_cnt,
+                    new_cnt,
+                )),
+                RulesOccurrence::PlayerPoisoned {
+                    player: actor,
+                    before: old_cnt,
+                    after: new_cnt,
+                    ..
+                } => Some((
+                    *actor,
+                    crate::effects::CounterKind::Poison,
+                    old_cnt,
+                    new_cnt,
+                )),
+                _ => None,
+            };
+            if let Some((actor, seen_kind, old_cnt, new_cnt)) = matched
+                && kind.is_none_or(|want| want == seen_kind)
+                && if *added {
+                    new_cnt > old_cnt
+                } else {
+                    new_cnt < old_cnt
+                }
+                && player_scope_matches(*player, source, controller, actor, after)
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: Some(actor),
+                    related: TriggerRelated::StateTriggerSource(source.object.id()),
+                });
+            }
+        }
+        TriggerEvent::DealsExcessDamage {
+            source: source_filter,
+            recipient,
+            combat_only,
+        } => {
+            let RulesOccurrence::DamageDealt {
+                damage,
+                kind,
+                source_subtypes,
+                ..
+            } = value
+            else {
+                return Ok(());
+            };
+            match combat_only {
+                Some(true) if *kind != DamageKind::Combat => return Ok(()),
+                Some(false) if *kind != DamageKind::Noncombat => return Ok(()),
+                _ => {}
+            }
+            let has_excess = match damage.target {
+                DamageRecipient::Player(_) => false,
+                DamageRecipient::Creature(id) => {
+                    let deathtouch = match damage.source.id() {
+                        crate::damage::DamageSourceId::Object(dealer) => {
+                            before.evaluated.get(dealer).is_some_and(|s| {
+                                s.has_keyword(crate::characteristics::KeywordAbility::Deathtouch)
+                            })
+                        }
+                        _ => false,
+                    };
+                    let before_marks = before.marks.get(&id).cloned().unwrap_or_else(|| 0.into());
+                    let excess = if deathtouch {
+                        if before_marks.is_positive() {
+                            damage.amount.clone()
+                        } else {
+                            damage.amount.minus(&1.into()).max(0.into())
+                        }
+                    } else {
+                        before
+                            .evaluated
+                            .get(id)
+                            .and_then(|o| o.power_toughness.as_ref())
+                            .map_or_else(
+                                || 0.into(),
+                                |pt| {
+                                    let lethal =
+                                        pt.derived.toughness.minus(&before_marks).max(0.into());
+                                    damage.amount.minus(&lethal).max(0.into())
+                                },
+                            )
+                    };
+                    excess.is_positive()
+                        || after
+                            .characteristics
+                            .excess_damage_received_this_turn
+                            .contains(&id)
+                }
+                DamageRecipient::Planeswalker(id) => {
+                    let before_loyalty = before
+                        .characteristics
+                        .loyalty
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into());
+                    damage.amount.minus(&before_loyalty).is_positive()
+                        || after
+                            .characteristics
+                            .excess_damage_received_this_turn
+                            .contains(&id)
+                }
+                DamageRecipient::Battle(id) => {
+                    let before_defense = before
+                        .characteristics
+                        .defense
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_else(|| 0.into());
+                    damage.amount.minus(&before_defense).is_positive()
+                        || after
+                            .characteristics
+                            .excess_damage_received_this_turn
+                            .contains(&id)
+                }
+            };
+            if !has_excess {
+                return Ok(());
+            }
+            let source_ok = match damage.source.id() {
+                crate::damage::DamageSourceId::Object(dealer) => {
+                    if *source_filter == ObjectFilter::self_object() {
+                        dealer == source.object.id()
+                    } else if *source_filter == ObjectFilter::any().attached_to_self() {
+                        source.attached_to == Some(crate::targets::TargetRef::Object(dealer))
+                    } else if let Some(view) = after.evaluated.get(dealer) {
+                        matches_evaluated_permanent(*source_filter, source, controller, view, after)
+                    } else if let Some(view) = before.evaluated.get(dealer) {
+                        matches_evaluated_permanent(
+                            *source_filter,
+                            source,
+                            controller,
+                            view,
+                            before,
+                        )
+                    } else {
+                        false
+                    }
+                }
+                _ => {
+                    *recipient == DamageTriggerRecipient::Controller
+                        && match source_filter {
+                            ObjectFilter::Clause(c) => match c.subtypes {
+                                SubtypeFilter::Has(k) => source_subtypes.contains(&k),
+                                SubtypeFilter::Lacks(k) => !source_subtypes.contains(&k),
+                                SubtypeFilter::AnyOf(ks) => {
+                                    ks.iter().any(|k| source_subtypes.contains(k))
+                                }
+                                SubtypeFilter::NoneOf(ks) => {
+                                    ks.iter().all(|k| !source_subtypes.contains(k))
+                                }
+                                SubtypeFilter::Any => true,
+                                _ => false,
+                            },
+                            ObjectFilter::Either(_, _) | ObjectFilter::AnyOf { .. } => false,
+                        }
+                }
+            };
+            if !source_ok {
+                return Ok(());
+            }
+            let rec_ok = match *recipient {
+                DamageTriggerRecipient::Any => true,
+                DamageTriggerRecipient::Creature => {
+                    matches!(damage.target, DamageRecipient::Creature(_))
+                }
+                DamageTriggerRecipient::Planeswalker => {
+                    matches!(damage.target, DamageRecipient::Planeswalker(_))
+                }
+                DamageTriggerRecipient::Battle => {
+                    matches!(damage.target, DamageRecipient::Battle(_))
+                }
+                DamageTriggerRecipient::PlayerOrPlaneswalker => {
+                    matches!(damage.target, DamageRecipient::Planeswalker(_))
+                }
+                DamageTriggerRecipient::PlayerOrBattle
+                | DamageTriggerRecipient::OpponentOrBattle => {
+                    matches!(damage.target, DamageRecipient::Battle(_))
+                }
+                DamageTriggerRecipient::PlaneswalkerOrBattle
+                | DamageTriggerRecipient::PlayerPlaneswalkerOrBattle => matches!(
+                    damage.target,
+                    DamageRecipient::Planeswalker(_) | DamageRecipient::Battle(_)
+                ),
+                DamageTriggerRecipient::OpponentOrPlaneswalker => matches!(
+                    damage.target,
+                    DamageRecipient::Planeswalker(id)
+                        if after
+                            .evaluated
+                            .get(id)
+                            .and_then(|p| p.controller)
+                            .is_some_and(|c| c != controller)
+                ),
+                DamageTriggerRecipient::ControllerOrPlaneswalker => matches!(
+                    damage.target,
+                    DamageRecipient::Planeswalker(id)
+                        if after.evaluated.get(id).and_then(|p| p.controller) == Some(controller)
+                ),
+                DamageTriggerRecipient::SelfObject => matches!(
+                    damage.target,
+                    DamageRecipient::Creature(id)
+                        | DamageRecipient::Planeswalker(id)
+                        | DamageRecipient::Battle(id)
+                        if id == source.object.id()
+                ),
+                DamageTriggerRecipient::AnyPlayer
+                | DamageTriggerRecipient::Opponent
+                | DamageTriggerRecipient::Controller
+                | DamageTriggerRecipient::EnchantedPlayer => false,
+            };
+            if rec_ok
+                && let DamageRecipient::Creature(id)
+                | DamageRecipient::Planeswalker(id)
+                | DamageRecipient::Battle(id) = damage.target
+            {
+                members.push(TriggerCauseMember {
+                    occurrence: occurrence.id,
+                    related_player: after
+                        .evaluated
+                        .get(id)
+                        .and_then(|p| p.controller)
+                        .or(Some(controller)),
+                    related: TriggerRelated::DamageDealtToPermanent {
+                        recipient: id,
+                        attempt: damage.attempt,
+                        amount: damage.amount.clone(),
+                    },
+                });
+            }
+        }
+        TriggerEvent::PlayerTapsPermanent { actor, subject } => {
+            if let RulesOccurrence::StatusChange { change, .. } = value
+                && change.before.zone() == ObjectZone::Battlefield
+                && change.after.zone() == ObjectZone::Battlefield
+                && change.before.id() == change.after.id()
+                && change.before.tapped() == Some(false)
+                && change.after.tapped() == Some(true)
+            {
+                let obj = after
+                    .appearance(change.after.id())
+                    .ok_or(TriggerError::InvalidWorld)?;
+                let tap_actor = match event_cause {
+                    EventCause::Instruction { entry, .. }
+                    | EventCause::ActivatedAbilityCost { entry, .. }
+                    | EventCause::ActivatedAbilityCompleted { entry, .. }
+                    | EventCause::CastObjectPayment { entry, .. }
+                    | EventCause::CastAnnouncement { entry }
+                    | EventCause::CastCompleted { entry } => after
+                        .window
+                        .entries()
+                        .iter()
+                        .chain(after.window.resolving())
+                        .chain(before.window.entries().iter())
+                        .chain(before.window.resolving())
+                        .find(|item| item.id() == *entry)
+                        .map(crate::stack_window::StackEntry::controller)
+                        .or_else(|| obj.object.controller())
+                        .unwrap_or_else(|| obj.object.owner()),
+                    EventCause::LandPlay { actor: seat }
+                    | EventCause::TurnFaceUp { actor: seat, .. }
+                    | EventCause::Foretell { actor: seat, .. }
+                    | EventCause::Suspend { actor: seat, .. }
+                    | EventCause::Plot { actor: seat, .. } => *seat,
+                    EventCause::ManaAbilityCost { source: src_id, .. }
+                    | EventCause::ManaAbilityActivated { source: src_id, .. } => after
+                        .evaluated
+                        .get(*src_id)
+                        .and_then(|v| v.controller)
+                        .or_else(|| obj.object.controller())
+                        .unwrap_or_else(|| obj.object.owner()),
+                    _ => obj
+                        .object
+                        .controller()
+                        .unwrap_or_else(|| obj.object.owner()),
+                };
+                if player_scope_matches(*actor, source, controller, tap_actor, after)
+                    && subject.matches_appearance_with_names(source, controller, &obj, after)
+                {
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(tap_actor),
+                        related: TriggerRelated::StatusChange(change.clone()),
+                    });
+                }
+            }
+        }
         TriggerEvent::StateThreshold(threshold) => {
             if matches!(
                 value,
@@ -3579,6 +3925,36 @@ pub(super) fn match_trigger_event(
             }
         }
         TriggerEvent::StatusChanged { subject, kind } => match *kind {
+            StatusTriggerKind::BecomesUnattached => {
+                if let RulesOccurrence::AttachmentChanged {
+                    source: att_id,
+                    before: Some(prev_host),
+                    after: next_host,
+                } = value
+                    && next_host.as_ref() != Some(prev_host)
+                    && let Some(att_app) = after
+                        .appearance(*att_id)
+                        .or_else(|| before.appearance(*att_id))
+                    && subject.matches_appearance_with_names(source, controller, &att_app, after)
+                {
+                    let host_player = match prev_host {
+                        crate::targets::TargetRef::Player(p) => Some(*p),
+                        crate::targets::TargetRef::Object(hid) => after
+                            .evaluated
+                            .get(*hid)
+                            .or_else(|| before.evaluated.get(*hid))
+                            .and_then(|v| v.controller),
+                        crate::targets::TargetRef::Stack(_) => None,
+                    };
+                    members.push(TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: host_player
+                            .or_else(|| att_app.object.controller())
+                            .or(Some(controller)),
+                        related: TriggerRelated::ManaSource(*att_id),
+                    });
+                }
+            }
             StatusTriggerKind::BecomesTapped => {
                 if let RulesOccurrence::StatusChange { change, .. } = value
                     && change.before.zone() == ObjectZone::Battlefield
@@ -3940,7 +4316,26 @@ pub(super) fn match_trigger_event(
                                   view: &RulesView<'_>| {
                 player_scope_matches(scope, source, controller, seat, view)
             };
-            match *action {
+            match action {
+                PlayerTriggerAction::TokenCreatedFiltered(filter) => {
+                    if let RulesOccurrence::TokenCreated {
+                        creator,
+                        after: appearance,
+                    } = value
+                        && player_matches(*relation, controller, *creator, after)
+                        && filter
+                            .matches_appearance_with_names(source, controller, appearance, after)
+                    {
+                        members.push(TriggerCauseMember {
+                            occurrence: occurrence.id,
+                            related_player: Some(*creator),
+                            related: TriggerRelated::TokenCreated {
+                                creator: *creator,
+                                after: appearance.as_ref().clone(),
+                            },
+                        });
+                    }
+                }
                 PlayerTriggerAction::Sacrificed(filter) => {
                     if let RulesOccurrence::ZoneChange(change) = value
                         && change.before.object.zone() == ObjectZone::Battlefield
@@ -4428,7 +4823,7 @@ pub(super) fn match_trigger_event(
                         player: actor,
                         action: PlayerTriggerAction::RolledDie { exact: seen },
                     } = value
-                        && (exact.is_none() || exact == *seen)
+                        && (exact.is_none() || *exact == *seen)
                         && player_matches(*relation, controller, *actor, after)
                     {
                         members.push(TriggerCauseMember {
@@ -4469,7 +4864,7 @@ pub(super) fn match_trigger_event(
                         player: actor,
                         action: seen,
                     } = value
-                        && *seen == other
+                        && seen == other
                         && player_matches(*relation, controller, *actor, after)
                     {
                         members.push(TriggerCauseMember {

@@ -200,6 +200,11 @@ fn expected(helper: &Helper) -> Program {
         dredge: None,
         assist: false,
         cipher: false,
+        entry_choice_labels: Vec::new(),
+        entry_choice_filter: None,
+        enters_tapped_independent: false,
+        attraction_lights: 0,
+        compleated: false,
     }
 }
 fn roundtrip(value: &Program, vocabulary: &CreatureTypeVocabulary) {

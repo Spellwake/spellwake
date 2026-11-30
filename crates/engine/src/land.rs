@@ -121,6 +121,16 @@ pub enum EntryTap {
     UnlessPlayerLifeThirteenOrLess,
     /// Enters tapped unless its controller chooses to pay this much life (e.g. Shocklands).
     UnlessPayLife(u8),
+    /// Choose `count` options from `Program::entry_choice_labels` as this permanent enters.
+    ChooseProgramOptions {
+        count: u8,
+    },
+    /// Choose a permanent matching `Program::entry_choice_filter` as this permanent enters
+    /// (optionally attaching to the chosen permanent).
+    ChoosePermanent {
+        optional: bool,
+        attach_to_chosen: bool,
+    },
 }
 
 impl EntryTap {
