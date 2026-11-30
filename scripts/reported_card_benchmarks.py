@@ -75,4 +75,3 @@ def execute(repo: Path, expected: set[str]) -> dict[str, dict]:
         run = subprocess.run(COMMAND, cwd=repo, env=env, stdout=subprocess.PIPE,
                              stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     return parse_results(run.stdout, run.returncode, expected)
-
