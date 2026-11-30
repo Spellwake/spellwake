@@ -6,8 +6,8 @@ use crate::ast::{
     StatKind,
 };
 use crate::v2::filter::{
-    parse_counter_kind, parse_keyword_list, parse_object_filter, parse_player_ref,
-    parse_subject_ref, parse_zone_ref,
+    parse_counter_kind, parse_keyword_list, parse_object_filter, parse_one_proper_card_name,
+    parse_player_ref, parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
     AggregateOp, AnaphoraRef, ConditionExpr, CounterKind, FilterFlags, FilterPredicate, ManaSymbol,
@@ -28,6 +28,7 @@ pub(super) fn eat_possessive_player(ts: &mut TokenStream<'_>) -> Option<PlayerRe
     const TABLE: &[(&[&str], PlayerRef)] = &[
         (&["your"], PlayerRef::You),
         (&["their"], PlayerRef::ThatPlayer),
+        (&["the", "player's"], PlayerRef::ThatPlayer),
         (&["that", "player's"], PlayerRef::ThatPlayer),
         (&["that", "opponent's"], PlayerRef::ThatPlayer),
         (&["target", "player's"], PlayerRef::TargetPlayer),
@@ -2041,6 +2042,54 @@ pub fn parse_value_expr(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             lhs = ValueExpr::Sub(Box::new(lhs), Box::new(rhs));
             continue;
         }
+        {
+            let mcp = ts.checkpoint();
+            if ts.eat_word("or") {
+                let _ = ts.eat_word("to");
+                if let Ok(rhs) = try_parse(ts, parse_value_atom) {
+                    let _ = ts.eat_comma();
+                    if ts.eat_any_phrase(&[
+                        &["whichever", "is", "smaller"],
+                        &["whichever", "is", "less"],
+                    ]) {
+                        lhs = ValueExpr::Min(Box::new(lhs), Box::new(rhs));
+                        continue;
+                    }
+                }
+            }
+            ts.restore(mcp);
+        }
+        {
+            let ccp = ts.checkpoint();
+            let _ = ts.eat_comma();
+            if ts.eat_phrase(&["but", "not", "more"]) {
+                let _ = ts.eat_word("life");
+                if ts.eat_word("than")
+                    && let Ok(first_cap) = try_parse(ts, parse_value_atom)
+                {
+                    let mut caps = vec![first_cap];
+                    loop {
+                        let sep_cp = ts.checkpoint();
+                        let had_comma = ts.eat_comma();
+                        let had_or = ts.eat_word("or");
+                        if (had_comma || had_or)
+                            && let Ok(next_cap) = try_parse(ts, parse_value_atom)
+                        {
+                            caps.push(next_cap);
+                            continue;
+                        }
+                        ts.restore(sep_cp);
+                        break;
+                    }
+                    lhs = ValueExpr::CappedBy {
+                        expr: Box::new(lhs),
+                        caps,
+                    };
+                    continue;
+                }
+            }
+            ts.restore(ccp);
+        }
         break;
     }
     Ok(lhs)
@@ -2142,8 +2191,8 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         let cp = ts.checkpoint();
         if let Some(n) = ts.next_number(false)
             && ts.eat_word("times")
+            && let Ok(rhs) = try_parse(ts, parse_value_expr)
         {
-            let rhs = parse_value_expr(ts)?;
             return Ok(ValueExpr::Mul(Box::new(ValueExpr::Const(n)), Box::new(rhs)));
         }
         ts.restore(cp);
@@ -2199,7 +2248,23 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             StatKind::Toughness,
         ));
     }
-    // `the [total] mana value/power/toughness of <subj | flt>`
+    // `those stickers' total <stat>` (`Ambassador Blorpityblorpboop`)
+    {
+        let scp = ts.checkpoint();
+        if ts.eat_phrase(&["those", "stickers'", "total"])
+            && let Some(stat) = parse_stat_word(ts)
+        {
+            return Ok(ValueExpr::StickerStatTotal {
+                filter: Box::new(ObjectFilter {
+                    predicates: vec![FilterPredicate::AmongPriorCards],
+                    ..Default::default()
+                }),
+                stat,
+            });
+        }
+        ts.restore(scp);
+    }
+    // `the [total] mana value/power/toughness of <subj | flt | [all] stickers on <flt>>`
     {
         let ocp = ts.checkpoint();
         if ts.eat_word("the") {
@@ -2207,6 +2272,19 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             if let Some(stat) = parse_stat_word(ts)
                 && ts.eat_word("of")
             {
+                if is_total {
+                    let st_cp = ts.checkpoint();
+                    let _ = ts.eat_word("all");
+                    if ts.eat_phrase(&["stickers", "on"])
+                        && let Ok(flt) = try_parse(ts, parse_object_filter)
+                    {
+                        return Ok(ValueExpr::StickerStatTotal {
+                            filter: Box::new(flt),
+                            stat,
+                        });
+                    }
+                    ts.restore(st_cp);
+                }
                 if !is_total && let Some(first_subj) = parse_stat_subject_one(ts) {
                     let or_cp = ts.checkpoint();
                     if ts.eat_word("or") {
@@ -2310,9 +2388,25 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
             ));
         }
         ts.restore(lcp);
+        if ts.eat_phrase(&["the", "life", "you", "lost", "when"])
+            && let Ok(subj) = try_parse(ts, parse_subject_ref)
+            && ts.eat_word("entered")
+        {
+            return Ok(ValueExpr::LifeLostWhenEntered(Box::new(subj)));
+        }
+        ts.restore(lcp);
+        if ts.eat_phrase(&["the", "last", "noted", "life", "total"]) {
+            let fcp = ts.checkpoint();
+            if ts.eat_word("for") && !(ts.eat_tilde() || ts.eat_word("it")) {
+                ts.restore(fcp);
+            }
+            return Ok(ValueExpr::LastNotedLifeTotal);
+        }
+        ts.restore(lcp);
     }
     if ts.eat_phrase(&["the", "damage", "dealt", "this", "way"])
         || (!ts.peek_phrase(&["the", "damage", "dealt", "to"])
+            && !ts.peek_phrase(&["the", "damage", "dealt", "by"])
             && ts.eat_phrase(&["the", "damage", "dealt"]))
         || (!ts.peek_phrase(&["the", "damage", "dealt"])
             && !ts.peek_phrase(&["the", "damage", "already"])
@@ -2422,11 +2516,28 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                     });
                 }
             }
+            if let Ok(subj) = try_parse(ts, parse_subject_ref)
+                && ts.eat_word("produced")
+            {
+                return Ok(ValueExpr::ManaProducedBySubject(Box::new(subj)));
+            }
         }
         ts.restore(mcp);
     }
 
-    // `<poss> starting life total` / `<poss> life total` / `<poss> Ring-bearer's power` / `your devotion to <colors|chosen color>`
+    // `the planeswalker's loyalty before the damage was dealt` (`Soul Burn`, `Drain Life`)
+    {
+        let pcp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "planeswalker's", "loyalty"])
+            && ts.eat_phrase(&["before", "the", "damage", "was", "dealt"])
+        {
+            return Ok(ValueExpr::LoyaltyBeforeDamage(Box::new(
+                SubjectRef::Anaphora(AnaphoraRef::ThatPermanent),
+            )));
+        }
+        ts.restore(pcp);
+    }
+    // `<poss> starting life total` / `<poss> life total [as the turn began | before the damage was dealt]` / `<poss> Ring-bearer's power`
     {
         let lcp = ts.checkpoint();
         if let Some(player) = eat_possessive_player(ts) {
@@ -2434,6 +2545,14 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                 return Ok(ValueExpr::StartingLifeTotal(player));
             }
             if ts.eat_phrase(&["life", "total"]) {
+                if ts.eat_phrase(&["as", "the", "turn", "began"]) {
+                    return Ok(ValueExpr::LifeTotalAtTurnStart(player));
+                }
+                if ts.eat_phrase(&["before", "the", "damage", "was", "dealt"]) {
+                    return Ok(ValueExpr::LifeTotalBeforeDamage(Box::new(
+                        SubjectRef::Player(player),
+                    )));
+                }
                 return Ok(player_stat(player, PlayerStatKind::LifeTotal));
             }
             if ts.eat_phrase(&["ring-bearer's", "power"]) {
@@ -2655,6 +2774,22 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                     && ts.eat_phrase(&["this", "turn"])
                 {
                     return Ok(ValueExpr::GreatestNotedNumber);
+                }
+                ts.restore(ncp);
+                if ts.eat_word("number") {
+                    let _ = ts.eat_word("you");
+                    if ts.eat_phrase(&["noted", "for", "cards", "named"])
+                        && let Some(name) = parse_one_proper_card_name(ts)
+                    {
+                        return Ok(ValueExpr::HighestNotedNumberForCardsNamed(name));
+                    }
+                }
+                ts.restore(ncp);
+                if ts.eat_phrase(&["number", "of", "stored", "results", "on"])
+                    && let Ok(subj) = try_parse(ts, parse_subject_ref)
+                    && ts.eat_phrase(&["of", "the", "same", "value"])
+                {
+                    return Ok(ValueExpr::GreatestStoredResultsOfSameValue(Box::new(subj)));
                 }
                 ts.restore(ncp);
                 let dm_cp = ts.checkpoint();
@@ -3038,6 +3173,18 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
                         }
                     }
                 }
+            } else if ts.eat_phrase(&["dealt", "by"]) {
+                let single_source = ts.peek_phrase(&["one", "of", "those"])
+                    || ts.peek_phrase(&["one", "of", "the"]);
+                if let Some(src) = parse_damage_source_filter(ts) {
+                    let _ = ts.eat_phrase(&["so", "far"]);
+                    if ts.eat_phrase(&["this", "turn"]) {
+                        return Ok(ValueExpr::DamageDealtBySourceThisTurn {
+                            source: Box::new(src),
+                            single_source,
+                        });
+                    }
+                }
             }
         }
         ts.restore(dcp);
@@ -3238,6 +3385,74 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         }
         if ts.eat_phrase(&["different", "results"]) {
             return Ok(ValueExpr::DieRollDistinctResults);
+        }
+        if ts.eat_phrase(&["those", "card", "types"]) {
+            return Ok(ValueExpr::ThoseCardTypesCount);
+        }
+        if ts.eat_any_phrase(&[
+            &["unique", "vowels", "on", "that", "name", "sticker"],
+            &["unique", "vowels", "on", "that", "sticker"],
+        ]) {
+            return Ok(ValueExpr::UniqueVowelsOnSticker);
+        }
+        // `the number of <ch>'s in name stickers on <subj>` (`_____ Balls of Fire`, `Make a _____ Splash`)
+        {
+            let lcp = ts.checkpoint();
+            let letter_opt = if let Some(w) = ts.peek_word() {
+                let bytes = w.as_bytes();
+                if bytes.len() == 3
+                    && bytes[0].is_ascii_alphabetic()
+                    && bytes[1] == b'\''
+                    && bytes[2].eq_ignore_ascii_case(&b's')
+                {
+                    let ch = (bytes[0] as char).to_ascii_uppercase();
+                    ts.next_word();
+                    Some(ch)
+                } else if bytes.len() == 1 && bytes[0].is_ascii_alphabetic() {
+                    let ch = (bytes[0] as char).to_ascii_uppercase();
+                    ts.next_word();
+                    if ts.eat_word("'s") { Some(ch) } else { None }
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if let Some(letter) = letter_opt
+                && ts.eat_phrase(&["in", "name", "stickers", "on"])
+                && let Ok(subject) = try_parse(ts, parse_subject_ref)
+            {
+                return Ok(ValueExpr::LetterCountInNameStickers {
+                    subject: Box::new(subject),
+                    letter,
+                });
+            }
+            ts.restore(lcp);
+        }
+        // `the number of cards [you] removed from the draft with cards named <Name>` (`Cogwork Grinder`)
+        {
+            let dcp = ts.checkpoint();
+            if ts.eat_word("cards") {
+                let _ = ts.eat_word("you");
+                if ts.eat_phrase(&["removed", "from", "the", "draft"])
+                    && ts.eat_phrase(&["with", "cards", "named"])
+                    && let Some(name) = parse_one_proper_card_name(ts)
+                {
+                    return Ok(ValueExpr::CardsRemovedFromDraftWithCardsNamed(name));
+                }
+            }
+            ts.restore(dcp);
+        }
+        // `the number of items <player> revealed` (`Goblin Game`)
+        {
+            let icp = ts.checkpoint();
+            if ts.eat_word("items")
+                && let Ok(player) = try_parse(ts, parse_player_ref)
+                && ts.eat_word("revealed")
+            {
+                return Ok(ValueExpr::ItemsRevealed(player));
+            }
+            ts.restore(icp);
         }
         if let Some(val) = parse_commander_cast_count(ts, "times") {
             return Ok(val);
@@ -4300,6 +4515,12 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     if ts.eat_any_phrase(&[&["the", "high", "bid"], &["the", "highest", "bid"]]) {
         return Ok(ValueExpr::HighBid);
     }
+    if ts.eat_phrase(&["the", "first", "result"]) {
+        return Ok(ValueExpr::DieRollResultIndex(1));
+    }
+    if ts.eat_phrase(&["the", "second", "result"]) {
+        return Ok(ValueExpr::DieRollResultIndex(2));
+    }
     if ts.eat_any_phrase(&[
         &["the", "total", "of", "those", "results"],
         &["the", "result"],
@@ -4308,12 +4529,39 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
     ]) {
         return Ok(ValueExpr::PriorActionCount(PriorActionKind::DieRollResult));
     }
+    {
+        let gcp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "number"])
+            && let Ok(player) = try_parse(ts, parse_player_ref)
+            && ts.eat_word("guessed")
+        {
+            return Ok(ValueExpr::NumberGuessed(player));
+        }
+        ts.restore(gcp);
+    }
     if ts.eat_any_phrase(&[
         &["the", "last", "chosen", "number"],
         &["the", "chosen", "number"],
     ]) || (!ts.peek_phrase(&["that", "number", "of"]) && ts.eat_phrase(&["that", "number"]))
     {
         return Ok(ValueExpr::Var(VarName::X));
+    }
+    {
+        let ncp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "number"]) {
+            let valid_follow = ts.is_eof()
+                || matches!(
+                    ts.peek().map(|t| &t.kind),
+                    Some(TokenKind::Period | TokenKind::Comma | TokenKind::Semicolon)
+                )
+                || ts
+                    .peek_word()
+                    .is_some_and(|w| w.eq_ignore_ascii_case("and") || w.eq_ignore_ascii_case("or"));
+            if valid_follow {
+                return Ok(ValueExpr::Var(VarName::X));
+            }
+            ts.restore(ncp);
+        }
     }
     if ts.eat_phrase(&["their", "total", "power"]) {
         return Ok(obj_stat(
@@ -4343,8 +4591,14 @@ fn parse_value_atom(ts: &mut TokenStream<'_>) -> PResult<ValueExpr> {
         return Ok(ValueExpr::Var(VarName::X));
     }
 
-    // Constant integer or number word (with optional `plus <val>`)
+    // Constant integer or number word (with optional `ˣ` exponent or `plus <val>`)
     if let Some(n) = ts.next_number(false) {
+        if ts.eat_word("ˣ") {
+            return Ok(ValueExpr::Pow {
+                base: n,
+                exp: Box::new(ValueExpr::Var(VarName::X)),
+            });
+        }
         let pcp = ts.checkpoint();
         if ts.eat_word("plus")
             && let Ok(rhs) = try_parse(ts, parse_value_expr)

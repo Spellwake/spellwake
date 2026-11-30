@@ -617,7 +617,14 @@ pub(crate) fn lower_object_mutation(
                 ctx,
             )
         }
-        v2::ObjectMutation::DistributeCounters { kind, count } => {
+        v2::ObjectMutation::DistributeCounters { up_to: true, .. } => Err(
+            LoweringError::Unsupported("v2:stage4c:mutation:distribute-up-to"),
+        ),
+        v2::ObjectMutation::DistributeCounters {
+            kind,
+            count,
+            up_to: false,
+        } => {
             require_instant_duration(duration, "v2:distribute-counters-unexpected-duration")?;
             let query = lower_mutation_subject_query(subject, acc, ctx)?;
             if !matches!(query, ObjectQuery::Targets) {
@@ -844,6 +851,26 @@ pub(crate) fn lower_object_mutation(
                 v2::CharacteristicKind::NonartifactNonlandCardName => {
                     return Err(LoweringError::Unsupported(
                         "v2:become-chosen-nonartifact-nonland-card-name",
+                    ));
+                }
+                v2::CharacteristicKind::Letter => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:become-chosen-letter",
+                    ));
+                }
+                v2::CharacteristicKind::NumberInRange { .. } => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:become-chosen-number-in-range",
+                    ));
+                }
+                v2::CharacteristicKind::NumberAtLeast(_) => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:become-chosen-number-at-least",
+                    ));
+                }
+                v2::CharacteristicKind::NumberAtMost(_) => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:become-chosen-number-at-most",
                     ));
                 }
             };
@@ -1275,6 +1302,83 @@ pub(crate) fn lower_object_mutation(
             )));
             Ok(())
         }
+        v2::ObjectMutation::TripleStat { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-triple-stat",
+        )),
+        v2::ObjectMutation::PhaseOutUntil(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-phase-out-until",
+        )),
+        v2::ObjectMutation::LoseQuotedAbility(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-lose-quoted-ability",
+        )),
+        v2::ObjectMutation::LoseAllBandsWithOther => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-lose-all-bands-with-other",
+        )),
+        v2::ObjectMutation::ModifyBasePTFromModalChoice => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-modify-base-pt-from-modal-choice",
+        )),
+        v2::ObjectMutation::PutSticker { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-put-sticker",
+        )),
+        v2::ObjectMutation::DistributeStickers { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-distribute-stickers",
+        )),
+        v2::ObjectMutation::MoveCounterOfEachMissingKind { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-move-counter-of-each-missing-kind",
+        )),
+        v2::ObjectMutation::MoveAnyNumberCounters { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-move-any-number-counters",
+        )),
+        v2::ObjectMutation::RemoveChosenCounter => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-remove-chosen-counter",
+        )),
+        v2::ObjectMutation::AddChosenCounter => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-add-chosen-counter",
+        )),
+        v2::ObjectMutation::BecomeFoodArtifactWithAbility(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-become-food-artifact-with-ability",
+        )),
+        v2::ObjectMutation::SetBasePTFromStickers { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-set-base-pt-from-stickers",
+        )),
+        v2::ObjectMutation::StopBlockingAndBlockOther { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-stop-blocking-and-block-other",
+        )),
+        v2::ObjectMutation::BlockCreaturesOtherWasBlocking { .. } => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:object-mutation-block-creatures-other-was-blocking",
+            ))
+        }
+        v2::ObjectMutation::AttackingTarget(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-attacking-target",
+        )),
+        v2::ObjectMutation::MustAttackTarget(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-must-attack-target",
+        )),
+        v2::ObjectMutation::BecomeTypeOfSecondChosen => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-become-type-of-second-chosen",
+        )),
+        v2::ObjectMutation::GainAbilityFromChosenAndLose { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-gain-ability-from-chosen-and-lose",
+        )),
+        v2::ObjectMutation::EnterAsNonAuraEnchantment => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-enter-as-non-aura-enchantment",
+        )),
+        v2::ObjectMutation::EnterWithNotedCounters => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-enter-with-noted-counters",
+        )),
+        v2::ObjectMutation::ToggleTapUntapAll(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-toggle-tap-untap-all",
+        )),
+        v2::ObjectMutation::GainIndicatedAbilityFromDieTable => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-gain-indicated-ability-from-die-table",
+        )),
+        v2::ObjectMutation::BecomeCopyOfOriginalSpellOnStack => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-become-copy-of-original-spell-on-stack",
+        )),
+        v2::ObjectMutation::GainThatAbility => Err(LoweringError::Unsupported(
+            "v2:stage4c:object-mutation-gain-that-ability",
+        )),
     }
 }
 
@@ -1680,6 +1784,129 @@ fn lower_player_mutation_inner(
         v2::PlayerMutation::XMaxBound(_) => {
             Err(LoweringError::Unsupported("v2:player-mutation-x-max-bound"))
         }
+        v2::PlayerMutation::OpenAttractions(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-open-attractions",
+        )),
+        v2::PlayerMutation::ReduceSpeed { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-reduce-speed",
+        )),
+        v2::PlayerMutation::AdjustLoyaltyInline(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-adjust-loyalty-inline",
+        )),
+        v2::PlayerMutation::NoteCharacteristic(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-note-characteristic",
+        )),
+        v2::PlayerMutation::RollDieAndIgnore { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-roll-die-and-ignore",
+        )),
+        v2::PlayerMutation::RollDieAndStore { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-roll-die-and-store",
+        )),
+        v2::PlayerMutation::ChooseFromNamedOptions { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-choose-from-named-options",
+        )),
+        v2::PlayerMutation::GuessCardNameOnDraft { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-guess-card-name-on-draft",
+        )),
+        v2::PlayerMutation::GuessNumberChosen => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-guess-number-chosen",
+        )),
+        v2::PlayerMutation::RedistributeLifeTotals => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-redistribute-life-totals",
+        )),
+        v2::PlayerMutation::RepeatProcessSameWay { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-repeat-process-same-way",
+        )),
+        v2::PlayerMutation::PayLifeAnyTimeAsManaAbility { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-pay-life-any-time-as-mana-ability",
+        )),
+        v2::PlayerMutation::PayCostAnyTimeAsInstant { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-pay-cost-any-time-as-instant",
+        )),
+        v2::PlayerMutation::ActivateLoyaltyAsThoughUnactivated(_) => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:player-mutation-activate-loyalty-as-though-unactivated",
+            ))
+        }
+        v2::PlayerMutation::PaySuspendCostInsteadOfManaCost => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-pay-suspend-cost-instead-of-mana-cost",
+        )),
+        v2::PlayerMutation::PlayFromOtherGraveyardsAsOwn => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-play-from-other-graveyards-as-own",
+        )),
+        v2::PlayerMutation::ControlPlayerDuring { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-control-player-during",
+        )),
+        v2::PlayerMutation::PlaysChosenCardIfAble => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-plays-chosen-card-if-able",
+        )),
+        v2::PlayerMutation::DivideCreaturesIntoLabeledPiles { .. } => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:player-mutation-divide-creatures-into-labeled-piles",
+            ))
+        }
+        v2::PlayerMutation::ChooseOneOfTwoPiles { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-choose-one-of-two-piles",
+        )),
+        v2::PlayerMutation::TurnChosenPileFaceUp => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-turn-chosen-pile-face-up",
+        )),
+        v2::PlayerMutation::ChooseOpponentControlsPermanentRotate(_) => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:player-mutation-choose-opponent-controls-permanent-rotate",
+            ))
+        }
+        v2::PlayerMutation::ChooseCreaturesOneAtATimeUntilAllChosen(_) => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:player-mutation-choose-creatures-one-at-a-time-until-all-chosen",
+            ))
+        }
+        v2::PlayerMutation::BalanceKeepFewest { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-balance-keep-fewest",
+        )),
+        v2::PlayerMutation::ChooseWhichCreaturesAttack => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-choose-which-creatures-attack",
+        )),
+        v2::PlayerMutation::LookAtDraftPackOrNextCard(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-look-at-draft-pack-or-next-card",
+        )),
+        v2::PlayerMutation::RerollDiceWithCost { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-reroll-dice-with-cost",
+        )),
+        v2::PlayerMutation::SkipEachInstanceOfChosenStepOrPhase => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-skip-each-instance-of-chosen-step-or-phase",
+        )),
+        v2::PlayerMutation::CountColors(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-count-colors",
+        )),
+        v2::PlayerMutation::RepeatProcessForKeywords(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-repeat-process-for-keywords",
+        )),
+        v2::PlayerMutation::PutLastLookedCardsOnTopInAnyOrder => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-put-last-looked-cards-on-top-in-any-order",
+        )),
+        v2::PlayerMutation::CastFaceDownAsCreatureWithoutPaying { .. } => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:player-mutation-cast-face-down-as-creature-without-paying",
+            ))
+        }
+        v2::PlayerMutation::BidLife { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-bid-life",
+        )),
+        v2::PlayerMutation::CreateCopyOfCardWithName { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-create-copy-of-card-with-name",
+        )),
+        v2::PlayerMutation::ExchangeDieResultWithBaseStat { .. } => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:player-mutation-exchange-die-result-with-base-stat",
+            ))
+        }
+        v2::PlayerMutation::DoTheSameWith(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-do-the-same-with",
+        )),
+        v2::PlayerMutation::LifePayMaxBound(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-mutation-life-pay-max-bound",
+        )),
     }
 }
 
@@ -2543,6 +2770,46 @@ fn lower_apply_rule_mutation(
                 "v2:rule-revealed-and-cant-be-played",
             ));
         }
+        v2::RuleRestrictionKind::CantBeBlockedExceptByFlyingAndChosenPile => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:rule-cant-be-blocked-except-by-flying-and-chosen-pile",
+            ));
+        }
+        v2::RuleRestrictionKind::BlockedOnlyBySameSector => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:rule-blocked-only-by-same-sector",
+            ));
+        }
+        v2::RuleRestrictionKind::DamageToFilterCantBePreventedOrRedirected { .. } => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:rule-damage-to-filter-cant-be-prevented-or-redirected",
+            ));
+        }
+        v2::RuleRestrictionKind::CantBeRegenerated { .. } => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:rule-cant-be-regenerated",
+            ));
+        }
+        v2::RuleRestrictionKind::CantPlayOrCastExpansion(_) => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:rule-cant-play-or-cast-expansion",
+            ));
+        }
+        v2::RuleRestrictionKind::CantCastSharingColorWithMostRecentSpell => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:rule-cant-cast-sharing-color-with-most-recent-spell",
+            ));
+        }
+        v2::RuleRestrictionKind::CantDraftRestOfRound => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:rule-cant-draft-rest-of-round",
+            ));
+        }
+        v2::RuleRestrictionKind::CantLookAtPacksMustDraftRandom => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:rule-cant-look-at-packs-must-draft-random",
+            ));
+        }
     };
 
     acc.push(Instruction::ApplyContinuous(Box::new(
@@ -2895,6 +3162,15 @@ fn lower_object_state_action(
         )),
         v2::ObjectStateAction::PreventDestruction => Err(LoweringError::Unsupported(
             "v2:state-action-prevent-destruction",
+        )),
+        v2::ObjectStateAction::Harness => Err(LoweringError::Unsupported(
+            "v2:stage4c:state-action-harness",
+        )),
+        v2::ObjectStateAction::PhaseIn => Err(LoweringError::Unsupported(
+            "v2:stage4c:state-action-phase-in",
+        )),
+        v2::ObjectStateAction::NoLongerGoaded => Err(LoweringError::Unsupported(
+            "v2:stage4c:state-action-no-longer-goaded",
         )),
     }
 }
@@ -3419,6 +3695,72 @@ fn lower_player_action(
         )),
         v2::PlayerActionKind::ChooseHowPlayersVote => Err(LoweringError::Unsupported(
             "v2:player-action-choose-how-players-vote",
+        )),
+        v2::PlayerActionKind::Planeswalk => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-planeswalk",
+        )),
+        v2::PlayerActionKind::ChaosEnsues => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-chaos-ensues",
+        )),
+        v2::PlayerActionKind::RollPlanarDie => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-roll-planar-die",
+        )),
+        v2::PlayerActionKind::RollToVisitAttractions => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-roll-to-visit-attractions",
+        )),
+        v2::PlayerActionKind::ClaimAttractionPrize => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-claim-attraction-prize",
+        )),
+        v2::PlayerActionKind::DoubleVariableX => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-double-variable-x",
+        )),
+        v2::PlayerActionKind::DoubleLifeStakesWithEachFlip => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-double-life-stakes-with-each-flip",
+        )),
+        v2::PlayerActionKind::DecideWhetherToFlipAgain => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-decide-whether-to-flip-again",
+        )),
+        v2::PlayerActionKind::TargetsRemainUnchanged => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-targets-remain-unchanged",
+        )),
+        v2::PlayerActionKind::RerollStoredResults => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-reroll-stored-results",
+        )),
+        v2::PlayerActionKind::HideAtLeastOneItem => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-hide-at-least-one-item",
+        )),
+        v2::PlayerActionKind::RevealChoicesSimultaneously => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-reveal-choices-simultaneously",
+        )),
+        v2::PlayerActionKind::DetermineHighestAndLowest => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-determine-highest-and-lowest",
+        )),
+        v2::PlayerActionKind::DraftAdditionalCard => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-draft-additional-card",
+        )),
+        v2::PlayerActionKind::RemoveFromDraftFaceDown => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-remove-from-draft-face-down",
+        )),
+        v2::PlayerActionKind::RemoveFromDraftFaceUp => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-remove-from-draft-face-up",
+        )),
+        v2::PlayerActionKind::AddBoosterPackToDraft => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-add-booster-pack-to-draft",
+        )),
+        v2::PlayerActionKind::DraftEntireBoosterPack => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-draft-entire-booster-pack",
+        )),
+        v2::PlayerActionKind::PassNextBoosterWithoutDrafting => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-pass-next-booster-without-drafting",
+        )),
+        v2::PlayerActionKind::OfferCardInPoolExchange => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-offer-card-in-pool-exchange",
+        )),
+        v2::PlayerActionKind::AcceptOneOffer => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-accept-one-offer",
+        )),
+        v2::PlayerActionKind::CircleTwoColors => Err(LoweringError::Unsupported(
+            "v2:stage4c:player-action-circle-two-colors",
         )),
     }
 }

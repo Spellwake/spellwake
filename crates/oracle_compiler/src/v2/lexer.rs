@@ -430,15 +430,23 @@ fn scan_single_pt_delta(input: &str, start: usize) -> Option<(PtDelta, usize)> {
     };
     let pos = start + ch.len_utf8();
     let rest = &input[pos..];
-    if let Some(first) = rest.chars().next()
-        && first.eq_ignore_ascii_case(&'x')
-    {
-        let delta = if negative {
-            PtDelta::MinusX
-        } else {
-            PtDelta::PlusX
-        };
-        return Some((delta, pos + 1));
+    if let Some(first) = rest.chars().next() {
+        if first.eq_ignore_ascii_case(&'x') {
+            let delta = if negative {
+                PtDelta::MinusX
+            } else {
+                PtDelta::PlusX
+            };
+            return Some((delta, pos + 1));
+        }
+        if first.eq_ignore_ascii_case(&'y') {
+            let delta = if negative {
+                PtDelta::MinusY
+            } else {
+                PtDelta::PlusY
+            };
+            return Some((delta, pos + 1));
+        }
     }
     let mut end = pos;
     while end < input.len() && input.as_bytes()[end].is_ascii_digit() {

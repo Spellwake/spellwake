@@ -527,6 +527,24 @@ pub(super) fn parse_extended_condition(ts: &mut TokenStream<'_>) -> PResult<Cond
             PlayerConditionKind::IsMonarch,
         )));
     }
+    if ts.eat_any_phrase(&[
+        &["they're", "not", "the", "monarch"],
+        &["they", "aren't", "the", "monarch"],
+    ]) {
+        return Ok(not_cond(player_check(
+            PlayerRef::ThatPlayer,
+            PlayerConditionKind::IsMonarch,
+        )));
+    }
+    if ts.eat_phrase(&["you're", "the", "monarch"]) {
+        return Ok(player_check(PlayerRef::You, PlayerConditionKind::IsMonarch));
+    }
+    if ts.eat_phrase(&["they're", "the", "monarch"]) {
+        return Ok(player_check(
+            PlayerRef::ThatPlayer,
+            PlayerConditionKind::IsMonarch,
+        ));
+    }
     {
         let pcp = ts.checkpoint();
         if let Ok(player) = try_parse(ts, parse_player_ref) {

@@ -93,6 +93,19 @@ pub(super) fn eat_subject_post_qualifiers(
             }
             ts.restore(dcp);
         }
+        {
+            let ecp = ts.checkpoint();
+            if ts.eat_phrase(&["with", "a", "name", "originally", "printed", "in", "the"])
+                && let Some(expansion) =
+                    crate::v2::static_ability::cond_ext::parse_card_name_words(ts)
+                && ts.eat_word("expansion")
+            {
+                flt.predicates
+                    .push(FilterPredicate::OriginallyPrintedInExpansion(expansion));
+                continue;
+            }
+            ts.restore(ecp);
+        }
         break;
     }
     extra_cond
@@ -1400,6 +1413,28 @@ pub(super) fn parse_subject_trigger_verb(
             }
         }
         ts.restore(dcp);
+    }
+
+    {
+        let bf_cp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["are", "on", "the", "battlefield"],
+            &["is", "on", "the", "battlefield"],
+        ]) && let Some(flt) = subject_to_object_filter(&subject)
+        {
+            let min_count = match subject {
+                SubjectRef::Counted { count, .. } => Some(count),
+                _ => None,
+            };
+            return Ok((
+                vec![TriggerEvent::PermanentsOnBattlefield {
+                    filter: Box::new(flt),
+                    min_count,
+                }],
+                None,
+            ));
+        }
+        ts.restore(bf_cp);
     }
 
     Err(ts.err("expected trigger event verb"))

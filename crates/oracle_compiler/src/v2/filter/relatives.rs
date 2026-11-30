@@ -516,6 +516,24 @@ pub(super) fn try_parse_extended_post_modifier(
         flt.controller = Some(ControllerRelation::You);
         return Ok(true);
     }
+    if ts.eat_phrase(&["and", "control"]) && flt.owner == Some(ControllerRelation::OwnerYou) {
+        flt.controller = Some(ControllerRelation::You);
+        flt.predicates
+            .push(FilterPredicate::OwnedAndControlledByYou);
+        return Ok(true);
+    }
+    {
+        let dcp = ts.checkpoint();
+        if ts.eat_phrase(&["you", "drafted"])
+            && ts.eat_word("that")
+            && ts.eat_any_word(&["isn't", "aren't"])
+            && ts.eat_phrase(&["in", "your", "deck"])
+        {
+            flt.predicates.push(FilterPredicate::DraftedNotInDeck);
+            return Ok(true);
+        }
+        ts.restore(dcp);
+    }
     const CTRL_REL_1: &[(&[&[&str]], ControllerRelation)] = &[
         (
             &[&[
@@ -1346,7 +1364,7 @@ pub(super) fn try_parse_extended_post_modifier(
         }
         ts.restore(wcp);
     }
-    // Reduced object-gap relative `<subj> (can|could) (enchant|target)` MUST run before
+    // Reduced object-gap relative `<subj> (can|could) (enchant|target|be attached to)` MUST run before
     // `REL_DISPATCH` so `that spell could target` keeps `that spell` as `Anaphora(ThatSpell)`.
     {
         let rel_cp = ts.checkpoint();
@@ -1363,8 +1381,25 @@ pub(super) fn try_parse_extended_post_modifier(
                     .push(FilterPredicate::CouldBeTargetedBy(Box::new(subj)));
                 return Ok(true);
             }
+            if ts.eat_phrase(&["be", "attached", "to"]) {
+                flt.predicates
+                    .push(FilterPredicate::CanBeEnchantedBy(Box::new(subj)));
+                return Ok(true);
+            }
         }
         ts.restore(rel_cp);
+    }
+    {
+        let dcp = ts.checkpoint();
+        if (ts.eat_word("it") || ts.eat_tilde())
+            && ts.eat_phrase(&["has", "dealt", "damage", "to"])
+            && ts.eat_phrase(&["this", "game"])
+        {
+            flt.predicates
+                .push(FilterPredicate::DealtDamageBySelfThisGame);
+            return Ok(true);
+        }
+        ts.restore(dcp);
     }
     if try_eat_target_of_spell(ts, flt) {
         return Ok(true);
@@ -1387,6 +1422,9 @@ pub(super) fn try_parse_extended_post_modifier(
     }
 
     // 8. `whose ...` clauses
+    if try_eat_whose_mana_cost_payable_by_spent_x(ts, flt) {
+        return Ok(true);
+    }
     {
         let wcp = ts.checkpoint();
         if ts.eat_phrase(&["whose", "controller"])
@@ -2081,6 +2119,9 @@ fn try_parse_extended_with_body(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter
 }
 
 fn try_parse_thats_predicate(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> PResult<bool> {
+    if ts.peek_phrase(&["blocking", "exactly", "one", "of"]) {
+        return Ok(false);
+    }
     if try_eat_blocking_combat_relation(ts, flt) {
         return Ok(true);
     }
@@ -2526,6 +2567,20 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         ),
         (
             &[
+                &["another", "target", "player", "controls"],
+                &["target", "player", "controls"],
+            ],
+            ControllerRelation::TargetPlayer,
+        ),
+        (
+            &[
+                &["another", "target", "opponent", "controls"],
+                &["target", "opponent", "controls"],
+            ],
+            ControllerRelation::TargetOpponent,
+        ),
+        (
+            &[
                 &["another", "player", "controls"],
                 &["other", "players", "control"],
                 &["each", "other", "player", "controls"],
@@ -2733,6 +2788,70 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
         flt.predicates.push(FilterPredicate::AffectedByPriorAction(
             PriorActionKind::ChosenThisWay,
         ));
+        return Ok(true);
+    }
+    {
+        let pcp = ts.checkpoint();
+        if ts.eat_any_phrase(&[
+            &["hasn't", "been", "phased", "out", "with"],
+            &["haven't", "been", "phased", "out", "with"],
+        ]) && (ts.eat_tilde()
+            || ts.eat_word("it")
+            || ts.eat_phrase(&["this", "Attraction"])
+            || ts.eat_phrase(&["this", "permanent"]))
+        {
+            flt.predicates.push(FilterPredicate::NotPhasedOutWithSelf);
+            return Ok(true);
+        }
+        ts.restore(pcp);
+    }
+    if ts.eat_any_phrase(&[
+        &["hasn't", "been", "chosen"],
+        &["haven't", "been", "chosen"],
+    ]) {
+        flt.predicates.push(FilterPredicate::NotAlreadyChosen);
+        return Ok(true);
+    }
+    if ts.eat_phrase(&["opponent", "is", "attacking"]) {
+        flt.predicates
+            .push(FilterPredicate::AttackingSameTargetAsOpponent);
+        return Ok(true);
+    }
+    if ts.eat_phrase(&["became", "a", "creature", "this", "way"]) {
+        flt.predicates.push(FilterPredicate::AffectedByPriorAction(
+            PriorActionKind::BecameCreatureThisWay,
+        ));
+        return Ok(true);
+    }
+    if ts.eat_phrase(&["can", "block", "additional", "creatures"]) {
+        flt.predicates
+            .push(FilterPredicate::CanBlockAdditionalCreatures);
+        return Ok(true);
+    }
+    {
+        let ncp = ts.checkpoint();
+        if (ts.eat_tilde() || ts.eat_word("it"))
+            && ts.eat_phrase(&["didn't", "attack", "during"])
+            && ts.eat_any_phrase(&[&["your", "last", "combat"], &["their", "last", "combat"]])
+        {
+            flt.predicates
+                .push(FilterPredicate::NotAttackedBySelfLastCombat);
+            return Ok(true);
+        }
+        ts.restore(ncp);
+    }
+    {
+        let ccp = ts.checkpoint();
+        if let Ok(player) = try_parse(ts, parse_player_ref)
+            && ts.eat_phrase(&["cycled", "or", "discarded", "this", "turn"])
+        {
+            flt.predicates
+                .push(FilterPredicate::CycledOrDiscardedThisTurn(player));
+            return Ok(true);
+        }
+        ts.restore(ccp);
+    }
+    if try_eat_counter_put_not_removed_with_self(ts, flt) || try_eat_caused_guess_or_pile(ts, flt) {
         return Ok(true);
     }
 
@@ -3147,12 +3266,20 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
     }
     {
         let mcp = ts.checkpoint();
-        if ts.eat_any_word(&["could", "can"])
-            && ts.eat_word("produce")
-            && let Some(sym) = ts.next_mana()
-        {
-            flt.predicates.push(FilterPredicate::CouldProduceMana(sym));
-            return Ok(true);
+        if ts.eat_any_word(&["could", "can"]) && ts.eat_word("produce") {
+            if ts.eat_phrase(&["any", "type", "of", "mana"])
+                && let Ok(subj) = try_parse(ts, parse_subject_ref)
+                && ts.eat_any_word(&["could", "can"])
+                && ts.eat_word("produce")
+            {
+                flt.predicates
+                    .push(FilterPredicate::CouldProduceAnyManaOf(Box::new(subj)));
+                return Ok(true);
+            }
+            if let Some(sym) = ts.next_mana() {
+                flt.predicates.push(FilterPredicate::CouldProduceMana(sym));
+                return Ok(true);
+            }
         }
         ts.restore(mcp);
     }
@@ -3271,17 +3398,29 @@ fn try_parse_that_relative(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> 
     }
     {
         let rcp = ts.checkpoint();
-        if let Ok(subj) = try_parse(ts, parse_subject_ref)
-            && ts.eat_any_word(&["can", "could"])
-        {
-            if ts.eat_word("enchant") {
-                flt.predicates
-                    .push(FilterPredicate::CanBeEnchantedBy(Box::new(subj)));
-                return Ok(true);
+        if let Ok(subj) = try_parse(ts, parse_subject_ref) {
+            if ts.eat_any_word(&["can", "could"]) {
+                if ts.eat_word("enchant") {
+                    flt.predicates
+                        .push(FilterPredicate::CanBeEnchantedBy(Box::new(subj)));
+                    return Ok(true);
+                }
+                if ts.eat_word("target") {
+                    flt.predicates
+                        .push(FilterPredicate::CouldBeTargetedBy(Box::new(subj)));
+                    return Ok(true);
+                }
+                if ts.eat_phrase(&["be", "attached", "to"]) {
+                    flt.predicates
+                        .push(FilterPredicate::CanBeEnchantedBy(Box::new(subj)));
+                    return Ok(true);
+                }
             }
-            if ts.eat_word("target") {
+            if ts.eat_word("blocked")
+                && ts.eat_any_phrase(&[&["this", "turn"], &["this", "combat"]])
+            {
                 flt.predicates
-                    .push(FilterPredicate::CouldBeTargetedBy(Box::new(subj)));
+                    .push(FilterPredicate::BlockedBySubjectThisTurn(Box::new(subj)));
                 return Ok(true);
             }
         }
@@ -3390,6 +3529,111 @@ fn apply_controller_player_ref(flt: &mut ObjectFilter, p: PlayerRef) {
         flt.predicates
             .push(FilterPredicate::ControlledByPlayerRef(p));
     }
+}
+
+fn eat_optional_portion_qualifier(ts: &mut TokenStream<'_>) {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["some", "amount", "of"]) {
+        let _ = ts.eat_comma();
+        if ts.eat_phrase(&["or", "all", "of"]) {
+            let _ = ts.eat_comma();
+            return;
+        }
+    }
+    ts.restore(cp);
+}
+
+fn try_eat_whose_mana_cost_payable_by_spent_x(
+    ts: &mut TokenStream<'_>,
+    flt: &mut ObjectFilter,
+) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["whose", "mana", "cost"]) && ts.eat_phrase(&["could", "be", "paid", "by"]) {
+        eat_optional_portion_qualifier(ts);
+        if ts.eat_phrase(&["the", "mana"])
+            && let Ok(payer) = try_parse(ts, parse_player_ref)
+            && payer == PlayerRef::You
+            && ts.eat_phrase(&["spent", "on"])
+            && matches!(ts.next_mana(), Some(ManaSymbol::VariableX))
+        {
+            flt.predicates
+                .push(FilterPredicate::ManaCostPayableBySpentX);
+            return true;
+        }
+    }
+    ts.restore(cp);
+    false
+}
+
+fn try_eat_counter_put_not_removed_with_self(
+    ts: &mut TokenStream<'_>,
+    flt: &mut ObjectFilter,
+) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_any_word(&["a", "an"])
+        && let Ok(ck1) = try_parse(ts, parse_counter_kind)
+        && ts.eat_word("counter")
+        && ts.eat_phrase(&["was", "put", "onto", "with"])
+        && (ts.eat_tilde() || ts.eat_word("it"))
+        && ts.eat_phrase(&["but", "that"])
+        && ts.eat_any_word(&["a", "an"])
+        && let Ok(ck2) = try_parse(ts, parse_counter_kind)
+        && ck1 == ck2
+        && ts.eat_word("counter")
+        && ts.eat_any_phrase(&[
+            &["has", "not", "been", "removed"],
+            &["hasn't", "been", "removed"],
+        ])
+        && ts.eat_phrase(&["from", "with"])
+        && (ts.eat_tilde() || ts.eat_word("it"))
+    {
+        flt.predicates
+            .push(FilterPredicate::CounterPutNotRemovedWithSelf(ck1));
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn try_eat_caused_guess_or_pile(ts: &mut TokenStream<'_>, flt: &mut ObjectFilter) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_word("caused") {
+        let actor = if ts.eat_phrase(&["one", "or", "more", "players"])
+            || ts.eat_phrase(&["a", "player"])
+        {
+            Some(PlayerRef::AnyPlayer)
+        } else {
+            try_parse(ts, parse_player_ref).ok()
+        };
+        if let Some(actor) = actor
+            && matches!(
+                actor,
+                PlayerRef::AnyPlayer
+                    | PlayerRef::EachPlayer
+                    | PlayerRef::AnyOpponent
+                    | PlayerRef::EachOpponent
+                    | PlayerRef::TargetPlayer
+                    | PlayerRef::TargetOpponent
+                    | PlayerRef::You
+                    | PlayerRef::ThatPlayer
+            )
+            && ts.eat_phrase(&["to", "guess", "or"])
+            && {
+                let _ = ts.eat_word("to");
+                ts.eat_word("group")
+            }
+            && let Ok(grouped) = try_parse(ts, parse_object_filter)
+            && !grouped.is_empty()
+            && ts.eat_phrase(&["into", "a", "pile"])
+        {
+            let _ = ts.eat_phrase(&["this", "turn"]);
+            flt.predicates
+                .push(FilterPredicate::CausedGuessOrPileThisTurn);
+            return true;
+        }
+    }
+    ts.restore(cp);
+    false
 }
 
 fn player_ref_to_owner(p: PlayerRef) -> ControllerRelation {

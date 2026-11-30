@@ -17,12 +17,12 @@ use crate::v2::cost::{parse_cost_atom, parse_cost_list};
 use crate::v2::filter::{parse_keyword_list, parse_subject_ref};
 use crate::v2::ir::{
     Ability, AnaphoraRef, CastPermissionMode, ChoiceCount, ChoiceKind, CompiledCardV2,
-    CompiledFaceV2, ConditionExpr, ConditionFlag, Cost, CounterKind, DelayedTriggerKind, Duration,
-    Effect, EntryModifiers, FilterPredicate, KeywordKind, LoyaltyDelta, ManaCost, ManaSymbol,
-    ModalMode, ObjectFilter, ObjectMutation, ParseError, ParseStage, PlayerRef, Replacement, Span,
-    SpreeMode, StaticAbility, StaticFlagKind, StepOwner, StickerPayload, SubjectRef,
-    SubjectStaticRule, SubjectTriggerKind, TableRowPayload, TokenSpec, TriggerEvent, TriggerSpec,
-    ValueExpr, VarName, ZoneKind, ZoneOwner, ZoneRef,
+    CompiledFaceV2, ConditionExpr, ConditionFlag, CopyException, Cost, DelayedTriggerKind,
+    Duration, Effect, EntryModifiers, FilterPredicate, KeywordKind, LoyaltyDelta, ManaCost,
+    ManaSymbol, ModalMode, ObjectFilter, ObjectMutation, ParseError, ParseStage, PlayerMutation,
+    PlayerRef, Replacement, Span, SpreeMode, StaticAbility, StaticFlagKind, StepOwner,
+    StickerPayload, SubjectRef, SubjectStaticRule, SubjectTriggerKind, TableRowPayload, TokenSpec,
+    TriggerEvent, TriggerSpec, ValueExpr, VarName, ZoneKind, ZoneOwner, ZoneRef,
 };
 use crate::v2::lexer::{TokenKind, tokenize};
 use crate::v2::parser::{TokenStream, try_parse};
@@ -321,6 +321,8 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
             || low_line.contains("from your opening hand")
             || low_line.contains("as though it had flash")
             || low_line.contains("rather than pay")
+            || low_line.starts_with("reveal ~ as you draft it")
+            || low_line.starts_with("draft ~ face up")
             || (low_line.starts_with("if ") && low_line.contains("without paying its mana cost")))
             && let Ok(toks) = tokenize(line)
         {
@@ -332,6 +334,21 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
             }
             if low_line.contains("as though it had flash")
                 && let Some(st) = try_parse_self_flash_extra_cost_static(line, &toks, vocab)
+            {
+                out.statics.push(st);
+                i += 1;
+                continue;
+            }
+            if low_line.starts_with("a deck can have ")
+                && let Some(st) = try_parse_deck_max_copies_named_static(line, &toks, vocab)
+            {
+                out.statics.push(st);
+                i += 1;
+                continue;
+            }
+            if low_line.contains("rather than pay")
+                && let Some(st) =
+                    try_parse_conditional_life_gain_alt_cost_static(line, &toks, vocab)
             {
                 out.statics.push(st);
                 i += 1;
@@ -413,6 +430,14 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                 out.spell_effects
                     .extend(build_modal_effects(hdr, modes, vocab, &mut out.errors));
             }
+            continue;
+        }
+        if is_spell
+            && next_is_bullet
+            && let Some(body) =
+                try_compile_characteristic_mutation_modal(line, &lines, &mut i, vocab)
+        {
+            out.spell_effects.extend(body);
             continue;
         }
         if is_spell
@@ -801,6 +826,14 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                         i += 1;
                         continue;
                     }
+                    if let Some(st) =
+                        try_parse_copy_exception_sentence(line, &toks[ts.pos..], vocab)
+                    {
+                        out.keywords.extend(kws);
+                        out.statics.push(st);
+                        i += 1;
+                        continue;
+                    }
                     if is_spell {
                         let mut eff_ts =
                             TokenStream::new(line, &toks[ts.pos..], vocab, ParseStage::Effect);
@@ -908,6 +941,11 @@ pub fn compile_face_v2(face: FaceInput<'_>, vocab: &Vocabulary) -> CompiledFaceV
                     continue;
                 }
                 if let Some(st) = try_parse_opponent_draw_step_static(line, &toks, vocab) {
+                    out.statics.push(st);
+                    i += 1;
+                    continue;
+                }
+                if let Some(st) = try_parse_effects_count_as_named_static(line, &toks, vocab) {
                     out.statics.push(st);
                     i += 1;
                     continue;
@@ -2034,7 +2072,9 @@ fn try_compile_extended_modal_body(
     if let Some((pre_str, reflex_hdr, hdr)) = split_reflexive_modal(rest, vocab) {
         *i += 1;
         let modes = collect_modal_modes(lines, i, vocab, errors);
-        match parse_effect_body_str(pre_str, vocab) {
+        let pre_res = parse_effect_body_str(pre_str, vocab)
+            .or_else(|errs| try_parse_optional_pay_up_to_times(pre_str, vocab).ok_or(errs));
+        match pre_res {
             Ok(mut body) if !modes.is_empty() => {
                 let reflex_body = build_modal_effects(hdr, modes, vocab, errors);
                 match reflex_hdr {
@@ -2820,8 +2860,61 @@ fn split_em_dash_table_row(line: &str) -> Option<(u16, u16, &str)> {
     Some((min, min, rhs.trim()))
 }
 
-/// Parse the RHS of an em-dash die-roll table row, supporting an optional leading
-/// signed loyalty delta prefix (`+2, ...`, `-1, ...`, `\u{2212}1, ...`).
+fn inline_loyalty_effect(delta: LoyaltyDelta) -> Effect {
+    Effect::MutatePlayer {
+        player: PlayerRef::You,
+        mutation: PlayerMutation::AdjustLoyaltyInline(delta),
+        duration: Duration::Instant,
+    }
+}
+
+fn try_parse_activate_loyalty_more_times(rhs: &str, vocab: &Vocabulary) -> Option<Vec<Effect>> {
+    let trimmed = rhs.trim().trim_end_matches('.').trim();
+    let toks = tokenize(trimmed).ok()?;
+    let mut ts = TokenStream::new(trimmed, &toks, vocab, ParseStage::Effect);
+    if !ts.eat_phrase(&["you", "may", "activate"]) {
+        return None;
+    }
+    let subj = if ts.eat_tilde() && ts.eat_word("'s") {
+        Some(SubjectRef::SelfObject)
+    } else {
+        None
+    };
+    if !ts.eat_word("loyalty") || !ts.eat_any_word(&["ability", "abilities"]) {
+        return None;
+    }
+    let extra_times = if ts.eat_word("twice") {
+        if !ts.eat_phrase(&["more", "this", "turn"]) {
+            return None;
+        }
+        2u8
+    } else if ts.eat_word("once") {
+        if !ts.eat_phrase(&["more", "this", "turn"]) {
+            return None;
+        }
+        1u8
+    } else if let Some(n) = ts.next_number(false)
+        && n >= 1
+        && ts.eat_any_phrase(&[
+            &["more", "times", "this", "turn"],
+            &["more", "time", "this", "turn"],
+        ])
+    {
+        u8::try_from(n).ok()?
+    } else {
+        return None;
+    };
+    if !ts.is_eof() {
+        return None;
+    }
+    Some(vec![Effect::ActivateLoyaltyMoreTimesThisTurn {
+        subject: subj,
+        extra_times,
+    }])
+}
+
+/// Parse the RHS of an em-dash die-roll table row, supporting leading or trailing
+/// signed loyalty deltas (`+2, ...`, `-1, ...`, `..., then −2.`).
 fn parse_die_roll_table_row_effects(
     rhs: &str,
     vocab: &Vocabulary,
@@ -2829,38 +2922,308 @@ fn parse_die_roll_table_row_effects(
     if let Ok(effs) = parse_effect_body_str_allow_external_x(rhs, vocab) {
         return Ok(effs);
     }
+    // Trailing `, then <signed_loyalty>[.]`
+    let rhs_no_dot = rhs.trim().trim_end_matches('.').trim();
+    if let Some((head, tail)) = rhs_no_dot.rsplit_once(", then ") {
+        let t = tail.trim();
+        let starts_signed = t.starts_with('+') || t.starts_with('-') || t.starts_with('\u{2212}');
+        if starts_signed && let Some(delta @ LoyaltyDelta::Fixed(_)) = parse_loyalty_delta(t) {
+            let mut effs = parse_effect_body_str_allow_external_x(head.trim(), vocab)?;
+            effs.push(inline_loyalty_effect(delta));
+            return Ok(effs);
+        }
+    }
     let split = rhs.split_once(", ").or_else(|| rhs.split_once(": "));
     if let Some((prefix, rest)) = split {
         let p = prefix.trim();
         let starts_signed = p.starts_with('+') || p.starts_with('-') || p.starts_with('\u{2212}');
-        if starts_signed && let Some(LoyaltyDelta::Fixed(delta)) = parse_loyalty_delta(p) {
-            let rest_effs = parse_effect_body_str_allow_external_x(rest.trim(), vocab)?;
+        if starts_signed && let Some(delta @ LoyaltyDelta::Fixed(_)) = parse_loyalty_delta(p) {
+            let rest_trimmed = rest.trim();
+            let rest_clean = rest_trimmed
+                .strip_prefix("and ")
+                .or_else(|| rest_trimmed.strip_prefix("And "))
+                .unwrap_or(rest_trimmed);
+            let rest_effs =
+                parse_effect_body_str_allow_external_x(rest_clean, vocab).or_else(|errs| {
+                    try_parse_activate_loyalty_more_times(rest_clean, vocab).ok_or(errs)
+                })?;
             let mut out = Vec::with_capacity(rest_effs.len() + 1);
-            if delta > 0 {
-                out.push(Effect::MutateObject {
-                    subject: SubjectRef::SelfObject,
-                    mutation: ObjectMutation::PutCounters {
-                        kind: CounterKind::Loyalty,
-                        count: ValueExpr::Const(i32::from(delta)),
-                    },
-                    duration: Duration::Permanent,
-                });
-            } else if delta < 0 {
-                out.push(Effect::MutateObject {
-                    subject: SubjectRef::SelfObject,
-                    mutation: ObjectMutation::RemoveCounters {
-                        kind: CounterKind::Loyalty,
-                        count: Some(ValueExpr::Const(i32::from(delta.unsigned_abs()))),
-                        all: false,
-                    },
-                    duration: Duration::Permanent,
-                });
-            }
+            out.push(inline_loyalty_effect(delta));
             out.extend(rest_effs);
             return Ok(out);
         }
     }
     parse_effect_body_str_allow_external_x(rhs, vocab)
+}
+
+fn try_compile_characteristic_mutation_modal(
+    line: &str,
+    lines: &[String],
+    i: &mut usize,
+    vocab: &Vocabulary,
+) -> Option<Vec<Effect>> {
+    let (first_sent, second_sent) = line.split_once('.')?;
+    let first_low = first_sent.trim().to_ascii_lowercase();
+    let (chooser, optional, secret, count) = parse_simple_modal_core(&first_low)?;
+    let second_trimmed = second_sent.trim().trim_end_matches('.').trim();
+    if second_trimmed.is_empty() {
+        return None;
+    }
+    let toks = tokenize(second_trimmed).ok()?;
+    let mut ts = TokenStream::new(second_trimmed, &toks, vocab, ParseStage::Effect);
+    let duration = if ts.eat_phrase(&["until", "end", "of", "turn"]) {
+        let _ = ts.eat_comma();
+        Duration::UntilEndOfTurn
+    } else {
+        Duration::Permanent
+    };
+    let subject = try_parse(&mut ts, parse_subject_ref).ok()?;
+    let mut has_base_pt = false;
+    let mut has_creature_type = false;
+    let mut has_ability = false;
+    loop {
+        if ts.eat_phrase(&["has", "that", "base", "power", "and", "toughness"]) {
+            has_base_pt = true;
+        } else if ts.eat_phrase(&["becomes", "that", "creature", "type"]) {
+            has_creature_type = true;
+        } else if ts.eat_phrase(&["gains", "that", "ability"]) {
+            has_ability = true;
+        } else {
+            break;
+        }
+        let sep_cp = ts.checkpoint();
+        let had_comma = ts.eat_comma();
+        let had_and = ts.eat_word("and");
+        if !had_comma && !had_and {
+            ts.restore(sep_cp);
+            break;
+        }
+    }
+    if !ts.is_eof() || !(has_base_pt && has_creature_type) {
+        return None;
+    }
+    let mut scan = *i + 1;
+    let mut modes = Vec::new();
+    while scan < lines.len() && lines[scan].starts_with(BULLET) {
+        let raw_mode = lines[scan].trim_start_matches(BULLET).trim();
+        let spec = parse_characteristic_bullet_spec(raw_mode, vocab)?;
+        if !has_ability && (!spec.keywords.is_empty() || !spec.abilities.is_empty()) {
+            return None;
+        }
+        let mut mode_body = vec![Effect::MutateObject {
+            subject: subject.clone(),
+            mutation: ObjectMutation::BecomeCreatureTypes {
+                subtypes: spec.subtypes,
+                add_types: CardTypeMask::EMPTY,
+                keep_existing_types: false,
+                base_pt: Some((spec.power, spec.toughness)),
+                keywords: spec.keywords,
+            },
+            duration: duration.clone(),
+        }];
+        if !spec.colors.is_empty() {
+            mode_body.push(Effect::MutateObject {
+                subject: subject.clone(),
+                mutation: ObjectMutation::BecomeColors {
+                    colors: spec.colors,
+                    keep_existing_colors: false,
+                },
+                duration: duration.clone(),
+            });
+        }
+        for ability in spec.abilities {
+            mode_body.push(Effect::MutateObject {
+                subject: subject.clone(),
+                mutation: ObjectMutation::GrantAbility(Box::new(ability)),
+                duration: duration.clone(),
+            });
+        }
+        modes.push(ModalMode { body: mode_body });
+        scan += 1;
+    }
+    if modes.is_empty() {
+        return None;
+    }
+    *i = scan;
+    Some(build_modal_choice_branch(
+        chooser, count, optional, secret, modes,
+    ))
+}
+
+fn try_parse_optional_pay_up_to_times(pre_str: &str, vocab: &Vocabulary) -> Option<Vec<Effect>> {
+    let trimmed = pre_str.trim().trim_end_matches('.').trim();
+    let toks = tokenize(trimmed).ok()?;
+    let mut ts = TokenStream::new(trimmed, &toks, vocab, ParseStage::Effect);
+    let actor = try_parse(&mut ts, crate::v2::filter::parse_player_ref).ok()?;
+    let optional = ts.eat_word("may");
+    let cost = try_parse(&mut ts, parse_cost_atom).ok()?;
+    if !matches!(
+        cost,
+        Cost::PayCostUpToTimes { .. } | Cost::PayCostAnyNumberOfTimes(_)
+    ) || !ts.is_eof()
+    {
+        return None;
+    }
+    let pay_eff = Effect::MutatePlayer {
+        player: actor,
+        mutation: PlayerMutation::PayCost(cost),
+        duration: Duration::Instant,
+    };
+    Some(vec![if optional {
+        Effect::Optional {
+            actor,
+            body: vec![pay_eff],
+        }
+    } else {
+        pay_eff
+    }])
+}
+
+fn try_parse_copy_exception_sentence(
+    line: &str,
+    toks: &[crate::v2::lexer::Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<StaticAbility> {
+    let mut ts = TokenStream::new(line, toks, vocab, ParseStage::Static);
+    if !ts.eat_phrase(&["the", "copy"]) {
+        return None;
+    }
+    let mut exceptions = Vec::new();
+    loop {
+        if ts.eat_any_phrase(&[&["isn't", "legendary"], &["is", "not", "legendary"]]) {
+            exceptions.push(CopyException::NotLegendary);
+        } else if ts.eat_phrase(&["has", "starting", "loyalty"]) {
+            let val = try_parse(&mut ts, crate::v2::value::parse_value_expr).ok()?;
+            exceptions.push(CopyException::StartingLoyalty(val));
+        } else if ts.eat_word("has")
+            && let Ok((kws, _)) = try_parse(&mut ts, parse_keyword_list)
+        {
+            exceptions.push(CopyException::AddKeywords(kws));
+        } else {
+            break;
+        }
+        let sep_cp = ts.checkpoint();
+        let had_comma = ts.eat_comma();
+        let had_and = ts.eat_word("and");
+        if !had_comma && !had_and {
+            ts.restore(sep_cp);
+            break;
+        }
+    }
+    let _ = ts.eat_period();
+    if exceptions.is_empty() || !ts.is_eof() {
+        return None;
+    }
+    Some(StaticAbility::CopyKeywordExceptions(exceptions))
+}
+
+fn try_parse_deck_max_copies_named_static(
+    line: &str,
+    toks: &[crate::v2::lexer::Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<StaticAbility> {
+    let mut ts = TokenStream::new(line, toks, vocab, ParseStage::Static);
+    if !ts.eat_phrase(&["a", "deck", "can", "have", "up", "to"]) {
+        return None;
+    }
+    let n = ts.next_number(false)?;
+    let max = u8::try_from(n).ok()?;
+    if !ts.eat_phrase(&["cards", "named"]) {
+        return None;
+    }
+    let name = crate::v2::static_ability::cond_ext::parse_card_name_words(&mut ts)?;
+    let _ = ts.eat_period();
+    ts.is_eof()
+        .then_some(StaticAbility::DeckMaxCopiesNamed { max, name })
+}
+
+fn try_parse_conditional_life_gain_alt_cost_static(
+    line: &str,
+    toks: &[crate::v2::lexer::Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<StaticAbility> {
+    let mut ts = TokenStream::new(line, toks, vocab, ParseStage::Static);
+    let cond = if ts.eat_word("if") {
+        let c = try_parse(&mut ts, crate::v2::condition::parse_condition).ok()?;
+        if !ts.eat_comma() {
+            return None;
+        }
+        Some(c)
+    } else {
+        None
+    };
+    if !ts.eat_phrase(&["rather", "than", "pay"]) {
+        return None;
+    }
+    let self_cost = (ts.eat_tilde() && ts.eat_phrase(&["'s", "mana", "cost"]))
+        || ts.eat_phrase(&["this", "spell's", "mana", "cost"])
+        || ts.eat_phrase(&["its", "mana", "cost"]);
+    if !self_cost || !ts.eat_comma() || !ts.eat_phrase(&["you", "may", "have"]) {
+        return None;
+    }
+    let gain_player = try_parse(&mut ts, crate::v2::filter::parse_player_ref).ok()?;
+    if !ts.eat_word("gain") {
+        return None;
+    }
+    let amount = try_parse(&mut ts, crate::v2::value::parse_value_expr).ok()?;
+    if !ts.eat_word("life") {
+        return None;
+    }
+    let _ = ts.eat_period();
+    if !ts.is_eof() {
+        return None;
+    }
+    Some(StaticAbility::ZoneCastPermission {
+        player: PlayerRef::You,
+        filter: None,
+        subject: Some(SubjectRef::SelfObject),
+        zone: None,
+        mode: CastPermissionMode::AlternativeCost(vec![Cost::HavePlayerGainLife {
+            player: gain_player,
+            amount,
+        }]),
+        condition: cond,
+    })
+}
+
+fn try_parse_effects_count_as_named_static(
+    line: &str,
+    toks: &[crate::v2::lexer::Token<'_>],
+    vocab: &Vocabulary,
+) -> Option<StaticAbility> {
+    let mut ts = TokenStream::new(line, toks, vocab, ParseStage::Static);
+    let cond = if ts.eat_word("if") {
+        let c = try_parse(&mut ts, crate::v2::condition::parse_condition).ok()?;
+        if !ts.eat_comma() {
+            return None;
+        }
+        Some(c)
+    } else {
+        None
+    };
+    if !ts.eat_phrase(&["effects", "from", "spells", "named"]) {
+        return None;
+    }
+    let spell_name = crate::v2::static_ability::cond_ext::parse_card_name_words(&mut ts)?;
+    if !ts.eat_phrase(&["count", "it", "as", "a", "card", "named"]) {
+        return None;
+    }
+    let count_as = crate::v2::static_ability::cond_ext::parse_card_name_words(&mut ts)?;
+    let _ = ts.eat_period();
+    if !ts.is_eof() {
+        return None;
+    }
+    let inner = StaticAbility::EffectsCountAsNamed {
+        spell_name,
+        count_as,
+    };
+    Some(match cond {
+        Some(condition) => StaticAbility::Conditional {
+            condition,
+            inner: Box::new(inner),
+        },
+        None => inner,
+    })
 }
 
 /// Parse `Untap <subj> during each opponent's untap step.` as a permanent/emblem static rule.

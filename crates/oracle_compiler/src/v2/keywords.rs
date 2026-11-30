@@ -43,6 +43,9 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
             KeywordKind::MoreThanMeetsTheEye,
         ),
         (&["living", "metal"], KeywordKind::LivingMetal),
+        (&["sticker", "kicker"], KeywordKind::StickerKicker),
+        (&["space", "sculptor"], KeywordKind::SpaceSculptor),
+        (&["bands", "with", "other"], KeywordKind::BandsWithOther),
     ];
     const BANG_KEYWORDS: &[(&[&str], KeywordKind)] = &[
         (&["for", "mirrodin"], KeywordKind::ForMirrodin),
@@ -700,7 +703,8 @@ fn parse_keyword_spec_inner(
         | KeywordKind::Sneak
         | KeywordKind::Mayhem
         | KeywordKind::Transmute
-        | KeywordKind::WebSlinging => {
+        | KeywordKind::WebSlinging
+        | KeywordKind::StickerKicker => {
             let _ = ts.eat_em_dash();
             opt(ts, parse_cost_list).map(KeywordParam::Cost)
         }
@@ -835,6 +839,9 @@ fn parse_keyword_spec_inner(
         }
         KeywordKind::Champion => {
             let _ = ts.eat_any_word(&["a", "an"]);
+            opt(ts, parse_object_filter).map(|f| KeywordParam::Filter(Box::new(f)))
+        }
+        KeywordKind::BandsWithOther => {
             opt(ts, parse_object_filter).map(|f| KeywordParam::Filter(Box::new(f)))
         }
         KeywordKind::Partner => {

@@ -475,7 +475,15 @@ fn is_idempotent_rule_restriction(rule: &v2::RuleRestrictionKind) -> bool {
         | v2::RuleRestrictionKind::MustBeBlockedByExactly(_)
         | v2::RuleRestrictionKind::CantBeAttackedExceptBy(_)
         | v2::RuleRestrictionKind::RevealedAndCantBePlayed => true,
-        v2::RuleRestrictionKind::AreGoaded => false,
+        v2::RuleRestrictionKind::AreGoaded
+        | v2::RuleRestrictionKind::CantBeBlockedExceptByFlyingAndChosenPile
+        | v2::RuleRestrictionKind::BlockedOnlyBySameSector
+        | v2::RuleRestrictionKind::DamageToFilterCantBePreventedOrRedirected { .. }
+        | v2::RuleRestrictionKind::CantBeRegenerated { .. }
+        | v2::RuleRestrictionKind::CantPlayOrCastExpansion(_)
+        | v2::RuleRestrictionKind::CantCastSharingColorWithMostRecentSpell
+        | v2::RuleRestrictionKind::CantDraftRestOfRound
+        | v2::RuleRestrictionKind::CantLookAtPacksMustDraftRandom => false,
     }
 }
 
@@ -923,15 +931,18 @@ pub(crate) fn lower_static_into_program(
             if let Some(v2::ValueExpr::ColorCount(color_subj)) = scale.as_deref()
                 && is_own_color_count_subject(color_subj, subject)
             {
-                let delta_coeff = |d: v2::PtDelta| -> i64 {
+                let delta_coeff = |d: v2::PtDelta| -> LowerResult<i64> {
                     match d {
-                        v2::PtDelta::Fixed(k) => i64::from(k),
-                        v2::PtDelta::PlusX => 1,
-                        v2::PtDelta::MinusX => -1,
+                        v2::PtDelta::Fixed(k) => Ok(i64::from(k)),
+                        v2::PtDelta::PlusX => Ok(1),
+                        v2::PtDelta::MinusX => Ok(-1),
+                        v2::PtDelta::PlusY | v2::PtDelta::MinusY => {
+                            Err(LoweringError::Unsupported("v2:stage4c:static-pt-delta-y"))
+                        }
                     }
                 };
-                let p_coeff = delta_coeff(*power);
-                let t_coeff = delta_coeff(*toughness);
+                let p_coeff = delta_coeff(*power)?;
+                let t_coeff = delta_coeff(*toughness)?;
                 let mut parts = Vec::new();
                 if p_coeff != 0 || t_coeff != 0 || grant_keywords.is_empty() {
                     parts.push(StaticPart::ModifyPTPerOwnColor {
@@ -2062,6 +2073,62 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::PlayerMustAttackWithAtLeastOne { .. } => Err(
             LoweringError::Unsupported("v2:static-player-must-attack-with-at-least-one"),
         ),
+        v2::StaticAbility::DraftPhaseRule { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-draft-phase-rule",
+        )),
+        v2::StaticAbility::DeckMaxCopiesNamed { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-deck-max-copies-named",
+        )),
+        v2::StaticAbility::EffectsCountAsNamed { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-effects-count-as-named",
+        )),
+        v2::StaticAbility::LoyaltyAbilitiesCostAdditionalDelta(_) => Err(
+            LoweringError::Unsupported("v2:stage4c:static-loyalty-abilities-cost-additional-delta"),
+        ),
+        v2::StaticAbility::FirstCardForetellCost(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-first-card-foretell-cost",
+        )),
+        v2::StaticAbility::FirstSpellWithManaSourceGainsKeyword { .. } => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:static-first-spell-with-mana-source-gains-keyword",
+            ))
+        }
+        v2::StaticAbility::AsYouCascade(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-as-you-cascade",
+        )),
+        v2::StaticAbility::SpendOnlyColoredManaOnX => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-spend-only-colored-mana-on-x",
+        )),
+        v2::StaticAbility::MaxOneManaPerColorSpentThisWay => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-max-one-mana-per-color-spent-this-way",
+        )),
+        v2::StaticAbility::HasFullTextOf { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-has-full-text-of",
+        )),
+        v2::StaticAbility::HasStatsAndTypesOf { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-has-stats-and-types-of",
+        )),
+        v2::StaticAbility::HasAbilitiesOfStickers { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-has-abilities-of-stickers",
+        )),
+        v2::StaticAbility::LandsOfFirstChosenTypeAreSecond => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-lands-of-first-chosen-type-are-second",
+        )),
+        v2::StaticAbility::AssignCombatDamageFlexible { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-assign-combat-damage-flexible",
+        )),
+        v2::StaticAbility::AttackingDoesntTapCreatures { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-attacking-doesnt-tap-creatures",
+        )),
+        v2::StaticAbility::TapLandForManaColorOverride { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-tap-land-for-mana-color-override",
+        )),
+        v2::StaticAbility::DeckAlsoAllowsLands { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-deck-also-allows-lands",
+        )),
+        v2::StaticAbility::CopyKeywordExceptions(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:static-copy-keyword-exceptions",
+        )),
     }
 }
 
@@ -3553,6 +3620,9 @@ fn lower_static_pt_pair(
                 v2::PtDelta::PlusX | v2::PtDelta::MinusX => {
                     return Err(LoweringError::Unsupported("v2:static-unbound-x-pt"));
                 }
+                v2::PtDelta::PlusY | v2::PtDelta::MinusY => {
+                    return Err(LoweringError::Unsupported("v2:stage4c:static-unbound-y-pt"));
+                }
             };
             let t = match toughness {
                 v2::PtDelta::Fixed(n) => {
@@ -3560,6 +3630,9 @@ fn lower_static_pt_pair(
                 }
                 v2::PtDelta::PlusX | v2::PtDelta::MinusX => {
                     return Err(LoweringError::Unsupported("v2:static-unbound-x-pt"));
+                }
+                v2::PtDelta::PlusY | v2::PtDelta::MinusY => {
+                    return Err(LoweringError::Unsupported("v2:stage4c:static-unbound-y-pt"));
                 }
             };
             Ok(NumericPair {
@@ -3569,25 +3642,28 @@ fn lower_static_pt_pair(
         }
         Some(scale_expr) => {
             let base = lower_world_numeric_expr(scale_expr, has_chosen_player, ctx)?;
-            let scale_axis = |delta: v2::PtDelta| -> NumericExpression {
+            let scale_axis = |delta: v2::PtDelta| -> LowerResult<NumericExpression> {
                 match delta {
-                    v2::PtDelta::Fixed(0) => NumericExpression::Literal(RulesInteger::from(0)),
-                    v2::PtDelta::Fixed(1) | v2::PtDelta::PlusX => base.clone(),
-                    v2::PtDelta::MinusX => NumericExpression::Scale {
+                    v2::PtDelta::Fixed(0) => Ok(NumericExpression::Literal(RulesInteger::from(0))),
+                    v2::PtDelta::Fixed(1) | v2::PtDelta::PlusX => Ok(base.clone()),
+                    v2::PtDelta::MinusX => Ok(NumericExpression::Scale {
                         expr: Box::new(base.clone()),
                         multiplier: RulesInteger::from(-1),
                         offset: RulesInteger::from(0),
-                    },
-                    v2::PtDelta::Fixed(k) => NumericExpression::Scale {
+                    }),
+                    v2::PtDelta::Fixed(k) => Ok(NumericExpression::Scale {
                         expr: Box::new(base.clone()),
                         multiplier: RulesInteger::from(i64::from(k)),
                         offset: RulesInteger::from(0),
-                    },
+                    }),
+                    v2::PtDelta::PlusY | v2::PtDelta::MinusY => {
+                        Err(LoweringError::Unsupported("v2:stage4c:static-scaled-y-pt"))
+                    }
                 }
             };
             Ok(NumericPair {
-                power: scale_axis(power),
-                toughness: scale_axis(toughness),
+                power: scale_axis(power)?,
+                toughness: scale_axis(toughness)?,
             })
         }
     }

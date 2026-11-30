@@ -4,7 +4,8 @@ use crate::ast::{
     CardTypeMask, ColorArity, CombatState, CompareOp, ControllerRelation, PlayerStatKind, StatKind,
 };
 use crate::v2::filter::{
-    parse_counter_kind, parse_object_filter, parse_player_ref, parse_subject_ref, parse_zone_ref,
+    parse_counter_kind, parse_object_filter, parse_one_proper_card_name, parse_player_ref,
+    parse_sticker_kind, parse_subject_ref, parse_zone_ref,
 };
 use crate::v2::ir::{
     AggregateOp, AnaphoraRef, ConditionExpr, ConditionFlag, Cost, CounterKind, DungeonName,
@@ -2000,6 +2001,7 @@ fn parse_wave2_complex_conditions(ts: &mut TokenStream<'_>) -> Option<ConditionE
     parse_wave2_damage_and_mv_conditions(ts)
         .or_else(|| parse_wave2_zone_and_entry_conditions(ts))
         .or_else(|| parse_wave2_counter_and_put_conditions(ts))
+        .or_else(|| parse_stage4c_conditions(ts))
 }
 
 fn parse_wave2_damage_and_mv_conditions(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
@@ -2168,27 +2170,39 @@ fn parse_wave2_zone_and_entry_conditions(ts: &mut TokenStream<'_>) -> Option<Con
 fn parse_wave2_counter_and_put_conditions(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
     let cp = ts.checkpoint();
 
-    // `(one or more | a | an) <counter> counter(s) (was|were) (put|placed) on <perm_flt> [under <poss> control] this turn`
+    // `(one or more | a | an) <counter> counter(s) (was|were) (put|placed) on (<perm_flt> [under <poss> control] | ~ | it | <subj>) this turn`
     if ts.eat_any_phrase(&[&["one", "or", "more"], &["a"], &["an"]])
         && let Some(kind) = eat_optional_counter_kind(ts)
         && ts.eat_any_word(&["was", "were"])
         && ts.eat_any_word(&["put", "placed"])
         && ts.eat_word("on")
-        && let Ok(mut flt) = try_parse(ts, parse_object_filter)
-        && (flt.any_permanent || !flt.any_types.is_empty())
     {
-        let has_ctrl = if flt.controller.is_some() {
-            true
-        } else if let Some(p) = eat_under_player_control(ts) {
-            apply_controller_player(&mut flt, p);
-            true
+        let subj_opt = if ts.eat_tilde() {
+            Some(SubjectRef::SelfObject)
+        } else if ts.eat_word("it") {
+            Some(SubjectRef::Anaphora(AnaphoraRef::It))
         } else {
-            false
+            let fcp = ts.checkpoint();
+            if let Ok(mut flt) = try_parse(ts, parse_object_filter)
+                && (flt.any_permanent || !flt.any_types.is_empty())
+            {
+                if flt.controller.is_none()
+                    && let Some(p) = eat_under_player_control(ts)
+                {
+                    apply_controller_player(&mut flt, p);
+                }
+                Some(SubjectRef::Group(Box::new(flt)))
+            } else {
+                ts.restore(fcp);
+                try_parse(ts, parse_subject_ref).ok()
+            }
         };
-        if has_ctrl && ts.eat_phrase(&["this", "turn"]) {
+        if let Some(subject) = subj_opt
+            && ts.eat_phrase(&["this", "turn"])
+        {
             return Some(ConditionExpr::CounterPutOnPermanentThisTurn {
                 kind,
-                subject: Box::new(SubjectRef::Group(Box::new(flt))),
+                subject: Box::new(subject),
             });
         }
     }
@@ -2837,6 +2851,661 @@ fn try_parse_player_cost_atom(ts: &mut TokenStream<'_>) -> Option<Cost> {
         && let Ok(flt) = try_parse(ts, parse_object_filter)
     {
         return Some(Cost::Behold(flt));
+    }
+    ts.restore(cp);
+
+    None
+}
+
+fn parse_stage4c_conditions(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
+    parse_stage4c_flags(ts)
+        .or_else(|| parse_stage4c_player_conditions(ts))
+        .or_else(|| parse_stage4c_subject_conditions(ts))
+}
+
+fn eat_spell_or_ability_cost_ref(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
+    if ts.eat_phrase(&["that", "spell's", "mana", "cost"]) {
+        Some(AnaphoraRef::ThatSpell)
+    } else if ts.eat_phrase(&["that", "ability's", "activation", "cost"]) {
+        Some(AnaphoraRef::ThatObject)
+    } else {
+        None
+    }
+}
+
+fn parse_stage4c_flags(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
+    let cp = ts.checkpoint();
+    const DIRECT_FLAGS: &[(&[&str], ConditionFlag)] = &[
+        (
+            &["both", "players'", "coins", "come", "up", "heads"],
+            ConditionFlag::BothCoinsHeads,
+        ),
+        (
+            &["both", "coins", "come", "up", "heads"],
+            ConditionFlag::BothCoinsHeads,
+        ),
+        (
+            &["both", "players'", "coins", "come", "up", "tails"],
+            ConditionFlag::BothCoinsTails,
+        ),
+        (
+            &["both", "coins", "come", "up", "tails"],
+            ConditionFlag::BothCoinsTails,
+        ),
+        (&["you", "win", "the", "bidding"], ConditionFlag::WonBidding),
+        (&["you", "won", "the", "bidding"], ConditionFlag::WonBidding),
+        (&["they", "match"], ConditionFlag::ChoicesMatch),
+        (
+            &["no", "creature", "got", "votes"],
+            ConditionFlag::NoCreatureGotVotes,
+        ),
+        (
+            &["no", "creatures", "got", "votes"],
+            ConditionFlag::NoCreatureGotVotes,
+        ),
+        (
+            &["both", "targets", "are", "still", "legal"],
+            ConditionFlag::BothTargetsStillLegal,
+        ),
+        (
+            &["a", "player", "does", "either"],
+            ConditionFlag::PlayerDoesEither,
+        ),
+        (
+            &["you", "are", "one", "of", "those", "players"],
+            ConditionFlag::YouAreOneOfThosePlayers,
+        ),
+        (
+            &["you're", "one", "of", "those", "players"],
+            ConditionFlag::YouAreOneOfThosePlayers,
+        ),
+        (
+            &["that", "player", "is", "you"],
+            ConditionFlag::ThatPlayerIsYou,
+        ),
+    ];
+    if let Some(flag) = eat_table(ts, DIRECT_FLAGS) {
+        if matches!(
+            flag,
+            ConditionFlag::BothCoinsHeads | ConditionFlag::BothCoinsTails
+        ) {
+            let _ = ts.eat_phrase(&["on", "the", "same", "flip"]);
+        } else if flag == ConditionFlag::BothTargetsStillLegal {
+            let _ = ts.eat_any_phrase(&[
+                &["as", "this", "ability", "resolves"],
+                &["as", "this", "spell", "resolves"],
+            ]);
+        }
+        return Some(ConditionExpr::Flag(flag));
+    }
+    ts.restore(cp);
+
+    // Numeric-headed Stage 4C tie / count flags (`two or more ...`, `two creatures ...`)
+    if let Some(n) = ts.next_number(false)
+        && n == 2
+    {
+        if ts.eat_phrase(&["or", "more"]) {
+            if ts.eat_phrase(&["of", "those", "cards", "have", "the", "same", "name"]) {
+                return Some(ConditionExpr::Flag(ConditionFlag::TwoOrMoreExiledSameName));
+            }
+            if ts.eat_phrase(&["players", "are", "tied", "for"]) {
+                let _ = ts.eat_word("the");
+                if ts.eat_word("fewest") {
+                    return Some(ConditionExpr::Flag(ConditionFlag::PlayersTiedForFewest));
+                }
+            }
+            if ts.eat_phrase(&["cards", "are", "tied", "for"]) {
+                let _ = ts.eat_word("the");
+                if ts.eat_word("greatest") {
+                    return Some(ConditionExpr::Flag(ConditionFlag::CardsTiedForGreatest));
+                }
+            }
+            if ts.eat_phrase(&["players'", "cards", "are", "tied", "for"]) {
+                let _ = ts.eat_word("the");
+                if ts.eat_word("greatest") {
+                    return Some(ConditionExpr::Flag(
+                        ConditionFlag::TwoOrMorePlayersTiedForGreatest,
+                    ));
+                }
+            }
+        } else if ts.eat_phrase(&["creatures", "are", "put", "onto", "the", "battlefield"])
+            && ts.eat_phrase(&["this", "way"])
+        {
+            return Some(ConditionExpr::Flag(
+                ConditionFlag::TwoCreaturesPutOntoBattlefieldThisWay,
+            ));
+        }
+    }
+    ts.restore(cp);
+
+    if (ts.eat_tilde() || ts.eat_phrase(&["this", "card"]) || ts.eat_word("it"))
+        && ts.eat_phrase(&["is", "face", "up", "during", "the", "draft"])
+    {
+        return Some(ConditionExpr::Flag(ConditionFlag::FaceUpDuringDraft));
+    }
+    ts.restore(cp);
+
+    if (ts.eat_tilde() || ts.eat_word("it")) && ts.eat_phrase(&["was", "embalmed"]) {
+        return Some(ConditionExpr::Flag(ConditionFlag::WasEmbalmed));
+    }
+    ts.restore(cp);
+
+    // `that spell's mana cost or that ability's activation cost contains {X}`
+    if let Some(c1) = eat_spell_or_ability_cost_ref(ts)
+        && ts.eat_word("or")
+        && let Some(c2) = eat_spell_or_ability_cost_ref(ts)
+        && c1 != c2
+        && ts.eat_word("contains")
+        && matches!(ts.next_mana(), Some(ManaSymbol::VariableX))
+    {
+        return Some(ConditionExpr::Flag(ConditionFlag::SpellOrAbilityHasXInCost));
+    }
+    ts.restore(cp);
+
+    // `<player> can't (choose|sacrifice) (<player>|<flt>) [this way]`
+    if let Ok(player) = try_parse(ts, parse_player_ref)
+        && ts.eat_word("can't")
+    {
+        let sacrifice = if ts.eat_word("sacrifice") {
+            Some(true)
+        } else if ts.eat_word("choose") {
+            Some(false)
+        } else {
+            None
+        };
+        if let Some(sacrifice) = sacrifice {
+            let tcp = ts.checkpoint();
+            let subject = if let Ok(p) = try_parse(ts, parse_player_ref)
+                && matches!(
+                    p,
+                    PlayerRef::AnyPlayer
+                        | PlayerRef::AnyOpponent
+                        | PlayerRef::TargetPlayer
+                        | PlayerRef::TargetOpponent
+                        | PlayerRef::EachOpponent
+                        | PlayerRef::EachPlayer
+                ) {
+                Some(SubjectRef::Player(p))
+            } else {
+                ts.restore(tcp);
+                if let Ok(flt) = try_parse(ts, parse_object_filter)
+                    && !flt.is_empty()
+                {
+                    Some(SubjectRef::Group(Box::new(flt)))
+                } else {
+                    None
+                }
+            };
+            if let Some(subject) = subject {
+                let _ = ts.eat_phrase(&["this", "way"]);
+                return Some(ConditionExpr::CantPerformAction {
+                    player,
+                    sacrifice,
+                    subject: Box::new(subject),
+                });
+            }
+        }
+    }
+    ts.restore(cp);
+
+    // `you didn't activate a loyalty ability [of a planeswalker] this turn` (`The Chain Veil`)
+    if ts.eat_phrase(&["you", "didn't", "activate", "a", "loyalty", "ability"]) {
+        let _ = ts.eat_phrase(&["of", "a", "planeswalker"]);
+        if ts.eat_phrase(&["this", "turn"]) {
+            return Some(not_cond(ConditionExpr::Flag(
+                ConditionFlag::ActivatedLoyaltyAbilityThisTurn,
+            )));
+        }
+    }
+    ts.restore(cp);
+
+    // `you (don't|didn't) reveal it` (`Omnath, Locus of All`)
+    if ts.eat_any_phrase(&[
+        &["you", "don't", "reveal", "it"],
+        &["you", "didn't", "reveal", "it"],
+    ]) {
+        return Some(not_cond(prior_event(PriorActionKind::RevealedThisWay)));
+    }
+    ts.restore(cp);
+
+    None
+}
+
+fn parse_stage4c_player_conditions(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
+    let cp = ts.checkpoint();
+
+    // `each opponent chose <option>` (`Prisoner's Dilemma`)
+    if ts.eat_phrase(&["each", "opponent", "chose"])
+        && let Some(opt_word) = ts.peek_word()
+        && opt_word.chars().all(|c| c.is_ascii_alphabetic())
+    {
+        let opt_name = opt_word.to_ascii_lowercase();
+        ts.next_word();
+        if at_cond_boundary(ts) {
+            return Some(ConditionExpr::EachOpponentChoseOption(opt_name));
+        }
+    }
+    ts.restore(cp);
+
+    // `<poss_player> library contains exactly the chosen number of <flt>` (`Mindblaze`)
+    {
+        let owner_opt = if ts.eat_phrase(&["that", "player's", "library"])
+            || ts.eat_phrase(&["their", "library"])
+        {
+            Some(PlayerRef::ThatPlayer)
+        } else if ts.eat_phrase(&["your", "library"]) {
+            Some(PlayerRef::You)
+        } else if ts.eat_phrase(&["target", "player's", "library"]) {
+            Some(PlayerRef::TargetPlayer)
+        } else if ts.eat_phrase(&["target", "opponent's", "library"]) {
+            Some(PlayerRef::TargetOpponent)
+        } else {
+            None
+        };
+        if let Some(player) = owner_opt
+            && ts.eat_phrase(&["contains", "exactly", "the", "chosen", "number", "of"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+        {
+            return Some(ConditionExpr::LibraryContainsExactChosenCount {
+                player,
+                filter: Box::new(flt),
+            });
+        }
+    }
+    ts.restore(cp);
+
+    // General `<player> ...` Stage 4C conditions
+    if let Ok(player) = try_parse(ts, parse_player_ref) {
+        let after_p = ts.checkpoint();
+
+        // `<player> (rolled|roll) <N> exactly <M> times` (`Luck Bobblehead`)
+        if ts.eat_any_word(&["rolled", "roll"])
+            && let Some(val_n) = ts.next_number(false)
+            && ts.eat_word("exactly")
+            && let Some(cnt_n) = ts.next_number(false)
+            && ts.eat_any_word(&["times", "time"])
+            && let (Ok(value), Ok(exact_count)) = (u8::try_from(val_n), u8::try_from(cnt_n))
+        {
+            return Some(ConditionExpr::RolledExactValueCount {
+                player,
+                value,
+                exact_count,
+            });
+        }
+        ts.restore(after_p);
+
+        // `<player> [has|have] cycled ...` (`Yidaro`, `Spellpyre Phoenix`)
+        let _ = ts.eat_any_word(&["has", "have"]);
+        if ts.eat_word("cycled") {
+            let cyc_cp = ts.checkpoint();
+            if ts.eat_any_phrase(&[&["a", "card", "named"], &["cards", "named"]])
+                && let Some(name) = parse_one_proper_card_name(ts)
+                && let Some(n) = ts.next_number(false)
+                && ts.eat_phrase(&["or", "more", "times", "this", "game"])
+            {
+                return Some(ConditionExpr::CycledCardNamedThisGame {
+                    player,
+                    name,
+                    min_count: to_min_u16(n),
+                });
+            }
+            ts.restore(cyc_cp);
+            let at_least = ts.eat_phrase(&["at", "least"]);
+            if let Some(n) = ts.next_number(false)
+                && (at_least || ts.eat_phrase(&["or", "more"]))
+                && ts.eat_any_word(&["cards", "card"])
+                && ts.eat_phrase(&["this", "turn"])
+            {
+                return Some(ConditionExpr::PlayerCycledThisTurn {
+                    player,
+                    min_count: to_min_u16(n),
+                });
+            }
+        }
+        ts.restore(after_p);
+
+        // `<player> removed <N> or more loyalty counters to activate it` (`Way of the Mind Sculptor`)
+        if ts.eat_word("removed") {
+            let rem_cp = ts.checkpoint();
+            if let Some(n) = ts.next_number(false)
+                && ts.eat_phrase(&["or", "more", "loyalty", "counters"])
+                && ts.eat_phrase(&["to", "activate", "it"])
+            {
+                return Some(ConditionExpr::PlayerRemovedLoyaltyCountersToActivate {
+                    player,
+                    min_count: to_min_u16(n),
+                });
+            }
+            ts.restore(rem_cp);
+            // `<player> removed <flt> from the draft with cards named <Name>` (`Animus of Predation`)
+            if let Ok(flt) = try_parse(ts, parse_object_filter)
+                && ts.eat_phrase(&["from", "the", "draft"])
+                && ts.eat_phrase(&["with", "cards", "named"])
+                && let Some(name) = parse_one_proper_card_name(ts)
+            {
+                return Some(ConditionExpr::RemovedFromDraftWithCardsNamed {
+                    player,
+                    name,
+                    filter: Box::new(flt),
+                });
+            }
+        }
+        ts.restore(after_p);
+
+        // `<player> (pay|paid|pays) this cost <N> or more times` (`Tranquil Frillback`)
+        if ts.eat_any_word(&["pay", "paid", "pays"]) {
+            let pay_cp = ts.checkpoint();
+            if ts.eat_phrase(&["this", "cost"])
+                && let Some(n) = ts.next_number(false)
+                && ts.eat_phrase(&["or", "more", "times"])
+                && let Ok(min_times) = u8::try_from(n)
+            {
+                return Some(ConditionExpr::CostPaidTimesAtLeast { player, min_times });
+            }
+            ts.restore(pay_cp);
+            // `<player> (pay|paid|pays) only <mana_cost>` (`Winter's Chill`)
+            if ts.eat_word("only")
+                && let Some(mc) = ts.eat_mana_cost()
+            {
+                return Some(ConditionExpr::PlayerPaidOnlyCost {
+                    player,
+                    cost: Box::new(Cost::Mana(mc)),
+                });
+            }
+        }
+        ts.restore(after_p);
+
+        // `<player> (reveals|revealed) exactly the chosen number of <flt>` (`Scrying Glass`)
+        if ts.eat_any_word(&["reveals", "revealed"])
+            && ts.eat_phrase(&["exactly", "the", "chosen", "number", "of"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+        {
+            return Some(ConditionExpr::RevealedExactChosenCount {
+                player,
+                filter: Box::new(flt),
+            });
+        }
+        ts.restore(after_p);
+    }
+    ts.restore(cp);
+
+    None
+}
+
+fn try_parse_sticker_kind_condition(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
+    let cp = ts.checkpoint();
+    if ts.eat_any_phrase(&[&["it's"], &["it", "is"], &["that", "sticker", "is"]]) {
+        let negated = ts.eat_word("not");
+        let _ = ts.eat_any_word(&["a", "an"]);
+        let kind = parse_sticker_kind(ts);
+        if ts.eat_word("sticker") {
+            let flt = ObjectFilter {
+                predicates: vec![FilterPredicate::WithSticker {
+                    kind,
+                    min_letters: None,
+                    max_letters: None,
+                    starts_with_chosen_letter: false,
+                    max_ticket_cost: None,
+                }],
+                ..Default::default()
+            };
+            let cond = ConditionExpr::SubjectMatches {
+                subject: Box::new(SubjectRef::Anaphora(AnaphoraRef::It)),
+                filter: Box::new(flt),
+            };
+            return Some(if negated { not_cond(cond) } else { cond });
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
+fn parse_stage4c_subject_conditions(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
+    if let Some(cond) = try_parse_sticker_kind_condition(ts) {
+        return Some(cond);
+    }
+    let cp = ts.checkpoint();
+
+    // `it's only the color its controller chose` (`Selective Obliteration`)
+    if ts.eat_phrase(&["it's", "only", "the", "color"])
+        && ts.eat_phrase(&["its", "controller", "chose"])
+    {
+        return Some(ConditionExpr::SubjectIsOnlyControllerChosenColor(Box::new(
+            SubjectRef::Anaphora(AnaphoraRef::It),
+        )));
+    }
+    ts.restore(cp);
+
+    // `at least one <flt1> (is|are) blocking <t1> and no <flt2> (is|are) blocking <t2>` (`Wall of Caltrops`)
+    if ts.eat_phrase(&["at", "least", "one"])
+        && let Ok(required) = try_parse(ts, parse_object_filter)
+        && ts.eat_any_word(&["is", "are"])
+        && ts.eat_word("blocking")
+        && let Ok(target) = try_parse(ts, parse_subject_ref)
+        && ts.eat_phrase(&["and", "no"])
+        && let Ok(forbidden) = try_parse(ts, parse_object_filter)
+        && ts.eat_any_word(&["is", "are"])
+        && ts.eat_word("blocking")
+        && let Ok(target2) = try_parse(ts, parse_subject_ref)
+        && target == target2
+    {
+        return Some(ConditionExpr::BlockingComposition {
+            target: Box::new(target),
+            required: Box::new(required),
+            forbidden: Box::new(forbidden),
+        });
+    }
+    ts.restore(cp);
+
+    // `each of <subj> could (be blocked by|block) all <flt> that the other is (blocked by|blocking)` (`General Jarkeld`, `Sorrow's Path`)
+    if ts.eat_phrase(&["each", "of"])
+        && let Ok(subject) = try_parse(ts, parse_subject_ref)
+        && ts.eat_word("could")
+    {
+        let as_attackers = if ts.eat_phrase(&["be", "blocked", "by"]) {
+            Some(true)
+        } else if ts.eat_word("block") {
+            Some(false)
+        } else {
+            None
+        };
+        if let Some(as_attackers) = as_attackers
+            && ts.eat_word("all")
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+            && ts.eat_phrase(&["that", "the", "other", "is"])
+            && if as_attackers {
+                ts.eat_phrase(&["blocked", "by"])
+            } else {
+                ts.eat_word("blocking")
+            }
+        {
+            return Some(ConditionExpr::EachCouldExchangeBlockers {
+                subject: Box::new(subject),
+                as_attackers,
+            });
+        }
+    }
+    ts.restore(cp);
+
+    // `any of <subj> (have|has) (power or toughness|power|toughness) equal to the chosen number` (`Squall`)
+    if ts.eat_phrase(&["any", "of"])
+        && let Ok(subjects) = try_parse(ts, parse_subject_ref)
+        && ts.eat_any_word(&["have", "has"])
+    {
+        let stats = if ts.eat_phrase(&["power", "or", "toughness"]) {
+            Some((true, true))
+        } else if ts.eat_word("power") {
+            Some((true, false))
+        } else if ts.eat_word("toughness") {
+            Some((false, true))
+        } else {
+            None
+        };
+        if let Some((power, toughness)) = stats
+            && ts.eat_phrase(&["equal", "to", "the", "chosen", "number"])
+        {
+            return Some(ConditionExpr::AnySubjectStatEqualsChosenNumber {
+                subjects: Box::new(subjects),
+                power,
+                toughness,
+            });
+        }
+    }
+    ts.restore(cp);
+
+    // `<flt> dealt <N> or more noncombat damage this turn` (`Ojer Axonil`)
+    if let Ok(filter) = try_parse(ts, parse_object_filter)
+        && ts.eat_word("dealt")
+        && let Some(n) = ts.next_number(false)
+        && ts.eat_phrase(&["or", "more", "noncombat", "damage", "this", "turn"])
+    {
+        return Some(ConditionExpr::SourcesDealtNoncombatDamageThisTurn {
+            filter: Box::new(filter),
+            min_damage: to_min_u16(n),
+        });
+    }
+    ts.restore(cp);
+
+    // `(it|~) (enters|entered) as <flt>` (`Teferi's Time Twist`)
+    if (ts.eat_word("it") || ts.eat_tilde())
+        && ts.eat_any_word(&["enters", "entered"])
+        && ts.eat_word("as")
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+    {
+        return Some(ConditionExpr::EntersAsFilter(Box::new(flt)));
+    }
+    ts.restore(cp);
+
+    // `(it|~) was unattached from <flt>` (`Shuriken`)
+    if (ts.eat_word("it") || ts.eat_tilde())
+        && ts.eat_phrase(&["was", "unattached", "from"])
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+    {
+        return Some(ConditionExpr::SubjectUnattachedFrom(Box::new(flt)));
+    }
+    ts.restore(cp);
+
+    // General `<subj> ...` Stage 4C conditions
+    if let Ok(subj) = try_parse(ts, parse_subject_ref) {
+        let after_s = ts.checkpoint();
+
+        // `<subj> and at least <N> other creatures attacked this combat` (`Kytheon`)
+        if ts.eat_phrase(&["and", "at", "least"])
+            && let Some(n) = ts.next_number(false)
+            && ts.eat_phrase(&["other", "creatures", "attacked", "this", "combat"])
+            && let Ok(min_others) = u8::try_from(n)
+        {
+            return Some(ConditionExpr::SubjectAndOthersAttackedThisCombat {
+                subject: Box::new(subj),
+                min_others,
+            });
+        }
+        ts.restore(after_s);
+
+        // `<subj> has another activated ability` (`Tazri`)
+        if ts.eat_phrase(&["has", "another", "activated", "ability"]) {
+            return Some(ConditionExpr::SubjectHasAnotherActivatedAbility(Box::new(
+                subj,
+            )));
+        }
+        ts.restore(after_s);
+
+        // `<subj> (was|is) attacking or blocking alone` (`Thijarian Witness`)
+        if ts.eat_any_word(&["was", "is"])
+            && ts.eat_phrase(&["attacking", "or", "blocking", "alone"])
+        {
+            return Some(ConditionExpr::SubjectAttackingOrBlockingAlone(Box::new(
+                subj,
+            )));
+        }
+        ts.restore(after_s);
+
+        // `<subj> has blocked or been blocked since your last upkeep` (`Wiitigo`)
+        if ts.eat_phrase(&["has", "blocked", "or", "been", "blocked"])
+            && ts.eat_phrase(&["since", "your", "last", "upkeep"])
+        {
+            return Some(ConditionExpr::SubjectBlockedOrBeenBlockedSinceLastUpkeep(
+                Box::new(subj),
+            ));
+        }
+        ts.restore(after_s);
+
+        // `<subj1> exploited <subj2>` (`Silumgar Scavenger`)
+        if ts.eat_word("exploited")
+            && let Ok(subj2) = try_parse(ts, parse_subject_ref)
+        {
+            return Some(ConditionExpr::SubjectExploited(
+                Box::new(subj),
+                Box::new(subj2),
+            ));
+        }
+        ts.restore(after_s);
+
+        // `<subj> regenerated this turn` (`Spiny Starfish`)
+        if ts.eat_phrase(&["regenerated", "this", "turn"]) {
+            return Some(ConditionExpr::SubjectRegeneratedThisTurn(Box::new(subj)));
+        }
+        ts.restore(after_s);
+
+        // `<subj> (has|have) <N> or more colored mana symbols in (its|their) mana cost` (`Omnath, Locus of All`)
+        if ts.eat_any_word(&["has", "have"])
+            && let Some(n) = ts.next_number(false)
+            && ts.eat_phrase(&["or", "more", "colored", "mana", "symbols"])
+            && ts.eat_any_phrase(&[
+                &["in", "its", "mana", "cost"],
+                &["in", "their", "mana", "cost"],
+            ])
+            && let Ok(min_count) = u8::try_from(n)
+        {
+            return Some(ConditionExpr::SubjectHasMinColoredManaSymbols {
+                subject: Box::new(subj),
+                min_count,
+            });
+        }
+        ts.restore(after_s);
+
+        // `<subj> (has not|hasn't) been turned face up` (`Illusionary Mask`)
+        if ts.eat_any_phrase(&[
+            &["has", "not", "been", "turned", "face", "up"],
+            &["hasn't", "been", "turned", "face", "up"],
+        ]) {
+            return Some(ConditionExpr::SubjectNotTurnedFaceUp(Box::new(subj)));
+        }
+        ts.restore(after_s);
+
+        // `<subj> didn't attack this turn`
+        if ts.eat_phrase(&["didn't", "attack", "this", "turn"]) {
+            return Some(ConditionExpr::Not(Box::new(ConditionExpr::SubjectCheck {
+                subject: Box::new(subj),
+                kind: crate::v2::ir::SubjectConditionKind::AttackedThisTurn,
+            })));
+        }
+        ts.restore(after_s);
+
+        // `<subj> had (a|an) (nonbasic land type | <flt>)` (`Wonderscape Sage`)
+        if ts.eat_word("had") {
+            let hcp = ts.checkpoint();
+            if ts.eat_phrase(&["a", "nonbasic", "land", "type"]) {
+                return Some(ConditionExpr::SubjectHadFilter(
+                    Box::new(subj),
+                    Box::new(ObjectFilter {
+                        predicates: vec![FilterPredicate::HasNonbasicLandType],
+                        ..Default::default()
+                    }),
+                ));
+            }
+            ts.restore(hcp);
+            if let Ok(flt) = try_parse(ts, parse_object_filter)
+                && !flt.is_empty()
+            {
+                return Some(ConditionExpr::SubjectHadFilter(
+                    Box::new(subj),
+                    Box::new(flt),
+                ));
+            }
+        }
+        ts.restore(after_s);
     }
     ts.restore(cp);
 

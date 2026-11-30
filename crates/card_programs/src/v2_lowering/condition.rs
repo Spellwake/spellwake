@@ -126,7 +126,12 @@ const fn opponent_zone_to_value_zone(zone: v2::ZoneKind) -> Option<ValueZone> {
         v2::ZoneKind::Hand => Some(ValueZone::Hand(ResolvingPlayer::Controller)),
         v2::ZoneKind::Library => Some(ValueZone::Library(ResolvingPlayer::Controller)),
         v2::ZoneKind::Exile => Some(ValueZone::Exile(Some(ResolvingPlayer::Controller))),
-        v2::ZoneKind::CommandZone | v2::ZoneKind::Stack | v2::ZoneKind::OutsideTheGame => None,
+        v2::ZoneKind::CommandZone
+        | v2::ZoneKind::Stack
+        | v2::ZoneKind::OutsideTheGame
+        | v2::ZoneKind::PlanarDeck
+        | v2::ZoneKind::DraftPool
+        | v2::ZoneKind::BoosterPack => None,
     }
 }
 
@@ -2312,6 +2317,11 @@ pub(crate) fn lower_resolution_condition(
                         "v2:cond:top-card-ambiguous-owner",
                     ));
                 }
+                v2::ZoneOwner::ThoseOpponents
+                | v2::ZoneOwner::ThosePlayers
+                | v2::ZoneOwner::EnchantedPlayer => {
+                    return Err(LoweringError::Unsupported("v2:stage4c:zone-owner"));
+                }
             };
             let mut cleaned = filter.as_ref().clone();
             cleaned.zones.clear();
@@ -2931,6 +2941,40 @@ pub(crate) fn lower_resolution_condition(
         | v2::ConditionExpr::PlayerPutCardIntoZoneThisWay { .. }
         | v2::ConditionExpr::CastAnotherSpellNamedThisGame(_) => {
             Err(LoweringError::Unsupported("v2:cond:unsupported-pillar5"))
+        }
+        v2::ConditionExpr::RolledExactValueCount { .. }
+        | v2::ConditionExpr::PlayerCycledThisTurn { .. }
+        | v2::ConditionExpr::CycledCardNamedThisGame { .. }
+        | v2::ConditionExpr::PlayerRemovedLoyaltyCountersToActivate { .. }
+        | v2::ConditionExpr::SourcesDealtNoncombatDamageThisTurn { .. }
+        | v2::ConditionExpr::SubjectHasAnotherActivatedAbility(_)
+        | v2::ConditionExpr::CreatureLeftBattlefieldUnderControlThisTurn(_)
+        | v2::ConditionExpr::PlayerWasDealtCombatDamageThisTurn { .. }
+        | v2::ConditionExpr::AnySubjectStatEqualsChosenNumber { .. }
+        | v2::ConditionExpr::BlockingComposition { .. }
+        | v2::ConditionExpr::EachCouldExchangeBlockers { .. }
+        | v2::ConditionExpr::EachOpponentChoseOption(_)
+        | v2::ConditionExpr::SubjectAttackingOrBlockingAlone(_)
+        | v2::ConditionExpr::EntersAsFilter(_)
+        | v2::ConditionExpr::SubjectBlockedOrBeenBlockedSinceLastUpkeep(_)
+        | v2::ConditionExpr::SubjectExploited(_, _)
+        | v2::ConditionExpr::SubjectRegeneratedThisTurn(_)
+        | v2::ConditionExpr::SubjectHasMinColoredManaSymbols { .. }
+        | v2::ConditionExpr::SubjectAndOthersAttackedThisCombat { .. }
+        | v2::ConditionExpr::LibraryContainsExactChosenCount { .. }
+        | v2::ConditionExpr::PlayerPaidOnlyCost { .. }
+        | v2::ConditionExpr::SubjectUnattachedFrom(_)
+        | v2::ConditionExpr::SubjectHadFilter(_, _)
+        | v2::ConditionExpr::SubjectIsOnlyControllerChosenColor(_)
+        | v2::ConditionExpr::PlayerGuessedForCardsNamed { .. }
+        | v2::ConditionExpr::RemovedFromDraftWithCardsNamed { .. }
+        | v2::ConditionExpr::SubjectNotTurnedFaceUp(_)
+        | v2::ConditionExpr::CostPaidTimesAtLeast { .. }
+        | v2::ConditionExpr::RevealedExactChosenCount { .. }
+        | v2::ConditionExpr::FilteredCardsLeftGraveyardThisTurn { .. }
+        | v2::ConditionExpr::PutIntoZoneUntilFilterOrCount { .. }
+        | v2::ConditionExpr::CantPerformAction { .. } => {
+            Err(LoweringError::Unsupported("v2:stage4c:cond"))
         }
     }
 }
@@ -4349,6 +4393,27 @@ fn lower_condition_flag(
         | v2::ConditionFlag::AttackedPlayerIsPoisoned => Err(LoweringError::Unsupported(
             "v2:cond:flag:unsupported-pillar5",
         )),
+        v2::ConditionFlag::BothCoinsHeads
+        | v2::ConditionFlag::BothCoinsTails
+        | v2::ConditionFlag::WonBidding
+        | v2::ConditionFlag::ChoicesMatch
+        | v2::ConditionFlag::NoCreatureGotVotes
+        | v2::ConditionFlag::IsFirstEndStepOfTurn
+        | v2::ConditionFlag::IsYourCombatPhase
+        | v2::ConditionFlag::BothTargetsStillLegal
+        | v2::ConditionFlag::PlayerDoesEither
+        | v2::ConditionFlag::FaceUpDuringDraft
+        | v2::ConditionFlag::WasEmbalmed
+        | v2::ConditionFlag::YouAreOneOfThosePlayers
+        | v2::ConditionFlag::ThatPlayerIsYou
+        | v2::ConditionFlag::PlayersTiedForFewest
+        | v2::ConditionFlag::CardsTiedForGreatest
+        | v2::ConditionFlag::SpellOrAbilityHasXInCost
+        | v2::ConditionFlag::TwoCreaturesPutOntoBattlefieldThisWay
+        | v2::ConditionFlag::TwoOrMoreExiledSameName
+        | v2::ConditionFlag::TwoOrMorePlayersTiedForGreatest => {
+            Err(LoweringError::Unsupported("v2:stage4c:cond-flag"))
+        }
     }
 }
 
@@ -4777,6 +4842,9 @@ fn lower_player_check_condition(
         | v2::PlayerConditionKind::PlayedOrCastThisWay { .. } => Err(LoweringError::Unsupported(
             "v2:cond:player:unsupported-pillar5",
         )),
+        v2::PlayerConditionKind::CoinOutcome { .. } => {
+            Err(LoweringError::Unsupported("v2:stage4c:player-cond"))
+        }
     }
 }
 
@@ -5029,6 +5097,9 @@ fn lower_subject_check_condition(
         | v2::SubjectConditionKind::CardsAboveInGraveyard { .. } => Err(
             LoweringError::Unsupported("v2:cond:subject:unsupported-pillar5"),
         ),
+        v2::SubjectConditionKind::AttackedThisTurn => {
+            Err(LoweringError::Unsupported("v2:stage4c:subject-cond"))
+        }
     }
 }
 

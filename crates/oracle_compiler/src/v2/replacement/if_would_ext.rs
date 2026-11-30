@@ -57,7 +57,17 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
         let combat_only = ts.eat_word("combat");
         let noncombat_only = !combat_only && ts.eat_word("noncombat");
         if ts.eat_phrase(&["damage", "would", "be", "dealt", "to"])
-            && let Ok(target) = try_parse(ts, parse_subject_ref)
+            && let Ok(target) = try_parse(ts, |s| {
+                let any_cp = s.checkpoint();
+                if let Ok(subj) = try_parse(s, parse_subject_ref) {
+                    return Ok(subj);
+                }
+                s.restore(any_cp);
+                if s.eat_word("any") {
+                    return parse_subject_ref(s);
+                }
+                Err(s.err("expected damage target"))
+            })
         {
             let _ = ts.eat_phrase(&["this", "turn"]);
             let cond = if ts.eat_word("while") {
@@ -78,6 +88,34 @@ pub(super) fn parse_if_would_ext(ts: &mut TokenStream<'_>) -> PResult<Replacemen
                             optional,
                         },
                     ));
+                }
+                // `instead that damage is dealt, but all other damage already dealt to (him|her|it|~) is healed.`
+                if !combat_only && !noncombat_only {
+                    let wcp = ts.checkpoint();
+                    if ts.eat_word("instead")
+                        && matches!(
+                            try_parse(ts, parse_subject_ref),
+                            Ok(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::ThatDamage))
+                        )
+                        && ts.eat_phrase(&["is", "dealt"])
+                        && ts.eat_comma()
+                        && ts.eat_phrase(&[
+                            "but", "all", "other", "damage", "already", "dealt", "to",
+                        ])
+                        && matches!(
+                            try_parse(ts, parse_subject_ref),
+                            Ok(SubjectRef::Anaphora(crate::v2::ir::AnaphoraRef::It)
+                                | SubjectRef::SelfObject)
+                        )
+                        && ts.eat_phrase(&["is", "healed"])
+                        && eat_period_eof(ts)
+                    {
+                        return Ok(wrap_while_cond(
+                            cond,
+                            Replacement::DamageHealsPreviousDamage { target },
+                        ));
+                    }
+                    ts.restore(wcp);
                 }
                 if ts.eat_phrase(&["prevent", "that", "damage"]) {
                     let mut rider = Vec::new();

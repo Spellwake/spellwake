@@ -323,6 +323,12 @@ fn collect_choice_bundles(
         | v2::ManaSpec::EqualToObjectManaCost(_) => {
             Err(LoweringError::Unsupported("v2:mana-spec:non-bundle-choice"))
         }
+        v2::ManaSpec::CircledColors
+        | v2::ManaSpec::LastNotedMana { .. }
+        | v2::ManaSpec::AnyCombinationOfSubjectColors { .. }
+        | v2::ManaSpec::DistinctColorsEach { .. } => {
+            Err(LoweringError::Unsupported("v2:stage4c:mana-spec"))
+        }
     }
 }
 
@@ -501,11 +507,23 @@ pub(crate) fn lower_mana_spec(
                 | v2::ManaSpec::EqualToObjectManaCost(_) => {
                     Err(LoweringError::Unsupported("v2:mana-spec:nested-scaled"))
                 }
+                v2::ManaSpec::CircledColors
+                | v2::ManaSpec::LastNotedMana { .. }
+                | v2::ManaSpec::AnyCombinationOfSubjectColors { .. }
+                | v2::ManaSpec::DistinctColorsEach { .. } => {
+                    Err(LoweringError::Unsupported("v2:stage4c:mana-spec:scaled"))
+                }
             }
         }
         v2::ManaSpec::EqualToObjectManaCost(_) => Err(LoweringError::Unsupported(
             "v2:mana-spec:equal-to-object-mana-cost",
         )),
+        v2::ManaSpec::CircledColors
+        | v2::ManaSpec::LastNotedMana { .. }
+        | v2::ManaSpec::AnyCombinationOfSubjectColors { .. }
+        | v2::ManaSpec::DistinctColorsEach { .. } => {
+            Err(LoweringError::Unsupported("v2:stage4c:mana-spec"))
+        }
     }
 }
 
@@ -1730,6 +1748,17 @@ pub(crate) fn lower_duration(dur: &v2::Duration) -> LowerResult<ResolvedDuration
         v2::Duration::DuringThatCombat => {
             Err(LoweringError::Unsupported("v2:duration:during-that-combat"))
         }
+        v2::Duration::UntilTurnedFaceDown(_)
+        | v2::Duration::UntilEndOfYourNextUpkeep
+        | v2::Duration::UntilPlayerCastsSpell { .. }
+        | v2::Duration::UntilRollAtMostWhileVisitingAttractions { .. }
+        | v2::Duration::UntilEndOfTurnOrAnyPlayerRolls(_)
+        | v2::Duration::UntilSourceFinishesResolving
+        | v2::Duration::WhileSpellIsResolving(_)
+        | v2::Duration::DuringNextCombatOf(_)
+        | v2::Duration::DuringAnyTurnWhenCondition(_)
+        | v2::Duration::WhileRemainsOnTopOfLibrary(_)
+        | v2::Duration::RestOfDraftRound => Err(LoweringError::Unsupported("v2:stage4c:duration")),
     }
 }
 
@@ -1819,6 +1848,19 @@ pub(crate) fn lower_impulse_duration(dur: &v2::Duration) -> LowerResult<ImpulseP
                 "v2:impulse-duration:for-as-long-as",
             )),
         },
+        v2::Duration::UntilTurnedFaceDown(_)
+        | v2::Duration::UntilEndOfYourNextUpkeep
+        | v2::Duration::UntilPlayerCastsSpell { .. }
+        | v2::Duration::UntilRollAtMostWhileVisitingAttractions { .. }
+        | v2::Duration::UntilEndOfTurnOrAnyPlayerRolls(_)
+        | v2::Duration::UntilSourceFinishesResolving
+        | v2::Duration::WhileSpellIsResolving(_)
+        | v2::Duration::DuringNextCombatOf(_)
+        | v2::Duration::DuringAnyTurnWhenCondition(_)
+        | v2::Duration::WhileRemainsOnTopOfLibrary(_)
+        | v2::Duration::RestOfDraftRound => {
+            Err(LoweringError::Unsupported("v2:stage4c:impulse-duration"))
+        }
     }
 }
 
@@ -2088,6 +2130,22 @@ pub(crate) fn lower_resolving_player(
         v2::PlayerRef::NextOpponentInTurnOrder => Err(LoweringError::Unsupported(
             "v2:player:next-opponent-in-turn-order",
         )),
+        v2::PlayerRef::OtherChosenPlayer
+        | v2::PlayerRef::NotedPlayer
+        | v2::PlayerRef::AnyOtherPlayer
+        | v2::PlayerRef::PlayerWhoseTurnItIs
+        | v2::PlayerRef::NextPlayerInChosenDirection
+        | v2::PlayerRef::TiedPlayers
+        | v2::PlayerRef::EachPlayerWithFewest
+        | v2::PlayerRef::EachPlayerWithHighest
+        | v2::PlayerRef::EachPlayerNotLowest
+        | v2::PlayerRef::EachDefendingPlayer
+        | v2::PlayerRef::Targeted { .. }
+        | v2::PlayerRef::ThosePlayers
+        | v2::PlayerRef::ThoseOpponents
+        | v2::PlayerRef::TargetSpellController => {
+            Err(LoweringError::Unsupported("v2:stage4c:player-ref"))
+        }
     }
 }
 
@@ -2335,6 +2393,22 @@ pub(crate) fn lower_world_resolving_player(
         v2::PlayerRef::NextOpponentInTurnOrder => Err(LoweringError::Unsupported(
             "v2:player:next-opponent-in-turn-order",
         )),
+        v2::PlayerRef::OtherChosenPlayer
+        | v2::PlayerRef::NotedPlayer
+        | v2::PlayerRef::AnyOtherPlayer
+        | v2::PlayerRef::PlayerWhoseTurnItIs
+        | v2::PlayerRef::NextPlayerInChosenDirection
+        | v2::PlayerRef::TiedPlayers
+        | v2::PlayerRef::EachPlayerWithFewest
+        | v2::PlayerRef::EachPlayerWithHighest
+        | v2::PlayerRef::EachPlayerNotLowest
+        | v2::PlayerRef::EachDefendingPlayer
+        | v2::PlayerRef::Targeted { .. }
+        | v2::PlayerRef::ThosePlayers
+        | v2::PlayerRef::ThoseOpponents
+        | v2::PlayerRef::TargetSpellController => {
+            Err(LoweringError::Unsupported("v2:stage4c:player-ref"))
+        }
     }
 }
 
@@ -2433,6 +2507,11 @@ fn lower_zone_owner_selector(
         v2::ZoneOwner::ItsOwner | v2::ZoneOwner::TheirOwners | v2::ZoneOwner::ThatCreatureOwner => {
             lower_player_ref(v2::PlayerRef::ItsOwner, acc, ctx)
         }
+        v2::ZoneOwner::ThoseOpponents
+        | v2::ZoneOwner::ThosePlayers
+        | v2::ZoneOwner::EnchantedPlayer => {
+            Err(LoweringError::Unsupported("v2:stage4c:zone-owner"))
+        }
     }
 }
 
@@ -2486,6 +2565,9 @@ pub(crate) fn lower_zone_ref(
             _ => Err(LoweringError::Unsupported("v2:zone:scoped-command")),
         },
         v2::ZoneKind::OutsideTheGame => Err(LoweringError::Unsupported("v2:zone:outside-the-game")),
+        v2::ZoneKind::PlanarDeck | v2::ZoneKind::DraftPool | v2::ZoneKind::BoosterPack => {
+            Err(LoweringError::Unsupported("v2:stage4c:zone-kind"))
+        }
     }
 }
 
@@ -2519,6 +2601,11 @@ pub(crate) fn lower_world_query_zone(
             | v2::ZoneOwner::ThatCreatureOwner => Ok(PlayerSelector::Resolving(
                 lower_world_resolving_player(v2::PlayerRef::ItsOwner, ctx)?,
             )),
+            v2::ZoneOwner::ThoseOpponents
+            | v2::ZoneOwner::ThosePlayers
+            | v2::ZoneOwner::EnchantedPlayer => {
+                Err(LoweringError::Unsupported("v2:stage4c:zone-owner"))
+            }
         }
     };
     match zone.zone {
@@ -2557,6 +2644,9 @@ pub(crate) fn lower_world_query_zone(
             _ => Err(LoweringError::Unsupported("v2:zone:scoped-command")),
         },
         v2::ZoneKind::OutsideTheGame => Err(LoweringError::Unsupported("v2:zone:outside-the-game")),
+        v2::ZoneKind::PlanarDeck | v2::ZoneKind::DraftPool | v2::ZoneKind::BoosterPack => {
+            Err(LoweringError::Unsupported("v2:stage4c:zone-kind"))
+        }
     }
 }
 
@@ -2583,6 +2673,11 @@ pub(crate) fn lower_value_zone(zone: v2::ZoneRef, ctx: &LowerCtx<'_>) -> LowerRe
             | v2::ZoneOwner::Any
             | v2::ZoneOwner::All => {
                 Err(LoweringError::Unsupported("v2:value-zone:ambiguous-owner"))
+            }
+            v2::ZoneOwner::ThoseOpponents
+            | v2::ZoneOwner::ThosePlayers
+            | v2::ZoneOwner::EnchantedPlayer => {
+                Err(LoweringError::Unsupported("v2:stage4c:zone-owner"))
             }
         }
     };
@@ -2613,6 +2708,9 @@ pub(crate) fn lower_value_zone(zone: v2::ZoneRef, ctx: &LowerCtx<'_>) -> LowerRe
         v2::ZoneKind::CommandZone | v2::ZoneKind::Stack | v2::ZoneKind::OutsideTheGame => {
             Err(LoweringError::Unsupported("v2:value-zone:unsupported-zone"))
         }
+        v2::ZoneKind::PlanarDeck | v2::ZoneKind::DraftPool | v2::ZoneKind::BoosterPack => {
+            Err(LoweringError::Unsupported("v2:stage4c:value-zone"))
+        }
     }
 }
 
@@ -2631,6 +2729,9 @@ pub(crate) fn lower_zone_kind_to_source_zone_kind(
         v2::ZoneKind::OutsideTheGame => Err(LoweringError::Unsupported(
             "v2:source-zone:outside-the-game",
         )),
+        v2::ZoneKind::PlanarDeck | v2::ZoneKind::DraftPool | v2::ZoneKind::BoosterPack => {
+            Err(LoweringError::Unsupported("v2:stage4c:source-zone"))
+        }
     }
 }
 
@@ -2737,6 +2838,13 @@ pub(crate) fn lower_zone_dest(
                 | v2::ZoneOwner::All => {
                     return Err(LoweringError::Unsupported(
                         "v2:zone-dest:ambiguous-bf-controller",
+                    ));
+                }
+                v2::ZoneOwner::ThoseOpponents
+                | v2::ZoneOwner::ThosePlayers
+                | v2::ZoneOwner::EnchantedPlayer => {
+                    return Err(LoweringError::Unsupported(
+                        "v2:stage4c:zone-dest:bf-controller",
                     ));
                 }
             };
@@ -2877,6 +2985,9 @@ pub(crate) fn lower_zone_dest(
         v2::ZoneKind::Stack => Err(LoweringError::Unsupported("v2:zone-dest:stack")),
         v2::ZoneKind::OutsideTheGame => {
             Err(LoweringError::Unsupported("v2:zone-dest:outside-the-game"))
+        }
+        v2::ZoneKind::PlanarDeck | v2::ZoneKind::DraftPool | v2::ZoneKind::BoosterPack => {
+            Err(LoweringError::Unsupported("v2:stage4c:zone-dest"))
         }
     }
 }
@@ -3348,6 +3459,9 @@ fn lower_target_object_filter(
             | v2::ZoneKind::CommandZone
             | v2::ZoneKind::OutsideTheGame
             | v2::ZoneKind::Stack => Err(LoweringError::Unsupported("v2:target:unsupported-zone")),
+            v2::ZoneKind::PlanarDeck | v2::ZoneKind::DraftPool | v2::ZoneKind::BoosterPack => {
+                Err(LoweringError::Unsupported("v2:stage4c:target:zone"))
+            }
         };
     }
 
@@ -3382,6 +3496,11 @@ fn apply_zone_owner_to_bf_filter(
         v2::ZoneOwner::ThatPlayer => ast::ControllerRelation::ThatPlayer,
         v2::ZoneOwner::ItsOwner | v2::ZoneOwner::TheirOwners | v2::ZoneOwner::ThatCreatureOwner => {
             return Err(LoweringError::Unsupported("v2:target:bf-owner-ref"));
+        }
+        v2::ZoneOwner::ThoseOpponents
+        | v2::ZoneOwner::ThosePlayers
+        | v2::ZoneOwner::EnchantedPlayer => {
+            return Err(LoweringError::Unsupported("v2:stage4c:target:bf-owner-ref"));
         }
     };
     if let Some(existing) = filter.controller {
@@ -3957,6 +4076,9 @@ pub(crate) fn lower_anaphora_to_query(
         v2::AnaphoraRef::SecondCreature => {
             Err(LoweringError::Unsupported("v2:subject:second-creature"))
         }
+        v2::AnaphoraRef::ThoseTokens => Err(LoweringError::Unsupported(
+            "v2:stage4c:subject:those-tokens",
+        )),
     }
 }
 

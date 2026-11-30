@@ -3193,6 +3193,10 @@ fn scan_mana_spec_player_target(spec: &v2::ManaSpec) -> Option<BodyTarget> {
         v2::ManaSpec::Scaled { base, scale } => {
             scan_value_expr_player_target(scale).or_else(|| scan_mana_spec_player_target(base))
         }
+        v2::ManaSpec::CircledColors
+        | v2::ManaSpec::LastNotedMana { .. }
+        | v2::ManaSpec::AnyCombinationOfSubjectColors { .. }
+        | v2::ManaSpec::DistinctColorsEach { .. } => None,
     }
 }
 
@@ -3603,6 +3607,11 @@ fn lower_cast_timing_restrictions(
             | v2::ActivationRestriction::ControlledContinuously => {
                 return Err(LoweringError::Unsupported(
                     "v2:spell:cast-timing-restriction",
+                ));
+            }
+            v2::ActivationRestriction::Or(_, _) => {
+                return Err(LoweringError::Unsupported(
+                    "v2:stage4c:spell:cast-timing-or",
                 ));
             }
         };

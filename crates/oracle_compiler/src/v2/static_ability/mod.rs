@@ -81,7 +81,11 @@ fn primary_subject_of_static(st: &StaticAbility) -> Option<&SubjectRef> {
         | StaticAbility::BlockAsThoughKeyword { subject, .. }
         | StaticAbility::HasAllNonlegendaryCreatureNames(subject)
         | StaticAbility::SetNameStatic { subject, .. }
-        | StaticAbility::CanAttackPlayersAsThoughNoDefender { subject, .. } => Some(subject),
+        | StaticAbility::CanAttackPlayersAsThoughNoDefender { subject, .. }
+        | StaticAbility::HasFullTextOf { subject, .. }
+        | StaticAbility::HasStatsAndTypesOf { subject, .. }
+        | StaticAbility::HasAbilitiesOfStickers { subject, .. }
+        | StaticAbility::AssignCombatDamageFlexible { subject, .. } => Some(subject),
         StaticAbility::RuleRestriction {
             subject: Some(subject),
             ..
@@ -124,7 +128,11 @@ fn rewrite_anaphora_subject_in_static(st: &mut StaticAbility, target: &SubjectRe
         | StaticAbility::BlockAsThoughKeyword { subject, .. }
         | StaticAbility::HasAllNonlegendaryCreatureNames(subject)
         | StaticAbility::SetNameStatic { subject, .. }
-        | StaticAbility::CanAttackPlayersAsThoughNoDefender { subject, .. } => {
+        | StaticAbility::CanAttackPlayersAsThoughNoDefender { subject, .. }
+        | StaticAbility::HasFullTextOf { subject, .. }
+        | StaticAbility::HasStatsAndTypesOf { subject, .. }
+        | StaticAbility::HasAbilitiesOfStickers { subject, .. }
+        | StaticAbility::AssignCombatDamageFlexible { subject, .. } => {
             rewrite_anaphora_subject_ref(subject, target);
         }
         StaticAbility::RuleRestriction {
@@ -1248,6 +1256,18 @@ fn parse_static_ability_inner(
             continue;
         }
         ts.restore(tcp);
+        if let Some(extra) = global_rules::parse_after_draft_turn_face_down(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
+        if let Some(extra) = global_rules::parse_max_mana_per_color_companion(ts) {
+            let _ = ts.eat_period();
+            parts.push(extra);
+            continue;
+        }
+        ts.restore(tcp);
         if let Some(extra) = parse_keyword_cost_formula(ts) {
             let _ = ts.eat_period();
             parts.push(extra);
@@ -1800,6 +1820,8 @@ fn ability_preserves_condition(st: &StaticAbility) -> bool {
         | StaticAbility::PlayerCantPlayLandsMatching { condition, .. }
         | StaticAbility::PlayerCantChooseUntappedTarget { condition, .. }
         | StaticAbility::PlayerMustAttackWithAtLeastOne { condition, .. }
+        | StaticAbility::AttackingDoesntTapCreatures { condition, .. }
+        | StaticAbility::TapLandForManaColorOverride { condition, .. }
         | StaticAbility::SubjectRule { condition, .. } => condition.is_some(),
         StaticAbility::Conditional { .. }
         | StaticAbility::ConditionalReplacement { .. }
@@ -1882,7 +1904,24 @@ fn ability_preserves_condition(st: &StaticAbility) -> bool {
         | StaticAbility::ActivateFromHandAnyTime { .. }
         | StaticAbility::DiscardAnyTimeAsInstant { .. }
         | StaticAbility::PayLifeInsteadOfManaSymbol { .. }
-        | StaticAbility::DrawDuringStep { .. } => false,
+        | StaticAbility::DrawDuringStep { .. }
+        // --- Stage 4C Final 422 ---
+        | StaticAbility::DraftPhaseRule { .. }
+        | StaticAbility::DeckMaxCopiesNamed { .. }
+        | StaticAbility::EffectsCountAsNamed { .. }
+        | StaticAbility::LoyaltyAbilitiesCostAdditionalDelta(_)
+        | StaticAbility::FirstCardForetellCost(_)
+        | StaticAbility::FirstSpellWithManaSourceGainsKeyword { .. }
+        | StaticAbility::AsYouCascade(_)
+        | StaticAbility::SpendOnlyColoredManaOnX
+        | StaticAbility::MaxOneManaPerColorSpentThisWay
+        | StaticAbility::HasFullTextOf { .. }
+        | StaticAbility::HasStatsAndTypesOf { .. }
+        | StaticAbility::HasAbilitiesOfStickers { .. }
+        | StaticAbility::LandsOfFirstChosenTypeAreSecond
+        | StaticAbility::AssignCombatDamageFlexible { .. }
+        | StaticAbility::CopyKeywordExceptions(_) => false,
+        StaticAbility::DeckAlsoAllowsLands { inner } => ability_preserves_condition(inner),
     }
 }
 
@@ -2645,40 +2684,62 @@ fn parse_static_core_inner(
     }
     {
         let cp = ts.checkpoint();
-        if (ts.eat_phrase(&["once", "during", "each", "of", "your", "turns"])
-            || ts.eat_phrase(&["once", "each", "turn"]))
-            && ts.eat_comma()
-            && ts.eat_phrase(&["you", "may"])
-        {
+        let your_turn_only = ts.eat_phrase(&["once", "during", "each", "of", "your", "turns"]);
+        let once_turn = your_turn_only || ts.eat_phrase(&["once", "each", "turn"]);
+        if once_turn && ts.eat_comma() && ts.eat_phrase(&["you", "may"]) {
+            let pay_cp = ts.checkpoint();
             if ts.eat_word("pay")
                 && let Some(mc) = ts.eat_mana_cost()
-                && ts.eat_phrase(&["rather", "than", "pay", "the", "mana", "cost", "for"])
-                && let Ok(mut filter) = try_parse(ts, parse_object_filter)
             {
-                let _ = ts.eat_phrase(&["you", "cast"]);
-                let zone = if ts.eat_word("from") {
-                    opt(ts, parse_zone_ref)
-                } else {
-                    filter.zones.pop()
-                };
-                let free = mc.symbols.len() == 1
-                    && matches!(mc.symbols[0], crate::v2::ir::ManaSymbol::Generic(0));
-                return Ok(StaticAbility::ZoneCastPermission {
-                    player: PlayerRef::You,
-                    filter: Some(filter),
-                    subject: None,
-                    zone,
-                    mode: CastPermissionMode::OncePerTurn {
-                        free,
-                        alt_cost: if free {
-                            None
-                        } else {
-                            Some(vec![crate::v2::ir::Cost::Mana(mc)])
+                if ts.eat_phrase(&["to", "reroll", "one", "or", "more"])
+                    && ts.eat_phrase(&["dice", "you", "rolled"])
+                {
+                    return Ok(StaticAbility::GrantAbility {
+                        subject: SubjectRef::SelfObject,
+                        ability: Box::new(crate::v2::ir::CompiledFaceV2 {
+                            spell_effects: vec![crate::v2::ir::Effect::MutatePlayer {
+                                player: PlayerRef::You,
+                                mutation: crate::v2::ir::PlayerMutation::RerollDiceWithCost {
+                                    cost: Box::new(crate::v2::ir::Cost::Mana(mc)),
+                                    once_each_turn: true,
+                                    your_turn_only,
+                                },
+                                duration: crate::v2::ir::Duration::Permanent,
+                            }],
+                            ..Default::default()
+                        }),
+                        condition,
+                    });
+                }
+                if ts.eat_phrase(&["rather", "than", "pay", "the", "mana", "cost", "for"])
+                    && let Ok(mut filter) = try_parse(ts, parse_object_filter)
+                {
+                    let _ = ts.eat_phrase(&["you", "cast"]);
+                    let zone = if ts.eat_word("from") {
+                        opt(ts, parse_zone_ref)
+                    } else {
+                        filter.zones.pop()
+                    };
+                    let free = mc.symbols.len() == 1
+                        && matches!(mc.symbols[0], crate::v2::ir::ManaSymbol::Generic(0));
+                    return Ok(StaticAbility::ZoneCastPermission {
+                        player: PlayerRef::You,
+                        filter: Some(filter),
+                        subject: None,
+                        zone,
+                        mode: CastPermissionMode::OncePerTurn {
+                            free,
+                            alt_cost: if free {
+                                None
+                            } else {
+                                Some(vec![crate::v2::ir::Cost::Mana(mc)])
+                            },
                         },
-                    },
-                    condition,
-                });
+                        condition,
+                    });
+                }
             }
+            ts.restore(pay_cp);
             if ts.eat_word("cast") || ts.eat_word("play") {
                 let f1_start = ts.pos;
                 if let Ok(mut filter) = try_parse(ts, parse_object_filter)
@@ -3314,6 +3375,34 @@ fn parse_static_core_inner(
                 ts.restore(bw_cp);
             }
             if ts.eat_phrase(&["cast", "spells"]) {
+                // `or play lands with a name originally printed in the <Expansion> expansion` (`City in a Bottle`)
+                {
+                    let exp_cp = ts.checkpoint();
+                    if ts.eat_phrase(&["or", "play", "lands"])
+                        && let Some(exp) = parse_originally_printed_in_expansion(ts)
+                    {
+                        return Ok(StaticAbility::RuleRestriction {
+                            subject: Some(SubjectRef::Player(player)),
+                            rule: RuleRestrictionKind::CantPlayOrCastExpansion(exp),
+                            condition,
+                        });
+                    }
+                    ts.restore(exp_cp);
+                }
+                // `that share a color with the spell most recently cast this turn` (`Mana Maze`)
+                {
+                    let mm_cp = ts.checkpoint();
+                    if ts.eat_phrase(&["that", "share", "a", "color", "with"])
+                        && eat_most_recently_cast_spell(ts)
+                    {
+                        return Ok(StaticAbility::RuleRestriction {
+                            subject: Some(SubjectRef::Player(player)),
+                            rule: RuleRestrictionKind::CantCastSharingColorWithMostRecentSpell,
+                            condition,
+                        });
+                    }
+                    ts.restore(mm_cp);
+                }
                 let pred = if ts.eat_phrase(&["with", "the", "chosen", "name"]) {
                     Some(FilterPredicate::OfChosenName)
                 } else if ts.eat_phrase(&["with", "even", "mana", "values"]) {
@@ -3595,25 +3684,7 @@ fn parse_static_core_inner(
                             continue;
                         }
                         if ts.eat_word("to") {
-                            let first = parse_subject_ref(ts)?;
-                            let mut parts = vec![first];
-                            loop {
-                                let ccp = ts.checkpoint();
-                                let _ = ts.eat_comma();
-                                if ts.eat_any_word(&["and", "or"])
-                                    && let Ok(more) = try_parse(ts, parse_subject_ref)
-                                {
-                                    parts.push(more);
-                                    continue;
-                                }
-                                ts.restore(ccp);
-                                break;
-                            }
-                            target = Some(if parts.len() == 1 {
-                                parts.remove(0)
-                            } else {
-                                SubjectRef::Compound(parts)
-                            });
+                            target = Some(parse_prevent_damage_target(ts)?);
                             continue;
                         }
                         if ts.eat_word("by") {
@@ -3630,7 +3701,7 @@ fn parse_static_core_inner(
                     {
                         source = Some(src);
                         if ts.eat_word("to") {
-                            target = opt(ts, parse_subject_ref);
+                            target = opt(ts, parse_prevent_damage_target);
                         }
                     } else {
                         ts.restore(acp);
@@ -4050,4 +4121,68 @@ fn parse_static_core_inner(
 
     // 3. Subject-headed static abilities (`<subj> gets/get +X/+Y ...`, `<subj> can't ...`, etc.)
     subject_rules::parse_subject_static_ability(ts, condition)
+}
+
+fn parse_originally_printed_in_expansion(ts: &mut TokenStream<'_>) -> Option<String> {
+    let cp = ts.checkpoint();
+    if ts.eat_phrase(&["with", "a", "name", "originally", "printed", "in", "the"])
+        && let Some(exp) = cond_ext::parse_card_name_words(ts)
+        && ts.eat_word("expansion")
+    {
+        return Some(exp);
+    }
+    ts.restore(cp);
+    None
+}
+
+fn eat_most_recently_cast_spell(ts: &mut TokenStream<'_>) -> bool {
+    let cp = ts.checkpoint();
+    if ts.eat_word("the")
+        && let Ok(flt) = try_parse(ts, parse_object_filter)
+        && flt.any_spell
+        && ts.eat_phrase(&["most", "recently", "cast", "this", "turn"])
+    {
+        return true;
+    }
+    ts.restore(cp);
+    false
+}
+
+fn parse_prevent_damage_target_one(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
+    let mut subj = parse_subject_ref(ts)?;
+    let bcp = ts.checkpoint();
+    if ts.eat_phrase(&["banded", "with"]) && ts.eat_tilde() {
+        match &mut subj {
+            SubjectRef::Group(flt) | SubjectRef::All(flt) | SubjectRef::Each(flt) => {
+                flt.predicates.push(FilterPredicate::BandedWithSelf);
+            }
+            _ => ts.restore(bcp),
+        }
+    } else {
+        ts.restore(bcp);
+    }
+    Ok(subj)
+}
+
+fn parse_prevent_damage_target(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
+    let first = parse_prevent_damage_target_one(ts)?;
+    let mut parts = vec![first];
+    loop {
+        let ccp = ts.checkpoint();
+        let _ = ts.eat_comma();
+        if ts.eat_any_word(&["and", "or"]) {
+            let _ = ts.eat_word("to");
+            if let Ok(more) = try_parse(ts, parse_prevent_damage_target_one) {
+                parts.push(more);
+                continue;
+            }
+        }
+        ts.restore(ccp);
+        break;
+    }
+    Ok(if parts.len() == 1 {
+        parts.remove(0)
+    } else {
+        SubjectRef::Compound(parts)
+    })
 }

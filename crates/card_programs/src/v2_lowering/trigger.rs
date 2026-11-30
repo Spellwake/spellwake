@@ -76,6 +76,11 @@ pub(crate) fn lower_triggered_ability(
                     }
                 }
             }
+        } else if matches!(
+            eff,
+            v2::Effect::RestrictionNote(v2::EffectRestrictionNote::TriggerOnceEachTurn)
+        ) {
+            inline_once_each_turn = true;
         } else {
             exec_effects.push(eff.clone());
         }
@@ -1168,6 +1173,27 @@ fn effects_reference_that_player(effects: &[v2::Effect]) -> bool {
                     | v2::ForEachDomain::CardTypeAmong(filter)
                     | v2::ForEachDomain::BasicLandTypeAmong(filter) => {
                         filter_references_that_player(filter)
+                    }
+                    v2::ForEachDomain::PermanentType
+                    | v2::ForEachDomain::PlayerWhoChoseOption(_)
+                    | v2::ForEachDomain::CardLessThanDrawn { .. }
+                    | v2::ForEachDomain::ManaGroupSpentToCastSpell(_)
+                    | v2::ForEachDomain::OtherDieResult
+                    | v2::ForEachDomain::ManaInActivationCost
+                    | v2::ForEachDomain::CreatureWithVotes => false,
+                    v2::ForEachDomain::DifferentPowerAmong(filter)
+                    | v2::ForEachDomain::OpponentWhoDidntDiscard { filter, .. } => {
+                        filter_references_that_player(filter)
+                    }
+                    v2::ForEachDomain::ExcessOverYourFilter {
+                        target_player,
+                        filter,
+                    } => {
+                        player_ref_is_that_player(*target_player)
+                            || filter_references_that_player(filter)
+                    }
+                    v2::ForEachDomain::ColoredManaSymbolInSubjectCost { subject, .. } => {
+                        subject_references_that_player(subject)
                     }
                 }
         }
@@ -2555,6 +2581,46 @@ fn lower_single_trigger_event(
         v2::TriggerEvent::MultiAttackTargetRelation { .. } => Err(LoweringError::Unsupported(
             "v2:trigger-multi-attack-target-relation",
         )),
+        v2::TriggerEvent::PutStickerOn { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:trigger-put-sticker-on",
+        )),
+        v2::TriggerEvent::VisitSubject { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:trigger-visit-subject",
+        )),
+        v2::TriggerEvent::PermanentsOnBattlefield { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:trigger-permanents-on-battlefield",
+        )),
+        v2::TriggerEvent::SubjectAndOthersAttackRelation { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:trigger-subject-and-others-attack-relation",
+        )),
+        v2::TriggerEvent::PayOptionalCostTimes { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:trigger-pay-optional-cost-times",
+        )),
+        v2::TriggerEvent::CardDrawnThisWay => Err(LoweringError::Unsupported(
+            "v2:stage4c:trigger-card-drawn-this-way",
+        )),
+        v2::TriggerEvent::CreatureDealtDamageByDiesThisTurn { .. } => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:trigger-creature-dealt-damage-by-dies-this-turn",
+            ))
+        }
+        v2::TriggerEvent::PlayerCastsFirstSpellOfGame(_) => Err(LoweringError::Unsupported(
+            "v2:stage4c:trigger-player-casts-first-spell-of-game",
+        )),
+        v2::TriggerEvent::NextSpellCastTargetingSingleOpponent { .. } => {
+            Err(LoweringError::Unsupported(
+                "v2:stage4c:trigger-next-spell-cast-targeting-single-opponent",
+            ))
+        }
+        v2::TriggerEvent::EquipmentAttachedThisWay { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:trigger-equipment-attached-this-way",
+        )),
+        v2::TriggerEvent::ObjectPutIntoZoneThisWay { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:trigger-object-put-into-zone-this-way",
+        )),
+        v2::TriggerEvent::SubjectPutIntoZoneThisTurn { .. } => Err(LoweringError::Unsupported(
+            "v2:stage4c:trigger-subject-put-into-zone-this-turn",
+        )),
     }
 }
 
@@ -3757,6 +3823,31 @@ fn lower_player_action_trigger(
         v2::PlayerTriggerKind::Airbend => {
             return Err(LoweringError::Unsupported("v2:trigger-airbend"));
         }
+        v2::PlayerTriggerKind::OpenAttraction => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:trigger-open-attraction",
+            ));
+        }
+        v2::PlayerTriggerKind::VisitAttraction => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:trigger-visit-attraction",
+            ));
+        }
+        v2::PlayerTriggerKind::ClaimAttractionPrize => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:trigger-claim-attraction-prize",
+            ));
+        }
+        v2::PlayerTriggerKind::RollToVisitAttractions => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:trigger-roll-to-visit-attractions",
+            ));
+        }
+        v2::PlayerTriggerKind::PlaceSticker => {
+            return Err(LoweringError::Unsupported(
+                "v2:stage4c:trigger-place-sticker",
+            ));
+        }
     };
     Ok((vec![spec], TriggerGrouping::EachOccurrence))
 }
@@ -4234,9 +4325,14 @@ fn lower_trigger_from_zone(
         Some(v2::ZoneKind::Exile) => Ok(TriggerFromZone::Exile),
         Some(v2::ZoneKind::Library) => Ok(TriggerFromZone::Library),
         Some(v2::ZoneKind::Battlefield) => Ok(TriggerFromZone::Battlefield),
-        Some(v2::ZoneKind::Stack | v2::ZoneKind::CommandZone | v2::ZoneKind::OutsideTheGame) => {
-            Err(LoweringError::Unsupported("v2:trigger-from-zone"))
-        }
+        Some(
+            v2::ZoneKind::Stack
+            | v2::ZoneKind::CommandZone
+            | v2::ZoneKind::OutsideTheGame
+            | v2::ZoneKind::PlanarDeck
+            | v2::ZoneKind::DraftPool
+            | v2::ZoneKind::BoosterPack,
+        ) => Err(LoweringError::Unsupported("v2:trigger-from-zone")),
     }
 }
 

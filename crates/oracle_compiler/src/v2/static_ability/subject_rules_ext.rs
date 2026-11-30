@@ -14,6 +14,45 @@ use crate::v2::value::parse_value_expr;
 use super::cond_ext::{parse_static_condition, parse_static_scale_expr};
 use super::wrap_compound;
 
+pub(super) fn parse_has_abilities_of_stickers(
+    ts: &mut TokenStream<'_>,
+    subject: &SubjectRef,
+) -> Option<StaticAbility> {
+    let cp = ts.checkpoint();
+    let _ = ts.eat_word("all");
+    let _ = ts.eat_word("the");
+    if ts.eat_phrase(&["abilities", "of", "ability", "stickers", "on"]) {
+        if ts.eat_tilde() || ts.eat_word("it") {
+            return Some(StaticAbility::HasAbilitiesOfStickers {
+                subject: subject.clone(),
+                filter: None,
+            });
+        }
+        if let Ok(mut flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+        {
+            let acp = ts.checkpoint();
+            if ts.eat_word("and")
+                && let Ok(flt2) = try_parse(ts, parse_object_filter)
+                && !flt2.is_empty()
+            {
+                flt = ObjectFilter {
+                    predicates: vec![crate::v2::ir::FilterPredicate::AnyOf(vec![flt, flt2])],
+                    ..Default::default()
+                };
+            } else {
+                ts.restore(acp);
+            }
+            return Some(StaticAbility::HasAbilitiesOfStickers {
+                subject: subject.clone(),
+                filter: Some(Box::new(flt)),
+            });
+        }
+    }
+    ts.restore(cp);
+    None
+}
+
 pub(super) fn eat_optional_named_static(
     ts: &mut TokenStream<'_>,
     subject: &SubjectRef,
@@ -249,6 +288,10 @@ pub(super) fn parse_static_subject_tail(
             let has_cp = ts.checkpoint();
             let _ = ts.eat_any_word(&["it", "they"]);
             if ts.eat_any_word(&["has", "have"]) {
+                if let Some(st) = parse_has_abilities_of_stickers(ts, subject) {
+                    parts.push(st);
+                    continue;
+                }
                 if eat_all_nonlegendary_creature_names(ts) {
                     parts.push(StaticAbility::HasAllNonlegendaryCreatureNames(
                         subject.clone(),
@@ -1003,6 +1046,10 @@ pub(crate) fn parse_cant_rule(ts: &mut TokenStream<'_>) -> PResult<RuleRestricti
     }
     if ts.eat_phrase(&["be", "equipped"]) {
         return Ok(RuleRestrictionKind::CantBeEquipped);
+    }
+    if ts.eat_phrase(&["be", "regenerated"]) {
+        let this_turn = ts.eat_phrase(&["this", "turn"]);
+        return Ok(RuleRestrictionKind::CantBeRegenerated { this_turn });
     }
     if ts.eat_phrase(&["be", "turned", "face", "up"]) {
         let during_your_turn = ts.eat_phrase(&["during", "your", "turn"]);

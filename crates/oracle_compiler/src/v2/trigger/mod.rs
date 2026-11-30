@@ -13,8 +13,8 @@ use crate::v2::ir::{
     CounterTriggerKind, EventCheckKind, FilterConditionKind, FilterFlags, FilterPredicate,
     GlobalTriggerKind, KeywordKind, LibraryPosition, ManaSymbol, ObjectFilter, ObjectStateKind,
     PlayerConditionKind, PlayerObjectTriggerKind, PlayerRef, PlayerTriggerKind, PriorActionKind,
-    StepOwner, SubjectConditionKind, SubjectRef, SubjectTriggerKind, TriggerEvent, TriggerSpec,
-    TurnEventKind, ValueExpr, ZoneKind, ZoneOwner,
+    StepOwner, StickerKind, SubjectConditionKind, SubjectRef, SubjectTriggerKind, TriggerEvent,
+    TriggerSpec, TurnEventKind, ValueExpr, ZoneKind, ZoneOwner,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{Checkpoint, PResult, TokenStream, opt, try_parse};
@@ -385,6 +385,17 @@ pub(super) fn eat_multi_attack_same_target(ts: &mut TokenStream<'_>) -> Option<b
     None
 }
 
+fn try_eat_for_cards_named(ts: &mut TokenStream<'_>) -> Option<String> {
+    let cp = ts.checkpoint();
+    if ts.eat_any_phrase(&[&["for", "a", "card", "named"], &["for", "cards", "named"]])
+        && let Some(name) = crate::v2::static_ability::cond_ext::parse_card_name_words(ts)
+    {
+        return Some(name);
+    }
+    ts.restore(cp);
+    None
+}
+
 fn parse_optional_intervening_if(ts: &mut TokenStream<'_>) -> Option<ConditionExpr> {
     let cp = ts.checkpoint();
     if ts.eat_comma()
@@ -397,6 +408,17 @@ fn parse_optional_intervening_if(ts: &mut TokenStream<'_>) -> Option<ConditionEx
                 try_eat_with_cards_above_in_graveyard(ts, subject.as_ref().clone(), zone.owner)
         {
             c = merge_cond(Some(c), above);
+        }
+        if let ConditionExpr::PlayerCheck {
+            player,
+            kind: PlayerConditionKind::GuessedCorrectly,
+        } = &c
+            && let Some(name) = try_eat_for_cards_named(ts)
+        {
+            c = ConditionExpr::PlayerGuessedForCardsNamed {
+                player: *player,
+                name,
+            };
         }
         return Some(c);
     }
@@ -1194,7 +1216,10 @@ fn parse_trigger_event_list_with_cond(
                             ZoneOwner::TargetOpponent
                             | ZoneOwner::TargetPlayer
                             | ZoneOwner::DefendingPlayer
-                            | ZoneOwner::ThatCreatureOwner => None,
+                            | ZoneOwner::ThatCreatureOwner
+                            | ZoneOwner::ThoseOpponents
+                            | ZoneOwner::ThosePlayers
+                            | ZoneOwner::EnchantedPlayer => None,
                         };
                         match req_owner {
                             Some(None) => true,
@@ -1606,7 +1631,7 @@ fn parse_trigger_event_list_with_cond(
         ts.restore(acp);
     }
 
-    // `~ and (at least <N> [other] (creatures | <flt>) | another creature) attack`
+    // `~ and (at least <N> [other] (creatures | <flt>) | another creature) attack [different players | the same player]`
     {
         let cp = ts.checkpoint();
         if let Ok(subject) = try_parse(ts, parse_subject_ref) {
@@ -1614,17 +1639,32 @@ fn parse_trigger_event_list_with_cond(
                 && let Some(n) = ts.next_number(false)
             {
                 let _ = ts.eat_word("other");
-                Some(u8::try_from(n).unwrap_or(1))
+                Some((u8::try_from(n).unwrap_or(1), false))
             } else if ts.eat_phrase(&["and", "another"]) {
-                Some(2)
+                Some((2, true))
             } else {
                 None
             };
-            if let Some(min_count) = min_opt {
+            if let Some((min_count, is_another)) = min_opt {
                 let bcp = ts.checkpoint();
                 if ts.eat_any_word(&["creatures", "creature"])
                     && ts.eat_any_word(&["attack", "attacks"])
                 {
+                    if let Some(same_target) = eat_multi_attack_same_target(ts) {
+                        let min_others = if is_another { 1 } else { min_count };
+                        return Ok((
+                            vec![TriggerEvent::SubjectAndOthersAttackRelation {
+                                subject,
+                                filter: ObjectFilter {
+                                    any_types: CardTypeMask::CREATURE,
+                                    ..Default::default()
+                                },
+                                min_others,
+                                same_target,
+                            }],
+                            None,
+                        ));
+                    }
                     return Ok((
                         vec![TriggerEvent::AttacksWithOthers {
                             subject: Some(subject),
@@ -1637,6 +1677,18 @@ fn parse_trigger_event_list_with_cond(
                 if let Ok(mut flt) = try_parse(ts, parse_object_filter)
                     && ts.eat_any_word(&["attack", "attacks"])
                 {
+                    if let Some(same_target) = eat_multi_attack_same_target(ts) {
+                        let min_others = if is_another { 1 } else { min_count };
+                        return Ok((
+                            vec![TriggerEvent::SubjectAndOthersAttackRelation {
+                                subject,
+                                filter: flt,
+                                min_others,
+                                same_target,
+                            }],
+                            None,
+                        ));
+                    }
                     flt.combat = Some(CombatState::Attacking);
                     flt.flags = flt.flags.union(FilterFlags::EXCLUDE_SELF);
                     let extra = ConditionExpr::Controls {
@@ -2226,13 +2278,26 @@ fn try_parse_player_activate_trigger(
     {
         let wcp = ts.checkpoint();
         if ts.eat_phrase(&["an", "ability", "of"])
-            && let Ok(subject) = try_parse(ts, parse_subject_ref)
-            && eat_without_tap_in_activation_cost(ts)
+            && let Ok(mut subject) = try_parse(ts, parse_subject_ref)
         {
-            return Some((
-                vec![TriggerEvent::ActivateAbilityWithoutTap { player, subject }],
-                None,
-            ));
+            let absorbed_without_tap = match &mut subject {
+                SubjectRef::Group(flt)
+                | SubjectRef::All(flt)
+                | SubjectRef::Each(flt)
+                | SubjectRef::Counted { filter: flt, .. } => {
+                    let before = flt.predicates.len();
+                    flt.predicates
+                        .retain(|p| !matches!(p, FilterPredicate::WithoutTapInActivationCost));
+                    flt.predicates.len() < before
+                }
+                _ => false,
+            };
+            if absorbed_without_tap || eat_without_tap_in_activation_cost(ts) {
+                return Some((
+                    vec![TriggerEvent::ActivateAbilityWithoutTap { player, subject }],
+                    None,
+                ));
+            }
         }
         ts.restore(wcp);
     }
@@ -2657,7 +2722,7 @@ fn try_parse_player_trigger_event(
             or_planeswalker: false,
         }]));
     }
-    // `pay life` / `pay ~'s (echo [cost] | cumulative upkeep [cost])`
+    // `pay life` / `pay this cost <N> or more times` / `pay ~'s (echo [cost] | cumulative upkeep [cost])`
     {
         let pcp = ts.checkpoint();
         if ts.eat_word("pay") || ts.eat_word("pays") {
@@ -2665,6 +2730,17 @@ fn try_parse_player_trigger_event(
                 return Ok(Some(vec![TriggerEvent::LifeChanged {
                     player,
                     gained: false,
+                }]));
+            }
+            if ts.eat_phrase(&["this", "cost"])
+                && let Some(n) = ts.next_number(false)
+                && n >= 1
+                && ts.eat_phrase(&["or", "more"])
+                && ts.eat_any_word(&["times", "time"])
+            {
+                return Ok(Some(vec![TriggerEvent::PayOptionalCostTimes {
+                    player,
+                    min_times: u8::try_from(n).unwrap_or(u8::MAX),
                 }]));
             }
             if ts.eat_tilde() && ts.eat_word("'s") {
@@ -3370,9 +3446,75 @@ fn try_parse_player_trigger_event(
             &["chooses", "one", "or", "more", "targets"],
             PlayerTriggerKind::ChooseTargets,
         ),
+        (
+            &["open", "an", "attraction"],
+            PlayerTriggerKind::OpenAttraction,
+        ),
+        (
+            &["opens", "an", "attraction"],
+            PlayerTriggerKind::OpenAttraction,
+        ),
+        (
+            &["open", "one", "or", "more", "attractions"],
+            PlayerTriggerKind::OpenAttraction,
+        ),
+        (
+            &["opens", "one", "or", "more", "attractions"],
+            PlayerTriggerKind::OpenAttraction,
+        ),
+        (
+            &["claim", "the", "prize", "of", "an", "attraction"],
+            PlayerTriggerKind::ClaimAttractionPrize,
+        ),
+        (
+            &["claims", "the", "prize", "of", "an", "attraction"],
+            PlayerTriggerKind::ClaimAttractionPrize,
+        ),
+        (
+            &["roll", "to", "visit", "your", "attractions"],
+            PlayerTriggerKind::RollToVisitAttractions,
+        ),
+        (
+            &["rolls", "to", "visit", "their", "attractions"],
+            PlayerTriggerKind::RollToVisitAttractions,
+        ),
+        (
+            &["roll", "to", "visit", "their", "attractions"],
+            PlayerTriggerKind::RollToVisitAttractions,
+        ),
+        (
+            &["rolls", "to", "visit", "your", "attractions"],
+            PlayerTriggerKind::RollToVisitAttractions,
+        ),
+        (&["place", "a", "sticker"], PlayerTriggerKind::PlaceSticker),
+        (&["places", "a", "sticker"], PlayerTriggerKind::PlaceSticker),
+        (
+            &["place", "one", "or", "more", "stickers"],
+            PlayerTriggerKind::PlaceSticker,
+        ),
+        (
+            &["places", "one", "or", "more", "stickers"],
+            PlayerTriggerKind::PlaceSticker,
+        ),
     ];
     if let Some(action) = eat_table(ts, PLAYER_ACTION_3) {
         return Ok(Some(vec![TriggerEvent::PlayerAction { player, action }]));
+    }
+    // `visit(s) an Attraction` vs `visit(s) <subject>`
+    {
+        let vcp = ts.checkpoint();
+        if ts.eat_any_word(&["visit", "visits"]) {
+            if ts.eat_any_phrase(&[&["an", "attraction"], &["one", "or", "more", "attractions"]]) {
+                return Ok(Some(vec![TriggerEvent::PlayerAction {
+                    player,
+                    action: PlayerTriggerKind::VisitAttraction,
+                }]));
+            }
+            if let Ok(subject) = try_parse(ts, parse_subject_ref) {
+                return Ok(Some(vec![TriggerEvent::VisitSubject { player, subject }]));
+            }
+        }
+        ts.restore(vcp);
     }
     if let Some((batch, filter)) = try_eat_scry_to_bottom(ts) {
         return Ok(Some(vec![TriggerEvent::ScryToBottom {
@@ -3446,28 +3588,56 @@ fn try_parse_player_trigger_event(
         }
         ts.restore(ccp);
     }
-    if ts.eat_any_word(&["put", "puts"]) {
-        let pcp = ts.checkpoint();
-        if ts.eat_any_phrase(&[&["one", "or", "more"], &["a"], &["an"]]) {
-            let kind = opt(ts, parse_counter_kind);
-            if ts.eat_any_word(&["counters", "counter"]) && ts.eat_word("on") {
-                let _ = ts.eat_phrase(&["one", "or", "more"]);
-                let subject = parse_subject_ref(ts)?;
-                return Ok(Some(vec![TriggerEvent::CounterPlaced { subject, kind }]));
+    {
+        let put_cp = ts.checkpoint();
+        if ts.eat_any_word(&["put", "puts"]) {
+            let pcp = ts.checkpoint();
+            if ts.eat_any_phrase(&[&["one", "or", "more"], &["a"], &["an"]]) {
+                let kind = opt(ts, parse_counter_kind);
+                if ts.eat_any_word(&["counters", "counter"]) && ts.eat_word("on") {
+                    let _ = ts.eat_phrase(&["one", "or", "more"]);
+                    let subject = parse_subject_ref(ts)?;
+                    return Ok(Some(vec![TriggerEvent::CounterPlaced { subject, kind }]));
+                }
+            }
+            ts.restore(pcp);
+            if ts.eat_any_phrase(&[&["one", "or", "more"], &["a"], &["an"]]) {
+                let kind = if ts.eat_word("name") {
+                    StickerKind::Name
+                } else if ts.eat_word("art") {
+                    StickerKind::Art
+                } else if ts.eat_word("ability") {
+                    StickerKind::Ability
+                } else if ts.eat_phrase(&["power", "and", "toughness"]) {
+                    StickerKind::PowerToughness
+                } else {
+                    StickerKind::Any
+                };
+                if ts.eat_any_word(&["sticker", "stickers"])
+                    && ts.eat_word("on")
+                    && let Ok(subject) = try_parse(ts, parse_subject_ref)
+                {
+                    return Ok(Some(vec![TriggerEvent::PutStickerOn {
+                        player,
+                        kind,
+                        subject,
+                    }]));
+                }
+            }
+            ts.restore(pcp);
+            let _ = ts.eat_phrase(&["one", "or", "more"]);
+            if let Ok(subject) = try_parse(ts, parse_subject_ref)
+                && ts.eat_phrase(&["onto", "the", "battlefield"])
+            {
+                return Ok(Some(vec![TriggerEvent::ZoneChange {
+                    from: None,
+                    exclude_from: None,
+                    to: Some(ZoneKind::Battlefield),
+                    subject,
+                }]));
             }
         }
-        ts.restore(pcp);
-        let _ = ts.eat_phrase(&["one", "or", "more"]);
-        if let Ok(subject) = try_parse(ts, parse_subject_ref)
-            && ts.eat_phrase(&["onto", "the", "battlefield"])
-        {
-            return Ok(Some(vec![TriggerEvent::ZoneChange {
-                from: None,
-                exclude_from: None,
-                to: Some(ZoneKind::Battlefield),
-                subject,
-            }]));
-        }
+        ts.restore(put_cp);
     }
     // `<player> exile(s) <subj> [from <zone>] [this way]`
     {
